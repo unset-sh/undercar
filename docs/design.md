@@ -454,6 +454,8 @@ The [Basic Memory comparison](https://github.com/unset-sh/agent-kit/blob/1bfdc5d
 
 Keep the requirements stable while comparing engines. Shared authentication, canonical source preservation, Git-revision publication, eligibility/revocation and decision-state semantics need evidence. Basic Memory's standalone HTTP command lacks inbound authentication; MCP read-only mode can still allow indexer file writes. Its normally enabled local embeddings also differ from a strict no-inference baseline. These are explicit fit questions, not reasons to quietly weaken requirements or assume a large custom proxy is necessary.
 
+The [minimal Rust notes alternative](DSG-001-minimal-rust-notes-index.md) now scopes a local text-only CLI and compares implementation/maintenance ownership with Basic Memory. It is not a Basic Memory rewrite, engine selection or implementation authorization. If selected for a future prototype, its small scope takes precedence over the broader fallback file map below.
+
 The custom Rust knowledge-engine layout below remains a candidate, conditional on this reuse decision. Do not build a competing index or scaffold its detailed modules while evaluating Basic Memory. If the existing engine fits, replace redundant implementation tasks with configuration/integration and its acceptance tests. Preserve Serena, OpenSpec, Ponytail and client-policy ownership. Do not copy upstream skills wholesale or change the roadmap merely because a feature exists upstream.
 
 ### Simplification within Investigation
