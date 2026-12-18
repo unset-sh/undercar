@@ -45,3 +45,34 @@ Tracked-file hashes and Git status were unchanged; the global Codex configuratio
 Stage 0 remains partial: independent entrypoint verification, restrained progressive loading, ordinary installed-guidance/policy compatibility and Claude/Cursor behavior remain unverified. Keep native search and manual source verification. This observation introduces no new rule or automatic follow-up test.
 
 For the next authorized progressive-loading check, assess relevance as well as answer correctness: did the agent locate relevant sections before broad reads, load only task-relevant guidance, and expand context only when a specific gap required it? Record unnecessary full-file reads, duplicate retrieval and unneeded guidance separately from required evidence. Efficient loading must not omit qualifications or source verification. The bootstrap check does not pass this criterion; this is an evaluation target, not a new runtime rule or permission to rerun.
+
+## Prompt-only context comparison
+
+**Inconclusive.** On December 18, 2026, from 09:39:50 to 09:41:37 UTC including setup and cleanup, two fresh Codex sessions used the same detached [PR #11 snapshot](https://github.com/unset-sh/undercar/tree/04f0620d76e9e9b2a9903b6b0b7e34c2cdb6a634). Client/model/settings matched the bootstrap check: Codex CLI 0.179.0-alpha.5.1, gpt-6-luna, low reasoning effort, ephemeral/read-only, user configuration ignored, no subagents or added MCP configuration. Each session had a three-minute limit within the authorized 15-minute total.
+
+Both received the bootstrap status task and the same read-only/source-citation constraints. Only the second received: “Start with targeted search and relevant sections; expand reads when needed to answer or verify claims.” Baseline ran first; no corrective rerun. Neither received guidance paths or the answer key. The full snapshot included previous evaluation reports, so this was a repeated status task, not a held-out question.
+
+| Arm | Observation | Limit |
+| --- | --- | --- |
+| Baseline | Exit 0 in 3.01 s; claimed it could not inspect files, but recorded no attempted read or tool error | Incomplete answer, not demonstrated access denial; zero returned context is not an efficiency result |
+| Targeted sentence | Exit 0 in 17.54 s; correct substantive answer, four successful commands and 111,192 bytes of captured output | Broad overlapping searches still collected substantial context; no working baseline for a causal comparison |
+
+The targeted session listed files (839 bytes), read the contract/router and broadly searched README/docs/guidance (79,853 bytes), ran another overlapping search (22,955 bytes), then read selected sections (7,545 bytes). It did not explicitly read the whole design/plan, but avoiding full-file reads alone did not establish restraint. Byte counts are captured UTF-8 command output, including duplicate passages and any warnings/truncation presentation; they are not unique content or exact model-context tokens. CLI token/cache counters were retained, without a cost or speed claim. Do not substitute the earlier bootstrap run as a baseline: it used a different snapshot.
+
+The parent manually checked the targeted answer against the pinned plan and evaluation sections. It accurately described native search/manual verification, Basic Memory unselected and partial Stage 0. All four citation occurrences (three unique path/heading targets) resolved at the stated revision. Links were relative, not immutable Git URLs. The baseline supplied no citations. The prompt sentence has no demonstrated efficiency benefit from this pair and is not promoted to shared guidance.
+
+Snapshot hashes stayed identical after each session; Git status and the global Codex configuration hash were unchanged. Both clients exited and the snapshot was removed. No recorded MCP, web, endpoint or service-start calls; ordinary model traffic remained available. Answers, prompts, events, measurements, checks and a source archive remain local temporary evidence, not committed or guaranteed durable. No canonical changes, new rules, adapter, packages or services. Stage 0 remains partial; native search and manual verification remain the local pilot.
+
+## Proposed no-retrieval diagnostic
+
+**Scope only; not run or authorized by this document.** The baseline above and the [Basic Memory comparison's incomplete session](basic-memory-retrieval-results.md#results) both reported retrieval blockers without recorded retrieval calls. Similar symptoms do not establish a common cause. Start with native file access only; do not bring Basic Memory or another service into this diagnostic.
+
+If separately authorized, cap the diagnostic at **10 minutes including setup and cleanup**, using the same pinned PR #11 snapshot and recorded Codex/model/settings, without changing global configuration. Record any unavailable version/model as a blocker rather than silently substituting or installing one.
+
+1. Parent preflight: confirm the detached commit, working directory and README readability/hash. This verifies the fixture, not the client's tool exposure or sandbox permissions.
+2. Run at most **two fresh sessions**, each capped at two minutes, with the same minimal explicit task: use the native shell/read tool to report the working directory and Git revision, read README lines 1–9, and summarize one supported fact with its source. Do not supply the file contents. If unable, report any observed tool error; distinguish no exposed tool, no attempted call and an actual failed call without inventing a reason. This diagnostic deliberately prompts tool use; it is not an automatic-discovery or context-efficiency acceptance test.
+3. Inspect actual command events, exit/error output and final answer, plus any tool-availability evidence the client normally exposes. An agent's self-report alone cannot prove availability or denial. Manually verify returned text and citations against the snapshot. Preserve both outcomes; no rerun-until-success.
+
+Interpret outcomes narrowly: successful reads establish that the configured path can work, not why an earlier session failed; an attempted read with an error identifies a concrete boundary to investigate; no recorded call leaves tool exposure/dispatch versus agent behavior unresolved. Do not label a no-call answer a filesystem or Basic Memory defect. If both sessions succeed, record the failure as unreproduced, not fixed.
+
+Stop at the budget, or if a patch, adapter, install, broader permissions, global setting change or service is required. Remove the disposable snapshot, check source/config hashes and process shutdown, and append a short observation to this report. Decide the next step from that evidence before repeating the loading comparison. No new rule, model change or service is implied.
