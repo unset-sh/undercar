@@ -458,6 +458,38 @@ The [minimal Rust notes alternative](DSG-001-minimal-rust-notes-index.md) now sc
 
 The custom Rust knowledge-engine layout below remains a candidate, conditional on this reuse decision. Do not build a competing index or scaffold its detailed modules while evaluating Basic Memory. If the existing engine fits, replace redundant implementation tasks with configuration/integration and its acceptance tests. Preserve Serena, OpenSpec, Ponytail and client-policy ownership. Do not copy upstream skills wholesale or change the roadmap merely because a feature exists upstream.
 
+### Central notes and automatic indexing
+
+Plain Markdown with small YAML headers in Git is the authoritative knowledge store. A central notes repository can serve multiple projects without copying their records into each code repository. Undercar provides the application interface; agents need not coordinate storage components. The database/search index is derived and rebuildable, holding full indexed note content, metadata, explicit links and source references. PostgreSQL remains an evaluated option, not a requirement that rules out an existing engine's supported index.
+
+```text
+Approved Markdown/YAML commit → automatic indexing → derived text index
+                                                    → optional embeddings later
+Undercar retrieval → excerpt or full note + exact Git citation → manual verification
+```
+
+Automatic indexing is a future target, not an implemented watcher or an expansion of the small explicit-import candidate in DSG-001. Begin with one indexing job at a time. A scheduled check or commit notification can request reconciliation of an approved full commit and allowlisted paths; notifications alone are not source authority. Exclude uncommitted edits and unapproved branches. Reprocessing the same revision must be safe; handle edits, renames and deletions within the declared scope, and recover missed notifications through reconciliation. Start with a bounded full rescan if supported; do not require a custom Git-diff engine.
+
+Indexing must not rewrite canonical notes. Use derived copies if an adopted engine adds metadata. Record the actual indexed commit/path/hash and citation locations; expose lag and failures rather than labelling older results current. Partial indexing must not be reported as a completed revision. Preserve the last usable index where supported and fall back to native search when provenance or completeness cannot be established. This does not claim either candidate already provides atomic publication. Any future note-writing interface must persist changes through the Git-owned authoring flow; the index is not a second editable source. Manual Git verification remains the pilot boundary; embeddings remain optional and separately authorized.
+
+#### Reuse comparison for this flow
+
+Source review only: Basic Memory evidence remains pinned to 1.1.0 and EVAL-002/EVAL-003. SilverBullet manifests were inspected at release 3.0.1, commit `1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d`; its linked live documentation is discovery evidence, not proof every described API matches that release. No new runtime test or engine selection.
+
+| Requirement | Basic Memory | SilverBullet |
+| --- | --- | --- |
+| Markdown and history | Existing Markdown projects and metadata mapping; our Git-owned flow uses derived copies to protect canonical bytes. Git commit selection/history remains integration work. | Plain Markdown spaces and documented Git revisions/sync offer reuse for notes and history. Automatic editor snapshots do not by themselves establish our approved-commit boundary. |
+| Index and retrieval | Existing indexing, search/read and relationships; the narrow PostgreSQL text-only CLI lifecycle passed EVAL-003. Revision publication and provenance enforcement remain unproven. | The released Rust search crate uses Tantivy. Current HTTP docs expose file and search operations; verify supported index refresh, recovery, deletion and revision semantics before adoption. No Undercar runtime evidence yet. |
+| Language and maintenance | Separate Python component through supported interfaces; reuse avoids owning its engine. Rust can own only necessary Undercar integration. | Released workspace includes Rust server, search and MCP components, alongside a TypeScript client. Prefer supported service interfaces over extracting private workspace crates or maintaining a fork. |
+| Optional semantic work | Default PostgreSQL initialization has pgvector dependencies even when embeddings are deferred. Keep the recorded no-inference limitations visible. | Search manifest enables the semantic feature by default. This is a build-feature observation, not proof of model downloads/calls or safe runtime defaults; verify a supported text-only configuration before any trial. |
+| Remaining fit questions | Approved commits, canonical-byte preservation, publication completeness, central client access and useful retrieval beyond the tiny corpus. | The same boundaries, plus release-specific APIs, record/YAML round trips and whether server indexing works without the optional browser runtime. |
+
+Sources: existing [PostgreSQL source review](evaluations/EVAL-002-basic-memory-postgres.md), [fit test](evaluations/EVAL-003-basic-memory-postgres-fit.md), SilverBullet [Markdown storage](https://silverbullet.md/open-formats), [Git integration](https://docs.silverbullet.md/Features/Git), [HTTP API](https://docs.silverbullet.md/Integrations/HTTP%20API), [Runtime API](https://docs.silverbullet.md/Integrations/Runtime%20API), pinned [Rust workspace](https://github.com/silverbulletmd/silverbullet/blob/1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d/Cargo.toml) and [search manifest](https://github.com/silverbulletmd/silverbullet/blob/1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d/server-search/Cargo.toml).
+
+Rust remains selected for Undercar-owned runtime code and preferred when otherwise suitable reusable components exist. Its [compiler-checked ownership](https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html) supports memory safety; it does not prove correct citations, deletion scope, transaction behavior or retrieval quality. Measure performance on the actual workload rather than inferring it from language choice. Reuse a suitable existing service before implementing another index; language preference alone does not justify rewriting Basic Memory.
+
+Next, compare the pinned SilverBullet interfaces against the approved-commit and text-only requirements using source inspection, retaining Basic Memory's existing results as the baseline. Select at most one bounded fit test only after that review. Do not build both engines, a synchronization platform or a Rust replacement in parallel. Native search/manual verification remain the pilot, Stage 0 stays partial and the earlier no-retrieval failure remains unresolved.
+
 ### Simplification within Investigation
 
 Use this optional flow when reviewing unnecessary complexity, not for every edit. Work in bounded batches of related helpers or one complete behavior, with an individual disposition for every item in the agreed scope:
