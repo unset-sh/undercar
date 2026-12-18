@@ -2,7 +2,7 @@
 
 ## Status and question
 
-Docs only; this comparison has not run and does not authorize a runtime trial. Does Basic Memory help answer real Undercar questions more accurately or with less retrieval effort than native repository search? Keep manual/agent-assisted source verification as the pilot boundary. This is a small usefulness check, not an engine-adoption benchmark.
+Historical outline: the separately authorized [comparison has now run](basic-memory-retrieval-results.md). The procedure and expected answers below are retained as the pre-trial specification, not authorization for a rerun. Does Basic Memory help answer real Undercar questions more accurately or with less retrieval effort than native repository search? Keep manual/agent-assisted source verification as the pilot boundary. This is a small usefulness check, not an engine-adoption benchmark.
 
 ## Fixed corpus
 
