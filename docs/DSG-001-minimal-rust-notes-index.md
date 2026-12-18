@@ -42,12 +42,12 @@ Crate options to evaluate within this same boundary:
 | Candidate | Possible use |
 | --- | --- |
 | [SQLx](https://docs.rs/sqlx/latest/sqlx/) | PostgreSQL access and transactions. |
-| [clap](https://docs.rs/clap/latest/clap/) | CLI argument parsing and generated help. |
+| [clap](https://docs.rs/clap/latest/clap/) | Preferred CLI candidate for argument parsing and generated help; select and pin a version before implementation. |
 | [gray_matter](https://docs.rs/gray_matter/latest/gray_matter/) | Frontmatter extraction; YAML behavior must meet the parser requirements above. |
 | [sha2](https://docs.rs/sha2/latest/sha2/) | SHA-256 source-content hashes. |
 | [tempfile](https://docs.rs/tempfile/latest/tempfile/) | Temporary directories for isolated filesystem fixtures. |
 
-These options have not been vetted, selected or pinned. Evaluate only what the small CLI needs, including maintenance, licence, compatibility and required behavior, before choosing dependency versions. Keep native Git reads and PostgreSQL full-text search; no additional Git library, search engine or Markdown AST is required by this shortlist. Crates do not remove our responsibility for identity, provenance, scoped updates or manual Git verification.
+Clap is the preferred CLI candidate; the other options remain candidates to evaluate. No dependency has been vetted for this implementation, installed or version-pinned. Evaluate only what the small CLI needs, including maintenance, licence, compatibility and required behavior, before choosing dependency versions. Keep native Git reads and PostgreSQL full-text search; no additional Git library, search engine or Markdown AST is required by this shortlist. Crates do not remove our responsibility for identity, provenance, scoped updates or manual Git verification.
 
 For a later, separately authorized service, [Axum](https://docs.rs/axum/latest/axum/) is an HTTP framework candidate and the official [Rust MCP SDK](https://github.com/modelcontextprotocol/rust-sdk) is a protocol integration candidate. Evaluate them only when those capabilities are needed; neither expands the current CLI scope or selects a dependency now.
 
