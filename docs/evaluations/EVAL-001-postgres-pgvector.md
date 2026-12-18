@@ -1,3 +1,11 @@
+---
+id: EVAL-001
+kind: evaluation
+title: PostgreSQL and pgvector experiment
+status: proposed
+scope: unset-sh/undercar
+---
+
 # PostgreSQL and pgvector experiment outline
 
 Status: scoped, not executed. This is a disposable storage experiment, not engine selection or service implementation. Execution requires a separate request.
