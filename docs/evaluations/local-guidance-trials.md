@@ -212,3 +212,33 @@ Manual Git verification checked all six citation occurrences (four unique path/h
 A smaller task-specific candidate preserves required contract/router guidance and all four cited sections: **10,808 source bytes** (3,885 guidance + 6,923 answer/corroboration). This is not a proven minimum, an enforced allowlist, a model-context measure or a measured runtime saving. It excludes navigation, host instructions, formatting and any justified additional verification. Do not subtract it from the 75,049 captured-output total to claim token savings. The older guided set and this citation-preserving set serve different evidence scopes; neither establishes automatic selection.
 
 The remaining hypothesis is section selection and stopping: headings-first discovery worked, but broad ranges and unchanged rereads remained. Review this audit before choosing any further test. The candidate is not promoted into guidance. Keep accuracy separate from context loading, Stage 0 partial, native search/manual verification and the earlier no-retrieval failure unresolved. Local raw evidence remains temporary; no new rules, adapter or services.
+
+
+## Guided citation-set sufficiency check
+
+On December 18, 2026, from 19:58:52 to 19:59:55 UTC including setup, manual verification and cleanup, one fresh session tested the audit's smaller reference candidate. The session took 15.87 seconds, exit 0, within its three-minute limit and the authorized ten-minute total. No rerun or repair.
+
+Used the audited PR #11 revision (`04f0620d76e9e9b2a9903b6b0b7e34c2cdb6a634`), Codex CLI 0.179.0-alpha.5.1, gpt-6-luna and low reasoning effort; ephemeral/read-only, user configuration ignored, no subagents or added MCP configuration. The repeated status task supplied contract/router paths and the four candidate document paths/headings from the audit, not source contents, line ranges or expected answers. All tracked files remained available; the candidate was not an allowlist. The prompt allowed expansion for a stated evidence gap and preserved required guidance.
+
+| Outcome | Observation | Limit |
+| --- | --- | --- |
+| Substantive accuracy | Manual review verified pilot choice, mixed comparison results, bounded stdio evidence and partial Stage 0 acceptance | Five citation occurrences/four unique targets resolved at the pin; relative links with revision stated once, not immutable URLs |
+| Context loading | One targeted command read required guidance and searched named headings; no repeated reads or unrelated files | Fixed `rg -A22` windows crossed three section boundaries, so the smaller set was not isolated |
+| Self-report | The answer said it did not expand beyond the requested sections | Incorrect: the recorded command returned additional sections; this is separate from the accurate substantive answer |
+
+The command obtained Git HEAD, read contract/router and searched the three candidate documents with `rg -n -A22 '^## (Current progress|Current plan validation|Outcome|Outcome and scope)'`. It exited 0 and returned **18,115 captured UTF-8 bytes**. The extra source content was:
+
+| Source at the pinned revision | Named section | Returned range | Extra source bytes |
+| --- | --- | --- | ---: |
+| Plan, Current progress | 17–30 | 17–39 | 770 |
+| Retrieval report, Outcome | 3–8 | 3–25 | 2,588 |
+| Stdio report, Outcome and scope | 3–10 | 3–25 | 1,050 |
+| Total beyond named sections | | | 4,408 |
+
+Plan Current plan validation (279–283) was returned without spillover. Fixed line windows are not section extraction. The additional text included the area map, comparison setup/results and stdio startup/configuration history. No public explanation identified a gap requiring it. The answer's substantive claims are supported by the named sections, but this run does not cleanly establish that the 10,808-source-byte candidate alone was sufficient: additional evidence entered the context. The candidate remains unproven by this trial, not disproven.
+
+Keep the three outcomes separate. Captured output is not exact model context, tokens or unique source bytes; the 4,408-byte spillover measures source bodies, not all output overhead. Smaller output than earlier single runs does not establish causal efficiency, general discovery or a new context budget. This was one guided, repeated task with historical reports available, not a held-out question or independent entrypoint test.
+
+Snapshot hashes and Git status stayed unchanged; the global Codex configuration hash was unchanged. The client exited and the snapshot was removed. No recorded MCP, web, endpoint or service-start calls; normal model access remained available. This was not a full system/network trace. Prompt, answer, events, checks and a source archive remain temporary local evidence, not committed or guaranteed durable. No canonical edits, installs, new rules, adapter or services.
+
+Review the result before further work; no automatic retry or shared-rule promotion. Stage 0 stays partial, native search/manual verification continue, and the earlier no-retrieval failure remains unresolved.
