@@ -1,62 +1,46 @@
 ---
 id: EVAL-001
 kind: evaluation
-title: PostgreSQL and pgvector experiment
+title: PostgreSQL and pgvector experiment results
 status: proposed
 scope: unset-sh/undercar
 ---
 
-# PostgreSQL and pgvector experiment outline
+# PostgreSQL and pgvector experiment results
 
-Status: scoped, not executed. This is a disposable storage experiment, not engine selection or service implementation. Execution requires a separate request.
+Results recorded for review; this evaluation does not select an engine or authorize further execution. The [original scope](https://github.com/unset-sh/undercar/blob/d7d14dc821396c015bad879d2f43efc9775f5ce5/docs/evaluations/EVAL-001-postgres-pgvector.md) remains available at the merged revision.
 
-## Question and existing evidence
+[PR #24](https://github.com/unset-sh/undercar/pull/24) merged as `d7d14dc821396c015bad879d2f43efc9775f5ce5`. Runtime window: 2026-12-18 21:19:04–21:21:28 UTC, including preflight, image acquisition, checks and runtime cleanup (2 minutes 24 seconds, within the 45-minute ceiling). Report preparation followed cleanup. No model calls, production deployment or canonical-file edits were made.
 
-Can PostgreSQL store a small Git-backed document snapshot, retrieve filtered text/vector candidates and replace that snapshot without losing source provenance? Test database mechanics before considering an integration.
+## Setup
 
-| Existing evidence | What this experiment adds or leaves open |
+- Already running local Docker Desktop context desktop-linux, Unix socket, Docker 29.10.1, linux/arm64.
+- Image pgvector/pgvector@sha256:e117f7e160d2bac88ced018d073944214a558c54e3ebf725fe7f33e232ea05f0, resolved from 0.8.1-pg17-bookworm and pulled by digest.
+- Observed PostgreSQL 17.8 (Debian 17.8-1.pgdg12+1), pgvector 0.8.1.
+- Network none, no published ports or host mounts, empty listen_addresses. One CPU, 768 MiB container memory, 128 PIDs; database tmpfs 384 MiB and socket tmpfs 16 MiB. Local disposable trust authentication only; no inherited application credentials.
+- The [five-document corpus](basic-memory-retrieval-outline.md#fixed-corpus) at Undercar 54e160fb8123df7afec7051318d94b33c7967095, plus five synthetic records across two temporary Git repositories. Ten initial rows, nine after replacement. All vectors hand-assigned, three dimensions; no embeddings, approximate index or semantic ranking.
+- Fixture A revisions: 64e13d4619307ad44cbbe2350e97d5c42e43bd48 → f7bbe9922f61d7ae4fd371566160da8c09abcf36. Fixture B: e38aecba7a9d5272740fc3338760781ad2ab76a3.
+
+## Observations
+
+All 21 harness assertions passed; these are assertions within one fixture, not 21 independent evaluations.
+
+| Area | Observed result |
 | --- | --- |
-| [Basic Memory research](basic-memory-research.md) identified reuse candidates and supported search-only paths at version 1.1.0. | PostgreSQL primitives only; no Basic Memory PostgreSQL compatibility claim or new version evaluation. |
-| [SQLite fit](basic-memory-fit-test.md) and [stdio](basic-memory-stdio.md) trials preserved canonical Git sources using derived copies and constrained configuration. | Preserve that source boundary. No client, MCP, Basic Memory rerun or shared runtime here. |
-| [Stable-ID trial](basic-memory-stable-id.md) preserved metadata across a rename, but duplicate IDs and false provenance required manual checks. | Exercise scoped uniqueness in the fixture and manually verify Git citations. This does not add those guarantees to Basic Memory. |
-| [Retrieval comparison](basic-memory-retrieval-results.md) supported native search for the small local pilot, with incomplete/deviating Basic Memory runs. | No head-to-head comparison or semantic quality claim. Native search and manual verification remain the pilot. |
+| Identity | Scoped A resolved correctly; same ID allowed in the other repo; duplicate within one repo rejected with SQLSTATE 23505 by the fixture constraint. |
+| Text | Literal match returned B; explicit simple full-text configuration returned current cedar records A,B,D. |
+| Vectors | Filtered exact L2 distances were A=1, B=1, D=5. Stable ID broke the tie; top two A,B excluded the closer superseded/other-repo rows. |
+| Publication | Rename A retained identity; edit B changed text and vector distance to 2; D disappeared. |
+| Failure | Injected division by zero after deletion and a partial insert aborted the replacement. A subsequent connection returned the entire previous snapshot unchanged. |
+| Git | Agent-side Git checks verified all 10 initial and 9 updated document bodies, hashes and full-document line ranges. Manually inspected old/new Alpha and edited Beta targets. A deliberately wrong revision/path projected by SQL failed Git resolution, as intended. Old Alpha remained resolvable at its old revision before fixture cleanup. |
+| Preservation | Canonical worktree file hashes and Git status unchanged. |
 
-Basic Memory remains an unselected reuse candidate. A passing SQL fixture cannot justify building a competing parser, retrieval service or adapter. Before integration, decide whether supported Basic Memory interfaces meet the required outcomes; retain or contribute missing capabilities where practical.
+Expected vector distances were simple hand-calculated numbers; source expectations used native Git objects, not the database's reported hashes alone. Git verification was performed outside the database through script-assisted and manual inspection, not an implemented citation validator. It checks targets and bytes, not the truth of prose. Wrong provenance was a query control, not a test of ingestion-time rejection.
 
-## Disposable boundary
+## Cleanup and limitations
 
-- Propose **45 minutes total**, including setup and cleanup; reserve the last 10 minutes for cleanup/reporting. Stop rather than extending scope to make it pass.
-- At execution preflight, record a compatible PostgreSQL/pgvector pair, exact container image digest and platform. Verify actual server/extension versions after startup. No floating tags; pins remain undecided until that preflight.
-- Use an already available local container runtime and a uniquely named container with bounded memory/CPU, ephemeral owned storage, no published host port and no runtime network. Verify the selected context is local. Do not start a daemon, change global configuration or use the homelab to unblock setup.
-- Image acquisition, if needed, is explicit in execution scope; use no inherited application credentials, host socket mount or production configuration. Feed fixture bytes through the container's local command interface; do not mount the canonical repository writable.
-- Only small SQL/fixture files in an owned temporary directory. No persistent services, API/MCP endpoint, adapter, general ingestion framework, watcher, model call, embedding download or production migration.
-- Remove only experiment-owned containers/storage/files, including on failure. Record cleanup verification and any residue; never prune shared images, volumes or caches.
+Removed the named container with its storage; container listing returned no match. Removed both temporary Git repositories. No database listener or persistent service remains. The pulled image remains in Docker's shared cache; no shared pruning was performed. Local evidence (trial.py, fixture.sql, results.json, citations.json, versions.txt, cleanup.json and this report) remains in the trial-owned temporary directory and is not committed or guaranteed durable. This report is the maintained evidence summary, not a packaged reproducible harness. Synthetic Git commits are no longer locally resolvable after cleanup; their observed verification is recorded, not a retention guarantee.
 
-## Sources and fixture
+This demonstrates a small SQL fixture using PostgreSQL/pgvector primitives, not Basic Memory PostgreSQL compatibility, an indexer, automatic provenance, concurrent snapshot publication, authentication, access enforcement, hybrid quality, scale or production readiness. Basic Memory was not run, and no competing parser/service/adapter was built. The [SQLite fit](basic-memory-fit-test.md), [stdio](basic-memory-stdio.md), [stable-ID](basic-memory-stable-id.md) and [native comparison](basic-memory-retrieval-results.md) findings retain their original limits. Basic Memory remains an unselected reuse candidate, not rejected for larger corpora; its PostgreSQL path was not tested here. The earlier no-retrieval failure remains unresolved. Stage 0 remains partial; native search/manual verification remain the pilot, and Claude testing remains deferred.
 
-Reuse the five public documents at Undercar commit `54e160fb8123df7afec7051318d94b33c7967095`, listed in the [comparison outline](basic-memory-retrieval-outline.md). Extract exact Git bytes read-only and record their hashes. This old snapshot is a test corpus, not current project status.
-
-Add a tiny temporary Git repository with two committed revisions: a renamed finding with a stable ID, an edited finding and a deleted finding. Include current/superseded fixtures and a second repository scope. Keep expected results explicit; do not add synthetic headers to canonical Undercar files. Record Git repository identity, full commit, path, content hash and inclusive citation lines; verify targets manually using Git. A checksum proves bytes, not the truth of a finding.
-
-Use manually assigned three-dimensional vectors with known distances. They represent test numbers, not document meaning. A small fixture table may hold source identity, optional record ID/status, document text and vector; this is not a production schema or new record format. Carry explicit reviewed status from fixtures, never infer it from similarity. Record IDs are unique within a repository and published snapshot; history may contain prior versions.
-
-## Checks and expected outcomes
-
-| Check | Expected evidence |
-| --- | --- |
-| Source preservation and citations | Canonical hashes unchanged; every returned citation resolves to the exact Git bytes/lines. Deliberately wrong provenance is detected by manual verification, not silently trusted. |
-| Exact identity and filters | Lookup returns the intended repository-scoped ID; another repo may reuse it. A duplicate within the same snapshot is rejected. Explicit current-only queries exclude superseded fixtures. Filters are correctness checks, not proof of an authorization system. |
-| Text search | Known literal lookup and full-text queries return the declared fixture matches. Keep literal identity separate from linguistic matching; pin the text-search configuration. |
-| Vector search | Exact L2 distances and top-k order match hand-calculated results, including repository/status filters and deterministic ID tie-breaking. Include a nearest excluded row to catch filtering after LIMIT. |
-| Revision replacement | Renamed ID resolves to its new path, edited bytes/citation update and deleted content disappears from the current snapshot. Old citations remain manually resolvable in Git. |
-| Failed publication | Force a failure inside the replacement transaction: rollback leaves the previous complete fixture snapshot queryable. This tests the transaction, not a production indexer or concurrent-reader guarantee. |
-
-PostgreSQL supplies linguistic full-text matching through its text-search facilities; it is distinct from literal matching. See [PostgreSQL text-search documentation](https://www.postgresql.org/docs/current/textsearch-intro.html). pgvector supports exact nearest-neighbor queries and L2 distance with `<->`; start there without HNSW or IVFFlat. See [pgvector documentation](https://github.com/pgvector/pgvector). Recheck documentation against the chosen runtime pins before execution.
-
-Keep text and vector results separate. Hybrid ranking, real embeddings, semantic usefulness, performance tuning, access enforcement, cross-client behavior and Basic Memory PostgreSQL support remain untested.
-
-## Stop and report
-
-Stop if setup exceeds the budget, requires patches/adapters, new infrastructure, model access or changes to canonical files. A blocked preflight is a valid result. Do not bypass a failed citation or isolation check to claim success.
-
-Record exact versions/digest, Git pins, fixture SQL and expected/observed results, failed or skipped checks, elapsed time and cleanup evidence in one compact report. Keep reusable evidence in Git, never database dumps or generated vectors as new project records. A pass permits proposing the next integration question only; it does not complete milestones 2–3 or replace the local pilot. Stage 0 stays partial, Claude testing stays deferred and the earlier no-retrieval failure stays unresolved.
+Smallest next step: review these results, then perform a bounded source review of Basic Memory's supported PostgreSQL interfaces against the required outcomes before choosing integration work. Start with the previously reviewed 1.1.0 source pin; distinguish later-version evidence explicitly. No runtime test, adapter or service follows automatically. Do not interpret the fixture's unique constraint or transaction as guarantees already supplied by Basic Memory.
