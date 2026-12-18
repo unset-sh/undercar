@@ -532,6 +532,64 @@ Text search can optionally expand a matched record by **at most one hop along it
 
 This is optional context enrichment for exact/text retrieval in Milestone 2; embeddings may later discover related concepts but do not own these links. A matched finding may include a brief batch summary through its one-hop `batch` link, but must not automatically expand that summary into sibling findings. Finding-to-batch grouping and related/supersedes links share the same budget and target checks.
 
+### Worked mapping to Basic Memory
+
+This is a docs-only mapping of the existing record model, not a new schema, importer or selected engine. It uses the reviewed Basic Memory v1.1.0 [metadata filters](https://github.com/basicmachines-co/basic-memory/blob/51036fbadc850dc1686dcb9c22df76885d153201/docs/metadata-search.md) and [native relation format](https://github.com/basicmachines-co/basic-memory/blob/51036fbadc850dc1686dcb9c22df76885d153201/src/basic_memory/markdown/schemas.py). The [CLI trial](evaluations/basic-memory-fit-test.md) demonstrated selected metadata preservation; the [stdio trial](evaluations/basic-memory-stdio.md) demonstrated one configured client's search/read path. Neither proved this entire mapping or source authority.
+
+Suppose the approved snapshot of `unset-sh/unset` contains `notes/findings/header-conversion.md` at document commit **D**. Its finding reviewed code commit **C**, which need not equal D. Paths and commit labels below are illustrative, not claims that these files exist. C and D stand for full Git commits.
+
+```yaml
+---
+id: replace-header-conversion
+kind: finding
+batch: response-handling-review
+decision: accepted
+implementation: pending
+verification: pending
+code_revision: "<CODE_COMMIT_C>"
+scope:
+  - path: src/network/response.ts
+    symbol: headersOf
+related:
+  - upload-timeout-investigation
+---
+```
+
+The canonical body has a `## Recommendation` heading explaining the proposed change, evidence and checks. Acceptance of that recommendation is not proof that current code implements it. Existing `versions` and `sources` fields, when present, keep their separate dependency/evidence meanings.
+
+| Existing information | Basic Memory representation | Boundary |
+| --- | --- | --- |
+| Repository + finding `id` | Preserve `id` as custom metadata in the approved project scope | A generated database ID or permalink does not replace canonical identity |
+| `kind`, `batch`, three states, `code_revision`, `scope`, `versions`, `sources` | Preserve as frontmatter/custom metadata; use supported filters to find candidates and full reads to inspect qualifications | Search snippets may omit fields; absent states stay unknown |
+| `related` / `supersedes` stable IDs | Preserve YAML lists; resolve each target by canonical repository + ID within the approved snapshot | Lists are not automatically native graph edges; duplicate/missing targets remain unresolved |
+| Indexed document location | Derived-only `source_repository`, `source_commit`, `source_path`, using the fields exercised in the CLI trial | Values must come from the verified source snapshot, not trusted merely because they appear in a header |
+| Basic Memory permalink | Native note lookup, e.g. an explicitly assigned `unset-records/replace-header-conversion` in the derived example | Not generated from `id` automatically and not an immutable citation |
+
+Copy the finding into isolated derived storage, retaining its header/body. For this example the additional metadata is:
+
+```yaml
+permalink: unset-records/replace-header-conversion
+source_repository: unset-sh/unset
+source_commit: "<DOC_COMMIT_D>"
+source_path: notes/findings/header-conversion.md
+```
+
+These are the trial's metadata names, not new required fields on canonical records. Basic Memory may add its own title/type/permalink metadata to the derived copy; `kind` remains the Undercar record kind. Do not overwrite conflicting source-authored provenance silently: a mismatch stays unresolved until checked against the approved snapshot.
+
+**Retrieval and citation:** within an already authorized project/snapshot scope, find the record by text or exact `id`, then read the full note. Check its independent states and source metadata against the approved snapshot; a caller's project selector is not authorization. A citation to this record is the original Git document at D and its verified heading, not code commit C, the derived file path or a `memory://` reference:
+
+```text
+https://github.com/unset-sh/unset/blob/<DOC_COMMIT_D>/notes/findings/header-conversion.md#recommendation
+```
+
+If code evidence is also cited, link `src/network/response.ts` at C separately. Confirm the document path/heading exists at D; do not manufacture a citation from unchecked YAML. Missing/conflicting provenance means the result cannot be presented as a verified Git citation. Metadata retention is demonstrated; automatic verification and citation generation are not implemented.
+
+**Rename:** at a later document commit D2, the record moves to `notes/findings/headers.md`. Its repository + `id` remain unchanged; C changes only if the code was reviewed again. The new source location is D2/new path. A citation already issued for D keeps D/old path; never silently substitute current content. A permalink may be retained for native lookup, but remains separate from source revision identity. Historical retrieval/retention and atomic snapshot switching remain unproven.
+
+**Proposed replacement:** another finding `alternative-header-conversion` in the same batch has `decision: proposed` and `supersedes: [replace-header-conversion]`. It does not retire the accepted record. Reviewed source authority must establish an effective replacement; the sibling `keep-header-assertion` remains unchanged. A status update to the original finding does not need another record.
+
+Keep canonical YAML as the single link authority for this example. Basic Memory's native `- relation [[target]]` syntax is a different representation; do not maintain a second editable graph or assume native context traversal resolves these IDs. At most one eligible, validated target hop may supplement a result under the existing budget/access rules. Native graph expansion can wait; the ability to resolve stable IDs across renames/snapshots, verify source metadata, and apply source eligibility still needs evidence. No adapter, relation projection or runtime check is implemented by this mapping.
+
 ### Mixed-status acceptance scenario
 
 In Milestone 2, use an approved public-safe batch linking three independent finding records: an accepted-but-unimplemented change, a rejected proposal and an unverified finding. Exact/text retrieval must preserve each item's ID, evidence, qualifications and separate states. A fresh session combines those results with an explicitly supplied handoff and live checkout: it does not describe the accepted change as current behavior, revive the rejected proposal without new evidence, or report the unverified finding as tested. A changed checkout triggers inspection of affected evidence, not automatic rewriting of decisions. Also replace one finding through reviewed supersession and verify the other two remain unchanged; returning a batch summary must not recursively pull siblings. Review-only scope still produces no code changes.
