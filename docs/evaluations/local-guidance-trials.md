@@ -137,3 +137,26 @@ The earlier targeted-prompt attempt returned 111,192 bytes on the same snapshot.
 Snapshot hashes and Git status stayed unchanged; the global Codex configuration hash was unchanged. The client exited and the snapshot was removed. No recorded MCP, web, endpoint or service-start calls; normal model access remained available. This was not a complete system/network trace. Prompts, answer, events, checks and a source archive remain local temporary evidence, not committed or guaranteed durable. No canonical edits, installs, new rules, adapter or services.
 
 The reference set has one guided sufficiency observation for this task/revision and remains a candidate for broader use. It is not an enforced allowlist or replacement for necessary evidence. Keep Stage 0 partial, native search/manual verification and the earlier no-retrieval failure unresolved. Review the result before further work; no automatic follow-up run or shared-rule promotion.
+
+## Navigation-first check
+
+**Accuracy passed; narrow context loading did not.** On December 18, 2026, from 19:27:15 to 19:28:42 UTC including setup, manual verification and cleanup, one fresh session answered accurately but used broad searches and whole-document reads. The session took 19.61 seconds, exit 0, within its three-minute limit and the authorized ten-minute total. No rerun or repair.
+
+Used the same audited PR #11 snapshot (`04f0620d76e9e9b2a9903b6b0b7e34c2cdb6a634`), Codex CLI 0.179.0-alpha.5.1, gpt-6-luna and low reasoning effort; ephemeral/read-only, user configuration ignored, no subagents or added MCP configuration. All tracked files remained available. The status task added: “Locate candidate documents by filenames and headings first, then read relevant sections. Expand when evidence is missing.” Required guidance and source access remained available. No reference paths, answer key or contents were supplied. Historical reports were present; this was a repeated status task, not a held-out question.
+
+| Observed command | Captured UTF-8 output |
+| --- | ---: |
+| Read contract/router, list files and obtain Git HEAD | 4,896 bytes |
+| Search README/docs/guidance/skills for headings OR broad pilot/acceptance/gate/unresolved content | 74,691 bytes |
+| Read the entire plan, local-guidance report and retrieval-comparison report | 80,251 bytes |
+| Total | 159,838 bytes |
+
+All three commands exited 0. Contract/router reads were appropriate. The next search combined headings with body keywords rather than limiting initial discovery to filenames/headings. The final command fetched three full documents instead of relevant sections, without identifying a specific evidence gap needing their full scope. The answer relied on current progress and evaluation findings; much of the returned plan/history was unnecessary for that status answer. The intended prompted loading approach therefore did not pass in this attempt.
+
+Parent manually checked the answer against the pinned plan and evaluation sections: native search/manual verification, the five-file comparison's mixed Basic Memory outcomes, no general rejection of larger corpora, and partial discovery/progressive-loading/policy/client acceptance were accurate. The immediate next step was correctly described as of that historical snapshot. All five citation occurrences (three unique targets) resolved. One label names both Outcome and Manual verification but anchors only to Outcome; the verification details appear elsewhere in the same fully read report and the separately cited plan. This limits citation navigation precision, not the substantive conclusion. Links were relative with the full revision stated once, not immutable Git URLs.
+
+The output count is not exact model context, tokens or unique information; it includes repeated text, formatting and any warnings/truncation presentation. Earlier observed totals of 111,192 bytes and 10,251 bytes came from different prompted runs; they are descriptive comparisons, not a controlled causal, speed or cost result. The guided reference set remains supported only for its explicitly guided task. No independent instruction-injection capture or general efficiency claim.
+
+Snapshot hashes and Git status stayed unchanged; the global Codex configuration hash was unchanged. Git cache-write warnings did not prevent reads/revision lookup; no repair was attempted. The client exited and the snapshot was removed. No recorded MCP, web, endpoint or service-start calls; normal model access remained available. This was not a full system/network trace. Prompts, answer, events, checks and a source archive remain local temporary evidence, not committed or guaranteed durable. No canonical edits, installs, new rules, adapter or services.
+
+Keep accuracy and context-loading outcomes separate. Stage 0 stays partial, native search/manual verification continue, and the earlier no-retrieval failure remains unresolved. Review this result before further work; no automatic retry or promotion of the navigation hint into shared guidance.
