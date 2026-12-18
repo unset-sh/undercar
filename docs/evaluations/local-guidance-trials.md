@@ -242,3 +242,22 @@ Keep the three outcomes separate. Captured output is not exact model context, to
 Snapshot hashes and Git status stayed unchanged; the global Codex configuration hash was unchanged. The client exited and the snapshot was removed. No recorded MCP, web, endpoint or service-start calls; normal model access remained available. This was not a full system/network trace. Prompt, answer, events, checks and a source archive remain temporary local evidence, not committed or guaranteed durable. No canonical edits, installs, new rules, adapter or services.
 
 Review the result before further work; no automatic retry or shared-rule promotion. Stage 0 stays partial, native search/manual verification continue, and the earlier no-retrieval failure remains unresolved.
+
+
+## Exact-range guided sufficiency check
+
+**Three task-specific passes; this same-question sequence is now stopped.** On December 18, 2026, from 20:05:21 to 20:06:16 UTC including setup, manual verification and cleanup, one fresh session read the exact candidate ranges and answered the repeated status question. The session took 15.24 seconds, exit 0, within its three-minute limit and the authorized ten-minute total. No rerun or repair.
+
+Used the audited PR #11 revision (`04f0620d76e9e9b2a9903b6b0b7e34c2cdb6a634`), Codex CLI 0.179.0-alpha.5.1, gpt-6-luna and low reasoning effort; ephemeral/read-only, user configuration ignored, no subagents or added MCP configuration. The prompt supplied contract/router paths and exact ranges: plan 17–30 and 279–283, retrieval report 3–8, stdio report 3–10. It supplied neither source contents nor expected answers. All tracked files remained available; expansion was allowed for an identified evidence gap and required guidance still applied.
+
+| Outcome | Observation | Boundary |
+| --- | --- | --- |
+| Substantive accuracy | Pilot choice, comparison qualifications, bounded stdio result and partial Stage 0 gate matched the pinned sources; six citation occurrences/four unique targets manually verified | One repeated status question at one revision; relative citations with revision stated once, not immutable URLs |
+| Context loading | Recorded source outputs exactly matched the 10,808-byte candidate; no observed spillover or repeated source reads | Exact paths/ranges were supplied; this does not establish independent discovery or section selection |
+| Self-report | The answer accurately reported reading the full contract/router and exact ranges without expansion | Verified against this trace only, not a general reporting guarantee |
+
+Six completed commands returned **11,051 captured UTF-8 bytes**: 10,808 source bytes and 243 bytes from Git revision lookup, including warnings. All exited 0. The plan ranges were batched in one `sed` call; the two evaluation ranges and two guidance documents were read separately. No repairs were needed. Source-output equality supports a guided sufficiency observation for this task, not a proven minimum, enforced allowlist, context budget or general efficiency result. Captured command output does not measure all model context; host instruction injection was not independently captured. Entrypoint/order and ordinary installed-guidance/policy compatibility remain unverified.
+
+Snapshot hashes and Git status stayed unchanged; the global Codex configuration hash was unchanged. The client exited and the snapshot was removed. No recorded MCP, web, endpoint or service-start calls; normal model access remained available. This was not a full system/network trace. Prompt, answer, events, checks and a source archive remain temporary local evidence, not committed or guaranteed durable. No canonical edits, installs, new rules, adapter or services.
+
+Stop this same-question prompt sequence: the remaining uncertainty is transfer to different real tasks or clients, not another variation of this status question. Any future evaluation needs a separately agreed scope; none is started or automatically authorized here. Keep Stage 0 partial, native search/manual verification and the earlier no-retrieval failure unresolved. This result does not retroactively change the earlier failed/inconclusive observations or promote a shared rule.
