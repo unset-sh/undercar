@@ -18,9 +18,10 @@ Imported from [agent-kit PR #63](https://github.com/unset-sh/agent-kit/pull/63),
 
 - **Merged:** [PR #1](https://github.com/unset-sh/undercar/pull/1), merge `76eac53d2af9b9fcb24db70d0bab1dc957a86f31`: local contract/router, pinned Ponytail with provenance, Investigation and Resume/handoff, and thin entrypoints.
 - **Preliminary evidence:** [local Codex trials](evaluations/local-guidance-trials.md) covered a routine edit, a small plan and a bounded investigation. The routine routing rerun passed. These synthetic trials do not prove automatic client discovery or the research-first workflow.
-- **Pending:** real research-to-plan trial using the Basic Memory fit question; [Claude Code testing](https://github.com/unset-sh/undercar/issues/2) and Cursor validation. Stage 0 acceptance remains partial.
-- **This docs PR:** transfers the design/plan from agent-kit PR #63 and updates status; no services or runtime dependencies. The transfer becomes authoritative when merged.
-- **Next:** after this documentation review, assess Basic Memory through the existing Investigation guidance and produce a concise reuse recommendation. No fit-test installation or service activation is implied.
+- **Research completed:** [Basic Memory research-to-plan trial](evaluations/basic-memory-research.md) supports evaluating reuse and identifies a supported search-only indexing path and proposes derived copies for source preservation. Runtime fit remains unverified.
+- **Pending:** actual client discovery, [Claude Code testing](https://github.com/unset-sh/undercar/issues/2) and Cursor validation. Stage 0 acceptance remains partial.
+- **Docs transferred:** [PR #3](https://github.com/unset-sh/undercar/pull/3) merged the design/plan; agent-kit PR #63 is closed as superseded. No services or runtime dependencies were added.
+- **Next:** review the research findings and decide whether to authorize the narrow fit test described in that report. No installation, fit-test execution or service activation is implied.
 
 ## Areas and delivery order
 
@@ -118,12 +119,12 @@ Each runtime workspace gets its own manifest; the root declares `apps/*` and `pa
 
 **Outcome:** agents can use the agreed working method to construct Undercar before any endpoint, retrieval engine or database exists.
 
-- [ ] Merge this design/plan transfer, preserve immutable source/evidence links, and reconcile agent-kit PR #63 as superseded. No legacy consumer migration is included.
+- [x] Merge the design/plan transfer with immutable source/evidence links (PR #3), and reconcile agent-kit PR #63 as superseded. No legacy consumer migration is included.
 - [x] Establish the short contract, pinned Ponytail foundation, local router and two custom skills with on-demand references (PR #1).
 - [x] Preserve selected source pins, hashes and licence notices; keep repository policy separate from reusable guidance. Broader legacy inventory remains in Milestone 4.
 - [ ] Check overlapping installed guidance and policy conflicts affecting the selected local trials alongside client testing; keep unselected material and existing consumers intact. Broader catalog reconciliation remains in Milestone 4.
 - [ ] Verify actual entrypoint discovery and progressive loading across Codex, Claude Code and Cursor. Thin entrypoints exist; fixture-driven Codex trials are preliminary, and Claude/Cursor remain untested.
-- [ ] Complete a real research-to-plan trial. The earlier small planning fixture did not test external research or reuse comparison.
+- [x] Complete the [Basic Memory research-to-plan trial](evaluations/basic-memory-research.md) in Codex using primary sources and reuse comparison. This single guided session does not complete cross-client acceptance or runtime validation.
 - [x] Exercise a bounded investigation and routine-task non-trigger in disposable Codex fixtures; record the routing correction and successful rerun in the existing evidence report.
 - [x] Observe local-only operation without endpoint calls or outage warnings in those fixtures. Extend evidence to other clients without introducing services.
 
@@ -272,4 +273,4 @@ These evaluations are outside milestones 1–2 and do not block core packaging o
 
 Self-review checked the design against all five milestones. Local guidance comes first, followed by corpus and connection; a reproducible database and baseline precede embeddings; local reports support comparisons; telemetry exports have separate gates; managed distribution may follow the proven text core without milestone 3; live deployment stays separate. Retention, source freshness, credential separation, compatibility, real-task outcomes, and budget recovery have explicit tests. The design links supporting and contrary research; no paper is treated as proof that this exact stack improves work. The 30-day superseded-index retention and 24-hour active-service purge are proposed implementation defaults for review, not claims of running behavior.
 
-Existing repository checks validate this documentation PR only. None of the future runtime tests has run. Merging documentation does not authorize implementation. The next action is review of this documentation transfer, followed by the scoped Basic Memory research-to-plan trial. Remaining client acceptance stays explicit.
+Existing repository checks validate this documentation PR only. None of the future runtime tests has run. Merging documentation does not authorize implementation. The next action is review of the recorded Basic Memory findings and a decision on the proposed bounded fit test. Remaining client acceptance stays explicit.
