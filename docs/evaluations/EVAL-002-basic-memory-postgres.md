@@ -13,13 +13,13 @@ Source-only findings recorded for review. Baseline: Basic Memory 1.1.0, commit `
 
 ## Simple ownership and flow
 
-**Git versions the notes; Basic Memory handles indexing and retrieval; PostgreSQL stores the derived index.** This is the candidate integration, not an adoption or runtime-readiness claim. pgvector adds optional vector storage/search within PostgreSQL.
+**Git versions the notes; Basic Memory handles indexing and retrieval; PostgreSQL stores the derived index.** This is the candidate integration, not an adoption or runtime-readiness claim. Embedding generation and semantic retrieval are deferred; backend dependencies still apply. At the pinned revision, the default PostgreSQL backend initializes pgvector storage even for a text-only integration. [Initialization source](https://github.com/basicmachines-co/basic-memory/blob/51036fbadc850dc1686dcb9c22df76885d153201/src/basic_memory/repository/postgres_search_repository.py#L160-L171).
 
 ```text
 Markdown notes and YAML in Git
   → derived copies of approved note revisions
   → Basic Memory indexing
-  → PostgreSQL text index and optional pgvector data
+  → PostgreSQL index (pgvector backend dependency retained)
 
 Agent → Basic Memory search/read → verify note against its Git source
 ```
