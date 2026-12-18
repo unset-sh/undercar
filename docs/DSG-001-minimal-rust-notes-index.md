@@ -33,9 +33,11 @@ Use a small explicit import of the allowed notes initially, not a Git-diff incre
 
 ## Reuse rather than recreate primitives
 
+Reuse first: choose suitable, maintained crates and frameworks to minimize the code and ongoing maintenance Undercar owns. Prefer supported capabilities and established conventions over custom plumbing. Assess integration effort, dependency updates and operational burden as well as source-line count; fewer dependencies or a shorter binary implementation are not goals by themselves. Keep custom code focused on record conventions, Git provenance and connecting components. This principle also keeps supported Basic Memory reuse in consideration; assembling Rust crates is not automatically less work.
+
 Use PostgreSQL's [full-text search](https://www.postgresql.org/docs/17/textsearch-intro.html), a maintained Rust PostgreSQL library and native [Git object reads](https://git-scm.com/docs/git-show). [SQLx](https://github.com/transact-rs/sqlx) is one PostgreSQL-library candidate; [pulldown-cmark](https://github.com/pulldown-cmark/pulldown-cmark) is a Markdown-parser candidate if structured Markdown parsing proves necessary. These are discovery references, not selected or pinned dependencies. Plain full-note indexing may need only frontmatter parsing; do not add a Markdown AST just to store text. Evaluate a maintained YAML/frontmatter parser for duplicate-key handling, limits, supported syntax and licence before adopting it; do not write our own YAML parser.
 
-Additional crate options to evaluate within this same boundary:
+Crate options to evaluate within this same boundary:
 
 | Candidate | Possible use |
 | --- | --- |
@@ -46,6 +48,8 @@ Additional crate options to evaluate within this same boundary:
 | [tempfile](https://docs.rs/tempfile/latest/tempfile/) | Temporary directories for isolated filesystem fixtures. |
 
 These options have not been vetted, selected or pinned. Evaluate only what the small CLI needs, including maintenance, licence, compatibility and required behavior, before choosing dependency versions. Keep native Git reads and PostgreSQL full-text search; no additional Git library, search engine or Markdown AST is required by this shortlist. Crates do not remove our responsibility for identity, provenance, scoped updates or manual Git verification.
+
+For a later, separately authorized service, [Axum](https://docs.rs/axum/latest/axum/) is an HTTP framework candidate and the official [Rust MCP SDK](https://github.com/modelcontextprotocol/rust-sdk) is a protocol integration candidate. Evaluate them only when those capabilities are needed; neither expands the current CLI scope or selects a dependency now.
 
 No embeddings, model provider, semantic reranker or vector search in the minimal Rust candidate. A pgvector-capable database image may be reused for a future test, but this Rust text-only path need not initialize vector storage. This differs from the pinned Basic Memory default PostgreSQL initialization described in EVAL-002. Optional semantic work remains later and independently authorized.
 
