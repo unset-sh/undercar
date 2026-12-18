@@ -1,6 +1,8 @@
 # Local workflow router
 
-Start with the contract. Resolve material uncertainty through Investigation before substantial planning or implementation; straightforward changes can proceed directly with Ponytail. Select only the rows relevant to the current task; combine them in one plan when needed. Reuse already loaded unchanged guidance. Reconsider selection when scope or evidence changes, not after every tool call.
+Start with the contract. Resolve material uncertainty through Investigation before substantial planning or implementation; straightforward code changes can proceed directly with Ponytail. Select only the rows relevant to the current task; combine them in one plan when needed. Reuse already loaded unchanged guidance. Reconsider selection when scope or evidence changes, not after every tool call.
+
+For mechanical edits with no behavior change, such as a typo or formatting correction, use the contract and this router only; inspect the diff and run any required repository checks. Load further guidance if uncertainty or scope grows.
 
 | Task | Read |
 | --- | --- |
@@ -8,7 +10,7 @@ Start with the contract. Resolve material uncertainty through Investigation befo
 | Review a change | [Ponytail adaptation](ponytail.md), then [review](../vendor/ponytail/skills_ponytail-review_SKILL.md) |
 | Substantial feature, unclear approach or unexplained failure | [Investigation](../skills/investigation/SKILL.md) |
 | Selected approach needs coordinated tasks | [Planning](references/planning.md) |
-| Design tests or verify results | [Testing and verification](references/testing.md) |
+| Design tests or choose nontrivial verification | [Testing and verification](references/testing.md) |
 | Receive feedback or prepare integration | [Integration](references/integration.md) |
 | Resume work or prepare a handoff | [Resume/handoff](../skills/resume-handoff/SKILL.md) |
 | Behavior or reader understanding changes | [Documentation](references/documentation.md) |

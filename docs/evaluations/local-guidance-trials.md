@@ -13,3 +13,11 @@ The experiment used Python 3.9.6 with bytecode writes disabled. Input `[' Beta '
 Guidance loading was reported by the evaluator: routine loaded contract/router, Ponytail adaptation/core and testing; planning loaded contract/router and planning; experiment loaded contract/router, Investigation and testing. No unnecessary endpoint calls or research occurred. The routine task shows a remaining progressive-loading refinement: correctness passed, but minimal guidance loading is not yet established. Collect further evidence before adding another rule.
 
 Only Codex was exercised, in one evaluator session across three fixtures. Claude Code and Cursor remain untested. No baseline, token measurement or statistically meaningful improvement claim. The fixtures were synthetic and disposable; the result does not establish application readiness.
+
+## Routine routing rerun
+
+After narrowing the verification trigger and adding a mechanical-edit route, a fresh Codex evaluator repeated the same typo task in an isolated copy of the bundle. Only `notse` → `notes` changed. The parent independently checked the final README and confirmed every other fixture file matched the bundle.
+
+The evaluator loaded AGENTS.md, the contract and router, without loading Ponytail or the testing reference as guidance. It also read provenance metadata and mechanically checked links, skill headers and pinned hashes, as required by the fixture's repository instructions. It inspected a one-line unified diff and asserted the final README contents. No services, network or installations were used.
+
+This single rerun supports the narrower route for this routine task; it does not establish general routing reliability or Claude/Cursor behavior. The original trial remains above for comparison.
