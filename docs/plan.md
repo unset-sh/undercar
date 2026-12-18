@@ -121,10 +121,13 @@ Each runtime workspace gets its own manifest; the root declares `apps/*` and `pa
 - [ ] Merge this design/plan transfer, preserve immutable source/evidence links, and reconcile agent-kit PR #63 as superseded. No legacy consumer migration is included.
 - [x] Establish the short contract, pinned Ponytail foundation, local router and two custom skills with on-demand references (PR #1).
 - [x] Preserve selected source pins, hashes and licence notices; keep repository policy separate from reusable guidance. Broader legacy inventory remains in Milestone 4.
+- [ ] Check overlapping installed guidance and policy conflicts affecting the selected local trials alongside client testing; keep unselected material and existing consumers intact. Broader catalog reconciliation remains in Milestone 4.
 - [ ] Verify actual entrypoint discovery and progressive loading across Codex, Claude Code and Cursor. Thin entrypoints exist; fixture-driven Codex trials are preliminary, and Claude/Cursor remain untested.
 - [ ] Complete a real research-to-plan trial. The earlier small planning fixture did not test external research or reuse comparison.
 - [x] Exercise a bounded investigation and routine-task non-trigger in disposable Codex fixtures; record the routing correction and successful rerun in the existing evidence report.
 - [x] Observe local-only operation without endpoint calls or outage warnings in those fixtures. Extend evidence to other clients without introducing services.
+
+Use the same four acceptance cases across Codex, Claude Code and Cursor: instruction discovery/progressive loading, research-to-plan, a bounded experiment with a control and an explicit conclusion or gap, and a routine-task non-trigger. Record tested versions, outcome evidence and client limitations.
 
 **Exit:** the four small acceptance cases pass in the tested clients, with honest limitations and one concise evidence report. Untested clients remain explicitly unverified. Later milestones reuse and extend it rather than create a second bundle. No service, retrieval implementation or monorepo migration is implied.
 
