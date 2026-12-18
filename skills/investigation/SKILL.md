@@ -15,7 +15,7 @@ When inspection is insufficient, use the smallest authorized isolated experiment
 
 **Question → existing evidence → experiment → observation → decision or gap → next action.**
 
-State expected behavior and a useful control. Exercise real interactions where they matter. Challenge the harness and assertions as well as the code; a permitted SDK retry is not necessarily a duplicate logical operation. Test pinned project versions by default; evaluate newer releases separately when relevant. Clean up only resources owned by the experiment.
+State expected behavior and a useful control. Exercise real interactions where they matter. Check whether each assertion measures the intended behavior; challenge the harness as well as the code. Test pinned project versions by default; evaluate newer releases separately when relevant. Clean up only resources owned by the experiment.
 
 Keep a compact record only when useful: question, tested versions/sources, setup/control, observations, conclusion/limits and next action. Link existing findings rather than duplicate decisions. Lab evidence is not an implemented fix.
 

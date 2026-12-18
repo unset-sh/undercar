@@ -1,6 +1,6 @@
 # Planning
 
-Use the repository's existing OpenSpec/change/task artifact. Do not install a planner or create a competing format merely to plan.
+Use the repository's existing OpenSpec/change/task artifact. If no maintained planning artifact exists, use a short task plan in the conversation. Persist it only when coordination or continuity needs it, using a repository-appropriate location. Do not install a planner or create a competing format merely to plan.
 
 Start from a clear outcome, inspected existing capabilities, a supported approach and explicit uncertainties. Define bounded deliverables, dependencies, relevant risks and observable acceptance evidence. Include recovery where the change needs it; avoid premature file/API prescriptions.
 

@@ -1,6 +1,6 @@
 # Local workflow router
 
-Start with the contract. Select only the rows relevant to the current task; combine them in one plan when needed. Reuse already loaded unchanged guidance. Reconsider selection when scope or evidence changes, not after every tool call.
+Start with the contract. Resolve material uncertainty through Investigation before substantial planning or implementation; straightforward changes can proceed directly with Ponytail. Select only the rows relevant to the current task; combine them in one plan when needed. Reuse already loaded unchanged guidance. Reconsider selection when scope or evidence changes, not after every tool call.
 
 | Task | Read |
 | --- | --- |

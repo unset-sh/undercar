@@ -1,6 +1,6 @@
 # Ponytail integration
 
-Ponytail core/review are the foundation. Read the applicable vendored skill through the router. The following explicit adaptations govern its use here:
+Ponytail core/review are the foundation. Read the applicable vendored skill through the router. The following explicit adaptations take precedence over conflicting vendored wording. All other Ponytail guidance remains unchanged, subject to applicable host/user instructions and repository policy:
 
 - Activate for the relevant task, not as an automatic session-wide mode change.
 - Follow host/user output requirements; fixed endings, review headings and line-saving totals are optional. Report material verification gaps accurately.
