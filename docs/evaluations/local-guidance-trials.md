@@ -160,3 +160,28 @@ The output count is not exact model context, tokens or unique information; it in
 Snapshot hashes and Git status stayed unchanged; the global Codex configuration hash was unchanged. Git cache-write warnings did not prevent reads/revision lookup; no repair was attempted. The client exited and the snapshot was removed. No recorded MCP, web, endpoint or service-start calls; normal model access remained available. This was not a full system/network trace. Prompts, answer, events, checks and a source archive remain local temporary evidence, not committed or guaranteed durable. No canonical edits, installs, new rules, adapter or services.
 
 Keep accuracy and context-loading outcomes separate. Stage 0 stays partial, native search/manual verification continue, and the earlier no-retrieval failure remains unresolved. Review this result before further work; no automatic retry or promotion of the navigation hint into shared guidance.
+
+
+## Concrete navigation example check
+
+**Accuracy passed; narrow context loading did not.** On December 18, 2026, from 19:36:24 to 19:37:26 UTC including setup, manual verification and cleanup, one fresh session used headings-first navigation but then fetched broad ranges and repeated reads. The session took 22.06 seconds, exit 0, within its three-minute limit and the authorized ten-minute total. No rerun or repair.
+
+Used the audited PR #11 snapshot (`04f0620d76e9e9b2a9903b6b0b7e34c2cdb6a634`), Codex CLI 0.179.0-alpha.5.1, gpt-6-luna and low reasoning effort; ephemeral/read-only, user configuration ignored, no subagents or added MCP configuration. All tracked files remained available. The same status question added concrete navigation examples: `rg --files`, `rg -n '^#{1,6} ' <candidate-file>` and `sed -n '<start>,<end>p' <candidate-file>`. The prompt asked for a specific evidence gap when expanding reads and preserved required guidance/source access. It supplied no reference paths, line ranges, answer key or contents. Historical reports were available; this was a repeated task, not a held-out question.
+
+| Observed command | Captured UTF-8 output |
+| --- | ---: |
+| Read contract/router, list files and obtain Git HEAD | 4,999 bytes |
+| Search headings across README and documentation; check Git status | 8,187 bytes |
+| Read broad ranges from the plan, design and three evaluation reports | 45,145 bytes |
+| Repeat plan and two evaluation ranges, with a small retrieval-report extension | 16,718 bytes |
+| Total | 75,049 bytes |
+
+All four commands exited 0. Required contract/router reads were appropriate. Headings-only discovery preceded section reads, unlike the previous navigation-first attempt. However, plan lines 1–115 included substantial material beyond the status question, and the final command repeated most of three ranges already fetched. No public explanation identified a specific evidence gap requiring those broad or repeated reads. Using line ranges alone did not satisfy the narrow-loading criterion.
+
+Manual review verified the answer against the pinned progress, retrieval outcome, bootstrap report and stdio scope: native search/manual verification, the five-file comparison's mixed Basic Memory outcomes, partial Stage 0 client acceptance and separate shared-service adoption were accurate. All six citation occurrences (four unique path/heading targets) resolved. Links were relative with the full revision stated once, not immutable Git URLs.
+
+The 75,049-byte total is lower than the previous attempt's 159,838 bytes, but these are single prompted observations, not a controlled causal, speed or cost comparison. Captured output is not exact model context, tokens or unique information. This supports headings-first navigation on this task, not general context efficiency, independent entrypoint discovery or promotion of the example into a shared rule.
+
+Snapshot hashes and Git status stayed unchanged; the global Codex configuration hash was unchanged. The client exited and the snapshot was removed. No recorded MCP, web, endpoint or service-start calls; normal model access remained available. This was not a full system/network trace. Prompt, answer, events, checks and a source archive remain local temporary evidence, not committed or guaranteed durable. No canonical edits, installs, new rules, adapter or services.
+
+Keep accuracy and context-loading outcomes separate. Stage 0 stays partial, native search/manual verification continue, and the earlier no-retrieval failure remains unresolved. Review this result before further work; no automatic retry or shared-rule promotion.
