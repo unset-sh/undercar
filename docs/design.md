@@ -477,7 +477,7 @@ Resume/handoff preserves only the goal and authorized scope, checkout/revision a
 
 ### Document categories and repository routing
 
-Use stable, repository-scoped IDs for maintained engineering documents when a durable reference helps. These are lightweight categories of existing Markdown artifacts, not mandatory documents for every task or six new storage schemas. Keep established ADR/OpenSpec formats and repository-owned paths; do not rename existing files merely to adopt a prefix.
+Use stable, repository-scoped IDs for maintained engineering documents when a durable reference helps. These are lightweight categories of existing Markdown artifacts, not mandatory documents for every task or separate storage schemas. Keep established ADR/OpenSpec formats and repository-owned paths; do not rename existing files merely to adopt a prefix.
 
 | Prefix | Kind | Purpose |
 | --- | --- | --- |
@@ -487,8 +487,11 @@ Use stable, repository-scoped IDs for maintained engineering documents when a du
 | `ADR-*` | architecture-decision | Architecture choices, rationale and consequences |
 | `DDR-*` | design-decision | Product, interaction or visual-design choices and rationale |
 | `REF-*` | code-reference | Optional explanation or finding tied to precise code evidence; not a copy of the code |
+| `EVAL-*` | evaluation | Optional method, tested revisions/configuration, results and limitations |
+| `FND-*` | finding | Optional actionable finding with separate decision, implementation and verification states |
+| `HND-*` | handoff | Optional unfinished-work context: revision/diff, blockers and next authorized action |
 
-For new documents, prefer descriptive names such as `STD-001-repository-layout.md`. Standards describe what applies now; decision records explain why and link to the resulting maintained standard. A checklist verifies work; a runbook explains how to perform it. A code reference can link a relevant standard or decision without making the referenced code a normative rule. Reuse an existing finding's code references rather than creating a duplicate REF document. No per-function records or automatic record generation.
+For new documents, prefer descriptive names such as `STD-001-repository-layout.md`. Standards describe what applies now; decision records explain why and link to the resulting maintained standard. A checklist verifies work; a runbook explains how to perform it. A code reference can link a relevant standard or decision without making the referenced code a normative rule. Reuse an existing finding's code references rather than creating a duplicate REF document. No per-function records or automatic record generation. EVAL, FND and HND are naming aliases for the existing evaluation, finding and handoff kinds described below, not additional lifecycles or schemas. Preserve existing IDs and batch links; do not duplicate or rename existing reports/findings just to add a prefix. Keep specifications and plans in OpenSpec or their existing authoritative artifacts. A handoff links to those artifacts rather than copying their decisions; completed work does not require a handoff document.
 
 Keep `AGENTS.md` a short routing index: essential repository facts/commands, a pointer to the pinned shared Undercar installation, and task/scope triggers linking local references. Repository-wide mandatory constraints remain explicit; route applicable detailed rules deterministically before acting, never rely on semantic search to discover them. Scope-specific references can live near the affected code. Client entrypoints reuse this map without copying rule bodies; local repository rules remain authoritative for their domain and cannot override higher-priority instructions or permissions. Load only applicable references and surface conflicts or missing required guidance. This is proposed structure, not an edit to active entrypoints.
 
