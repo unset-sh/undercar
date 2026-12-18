@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { cp, mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { pathToFileURL } from "node:url";
 import { join, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { installBundle } from "./install-bundle";
@@ -130,6 +131,42 @@ test("refuses a source-checkout destination and preserves an existing install lo
   await expect(installBundle(repo, first, destination)).rejects.toThrow();
   expect(await readFile(join(lock, "owner"), "utf8")).toBe("another installer");
   expect(await readdir(destination)).toEqual([`.${first}.lock`]);
+});
+
+test("replacement refs do not change the installed pin or its verification", async () => {
+  const original = await readFile(join(repo, "guidance/contract.md"));
+  const installed = await installBundle(repo, first, destination);
+  await writeFile(join(repo, "guidance/contract.md"), "Different release\n");
+  const second = commit();
+  git("replace", first, second);
+  const verified = await installBundle(repo, first, destination);
+  expect(verified.status).toBe("verified");
+  expect(verified.hash).toBe(installed.hash);
+  const fresh = await installBundle(repo, first, join(temporary, "fresh releases"));
+  expect(fresh.hash).toBe(installed.hash);
+  expect(await readFile(join(fresh.path, "guidance/contract.md"))).toEqual(original);
+});
+
+test("missing partial-clone blobs fail without invoking a fetch or publishing a release", async () => {
+  const blob = git("rev-parse", `${first}:guidance/contract.md`);
+  git("config", "uploadpack.allowFilter", "true");
+  const partial = join(temporary, "partial");
+  execFileSync("git", ["-c", "protocol.file.allow=always", "clone", "--quiet", "--filter=blob:none", "--no-checkout",
+    pathToFileURL(repo).href, partial], { env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" } });
+  const missing = Bun.spawnSync(["git", "--no-lazy-fetch", "-C", partial, "cat-file", "-e", blob]);
+  expect(missing.exitCode).not.toBe(0);
+  const trace = join(temporary, "git-trace.jsonl");
+  const run = Bun.spawnSync([process.execPath, join(source, "scripts/install-bundle.ts"), partial, first, destination], {
+    env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_TRACE2_EVENT: trace },
+  });
+  expect(run.exitCode).toBe(1);
+  expect(run.stderr.toString()).toContain("all required objects available");
+  expect(run.stderr.toString()).toContain("Automatic fetching is disabled");
+  const events = (await readFile(trace, "utf8")).trim().split("\n").map(line => JSON.parse(line));
+  expect(events.some(event => event.event === "start")).toBe(true);
+  expect(events.filter(event => event.event === "child_start")).toHaveLength(0);
+  expect((await readdir(temporary)).includes("shared releases")).toBe(false);
+  expect(Bun.spawnSync(["git", "--no-lazy-fetch", "-C", partial, "cat-file", "-e", blob]).exitCode).not.toBe(0);
 });
 
 test("CLI installs offline and rejects missing arguments", () => {

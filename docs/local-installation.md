@@ -1,6 +1,6 @@
 # Local bundle installation
 
-The installer copies shared guidance from an exact commit in a local, non-bare Git checkout into an explicitly chosen directory. It makes no network requests, edits no client settings or repository entrypoints, and starts no services. Git and Bun are required; tested with Bun 1.4.4 on macOS. No package installation is needed.
+The installer copies shared guidance from an exact commit in a local, non-bare Git checkout into an explicitly chosen directory. It makes no network requests, edits no client settings or repository entrypoints, and starts no services. Git with `--no-lazy-fetch` support and Bun are required; tested with Git 2.54.0 and Bun 1.4.4 on macOS. No package installation is needed.
 
 From the Undercar checkout, run:
 
@@ -8,7 +8,7 @@ From the Undercar checkout, run:
 bun scripts/install-bundle.ts /path/to/undercar FULL_40_CHARACTER_COMMIT /path/to/install-root
 ```
 
-Replace the arguments with a reviewed full commit and an install root outside the source checkout. Branch names, tags and abbreviated commits are rejected. The command uses committed Git objects, so uncommitted changes are not included. Choose a temporary install root when evaluating it.
+Replace the arguments with a reviewed full commit and an install root outside the source checkout. Branch names, tags and abbreviated commits are rejected. The command disables Git replacement objects and lazy fetching for every Git read. Uncommitted changes and replacement refs are not included. Missing local objects cause an error without fetching them; prepare a complete source checkout separately before retrying. Choose a temporary install root when evaluating it.
 
 The resulting release is `<install-root>/<commit>/`. It contains `guidance/`, `skills/`, `vendor/ponytail/`, an optional root `LICENSE` if present at the pin, and `bundle.json`. Relative paths, source bytes and vendor licence/provenance files are preserved; installed files are data written with mode 0644 subject to the caller’s umask. Repository-specific entrypoints, research docs, tests and installer code are excluded.
 
@@ -28,6 +28,6 @@ Each revision has an exclusive install lock. Cooperating installers cannot publi
 bun test scripts/install-bundle.test.ts
 ```
 
-Tests create and remove temporary Git repositories and install roots. They cover committed bytes, preserved relative links/notices, stable repeat installs, two versions and return to the prior pin, corrupt/missing/extra content, unsupported source entries, locks and CLI errors. No services, global configuration changes or model runs are involved.
+Tests create and remove temporary Git repositories and install roots. They cover committed bytes, preserved relative links/notices, stable repeat installs, two versions and return to the prior pin, corrupt/missing/extra content, unsupported source entries, locks and CLI errors. Regression checks also cover replacement refs and a local-file partial clone with missing blobs, confirming no fetch subprocess or release publication. No services, global configuration changes or model runs are involved.
 
 This is the local installer slice only. Cross-client discovery and shared-file loading remain unverified, Claude testing is deferred, and Stage 0 remains partial. See the [plan](plan.md#shared-local-installation-and-minimal-repository-entrypoints) for the remaining entrypoint and migration work.

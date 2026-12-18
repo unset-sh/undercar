@@ -11,7 +11,13 @@ const required = ["guidance/contract.md", "guidance/router.md", "guidance/ponyta
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
 function git(repo: string, ...args: string[]): Buffer {
-  return execFileSync("git", ["-C", repo, ...args], { maxBuffer: 32 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] });
+  try {
+    return execFileSync("git", ["--no-replace-objects", "--no-lazy-fetch", "-C", repo, ...args], {
+      maxBuffer: 32 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"],
+    });
+  } catch (cause) {
+    throw new Error("Git read failed: use a local checkout with the pinned commit and all required objects available. Automatic fetching is disabled; Git must support --no-lazy-fetch.", { cause });
+  }
 }
 
 async function exists(path: string) {
