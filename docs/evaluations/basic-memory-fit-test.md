@@ -34,7 +34,9 @@ No PostgreSQL, shared authentication, source revocation, automatic provenance ma
 
 Temporary venv, database/configuration, vault copies and caches were removed; no test process remained. Canonical Undercar files and global client settings were untouched during the trial. This document preserves the reviewed observations; raw logs, dependency inventory, observer scripts and fixture bundles remained local temporary evidence and are not committed or guaranteed durable. This is not a packaged reproducible test harness.
 
-## Smallest next step — proposed, not authorized
+## Historical next-step proposal
+
+This proposal was subsequently authorized and exercised; see the [stdio results and configuration corrections](basic-memory-stdio.md). The original scope follows for comparison.
 
 After this report is reviewed, separately authorize at most **20 minutes including setup** for **one Codex MCP connection over stdio**, using the same pinned Basic Memory version and disposable SQLite. Reuse the tiny fixtures and isolation controls; do not broaden to HTTP, PostgreSQL, embeddings or managed client distribution.
 
