@@ -65,7 +65,7 @@ Snapshot hashes stayed identical after each session; Git status and the global C
 
 ## Proposed no-retrieval diagnostic
 
-**Scope only; not run or authorized by this document.** The baseline above and the [Basic Memory comparison's incomplete session](basic-memory-retrieval-results.md#results) both reported retrieval blockers without recorded retrieval calls. Similar symptoms do not establish a common cause. Start with native file access only; do not bring Basic Memory or another service into this diagnostic.
+**Historical scope:** the separately authorized [diagnostic has now run](#no-retrieval-diagnostic-results). This scope is retained for comparison, not authorization for a rerun. The baseline above and the [Basic Memory comparison's incomplete session](basic-memory-retrieval-results.md#results) both reported retrieval blockers without recorded retrieval calls. Similar symptoms do not establish a common cause. Start with native file access only; do not bring Basic Memory or another service into this diagnostic.
 
 If separately authorized, cap the diagnostic at **10 minutes including setup and cleanup**, using the same pinned PR #11 snapshot and recorded Codex/model/settings, without changing global configuration. Record any unavailable version/model as a blocker rather than silently substituting or installing one.
 
@@ -76,3 +76,22 @@ If separately authorized, cap the diagnostic at **10 minutes including setup and
 Interpret outcomes narrowly: successful reads establish that the configured path can work, not why an earlier session failed; an attempted read with an error identifies a concrete boundary to investigate; no recorded call leaves tool exposure/dispatch versus agent behavior unresolved. Do not label a no-call answer a filesystem or Basic Memory defect. If both sessions succeed, record the failure as unreproduced, not fixed.
 
 Stop at the budget, or if a patch, adapter, install, broader permissions, global setting change or service is required. Remove the disposable snapshot, check source/config hashes and process shutdown, and append a short observation to this report. Decide the next step from that evidence before repeating the loading comparison. No new rule, model change or service is implied.
+
+## No-retrieval diagnostic results
+
+**Failure unreproduced, not fixed.** After [PR #12](https://github.com/unset-sh/undercar/pull/12) merged, two fresh sessions successfully read the requested README lines using native tools. The window ran on December 18, 2026, from 09:45:20 to 09:47:16 UTC including setup, verification and cleanup, within the ten-minute budget. Exactly two sessions ran, each within its two-minute limit; no retries or configuration repairs.
+
+Used the same PR #11 snapshot (`04f0620d76e9e9b2a9903b6b0b7e34c2cdb6a634`) and client/model/settings as the prompt comparison: Codex CLI 0.179.0-alpha.5.1, gpt-6-luna, low reasoning effort, ephemeral/read-only, user configuration ignored, no subagents or added MCP configuration. Parent preflight confirmed the commit, working directory and README readability/hash. Each session received the same explicit native-tool task from the scope above; file contents were not supplied.
+
+| Session | Observed command and result | Manually verified source |
+| --- | --- | --- |
+| 1 | One shell call reporting working directory, Git HEAD and README lines 1–9; command exit 0; session 10.69 s | README line 9: local guidance merged; services and cross-client acceptance remain future work |
+| 2 | Same shell command, exit 0; session 7.93 s | README line 7 within cited lines 5–7: local-only bundle with no services, database, MCP endpoint, hooks, installers or package dependencies |
+
+Command events returned the expected directory, full Git revision and exact pinned README text. Both answers stated that revision and cited README line locations; the parent checked their claims manually. These were file/line references, not immutable Git URLs. Both commands printed temporary-directory and denied `/tmp/xcrun_db` cache-write warnings, but returned the correct revision and text. No permissions were relaxed. Those warnings do not establish the cause of an earlier session with no recorded call.
+
+Successful native calls show that this configuration can work when explicitly prompted. They do not explain the earlier no-retrieval session, establish reliability, prove automatic guidance discovery or pass context-efficiency acceptance. No independent tool-schema/instruction-injection capture was obtained. No Basic Memory/MCP diagnostic, alternate-model test or common-cause finding follows.
+
+Snapshot hashes and Git status stayed unchanged; the global Codex configuration hash was unchanged. Both clients exited and the snapshot was removed. No recorded MCP, web, endpoint or service-start calls; normal model access remained available. This was not a full system/network trace. Prompts, answers, events, checks and a source archive remain local temporary evidence, not committed or guaranteed durable. No canonical edits, installs, new rules, adapter or services.
+
+Keep the earlier failure unresolved and Stage 0 partial, with native search and manual verification. Review these results before deciding on another context-loading check; no automatic rerun or promotion of the targeted-reading sentence into shared guidance.
