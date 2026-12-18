@@ -35,6 +35,18 @@ Use a small explicit import of the allowed notes initially, not a Git-diff incre
 
 Use PostgreSQL's [full-text search](https://www.postgresql.org/docs/17/textsearch-intro.html), a maintained Rust PostgreSQL library and native [Git object reads](https://git-scm.com/docs/git-show). [SQLx](https://github.com/transact-rs/sqlx) is one PostgreSQL-library candidate; [pulldown-cmark](https://github.com/pulldown-cmark/pulldown-cmark) is a Markdown-parser candidate if structured Markdown parsing proves necessary. These are discovery references, not selected or pinned dependencies. Plain full-note indexing may need only frontmatter parsing; do not add a Markdown AST just to store text. Evaluate a maintained YAML/frontmatter parser for duplicate-key handling, limits, supported syntax and licence before adopting it; do not write our own YAML parser.
 
+Additional crate options to evaluate within this same boundary:
+
+| Candidate | Possible use |
+| --- | --- |
+| [SQLx](https://docs.rs/sqlx/latest/sqlx/) | PostgreSQL access and transactions. |
+| [clap](https://docs.rs/clap/latest/clap/) | CLI argument parsing and generated help. |
+| [gray_matter](https://docs.rs/gray_matter/latest/gray_matter/) | Frontmatter extraction; YAML behavior must meet the parser requirements above. |
+| [sha2](https://docs.rs/sha2/latest/sha2/) | SHA-256 source-content hashes. |
+| [tempfile](https://docs.rs/tempfile/latest/tempfile/) | Temporary directories for isolated filesystem fixtures. |
+
+These options have not been vetted, selected or pinned. Evaluate only what the small CLI needs, including maintenance, licence, compatibility and required behavior, before choosing dependency versions. Keep native Git reads and PostgreSQL full-text search; no additional Git library, search engine or Markdown AST is required by this shortlist. Crates do not remove our responsibility for identity, provenance, scoped updates or manual Git verification.
+
 No embeddings, model provider, semantic reranker or vector search in the minimal Rust candidate. A pgvector-capable database image may be reused for a future test, but this Rust text-only path need not initialize vector storage. This differs from the pinned Basic Memory default PostgreSQL initialization described in EVAL-002. Optional semantic work remains later and independently authorized.
 
 ## Build and maintenance comparison
@@ -49,7 +61,7 @@ No embeddings, model provider, semantic reranker or vector search in the minimal
 | Upgrades and regressions | Monitor upstream changes and repeat focused compatibility checks. Prefer a small supported configuration or upstream contribution over a fork. | Own every retrieval regression, migration and fixture. Parser/driver upgrades, malformed inputs, stale citations and wrong-scope deletion need continued attention. |
 | Deferred integration | MCP/client authentication, policy, rollout and operations remain unproven for our setup. | The same work remains, plus a future tool/API surface if native CLI proves useful. Do not count those costs as solved by Rust. |
 
-Basic Memory has lower demonstrated initial implementation cost for the tested CLI path. Rust offers tighter control over a deliberately smaller contract and can avoid model-related runtime dependencies, but shifts engine maintenance to us. These are engineering judgments, not measured delivery-time, speed, token or cost estimates. Language preference alone does not invalidate the successful Basic Memory trial.
+Basic Memory requires less new engine code for the tested CLI path. Rust offers tighter control over a deliberately smaller contract and can avoid model-related runtime dependencies, but shifts engine maintenance to us. These are engineering judgments, not measured delivery-time, speed, token or cost estimates. Language preference alone does not invalidate the successful Basic Memory trial.
 
 ## Bounded implementation candidate, only if selected
 
