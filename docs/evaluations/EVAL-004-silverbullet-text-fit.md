@@ -1,54 +1,60 @@
 ---
 id: EVAL-004
 kind: evaluation
-title: SilverBullet source review and proposed text-only fit test
+title: SilverBullet text-only fit-test results
 status: proposed
 scope: unset-sh/undercar
 related: [EVAL-002, EVAL-003, DSG-001]
 ---
 
-# SilverBullet source review and proposed text-only fit test
+# SilverBullet text-only fit-test results
 
-Source findings only; the fit test below has not run and requires separate authorization. No implementation, package installation, model call/download or deployment. Native search/manual Git verification remain the pilot, Stage 0 stays partial and the earlier no-retrieval failure remains unresolved.
+Partial fit recorded for review. The [authorized scope](https://github.com/unset-sh/undercar/blob/a7be551219daa94eb290ca0ed972e34b6407b9ba/docs/evaluations/EVAL-004-silverbullet-text-fit.md) was merged in PR #31 before execution. Local authentication, text-only search, full Markdown reads and automatic refresh passed the small fixture. Historical retrieval was blocked by the trial's read-only permissions. No application patch, adapter, model call/download or persistent deployment.
 
-## Reviewed source and findings
+Ran 2026-12-18 22:32:18–22:37:59 UTC, about 5 minutes 42 seconds including artifact acquisition, preparation and cleanup, within the 30-minute ceiling. Native search/manual Git verification remain the pilot, Stage 0 stays partial and the earlier no-retrieval failure remains unresolved.
 
-SilverBullet 3.0.1, commit `1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d`. Reviewed selected release documentation and Rust source; no upstream tests were executed. The server is [MIT licensed](https://github.com/silverbulletmd/silverbullet/blob/1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d/LICENSE.md). Prefer supported service interfaces, not extracting unpublished workspace crates or maintaining a fork.
+## Versions and isolation
 
-| Area | Source evidence | Limit |
-| --- | --- | --- |
-| Markdown access | File HTTP API reads full content; content-hash ETags and conditional writes are documented. | Current disk content is not necessarily committed content; YAML/byte preservation still needs a fixture. |
-| Git history | Unmanaged revisions read an existing repository without committing. Historical file reads accept a full 40-character commit hash. | Managed automatic commits/sync are not our approval mechanism. Do not enable them for the trial. |
-| Text search | Server HTTP status/query endpoints support words/phrase modes without the browser Runtime API. Results include page, line, heading and excerpt. | No indexed Git commit is returned. Search response positions alone cannot prove revision provenance. |
-| Automatic refresh | Full-text indexing starts/catches up in the background and follows filesystem events; the event bridge requests a rescan after missed events. | Follows live disk state, including uncommitted changes. This is not approved-commit ingestion or an atomic revision switch. |
-| Readiness | Status reports ready/progress; query responses can report partial results. X-Await-Index requests catch-up and returns an index-status header. | Neither readiness nor catch-up certifies a Git revision; inspect actual response status and verify sources manually. |
-| Text-only configuration | Server SearchConfig defaults to no model; startup creates/prefetches a semantic service only when a model is selected. The full-text backend is available without that service. | Build-time semantic support is enabled by default, but that is not runtime activation. Per-space semantic opt-out alone does not prevent server-level model prefetch. No runtime no-inference guarantee has been tested. |
-| Independent hosting | Local accounts are supported; the server can run on our own infrastructure. The optional outbound update check defaults on and supports `SB_UPDATE_CHECK=0`. | Require no vendor account, hosted service or external identity provider for this fixture. Runtime independence still needs testing. |
-| Coverage | Released search documentation limits indexed Markdown pages to 1 MiB and excludes attachments/bundled library pages. | A ready index is not evidence that every input was indexed; keep fixture notes comfortably within supported limits. |
+- SilverBullet 3.0.1 image: `ghcr.io/silverbulletmd/silverbullet@sha256:c6604f0daef79a842bbee366abb843f88723c4b0504549078da56778a9d854b4`. Image source label matched reviewed commit `1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d`; not a reproducible-build audit. Server remains MIT licensed.
+- Cached HTTP client image: `python@sha256:3f9c7f75b916e8279e24136d7a57769aba9e193715be52570417698c52d6eed0`; standard-library HTTP only, no packages installed.
+- Docker desktop-linux 29.10.1; dedicated internal network, no published ports, host credentials or Docker socket mounts. Read-only container roots; server limited to 2 CPUs/1 GiB/128 PIDs, client 256 MiB/64 PIDs. Disposable space mounted read-only in server; only the host advanced its checkout. Canonical temporary Git fixture stayed separate.
+- Temporary local administrator account, with space `readOnly=true` and anonymous access `none`. Unmanaged revisions, Git sync off. Server `runtimeApi=false`, MCP off, no model selected; space `semanticSearch=false`, `SB_UPDATE_CHECK=0`. No vendor account or external identity provider.
+- Official image includes Chrome binaries, and discovery was logged. Runtime API stayed disabled; no browser runtime was requested or observed. Final process snapshot showed only SilverBullet.
+
+## Results
+
+Three Markdown/YAML notes represented two current findings and one superseded finding. Initial Git commit `3397b37405e2e3e8f6cc8e1be8df85a6a4e50c9d`; second commit `3a9b75e06addb278abb83033ed04f2ba05e930d1` renamed alpha, changed Maple to Birch and deleted the superseded note. These were new synthetic commits, not EVAL-003's temporary repository.
+
+| Check | Observed result and limit |
+| --- | --- |
+| Independent operation | Local account setup/login and file/search requests succeeded on the isolated network. No vendor account or hosted service used; this proves only the exercised operations. |
+| Text-only search | Status reported `fulltext`, `model=null`, words/phrase modes, related=false and ready=true. Observed result sets had partial=false. No atomic or mixed-revision reader test. |
+| Source preservation | Five full-note reads matched native `git show` bytes/hashes, retaining IDs, states and links. Agent manually inspected initial and renamed Alpha and verified returned line 8/excerpt. Canonical and disposable Git checkouts were clean before cleanup. |
+| Automatic refresh | Rename/edit/delete appeared without a custom indexer. Cedar followed the rename; Birch replaced Maple; deleted content disappeared and old paths returned 404. |
+| Record semantics | Superseded Juniper remained searchable until deletion. Text indexing does not itself enforce current/superseded state, canonical links or authored-ID uniqueness. |
+| History permissions | History list and valid historical content returned 403. Pinned router requires Write for history reads. Did not elevate access; historical retrieval remains untested under write-capable access. Invalid history controls also returned 403, so invalid-target rejection was not tested. Native Git supplied historical verification separately. |
+| Access controls | Write negative control returned 403; anonymous search received no private results. This is not a comprehensive authorization review. |
+| Uncommitted content | A disposable uncommitted marker became searchable, then disappeared after discard. Confirms live-disk indexing, not approved-commit ingestion. |
+| ETags | Actual responses used `sha256-typed`, differing from the documented raw-body `sha256` form. Kept ETags opaque and verified bytes against Git independently; conditional-write behavior was not tested. |
+
+## Corrections and observation limits
+
+A data folder containing only pre-created `server.json` entered legacy migration mode; adding empty `spaces.json` while stopped selected supported local-account setup. An initial harness ETag assertion failed; header-name normalization did not resolve it because the actual validator format differed. Retained that discrepancy and corrected the harness to use independent Git verification. Neither correction patched SilverBullet.
+
+No model calls/downloads were requested or observed; model storage was empty. Evidence includes supported configuration, source behavior, API status, logs, filesystem inspection and a final process snapshot. It is not continuous syscall/model instrumentation or a complete outbound-attempt trace. Docker internal-network settings were verified; blocked egress alone does not prove absence of local inference. Server-model selection must remain unset for this text-only boundary: per-space semantic opt-out alone does not prevent server-level prefetch.
+
+## Sources and reuse comparison
 
 Pinned sources: [local authentication](https://github.com/silverbulletmd/silverbullet/blob/1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d/docs/Administration/Server/Authentication.md), [server configuration and update-check opt-out](https://github.com/silverbulletmd/silverbullet/blob/1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d/docs/Administration/Server/Configuration.md), [HTTP API](https://github.com/silverbulletmd/silverbullet/blob/1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d/docs/Integrations/HTTP%20API.md), [revisions](https://github.com/silverbulletmd/silverbullet/blob/1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d/docs/Features/Revisions.md), [search behavior](https://github.com/silverbulletmd/silverbullet/blob/1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d/docs/Features/Search.md), [configuration](https://github.com/silverbulletmd/silverbullet/blob/1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d/server/src/multi/server_config.rs), [engine/startup](https://github.com/silverbulletmd/silverbullet/blob/1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d/server/src/search.rs), [change events](https://github.com/silverbulletmd/silverbullet/blob/1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d/server/src/search/events.rs), [result types](https://github.com/silverbulletmd/silverbullet/blob/1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d/server-search/src/types.rs).
 
-## Comparison with Basic Memory
+Additional pinned evidence: [history permission routing](https://github.com/silverbulletmd/silverbullet/blob/1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d/server/src/router.rs). The source review and fixture support reuse through service interfaces, not extraction of private workspace crates or a fork.
 
-[EVAL-003](EVAL-003-basic-memory-postgres-fit.md) demonstrated Basic Memory 1.1.0's small PostgreSQL text-only CLI lifecycle, including metadata filters, revision changes and manually supplied provenance in derived copies. SilverBullet has source evidence only. Its Rust server, native Git-history reads and full-text HTTP interface may reduce integration work, but do not establish superior performance, retrieval quality or lower total maintenance.
+[EVAL-003](EVAL-003-basic-memory-postgres-fit.md) retains Basic Memory's narrow PostgreSQL CLI pass, metadata-filter evidence and manually supplied source provenance. SilverBullet now has a narrow HTTP text/indexing pass with a history-permission limitation. The fixtures and interfaces differ: this is not a performance, token or retrieval-quality benchmark. Both still need an approved-source boundary and manual verification; neither result proves automatic provenance or complete service readiness. Do not rerun Basic Memory or build both engines in parallel merely to equalize feature lists.
 
-Both need an approved-source boundary and manual provenance verification. Basic Memory may add metadata to derived copies; SilverBullet searches the live space rather than a selected commit. Neither inspected interface proves automatic authored-ID uniqueness, canonical supersession semantics or atomic publication. Keep Basic Memory's existing evidence as the baseline; do not rerun it or build a competing Rust index for this comparison.
+## Cleanup and next decision
 
-## Proposed bounded fit test
+Removed both containers, the dedicated network, temporary Git repositories, data/index/cache directories, credentials and session cookies. Confirmed no trial containers/network remained. Shared image caches were retained without pruning. Sanitized evidence remains in a trial-owned temporary directory; this record is the maintained summary, not a reproducible harness. The synthetic Git commits above no longer resolve locally after cleanup.
 
-**Question:** Can supported SilverBullet interfaces index a disposable Git-backed space automatically, provide useful text results and exact historical Markdown, without modifying canonical notes or activating models?
+Alex clarified after the trial that agents need write-capable access for their knowledge workflows, not a permanently read-only integration. Treat note creation/editing and history access as intended capabilities; do not retroactively describe them as tested. Prefer a dedicated local account with supported access to the intended space. Permissions for a workflow do not automatically enable unrelated server administration, shell/browser execution, remote Git sync or model use; the current no-implementation/no-model boundary remains.
 
-**Budget:** 30 minutes from preparation through cleanup; reserve the final five minutes for cleanup. One pinned SilverBullet server, one synthetic space, one HTTP client and two approved fixture commits. No AI client/model sessions, browser runtime, PostgreSQL, MCP rollout or persistent service. Identify a matching release artifact and immutable digest before startup; if unavailable, stop rather than build or patch upstream. A later execution authorization must cover package/image acquisition; model acquisition remains excluded.
-
-**Isolation:** use temporary Git notes, a separate disposable checkout/space, separate data/index/cache folders and temporary credentials. No real repositories, production configuration, host credentials or global config changes. Keep the canonical fixture separate; record hashes and Git status before/after. Runtime stays in an isolated network with no external egress or published ports; use a trial-owned client in that network. Use local server accounts with temporary credentials and supported read-only access for retrieval; require no vendor account, hosted service or external identity provider. Set `SB_UPDATE_CHECK=0` explicitly. Use unmanaged revisions and no remote Git sync. Keep the server model unset, no existing model cache and no Chrome/browser runtime. Record configuration and observation limitations; blocked egress alone does not prove no local inference.
-
-1. Prepare three small Markdown/YAML notes: two current findings and one superseded finding, with explicit IDs, related/supersedes references and distinctive search terms. Record full commit/path/hash and expected text independently with native Git. Use the same logical cases as EVAL-003; do not claim new fixture commits match its removed temporary repository.
-2. Register the disposable Git space through supported configuration. Confirm local authentication and the file/history/search operations work with external egress blocked; record any attempted external connections and their observation limits. Capture startup status, model selection and readiness, then words/phrase queries and full Markdown reads. Verify authored fields/links and source bytes manually; search must not be assumed to filter current/superseded YAML states automatically.
-3. With writes paused, compare each result to its declared Git source, including line location. Fetch one historical note through the revision API and compare it byte-for-byte with Git. Request an invalid commit/path as a negative control. Search results themselves do not supply the Git commit; record that limitation.
-4. Move the disposable checkout to the second approved fixture commit, which renames one note, edits another and deletes the superseded note. Observe automatic catch-up without a custom indexer. Capture partial/ready states and repeat the relevant queries/reads; old terms and deleted notes must disappear when complete. Do not claim readers saw an atomic switch during checkout/indexing.
-5. Optionally, within the same budget, introduce one distinctive uncommitted marker only in the disposable space. Check whether it enters results, then discard it and await catch-up. This diagnoses the known disk-versus-commit boundary; finding the marker is not an index failure or permission to ingest uncommitted project work.
-6. Stop the server and remove trial runtime, credentials, notes, indexes and caches; retain only a sanitized result summary and bounded evidence. Do not prune shared images. Record duration, artifact/configuration pins and cleanup outcome.
-
-**Stop conditions:** setup needs a patch, custom adapter, private/internal database writes, browser runtime, a model/download, a vendor account/service, external runtime access, or exceeds the budget. Supported configuration corrections are allowed only within the proposed budget and must be recorded. Do not silently broaden scope to finish.
-
-**Decision:** a pass supports only this small HTTP text/history fixture. Manual Git verification and a separately controlled committed checkout remain necessary; multi-agent writes, automatic provenance, continuous approved-commit publication, auth/client compatibility, semantic quality and production operation remain unproven. If supported interfaces suffice, consider thin integration or an upstream contribution next; if not, record the gap before deciding whether any custom code is justified. No engine adoption or implementation follows automatically.
+Smallest next step: scope a separate bounded write-capable follow-up using supported APIs for note create/edit, opaque ETag conflict handling, history reads and a defined Git commit step. Resolve the write-to-Git boundary before execution: unmanaged mode does not create commits, and editor auto-commits are not approval. Keep draft/uncommitted search results distinct from verified committed knowledge; changing account permissions does not solve live-disk indexing. Manual Git verification remains required. No new runtime test, engine adoption, implementation or persistent service is authorized by this results update.
