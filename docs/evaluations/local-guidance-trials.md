@@ -95,3 +95,24 @@ Successful native calls show that this configuration can work when explicitly pr
 Snapshot hashes and Git status stayed unchanged; the global Codex configuration hash was unchanged. Both clients exited and the snapshot was removed. No recorded MCP, web, endpoint or service-start calls; normal model access remained available. This was not a full system/network trace. Prompts, answers, events, checks and a source archive remain local temporary evidence, not committed or guaranteed durable. No canonical edits, installs, new rules, adapter or services.
 
 Keep the earlier failure unresolved and Stage 0 partial, with native search and manual verification. Review these results before deciding on another context-loading check; no automatic rerun or promotion of the targeted-reading sentence into shared guidance.
+
+## Context read audit
+
+Read-only audit of the retained targeted-session outputs from the [prompt-only comparison](#prompt-only-context-comparison), at Git revision `04f0620d76e9e9b2a9903b6b0b7e34c2cdb6a634`. No new model run. The task was to summarize the current local pilot and next unresolved acceptance gate. The failed baseline supplies no efficiency baseline; relevance classifications below are manual judgments for this task.
+
+| Context | Assessment | Evidence |
+| --- | --- | --- |
+| Contract and router | Required working guidance | [AGENTS.md](https://github.com/unset-sh/undercar/blob/04f0620d76e9e9b2a9903b6b0b7e34c2cdb6a634/AGENTS.md) requires them; combined source bodies: 3,885 bytes |
+| Plan: Current progress + Stage 0 | Core answer evidence | [Current progress](https://github.com/unset-sh/undercar/blob/04f0620d76e9e9b2a9903b6b0b7e34c2cdb6a634/docs/plan.md#current-progress) supports the pilot decision; [Stage 0](https://github.com/unset-sh/undercar/blob/04f0620d76e9e9b2a9903b6b0b7e34c2cdb6a634/docs/plan.md#stage-0-establish-local-rules-and-skills-first) supplies remaining checks and exit criteria. Combined sections: 6,058 source bytes |
+| Evaluation passages | Corroborate specific claims, without loading complete histories | [Retrieval outcome](https://github.com/unset-sh/undercar/blob/04f0620d76e9e9b2a9903b6b0b7e34c2cdb6a634/docs/evaluations/basic-memory-retrieval-results.md#outcome) supports the five-file limitation; [bootstrap check](https://github.com/unset-sh/undercar/blob/04f0620d76e9e9b2a9903b6b0b7e34c2cdb6a634/docs/evaluations/local-guidance-trials.md#codex-bootstrap-check) supports discovery/loading qualifications |
+| Design-document matches | Avoidable for this status answer | First broad search returned 42,262 bytes of design matches; the plan sections support the answer without these. This does not apply to implementation tasks |
+| Repeated matches | Avoidable repeat retrieval in this trace | Second search repeated 41 source path/line references from the first, adding 19,609 output bytes without new surrounding context or a changed revision |
+| File listing and Git HEAD | Reasonable navigation/source identification | Listing returned 839 bytes including working directory; HEAD established the source revision |
+
+Captured command output totaled **111,192 UTF-8 bytes**. The final section reads returned 7,545 bytes of useful evidence, much of it already present in search matches. These measurements overlap; do not add them as independent savings. Output bytes include source prefixes, repeated text and any warnings/truncation presentation, and are not unique content or exact model-token usage.
+
+The candidate reference set is the required contract/router plus the plan's Current progress and Stage 0 sections, with specific evaluation passages when needed to verify a claim. Those four source bodies total **9,943 bytes**, before navigation, instruction ingestion, corroborating excerpts and tool formatting. This is an untested, task-specific reference set, not a measured reduction from 111,192 bytes, a minimum context budget, an enforced allowlist or a new reading rule. Required instructions and relevant qualifications must still be available.
+
+Manual Git checks at the pinned revision verified the cited paths/headings and their support for native search/manual verification, Basic Memory unselected, partial Stage 0 and the remaining client/discovery/policy checks. The answer's four citation occurrences (three unique targets) were checked against those sources again. The main avoidable context was broad and repeated search output, not the required contract/router.
+
+No model behavior or efficiency improvement was demonstrated by this audit. The earlier no-retrieval failure remains unresolved and Stage 0 partial. Keep native search and manual verification; no automatic follow-up run, new rules, adapter or services. Raw trace evidence remains local and temporary, not guaranteed durable.
