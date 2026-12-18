@@ -173,10 +173,10 @@ Used the audited PR #11 snapshot (`04f0620d76e9e9b2a9903b6b0b7e34c2cdb6a634`), C
 | Read contract/router, list files and obtain Git HEAD | 4,999 bytes |
 | Search headings across README and documentation; check Git status | 8,187 bytes |
 | Read broad ranges from the plan, design and three evaluation reports | 45,145 bytes |
-| Repeat plan and two evaluation ranges, with a small retrieval-report extension | 16,718 bytes |
+| Repeat previously returned plan and two evaluation ranges; no new content | 16,718 bytes |
 | Total | 75,049 bytes |
 
-All four commands exited 0. Required contract/router reads were appropriate. Headings-only discovery preceded section reads, unlike the previous navigation-first attempt. However, plan lines 1–115 included substantial material beyond the status question, and the final command repeated most of three ranges already fetched. No public explanation identified a specific evidence gap requiring those broad or repeated reads. Using line ranges alone did not satisfy the narrow-loading criterion.
+All four commands exited 0. Required contract/router reads were appropriate. Headings-only discovery preceded section reads, unlike the previous navigation-first attempt. However, plan lines 1–115 included substantial material beyond the status question, and the final command repeated all returned content from three ranges already fetched (see the audit below). No public explanation identified a specific evidence gap requiring those broad or repeated reads. Using line ranges alone did not satisfy the narrow-loading criterion.
 
 Manual review verified the answer against the pinned progress, retrieval outcome, bootstrap report and stdio scope: native search/manual verification, the five-file comparison's mixed Basic Memory outcomes, partial Stage 0 client acceptance and separate shared-service adoption were accurate. All six citation occurrences (four unique path/heading targets) resolved. Links were relative with the full revision stated once, not immutable Git URLs.
 
@@ -185,3 +185,30 @@ The 75,049-byte total is lower than the previous attempt's 159,838 bytes, but th
 Snapshot hashes and Git status stayed unchanged; the global Codex configuration hash was unchanged. The client exited and the snapshot was removed. No recorded MCP, web, endpoint or service-start calls; normal model access remained available. This was not a full system/network trace. Prompt, answer, events, checks and a source archive remain local temporary evidence, not committed or guaranteed durable. No canonical edits, installs, new rules, adapter or services.
 
 Keep accuracy and context-loading outcomes separate. Stage 0 stays partial, native search/manual verification continue, and the earlier no-retrieval failure remains unresolved. Review this result before further work; no automatic retry or shared-rule promotion.
+
+
+## Concrete example read-range audit
+
+A manual audit of the existing trace at `04f0620d76e9e9b2a9903b6b0b7e34c2cdb6a634` separated answer evidence from broader and repeated reads. No new model run. All line ranges and source-byte counts below refer to that revision.
+
+| Context | Classification and finding |
+| --- | --- |
+| Contract/router | Required guidance: 3,885 source bytes. |
+| File listing, headings and Git revision/status | Reasonable navigation/verification; discovery covered more documents than the answer ultimately needed. |
+| Plan 17–30, Current progress | Core answer evidence: 3,126 bytes covering pilot choice, mixed comparison results, bootstrap/client limitations and separate service adoption. |
+| Plan 279–283, Current plan validation | Useful corroboration and an existing citation target: 1,669 bytes, partly redundant with progress. |
+| Retrieval report 3–8, Outcome | Useful corroboration and an existing citation target: 944 bytes supporting results and limited generalization. |
+| Stdio report 3–10, Outcome and scope | Useful corroboration and an existing citation target: 1,184 bytes supporting the bounded result and separate adoption decision. |
+| Plan 1–16, 31–115 and 266–278 | Excess for this status answer: architecture, implementation and later optional evaluations. No identified gap required these whole ranges. |
+| Design 842–871 | Unnecessary deployment/authentication/backup context for this answer: 4,997 bytes. |
+| Stable-ID report 1–36 | Additional history not needed by the answer's claims: 4,993 bytes. |
+| Remaining retrieval/stdio report bodies | Potential deeper verification, but no specific gap was shown to require their full scope. |
+| Final read command | All 16,718 returned bytes repeated previously fetched source text; zero new source content. |
+
+**Correction to the initial report:** the final command did not extend the retrieval report. Requested lines 1–60 and the earlier 1–55 both returned the same 44-line file. Stable-ID ranges 1–45 and 1–50 both returned its 36 lines; plan ranges 266–288 and 266–290 both ended at line 283. The table and wording above are corrected. Accuracy still passes; narrow loading still fails.
+
+Manual Git verification checked all six citation occurrences (four unique path/heading targets) and their supporting claims: [plan progress](../plan.md#current-progress), [plan validation](../plan.md#current-plan-validation), [retrieval outcome](basic-memory-retrieval-results.md#outcome) and [stdio scope](basic-memory-stdio.md#outcome-and-scope). These navigation links point to maintained documents; the audit used the pinned revision above. Relative answer links with the revision stated once remain manually resolvable, not immutable citation URLs.
+
+A smaller task-specific candidate preserves required contract/router guidance and all four cited sections: **10,808 source bytes** (3,885 guidance + 6,923 answer/corroboration). This is not a proven minimum, an enforced allowlist, a model-context measure or a measured runtime saving. It excludes navigation, host instructions, formatting and any justified additional verification. Do not subtract it from the 75,049 captured-output total to claim token savings. The older guided set and this citation-preserving set serve different evidence scopes; neither establishes automatic selection.
+
+The remaining hypothesis is section selection and stopping: headings-first discovery worked, but broad ranges and unchanged rereads remained. Review this audit before choosing any further test. The candidate is not promoted into guidance. Keep accuracy separate from context loading, Stage 0 partial, native search/manual verification and the earlier no-retrieval failure unresolved. Local raw evidence remains temporary; no new rules, adapter or services.
