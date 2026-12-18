@@ -11,6 +11,8 @@ related: [EVAL-001, EVAL-002, EVAL-003]
 
 Scope a small alternative, not a port of Basic Memory or a compatibility promise. Rust is selected for Undercar's own runtime; the knowledge engine is not selected. This document authorizes no implementation, dependency installation, model calls or deployment. Native search/manual Git verification remain the pilot, Stage 0 stays partial and the earlier no-retrieval failure remains unresolved.
 
+The broader [central-notes direction](design.md#central-notes-and-automatic-indexing) now compares Basic Memory and SilverBullet before custom indexing. Its future automatic refresh does not expand this explicit-import fallback; no Rust prototype is selected.
+
 ## Smallest useful boundary
 
 One local Rust CLI, one Cargo package, one explicit import at a time, and one disposable PostgreSQL database for a future evaluation. Git versions Markdown notes and YAML headers; PostgreSQL holds a rebuildable index, not Git itself. No daemon, watcher, MCP/HTTP server or managed client integration in this first candidate.
