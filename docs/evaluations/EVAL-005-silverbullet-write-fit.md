@@ -1,19 +1,59 @@
 ---
 id: EVAL-005
 kind: evaluation
-title: Proposed SilverBullet write and history fit test
+title: SilverBullet blocked write trial and compatibility review
 status: proposed
 scope: unset-sh/undercar
 related: [EVAL-004, DSG-001]
 ---
 
-# Proposed SilverBullet write and history fit test
+# SilverBullet blocked write trial and compatibility review
 
-Scope only; no runtime test or implementation has started. Execution requires separate authorization. Reuse SilverBullet 3.0.1 and the supported interfaces reviewed in [EVAL-004](EVAL-004-silverbullet-text-fit.md); preserve that trial's results rather than relabelling its read-only history denial as a pass.
+**Outcome: blocked, not a write/history pass.** The authorized trial began on December 18, 2026 at 22:56:38 UTC and stopped early within its 20-minute budget. The [original scope](https://github.com/unset-sh/undercar/blob/a68f6ba3901a6cefc57a7f4b05a377e07abc8c1c/docs/evaluations/EVAL-005-silverbullet-write-fit.md) was merged in PR #33. Results and the subsequent source-only review are below; the sequence at the end preserves the original acceptance boundary. No further execution is authorized by this record.
 
 **Question:** Can a local write-capable account create/edit Markdown, reject stale writes and read exact Git history, with a small explicit commit step and manual verification?
 
-## Boundary and isolation
+## Observed results
+
+Used SilverBullet 3.0.1, image `ghcr.io/silverbulletmd/silverbullet@sha256:c6604f0daef79a842bbee366abb843f88723c4b0504549078da56778a9d854b4`, with source revision `1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d`. The cached Python client image was pinned to `sha256:3f9c7f75b916e8279e24136d7a57769aba9e193715be52570417698c52d6eed0`. A separate local non-admin writer used one writable space; the temporary administrator only provisioned it. Internal networking, no published ports, read-only container roots, disabled semantic search/Runtime API/MCP/shell and Git sync preserved the trial boundary.
+
+| Check | Observed result |
+| --- | --- |
+| Local writer login and initial Markdown read | Succeeded; exact expected bytes. |
+| Create `beta.md`, then repeat with `If-None-Match: *` | Creation succeeded; repeat returned 412 and preserved expected bytes. |
+| Edit `alpha.md` with the ETag just returned by GET | 412; one fresh GET/PUT confirmation also returned 412, with unchanged content. |
+| Native Git and file verification before cleanup | HEAD remained `7edb9464d6f5b35bbbcc99743961dc4a65590c3e`; status was only `?? beta.md`. `alpha.md` matched the initial fixture, `beta.md` the intended new note. |
+| Stale-edit rejection after a successful edit; draft search; explicit new commit; old/new history and negative controls | Not reached. No claims of success for these cases. |
+
+The returned opaque ETag was `"sha256-typed:55fdb408cb27e6f8c409d915da4e47fb765c7e1d97d51636662488b044965c4c"`. The harness sent `X-Sync-Mode: true`, but did not request `Accept: application/octet-stream`. It neither changed the returned tag nor bypassed conditional writes. Initial harness lookup was corrected to treat response header names case-insensitively before the conditional-write failure. Setup's first dashboard login returned 307 during the router transition; a later supported login succeeded without repeating setup.
+
+Containers and the network were removed and their absence checked. Disposable notes, Git repository, index data, credentials and cookies were deleted; cached images were retained. No model calls/downloads were requested, no application patches or adapters were made, and no persistent service or real repository was changed. This is not a complete inference/network trace. The review used retained sanitized results, including the Git checks performed before cleanup; the deleted fixture cannot now be re-verified. Source inspection below is separate evidence, not another runtime test.
+
+## Bounded ETag source review
+
+At the tested revision:
+
+- [`handle_fs_get` and `representation_etag`](https://github.com/silverbulletmd/silverbullet/blob/1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d/server/src/handlers/fs.rs#L189) distinguish the response using `Accept`, independently of `X-Sync-Mode`. Normal typed GETs return `sha256-typed`; octet-stream GETs return the content-revision `sha256` ETag. Responses also expose `X-SilverBullet-Revision`.
+- [`hash_from_etag`](https://github.com/silverbulletmd/silverbullet/blob/1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d/server-common/src/revision.rs#L23) accepts the `sha256:` prefix, not `sha256-typed:`. [Conditional writes](https://github.com/silverbulletmd/silverbullet/blob/1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d/server/src/handlers/fs.rs#L627) reject an unrecognized value with 412. This explains the observed result without evidence of a concurrent edit.
+- The pinned [HTTP API documentation](https://github.com/silverbulletmd/silverbullet/blob/1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d/docs/Integrations/HTTP%20API.md#L46) describes GET ETags as content hashes without this representation distinction. The trial exposed a request/documentation mismatch, not proof that all conditional editing is broken.
+
+**Candidate next check, not executed:** use a supported octet-stream GET and pass its opaque ETag unchanged in `If-Match`; alternatively inspect the supplied content-revision header. Never manufacture a replacement tag by stripping a prefix. If separately authorized, repeat only the blocked edit/conflict and remaining commit/history cases in a disposable fixture with manual Git verification. Do not relabel this trial as passed or patch upstream. An upstream documentation clarification may be useful, but none was submitted.
+
+## Retrieval integration compatibility
+
+Source review only, December 18, 2026. Inspected downloaded source bytes were checked against Git blob IDs at the commits below (six files for SilverBullet, six for RAG, two for the AI bridge). This checks source provenance, not runtime compatibility or a complete implementation audit.
+
+| Candidate | Reusable capability and fit | Boundary / recommendation |
+| --- | --- | --- |
+| Native SilverBullet MCP, tested server revision above | Built-in `/.mcp`, plain reads, writes/edits and full-text search. [Documentation](https://github.com/silverbulletmd/silverbullet/blob/1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d/docs/Integrations/MCP.md) describes account/space consent and optional runtime-dependent tools. [Search implementation](https://github.com/silverbulletmd/silverbullet/blob/1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d/server-mcp/src/tools/search.rs) calls the existing search backend; [page tools](https://github.com/silverbulletmd/silverbullet/blob/1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d/server-mcp/src/tools/pages.rs) expose content revisions for writes. | Smallest candidate to evaluate after HTTP writes/history. Experimental and not exercised here; no client/auth or conflict-handling pass. Content revisions are not Git commit citations. Keep runtime and semantic features disabled in a future text-only scope. |
+| SilverBullet AI Plug bridge, `justyns/silverbullet-ai` at `c7431bec4b8a9801fb5b3a1b0cae12f7bfe1ea15` | [Bridge source](https://github.com/justyns/silverbullet-ai/blob/c7431bec4b8a9801fb5b3a1b0cae12f7bfe1ea15/mcp-bridge/index.ts) calls `/.runtime/lua_script` to discover/invoke plug tools; Node 20+ and the plug are additional components. | Does not fit the current Runtime-API-off boundary. Token/plug compatibility with this server's local-account setup remains unverified. Defer; no reason yet to add it beside native MCP. Its MCP bridge is distinct from the plug's ability to call other MCP servers. |
+| `mmenm/silverbullet-rag` at `6e211db1d35d1aa67b75cd06e7c0e9629227359c` | [README](https://github.com/mmenm/silverbullet-rag/blob/6e211db1d35d1aa67b75cd06e7c0e9629227359c/README.md) describes graph/BM25/hybrid retrieval and MCP, with embeddings optionally disabled. [Watcher](https://github.com/mmenm/silverbullet-rag/blob/6e211db1d35d1aa67b75cd06e7c0e9629227359c/internal/watcher/watcher.go) reads local files and indexes changes; [MCP implementation](https://github.com/mmenm/silverbullet-rag/blob/6e211db1d35d1aa67b75cd06e7c0e9629227359c/internal/server/mcp.go) reads pages from the mounted space and supports proposals. | Repository is archived; README targets SilverBullet v2. File-based ingestion may work for plain Markdown, but v3 parsing/library/proposal compatibility is unproven. Adds a Go service and LadybugDB index; watched working-tree content does not enforce Git approval. Keep as a reference, not an adopted dependency. |
+
+None of these inspections establishes commit-pinned indexing, Git history access, automatic source verification or correctness across clients. Native MCP reuses the existing search index; it does not resolve the known uncommitted-indexing limitation. Prefer completing the supported write/history boundary before choosing another retrieval component. Basic Memory's recorded results and limitations remain unchanged. Native search/manual Git verification remain the pilot; Stage 0 stays partial and the earlier no-retrieval failure unresolved.
+
+## Original trial scope (preserved)
+
+### Boundary and isolation
 
 Twenty minutes including preparation and cleanup; reserve the final five minutes for cleanup. One disposable server, one space, one HTTP client and one temporary Git repository. Start with one committed note, then create a second note and edit the first through HTTP. No semantic search, browser runtime, MCP/client rollout, custom adapter, database implementation or persistent service. Do not repeat the prior rename/delete suite or Basic Memory trial.
 
@@ -21,7 +61,7 @@ Use the EVAL-004 release image by its recorded immutable digest and a pinned cac
 
 Keep unmanaged revisions, remote Git sync off, `SB_UPDATE_CHECK=0`, Runtime API/MCP off, no configured server model or populated model cache. No vendor account or service. Use supported setup/account/space configuration; do not directly edit application databases or token hashes. The immutable initial Git commit and independently recorded expected bytes provide the baseline while the working tree is intentionally writable.
 
-## Small sequence
+### Small sequence
 
 1. Record the initial note's full commit/path/hash and expected bytes using native Git. Confirm writer login, full-text/no-model status and access to the fixture. Read the initial note and retain its returned ETag as an opaque value; do not compute an ETag from a presumed hash format.
 2. Create a second small Markdown/YAML note using the documented file API with `If-None-Match: *`. Repeat that create and expect rejection without overwriting its bytes. Edit the initial note using its current `If-Match` value. Then reuse the old ETag for a different edit and expect rejection with the successful edit preserved. Read back bytes independently after each operation. If conditional writes differ from the supported contract, record the failure; do not implement replacement conflict handling.
@@ -30,7 +70,7 @@ Keep unmanaged revisions, remote Git sync off, `SB_UPDATE_CHECK=0`, Runtime API/
 5. With the writer account, read history and fetch the first note at both full commits through the supported revision API. Compare each response byte-for-byte with native `git show`, including the old content after the edit. Request a missing path and an invalid commit as negative controls; distinguish permission denial from invalid-target rejection. Verify current search/read content against the new commit manually; a ready index still does not supply or certify that commit.
 6. Stop and remove all trial containers/network, credentials, Git files, indexes and caches. Retain a sanitized result summary with pins, timestamps, HTTP outcomes, manual Git evidence, corrections and cleanup; do not prune shared images. Record observation limits rather than claiming a complete no-inference or network trace.
 
-## Acceptance and stop conditions
+### Acceptance and stop conditions
 
 A pass requires supported create/edit behavior, successful stale/create-only conflict rejection without data loss, verified old/new history with the non-admin writer, unchanged initial commit, one explicit new commit and clean cleanup. Note state/provenance is verified manually; do not claim server-enforced supersession, stable IDs, atomic index publication, concurrent-agent correctness or a full permission audit.
 
