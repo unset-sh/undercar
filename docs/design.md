@@ -475,6 +475,55 @@ Keep **proposed, accepted, implemented and verified** distinct; retain deferred 
 
 Resume/handoff preserves only the goal and authorized scope, checkout/revision and unfinished changes, links to decisions and evidence, outstanding checks/blockers, and the next authorized action. On resume, compare that record with current instructions, checkout/diff and source revisions. Refresh affected evidence when state changed; do not reopen settled decisions without new evidence or instructions. Old passing checks do not prove a changed checkout, and a handoff cannot grant new permission. Resume reads the supplied handoff and live checkout first; shared retrieval supplies background context. The integration-branch index cannot supply unfinished local or branch-only work. Pass those artifacts explicitly through an authorized workspace; no automatic upload or branch indexing is introduced. A concise final reply is enough for completed work; no formal handoff file is required.
 
+### Document categories and repository routing
+
+Use stable, repository-scoped IDs for maintained engineering documents when a durable reference helps. These are lightweight categories of existing Markdown artifacts, not mandatory documents for every task or six new storage schemas. Keep established ADR/OpenSpec formats and repository-owned paths; do not rename existing files merely to adopt a prefix.
+
+| Prefix | Kind | Purpose |
+| --- | --- | --- |
+| `STD-*` | standard | Current rules and conventions, including applicability, required action and verification |
+| `CHK-*` | checklist | Short verification steps for a review, release or migration |
+| `RUN-*` | runbook | Procedures for a task or recovery, with prerequisites and expected outcomes |
+| `ADR-*` | architecture-decision | Architecture choices, rationale and consequences |
+| `DDR-*` | design-decision | Product, interaction or visual-design choices and rationale |
+| `REF-*` | code-reference | Optional explanation or finding tied to precise code evidence; not a copy of the code |
+
+For new documents, prefer descriptive names such as `STD-001-repository-layout.md`. Standards describe what applies now; decision records explain why and link to the resulting maintained standard. A checklist verifies work; a runbook explains how to perform it. A code reference can link a relevant standard or decision without making the referenced code a normative rule. Reuse an existing finding's code references rather than creating a duplicate REF document. No per-function records or automatic record generation.
+
+Keep `AGENTS.md` a short routing index: essential repository facts/commands, a pointer to the pinned shared Undercar installation, and task/scope triggers linking local references. Repository-wide mandatory constraints remain explicit; route applicable detailed rules deterministically before acting, never rely on semantic search to discover them. Scope-specific references can live near the affected code. Client entrypoints reuse this map without copying rule bodies; local repository rules remain authoritative for their domain and cannot override higher-priority instructions or permissions. Load only applicable references and surface conflicts or missing required guidance. This is proposed structure, not an edit to active entrypoints.
+
+Illustrative small header, using the existing `kind` vocabulary rather than adding a competing `type` field:
+
+```yaml
+---
+id: STD-001
+kind: standard
+title: Repository layout
+status: current
+scope: unset-sh/unset
+related: [ADR-003]
+---
+```
+
+IDs are unique within the canonical repository; cross-repository references name that repository explicitly. `status` uses the existing document states (current, proposed, historical, superseded); it never proves implementation or verification. Findings retain their separate decision/implementation/verification states. Reviewed metadata and source authority determine eligibility, not prefixes. Indexing derives the document's Git revision, source path, content hash and indexing time rather than asking authors to duplicate these in every header.
+
+#### Code references at an exact revision
+
+A `REF-*` document or an existing finding can use optional `code_refs` entries. Each identifies a canonical repository, full commit, repository-relative file path and inclusive one-based line range; an optional symbol helps locate the concept but does not replace the commit/path/range citation.
+
+```yaml
+code_refs:
+  - repository: unset-sh/unset
+    revision: "<full Git commit>"
+    path: src/network/response.ts
+    lines: [42, 58]
+    symbol: headersOf
+```
+
+The reference document's indexed revision and the referenced code revision are distinct. Verify that the file and range exist at the cited commit and support the claim. Return that exact target (and an immutable Git line link where supported); never reinterpret old line numbers against the latest branch. A moved/deleted file, changed symbol or checkout mismatch requires current-code inspection with native search/Serena and explicit revalidation, not silent retargeting. Dirty-worktree evidence stays tied to an identified local diff/artifact and is not represented as a clean committed citation. Code is authoritative for implemented behavior; references and decisions can describe intent, with conflicts made explicit.
+
+Keep only useful references. They do not authorize indexing the code they point to: the public-document allowlist and per-target access/eligibility checks still apply. Source code outside the approved corpus remains local. If an authorized reference's target cannot be fetched or verified, retain that limitation rather than claiming fresh code evidence. Code references are proposed metadata, not a code-ingestion service or a replacement for Serena.
+
 ### Lightweight records and retrieval
 
 Use Markdown with a small YAML header per meaningful finding. Its body explains the recommendation, behavior differences, evidence and required checks. A lightweight batch summary has its own stable ID and scope, and groups findings through their `batch` references; links in its prose aid navigation but are not a second membership authority. Finding scope uses path/symbol references; line numbers are supplementary because they move. No mandatory per-function record or fixed directory layout.
@@ -888,6 +937,10 @@ Index the repo's declared integration branch, not an assumed main branch. Initia
 Branches and uncommitted files remain local initially. Results show their indexed commit so clients can compare against their checkout. Do not merge different branches into an unlabeled global index. Shared handoffs require committed/pushed change artifacts or an explicitly shared workspace; files existing on one machine are not automatically available on another.
 
 ### Documentation as a retrieval source
+
+The [document categories and routing index](#document-categories-and-repository-routing) use Git-backed Markdown as canonical content. PostgreSQL is a derived, rebuildable index of approved document bodies, repository-scoped IDs, categories, status, explicit links, source citations and optional code-reference metadata. Filter by repository/access, category and status before text or later hybrid retrieval. Update documents through reviewed Git changes, never independently in database rows. Prefixes do not confer authority or replace the existing source allowlist. Evaluate supported Basic Memory mapping before custom schema work; this direction does not select or implement a new backend.
+
+Local fallback remains first-class: the pinned shared installation supplies reusable guidance, each repo supplies its own Markdown references and routing index, and native search/Git reads resolve them without PostgreSQL. Missing required rules remain explicit and block dependent actions; retrieval unavailability is not permission to skip them. Optional embeddings can aid discovery later, but mandatory applicable rules load through explicit routing. No database implementation, code ingestion, model run or active rule migration is authorized here.
 
 Maintained documentation is a primary source for the same retrieval service, not a second AI-authored knowledge base. The flow is **code/documentation change → review and merge → approved source snapshot → index refresh → cited retrieval**. The declared integration branch may contain unreleased work: preserve its availability label and applicable release rather than treating merge as release. Local unmerged work stays with the active checkout.
 
