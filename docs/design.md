@@ -71,7 +71,7 @@ Assess guidance on the real tasks with the client/model/tools/retrieval configur
 
 ### Direction: reusable workflow, local policy
 
-Alex selected general best-practice guidance and an efficient working workflow as the purpose of Undercar's shared skills. Keep repository-specific rules out of the reusable contract: branch names, merge/release permissions, package managers, test commands, dependency waiting periods, architecture patterns, domain models, service addresses and artifact paths belong in the owning repository or deployment configuration. Undercar's own implementation may use Bun and its selected stack; that does not make those choices requirements for every consumer.
+Alex selected general best-practice guidance and an efficient working workflow as the purpose of Undercar's shared skills. Keep repository-specific rules out of the reusable contract: branch names, merge/release permissions, package managers, test commands, dependency waiting periods, architecture patterns, domain models, service addresses and artifact paths belong in the owning repository or deployment configuration. Undercar's runtime uses Rust; that does not make Rust a requirement for every consumer. Existing local Bun tooling remains separate.
 
 Teach agents how to discover and apply local policy instead of duplicating it or inventing defaults. Each consumer supplies a thin entrypoint linking its maintained instructions, architecture, supported commands and permission boundaries. Reuse existing sources; do not create a mandatory second policy manifest. Missing facts are resolved from local evidence or a focused question when they block work. General guidance never grants merge, deployment, credential or data-export permission. Product-specific rules remain local, and any genuinely organization-wide policy has one separately owned source rather than being embedded repeatedly in skills.
 
@@ -454,7 +454,7 @@ The [Basic Memory comparison](https://github.com/unset-sh/agent-kit/blob/1bfdc5d
 
 Keep the requirements stable while comparing engines. Shared authentication, canonical source preservation, Git-revision publication, eligibility/revocation and decision-state semantics need evidence. Basic Memory's standalone HTTP command lacks inbound authentication; MCP read-only mode can still allow indexer file writes. Its normally enabled local embeddings also differ from a strict no-inference baseline. These are explicit fit questions, not reasons to quietly weaken requirements or assume a large custom proxy is necessary.
 
-The custom Bun knowledge-engine layout below remains a candidate, conditional on this reuse decision. Do not build a competing index or scaffold its detailed modules while evaluating Basic Memory. If the existing engine fits, replace redundant implementation tasks with configuration/integration and its acceptance tests. Preserve Serena, OpenSpec, Ponytail and client-policy ownership. Do not copy upstream skills wholesale or change the roadmap merely because a feature exists upstream.
+The custom Rust knowledge-engine layout below remains a candidate, conditional on this reuse decision. Do not build a competing index or scaffold its detailed modules while evaluating Basic Memory. If the existing engine fits, replace redundant implementation tasks with configuration/integration and its acceptance tests. Preserve Serena, OpenSpec, Ponytail and client-policy ownership. Do not copy upstream skills wholesale or change the roadmap merely because a feature exists upstream.
 
 ### Simplification within Investigation
 
@@ -663,42 +663,43 @@ Evaluate Ponytail alone against Ponytail plus the thin extensions with local rec
 
 **Custom-engine fallback:** the tree below is not a checklist for an adopted engine. After the Basic Memory fit test, replace engine-specific paths and tasks with only the adapters needed for proven gaps before scaffolding. Milestone outcomes remain engine-independent.
 
-For custom Undercar code, Alex accepted a small Bun workspace after reviewing established repository conventions. The knowledge-engine portions are conditional on the Basic Memory reuse evaluation; this is not a requirement to rewrite an adopted Python service in Bun. Use `apps/*` for executable entry points and `packages/*` only for code actually shared between them. Bun workspaces are sufficient initially; do not add Turborepo or another build orchestrator without a measured need.
+Alex selected **Rust for Undercar’s own runtime**. Start with one Cargo package, using modules before additional crates; add a workspace only when real boundaries justify it. Basic Memory remains a separate Python component, accessed through supported interfaces if selected, with ownership of its indexing/retrieval implementation and schema. Do not port it to Rust, embed Python or write its internal tables to satisfy this language choice. The engine remains an unselected reuse candidate despite the narrow CLI fit test. Existing Bun local-installer/distribution tooling and historical trials are not migrated by this decision.
 
 ```text
-undercar/                          # existing repository; proposed contents below
-  apps/
-    context/                       # API + MCP entry point
-    indexer/                       # indexing process entry point
-  packages/
-    knowledge/
-      src/                         # ingestion, retrieval, providers, database
-      migrations/                  # one owner for the shared schema
-  rules/                           # short shared instructions
-  skills/                          # task-specific procedures
-  templates/
-    clients/                       # consumer adapters, not this repo's config
-    sources/                       # manifest schema and examples
-  tools/                           # catalog and task profiles
-  evaluations/                     # public fixtures and comparison runner
+undercar/                          # proposed runtime additions, not scaffolding
+  Cargo.toml
+  Cargo.lock
+  rust-toolchain.toml              # exact toolchain selected before implementation
+  src/
+    main.rs                       # runtime entry point
+    lib.rs                        # shared modules when needed
+    mcp.rs
+    contracts.rs
+    sources/                      # only justified custom integration/fallback code
+    retrieval/
+    bin/                          # additional commands only when needed
+  tests/                          # Rust integration tests
+  guidance/                       # existing contract and router
+  skills/
+  templates/                      # client/source definitions
+  tools/
+  evaluations/                    # fixtures and reports
   deploy/
-    services/                      # portable Compose modules
-    environments/example/          # safe example assembly
-    checks/                        # composition/lifecycle verification
-  checks/                          # bundle and cross-component checks
-  scripts/                         # export and maintenance commands
-  openspec/                        # Undercar's own requirements and changes
+    services/                     # separate runtime, Basic Memory and PostgreSQL modules
+    environments/example/
+    checks/
+  checks/                         # distribution checks
+  scripts/                        # existing local Bun tooling remains
+  openspec/
   docs/
   AGENTS.md
-  package.json
-  bun.lock
 ```
 
-This is a target layout, not scaffolding to create in advance. Do not assume legacy files already exist in the new repo. Keep the old `sync.mjs` and existing consumers intact in agent-kit; selectively port only reviewed rules/templates/checks and use an explicit consumer migration. Keep unit tests alongside their implementation; reserve `checks/` for distribution and cross-component checks. Keep database and retrieval in one knowledge package initially. Framework adapters translate client configuration; they must not copy independent versions of shared policies. Service entry points depend on knowledge; knowledge never imports app entry points.
+This is a target layout, not scaffolding to create in advance. Do not assume legacy files already exist in the new repo. Keep the old `sync.mjs` and existing consumers intact in agent-kit; selectively port only reviewed rules/templates/checks and use an explicit consumer migration. Keep Rust unit tests with their modules and integration tests under `tests/`; retain existing distribution checks in their current locations. Keep custom shared runtime logic in the same crate initially. Framework adapters translate client configuration without duplicating policies. If Basic Memory is selected, remove redundant fallback ingestion/retrieval modules; do not create a parallel knowledge engine. Container packaging keeps the Rust application, Python component and PostgreSQL separate, with independently pinned dependencies and no runtime source-tree coupling.
 
 Each consuming repo owns its source manifest and OpenSpec artifacts. Exact new managed client paths are selected and tested against pinned client/OpenSpec versions before changing the existing sync contract. Do not silently introduce the previously illustrated `.agents/shared` destination as an unreviewed new write target. Private host assemblies and provisioning remain in existing infrastructure repositories.
 
-Research basis (reviewed 2026-12-17): [Bun workspaces](https://bun.sh/docs/pm/workspaces) supplies workspace support; [Turborepo's structure guidance](https://turborepo.dev/docs/crafting-your-repository/structuring-a-repository) uses apps/packages conventions. [Serena](https://github.com/oraios/serena) demonstrates a compact source/test/resources layout, [OpenSpec](https://github.com/Fission-AI/OpenSpec) separates implementation, schemas, and its own specifications, and [Langfuse](https://github.com/langfuse/langfuse) separates executable web/worker applications from shared packages. These are precedents, not dependencies or templates copied wholesale.
+Structure reference: follow [Cargo’s package layout](https://doc.rust-lang.org/cargo/guide/project-layout.html) and use [Cargo workspaces](https://doc.rust-lang.org/cargo/reference/workspaces.html) only if multiple packages become necessary. This Rust decision supersedes the earlier Bun runtime layout, not the repository-agnostic Bun/SvelteKit example or existing installer. Select and pin the Rust toolchain, MCP and database/integration dependencies before implementation; no particular web framework, async runtime, SDK or database crate is selected here.
 
 Implementation is organized in the [Undercar implementation plan](plan.md). The plan is for review only and grants no execution or deployment authorization.
 
@@ -1132,7 +1133,7 @@ Client-specific task profiles expose only relevant tools. A client that cannot a
 
 Alex selected a 30-day eligibility window plus up to 24 hours to verify completed cleanup. Traces become eligible after 30 days; deletion from active Langfuse storage must be verified within the next 24 hours. Backup copies follow the selected 7 daily / 4 weekly / 3 monthly policy with daily pruning and weekly garbage collection; do not claim the active-service deadline covers backup copies. Before live export, verify the installed edition/version, age selection, complete pagination, related observation/score deletion, asynchronous completion, blob storage, dataset copies and restore behavior. Test cutoff boundaries, late/backdated ingestion, retries, partial failure and cleanup outages. Avoid direct SQL/ClickHouse deletion or a fork of Langfuse. Credentials for cleanup stay with the operator-owned job, outside agent sessions. Record last successful cleanup and oldest remaining event; alert and stop new exports when the agreed cleanup deadline cannot be met. Stopping exports does not delete existing data, so recovery must complete the outstanding cleanup too.
 
-Undercar owns a small tested maintenance command at `scripts/cleanup-langfuse.ts`, including its API selection, deletion, verification and failure behavior. Private Ansible owns scheduling, target-project configuration, alert delivery and cleanup credentials. Run it as a bounded scheduled command, not another always-on service. Its tests use fixtures until live operations are separately authorized. Keep benchmark definitions and selected public-safe aggregate results in Git; do not create persistent copies of traces as dataset items. Backup expiry is documented separately, and restore must repeat cleanup before exposing restored telemetry. If supported APIs cannot satisfy the agreed policy on the installed release, keep live exports disabled and continue local reports/mock telemetry; revisit the design without silently buying a license or relaxing retention. Verified cleanup and live integration gate telemetry exports only, not text-only packaging or rollout. Local evaluation reports are sufficient while exports remain disabled.
+Undercar owns a small tested maintenance command at `src/bin/cleanup_langfuse.rs`, including its API selection, deletion, verification and failure behavior. Private Ansible owns scheduling, target-project configuration, alert delivery and cleanup credentials. Run it as a bounded scheduled command, not another always-on service. Its tests use fixtures until live operations are separately authorized. Keep benchmark definitions and selected public-safe aggregate results in Git; do not create persistent copies of traces as dataset items. Backup expiry is documented separately, and restore must repeat cleanup before exposing restored telemetry. If supported APIs cannot satisfy the agreed policy on the installed release, keep live exports disabled and continue local reports/mock telemetry; revisit the design without silently buying a license or relaxing retention. Verified cleanup and live integration gate telemetry exports only, not text-only packaging or rollout. Local evaluation reports are sufficient while exports remain disabled.
 
 Capture the search baseline through local metadata-only reports from the first pilot; enable Langfuse export later if selected. This provides comparable measurements regardless of client. Full Codex/Claude/Cursor conversation tracing, hidden model reasoning, and complete session cost accounting are outside initial scope.
 
