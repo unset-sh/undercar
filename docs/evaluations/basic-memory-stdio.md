@@ -40,7 +40,9 @@ Temporary venv, SQLite/configuration, fixture copies and caches were removed. No
 
 PostgreSQL, shared HTTPS/authentication, complete write denial, automatic Git provenance, atomic source publication, revocation, Claude/Cursor and organization-wide adoption remain unverified. The configured Basic Memory tool discovery does not prove automatic Undercar instruction discovery or complete Stage 0 acceptance.
 
-## Smallest next step — docs only
+## Docs-only follow-up
+
+The [worked mapping](../design.md#worked-mapping-to-basic-memory) now records this proposal and its gaps; it has not been runtime-tested. Original scope:
 
 Map the [existing finding fields](../design.md#lightweight-records-and-retrieval) and [record links](../design.md#explicit-record-links) onto Basic Memory's native metadata/permalinks using one worked example in the design. Follow canonical Markdown → derived note → search/full read → original Git citation. Keep stable finding identity, indexed document revision, reviewed code revision and decision states distinct. Show how a rename and a proposed supersession affect the mapping without retiring an accepted finding or its sibling.
 
