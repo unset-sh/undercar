@@ -139,7 +139,7 @@ The [local structured search](../README.md#search-structured-notes-by-question) 
 
 **Local progress.** The [offline walkthrough](evaluations/EVAL-014-structured-answer-handoff.md#offline-walkthrough) verified retrieval and prompt assembly for complete, partial and no-match inputs. An oversized starting note also produced a distinguishable empty result. Question wording affected which evidence survived the budget. Stage 0 remains partial.
 
-**[Hosted generation](evaluations/EVAL-014-structured-answer-handoff.md#hosted-generation-results)** passed all three selected cases given the supplied hits. Manual Git review confirmed four citation occurrences. Retrieval remained partial in the second case. The agent received prepared inputs, so direct CLI use remains untested.
+**[Hosted generation](evaluations/EVAL-014-structured-answer-handoff.md#hosted-generation-results)** passed all three selected cases given the supplied hits. Manual Git review confirmed four citation occurrences. Retrieval remained partial in the second case. That check used prepared inputs.
 
 **Frozen comparison protocol**
 
@@ -164,7 +164,7 @@ The [local router](../guidance/router.md) links to [retrieval guidance](../guida
 
 **Offline compatibility passed.** We ran the documented command in a disposable [EVAL-014 fixture](evaluations/EVAL-014-structured-answer-handoff.md#hosted-generation-results). Combining each unedited JSON line with the frozen prompt and two LF bytes reproduced the complete, partial and no-match inputs byte for byte. Manual Git review verified all three returned ranges. No model calls, services or held-out cases were used for this check.
 
-**Still unverified.** A separately approved single-client trial should observe whether the agent selects the reference, runs the command and cites the evidence without a prepared handoff. Stage 0 remains partial.
+**[Direct Codex trial](evaluations/EVAL-014-structured-answer-handoff.md#direct-agent-trial) was partial.** Codex found the reference, ran the CLI once and cited both notes correctly. It also read both notes before retrieval and omitted the future-consumer qualification. The router and reference now direct agents to retrieve first. A future check should confirm that only returned hits supply note content before the answer and that qualifications survive. Verify citations separately against Git. Stage 0 remains partial.
 
 ## Areas and delivery order
 
