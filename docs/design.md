@@ -617,6 +617,8 @@ For future retrieval, prefer a whole eligible short note if it fits. Otherwise r
 
 #### Linking while writing
 
+[DSG-006](notes/DSG-006-note-authoring.md) proposes a single Markdown draft with generated metadata and reviewed links.
+
 Use the context the writing model already has. While drafting the note, it identifies the question, keeps exceptions with the answer, chooses the right owner and explains how concepts relate. Draft the note and its links in one Git change using the existing client and local Git search. Routine retrieval can then follow reviewed links without asking another model to reconstruct them.
 
 Keep mechanical work deterministic. Undercar can resolve IDs, check that cited ranges exist at the pin, derive backlinks and enforce access limits. A valid range alone cannot establish that a claim is true. Keep manual Git verification and human review of meaning. No second model pass or background job is required.

@@ -16,6 +16,6 @@ Check repository scope, revision, access, status and disclosure rules before ran
 | Standard | 2 | 3 | 20 | 3 | 8,192 |
 | Extended trial | 3 | 5 | 50 | 8 | 32,768 |
 
-Both start at one hop. The caller must opt into the extended trial for one complex task. Hops four and five require an explicit depth request. Never switch modes on overflow. Keep the same selector and permissions.
+Count the root at depth zero. Both start at one hop. Reject requests above the selected maximum. The caller must opt into the extended trial for one complex task. Hops four and five require an explicit depth request. Never switch modes on overflow. Keep the same selector and permissions.
 
 Share one budget across documents, code and notes. Count UTF-8 bytes including YAML, excluding line endings and JSON overhead. Preserve Git ranges and qualifications. Flag omissions when exploration or output limits cut off eligible evidence. Identify unsupported facts without another lookup. Verify citations manually against Git.

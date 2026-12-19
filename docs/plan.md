@@ -194,10 +194,11 @@ After selection, use task IDs, expected evidence and prior outcomes to score and
 
 1. [EVAL-019](evaluations/EVAL-019-note-collection.md) checked the [code search map](notes/GRAPH-002-code-search.md), a missing member and one maintenance question. Revalidate citations and reader access when sources change. Keep frozen scores separate.
 2. Evaluate [local MCP parity](notes/DSG-005-local-mcp.md) before changing traversal. Keep the CLI fallback and defer deployment and client configuration.
+3. After read-only parity, evaluate [single-note authoring](notes/DSG-006-note-authoring.md) on one new draft and one edit. Check that ambiguous matches and ID collisions cannot overwrite a note. Verify Git citations manually and rebuild derived metadata without changing the Markdown.
 
 ### Adaptive traversal pilot
 
-After parity, use [TEST-001](notes/TEST-001-traversal.md) to compare the one-hop baseline with [adaptive task search](notes/DSG-003-adaptive-traversal.md).
+Track [the review lookup miss](notes/FND-001-traversal-discovery.md) separately from link depth. After parity, use [TEST-001](notes/TEST-001-traversal.md) to compare the one-hop baseline with [adaptive task search](notes/DSG-003-adaptive-traversal.md).
 
 #### Extended mode comparison
 
