@@ -100,11 +100,25 @@ Both Apache-2.0 exports used `onnx/model_qint8_arm64.onnx` and their matching to
 | [TinyBERT](https://huggingface.co/cross-encoder/ms-marco-TinyBERT-L2-v2/tree/81d1926f67cb8eee2c2be17ca9f793c7c3bd20cc) | `7497b40504d425ef6482693039690106dca4f1f8d88fb5c4aedd63e73ed6ef68` | `2144195e107cd7ea61556478e7add12986ebfbc3085f924fc0b90c2410604879` |
 | [MiniLM](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L2-v2/tree/1b5cd67b15209f24824c50370e0397743aa9b787) | `09fb2faaa61c554136314e6e4476f330638a5b157f1f7715cfe7aa319164b212` | `7868e36c3024c21f7a3ac64e058b36898a331035784cce7ec1496b434aa44c4f` |
 
-## Proposed smaller Markdown passage test
+## Markdown passage results
 
-After separate authorization, spend at most **20 minutes** on one disposable, offline BM25 comparison. No model calls, downloads, services, integration or held-out cases.
+**Keep the 4,096-byte grouping target.** Smaller passages saved 232 source bytes across D01–D15 but added eight passages and 259 bytes of JSON output. Coverage fell by two cases with no gains.
 
-1. Use the [original CLI](https://github.com/unset-sh/undercar/commit/6a98a7738fdad5bdfa93d052e500875d89a01f07), the same four pinned documents and only D01–D15. Reproduce the unrestricted 13/15 control before comparing. Stop on a mismatch.
-2. Change only the passage grouping target from 4,096 to **2,048 source bytes** in a temporary copy. Keep headings and complete blocks. Split long lists only between top-level items with nested content intact. Keep indivisible blocks up to 4,096 bytes on their own and report larger omissions. Keep the hard output limit separate from the grouping target.
-3. Rebuild each in-memory index from the same source. Smaller passages change the candidates, so use each full BM25 ranking rather than the frozen reranker pool. Keep tokenization, heading context, tie breaks and the three-passage, 4,096-byte response limit unchanged.
-4. Manually check evidence and citations against Git, including D15. Record per-case gains, losses, split qualifications, omissions and source bytes. Pursue smaller passages only if all citations remain valid, no case regresses and coverage improves or equal coverage uses fewer total bytes. Otherwise retain the current grouping. Stop after one comparison. This tests BM25 passage selection only and cannot establish the cause of reranker losses.
+| Grouping target | Covered | Passages | Source bytes | JSON output bytes |
+| --- | ---: | ---: | ---: | ---: |
+| 4,096 bytes | 13/15 | 37 | 59,709 | 67,072 |
+| 2,048 bytes | 11/15 | 45 | 59,477 | 67,331 |
+
+The [original CLI](https://github.com/unset-sh/undercar/commit/6a98a7738fdad5bdfa93d052e500875d89a01f07) reproduced the unrestricted control byte for byte. Both runs rebuilt BM25 over the same four pinned documents and used the full ranking. Only the grouping and list-splitting thresholds changed. Both preserved whole blocks and nested items, omitted no oversized blocks and kept the same three-passage, 4,096-byte output limit. All 82 returned passages matched Git.
+
+- D08 lost the [reviewed supersession rule and protection for sibling findings](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/design.md#L626). D10 kept [general guidance that calls are optional](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/design.md#L158) but missed [when connected clients should request context](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/design.md#L898).
+- D04 and D06 remained incomplete. D12 split [document and query permissions](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/design.md#L1042-L1044) across two passages but retained both. D15 still explained the missing monthly limit. The test measured BM25 grouping only. It cannot explain the earlier reranker losses.
+
+## Proposed Ettin comparison
+
+After separate authorization, allow **45 minutes** for one disposable local CPU test. Compare BM25, Ettin and their combined ranking on the same candidates. No training, generation, services, integration or held-out cases.
+
+1. **Freeze the control.** Use D01–D15 and the [original 20 candidates per question](EVAL-010-candidates.json) from 4,096-byte grouping. Reconstruct the exact text at the original Git pin and reproduce the [BM25 selection ranks](#selection-audit), 28 passages and 13/15 coverage. Stop on mismatch. The unrestricted 37-passage run is a separate comparison.
+2. **Check compatibility first.** Pin [Ettin Reranker 17M v1](https://huggingface.co/cross-encoder/ettin-reranker-17m-v1), its matching tokenizer, [ARM64 INT8 export](https://huggingface.co/cross-encoder/ettin-reranker-17m-v1/tree/main/onnx) and supported runtime. Record licences, revisions, hashes, total artifact size and CPU settings. Verify the complete scoring path including pooling, dense layers and normalization. Stop if only embeddings are available, custom patches or remote code are needed, or a pair exceeds the verified input limit. Do not silently truncate.
+3. **Score once.** Supply only the question and verbatim passage, with no headings added, metadata or answer keys. Use one finite relevance score per pair (300 total). Sort descending, breaking ties by original BM25 rank. Reuse those ranks for equal-weight reciprocal rank fusion. With one-based BM25 rank `b` and Ettin rank `e`, sort by `1/(60+b) + 1/(60+e)` descending, then by lower `b`. Fix 60 before scoring and do not tune it.
+4. **Compare identically.** For each order, scan only the 20 candidates and skip passages that do not fit. Return up to three original passages within 4,096 source bytes excluding line endings. Manually verify every Git citation and expected fact, including qualifications and D15. Report per-case gains and losses, source bytes, load time, scoring and fusion latency separately, and peak process memory. Consider further evaluation only for an order that recovers D04 or D06 without losing any covered case or citation integrity. Otherwise retain BM25. Development gains alone do not authorize adoption.
