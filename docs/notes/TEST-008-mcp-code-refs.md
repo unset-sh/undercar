@@ -21,7 +21,11 @@ sources:
 
 ## Scenario
 
-After implementation, reuse the [disposable client](../../scripts/check-mcp.py). Preserve [TEST-003](TEST-003-local-mcp.md) and check that direct calls to disabled tools fail. For [opt-in](DSG-009-mcp-code-refs.md), approve GRAPH-002, REF-001 and REF-002 at [S1] plus only `src/main.rs` at [S2] for references. Expect four read-only tools. With no search `--code` approval, ask “Where does read_blob reject a missing path?” and expect no code hits.
+After implementation, reuse the [disposable client](../../scripts/check-mcp.py). In [TEST-003](TEST-003-local-mcp.md), search-only `--code` approval must list only `search` and `read`. Direct calls to both reference tools must fail.
+
+Launch separately with only `--refs-code` or only `--code-commit`. Each must exit unsuccessfully before negotiation with empty stdout.
+
+For [opt-in](DSG-009-mcp-code-refs.md), approve GRAPH-002, REF-001 and REF-002 at [S1] plus only `src/main.rs` at [S2] for references. Expect four read-only tools. With no search `--code` approval, ask “Where does read_blob reject a missing path?” and expect no code hits.
 
 ## Expected result
 
