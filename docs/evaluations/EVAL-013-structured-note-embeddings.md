@@ -19,15 +19,19 @@ sources:
 
 Use only D02, D04 and D15 from the [frozen original questions](EVAL-012-local-rag.md#codex-generation-comparison) and their [published paraphrases](EVAL-010-retrieval-comparison.md#paired-paraphrase-results). Extract only the question strings from the three hash-verified inputs. Keep prompts, earlier hits, answers and scoring criteria out of both rankers.
 
-Commit six short public Markdown notes in one temporary Git repository. Use the [shared header](../note-templates/README.md#shared-header), exact repository scope, one subject, a title and plain paragraphs without body headings so each note forms one CLI passage. Preserve qualifications and cite pinned sources in each header. Freeze the commit, approved paths, statuses, links and six queries before either ranking. Use the same explicit status selection for both methods.
+Commit six short public Markdown notes in one temporary Git repository. Use the [shared header](../note-templates/README.md#shared-header), exact repository scope, one subject, a title and plain paragraphs without body headings so each note forms one CLI passage. Preserve qualifications and cite pinned sources in each header. Freeze the commit, approved paths, statuses, links and six queries before either ranking.
 
-| Case | Notes and declared links | Required evidence for both wordings |
+BM25 does not filter by document status. Before ranking or embedding, run `--note` for each of the six IDs with the same approved paths, scope and explicit status selection. Require each ID as the first hit with `incomplete: false`. Stop if any check fails. Both rankers must use all six eligible notes.
+
+Freeze the following scoring key for both wordings before either run. Either member of a linked pair counts as a starting match. Score completeness separately against every required fact in its row.
+
+| Case | Acceptable starting IDs and links | Required evidence for both wordings |
 | --- | --- | --- |
-| D02 | Link denial and cleanup to each other. | [Proposed revocation rules](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/plan.md#L219) cover immediate denial across revisions and caches, active purge within 24 hours of detection, cache ownership and separate backups. |
-| D04 | Link the saved pin and rollback procedure to each other. | [Installation and rollback](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/local-installation.md#L15-L21) require keeping revision and manifest SHA-256 together. Releases coexist. A future consumer reselects the earlier revision/path. Pins stay unchanged and there is no latest pointer. |
-| D15 | Keep the budget note standalone. | [Budget decision](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/design.md#L1040) distinguishes USD 5 total for the pilot from the monthly cap awaiting usage data. |
+| D02 | `SPEC-001` (denial) ↔ `SPEC-002` (cleanup) | [Proposed revocation rules](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/plan.md#L219) cover immediate denial across revisions and caches, active purge within 24 hours of detection, cache ownership and separate backups. |
+| D04 | `RUN-001` (saved pin) ↔ `RUN-002` (rollback) | [Installation and rollback](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/local-installation.md#L15-L21) require keeping revision and manifest SHA-256 together. Releases coexist. A future consumer reselects the earlier revision/path. Pins stay unchanged and there is no latest pointer. |
+| D15 | `DDR-001` (budget, standalone) | [Budget decision](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/design.md#L1040) distinguishes USD 5 total for the pilot from the monthly cap awaiting usage data. |
 
-The sixth note covers [repeat-install verification](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/local-installation.md#L19). Leave it unlinked as a plausible distractor. Keep each expected evidence set within budget. Never add question wording or case IDs to the notes.
+The sixth note, `RUN-003`, covers [repeat-install verification](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/local-installation.md#L19). Leave it unlinked as a plausible distractor. Keep each expected evidence set within budget. Never add question wording or case IDs to the notes.
 
 ## Compare the starting note and the linked result
 
