@@ -454,7 +454,7 @@ The [Basic Memory comparison](https://github.com/unset-sh/agent-kit/blob/1bfdc5d
 
 Keep the requirements stable while comparing engines. Shared authentication, canonical source preservation, Git-revision publication, eligibility/revocation and decision-state semantics need evidence. Basic Memory's standalone HTTP command lacks inbound authentication; MCP read-only mode can still allow indexer file writes. Its normally enabled local embeddings also differ from a strict no-inference baseline. These are explicit fit questions, not reasons to quietly weaken requirements or assume a large custom proxy is necessary.
 
-The [minimal Rust notes alternative](DSG-001-minimal-rust-notes-index.md) now scopes a local text-only CLI and compares implementation/maintenance ownership with Basic Memory. It is not a Basic Memory rewrite, engine selection or implementation authorization. If selected for a future prototype, its small scope takes precedence over the broader fallback file map below.
+For the first offline comparison, use [DSG-002, local Rust retrieval](DSG-002-local-retrieval.md). Reuse Tantivy in memory and Git for evidence. This choice is limited to local evaluation. [DSG-001](DSG-001-minimal-rust-notes-index.md) remains a comparison for a possible PostgreSQL path. The shared engine decision stays open.
 
 The custom Rust knowledge-engine layout below remains a candidate, conditional on this reuse decision. Do not build a competing index or scaffold its detailed modules while evaluating Basic Memory. If the existing engine fits, replace redundant implementation tasks with configuration/integration and its acceptance tests. Preserve Serena, OpenSpec, Ponytail and client-policy ownership. Do not copy upstream skills wholesale or change the roadmap merely because a feature exists upstream.
 
@@ -474,7 +474,7 @@ Indexing must not rewrite canonical notes. Use derived copies if an adopted engi
 
 #### Reuse comparison for this flow
 
-Evidence boundaries: Basic Memory evidence remains pinned to 1.1.0 and EVAL-002/EVAL-003. SilverBullet manifests were inspected at release 3.0.1, commit `1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d`; its linked live documentation is discovery evidence, not proof every described API matches that release. The later EVAL-004 trial supplements these source findings; no engine is selected.
+Evidence boundaries: Basic Memory evidence remains pinned to 1.1.0 and EVAL-002/EVAL-003. SilverBullet manifests were inspected at release 3.0.1, commit `1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d`; its linked live documentation is discovery evidence, not proof every described API matches that release. The later EVAL-004 trial supplements these source findings. The shared engine remains open.
 
 | Requirement | Basic Memory | SilverBullet |
 | --- | --- | --- |

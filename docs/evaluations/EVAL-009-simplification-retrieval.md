@@ -64,12 +64,6 @@ The nearby guidance was known in advance. This result establishes evidence cover
 
 The omitted checklist concerns a separate evaluation. This known example establishes manual evidence coverage only. It does not justify discarding fallback lines generally.
 
-## Proposed second question
+## Follow-up
 
-> Under the Undercar plan, when must access stop after source revocation is detected, and when must active copies be purged?
-
-Run one offline comparison at the same pinned revision. Use the [weighted method](#weighted-keyword-result) with this question’s own terms and candidate counts. Replace 381 in the weight formula with the new matching line count plus one. Keep the first three hits in rank order and repeat the [section expansion](#markdown-section-retrieval-result) with the same 4,096-byte budget.
-
-Save the unedited result and a copy omitting only fallback lines and their citations. If there is no fallback, report that the reduction was untested. If every hit falls back, record that removal leaves no evidence. Do not substitute another question or passage.
-
-Verify each range manually with `git show`. Score access cutoff and active-copy purge separately before and after removal, including timing and scope qualifications. Record bytes saved and any lost support. Count a reduction as useful only if both answers remain sufficient. Stop without tuning, generation or Laya scoring.
+The revocation question moves to the [future evaluation dataset](../plan.md#known-cases-for-the-future-dataset). No separate comparison was run. The simplification result remains specific to this question.
