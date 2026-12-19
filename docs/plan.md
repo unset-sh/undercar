@@ -398,6 +398,16 @@ Before using a [derived `STRUCT-*` view](design.md#automatic-graph-freshness), c
 
 Compare verified sites found, missed or unsupported claims and context bytes under the same budget. Keep Graphify only if it improves the result enough to justify its cost. Graph edges cannot create approved note links automatically or bypass one-hop limits. No shared code ingestion, automatic note edits or tool activation is authorized.
 
+### Optional context management comparison
+
+Evaluate [context management](design.md#context-management) one change at a time on approved disposable fixtures. Keep the same task, snapshot, access and budget in each pair. Leave the frozen generation inputs, held-out cases and the three-hit, 4,096-source-byte RAG baseline untouched.
+
+1. **Selection.** Start with Serena and native search. Compare the same code task with an optional fresh Graphify view, then compare simple ordering with Aider-inspired ranking on that same graph. Check verified callers and tests against Git. Skip graph ranking if the graph adds no value.
+2. **Exact repeats.** Replay one repeated read. Verify byte-exact recovery and unchanged citations. Check that changed content, lost context after compaction and a different worktree do not reuse the reference. Revocation must block recovery.
+3. **Selective compression.** Before any sqz trial, pin and review the crate, license, dependencies and cache behavior. Use an isolated temporary store with no client hooks or global proxy. Compare raw and compressed repetitive test output with one failure. Reject any loss of failure details, source locations or exit status. Confirm evidence bypasses compression unchanged.
+
+Record completeness, citation accuracy, unsupported claims, bytes, token estimates, latency and maintenance cost. Count recovery reads in the totals. Retain an optimization only if it saves context without losing required evidence or weakening access checks. These are proposed evaluations only.
+
 ## Current plan validation
 
 Self-review checked the design against all five milestones. Local guidance comes first, followed by corpus and connection; a reproducible database and baseline precede embeddings; local reports support comparisons; telemetry exports have separate gates; managed distribution may follow the proven text core without milestone 3; live deployment stays separate. Retention, source freshness, credential separation, compatibility, real-task outcomes, and budget recovery have explicit tests. The design links supporting and contrary research; no paper is treated as proof that this exact stack improves work. The 30-day superseded-index retention and 24-hour active-service purge are proposed implementation defaults for review, not claims of running behavior.
