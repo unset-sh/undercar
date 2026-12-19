@@ -9,6 +9,9 @@ sources:
   - id: S1
     url: "https://github.com/unset-sh/undercar/blob/f7e9c1a5d9157f1d8cf9e3d8ede8ed5ce188309b/docs/plan.md#L116-L134"
     revision: "f7e9c1a5d9157f1d8cf9e3d8ede8ed5ce188309b"
+  - id: S6
+    url: "https://github.com/unset-sh/undercar/blob/47e2ae99f3759c810edc56926cc943aade384142/docs/evaluations/EVAL-012-local-rag.md#proposed-generation-comparison"
+    revision: "47e2ae99f3759c810edc56926cc943aade384142"
 code_refs:
   - id: S2
     repository: unset-sh/undercar
@@ -30,17 +33,22 @@ code_refs:
     revision: "232d4f08ec2a4eeafec57627f67df5b9bf20974c"
     path: docs/design.md
     lines: [334, 335]
+  - id: S7
+    repository: unset-sh/undercar
+    revision: "232d4f08ec2a4eeafec57627f67df5b9bf20974c"
+    path: docs/design.md
+    lines: [48, 63]
 ---
 
 # Three-case local retrieval-to-answer baseline
 
-**Two questions had sufficient retrieved evidence. None of the three answers met all requirements.** All seven returned passages matched Git byte for byte. No answer supplied a fully correct citation in the requested format.
+**Two questions had sufficient retrieved evidence. None of the three Apple answers met all requirements.** All seven returned passages matched Git byte for byte. The [Codex comparison](#codex-generation-comparison) improved generation on the same evidence.
 
-## Method
+## Apple baseline method
 
 One offline Rust CLI invocation used greedy Tantivy BM25 over the four pinned Markdown paths and the original D02, D04 and D15 development questions [S1]. Each fresh Apple Foundation Models session on macOS 27.2 used `SystemLanguageModel.default`, default settings, the same minimal prompt and one unedited JSON response. We scored the first answer only. No retries, tools during generation, link expansion, shared services or held-out cases.
 
-## Results
+## Apple baseline results
 
 | Case | Hits | Source bytes | JSON bytes | Answer bytes | Evidence | Answer | Citation |
 | --- | ---: | ---: | ---: | ---: | --- | --- | --- |
@@ -58,13 +66,11 @@ Manual Git review distinguished evidence available to the reader from the review
 
 This single run cannot isolate the effects of the model, prompt or JSON format. The exact model build was unavailable. Keep manual Git verification. Code-aware tools and structural graphs were outside this baseline.
 
-## Proposed generation comparison
+## Codex generation comparison
 
-After separate approval, allow 15 minutes for one challenger against the saved Apple answers. Use Codex CLI with the `gpt-6.3-astra` candidate previously used in [EVAL-011](EVAL-011-note-authoring.md#agent-authoring-results), subject to availability and approval for hosted processing of these public inputs. Stop if unavailable or if tool-free isolation cannot be maintained.
+**All three hosted Codex answers passed for the evidence supplied.** Retrieval stayed fixed. D04 still lacked the rollback procedure.
 
-1. Before any call, verify all three saved `input.md` files against the table. Each contains the exact prompt [S1] without the Markdown quote marker, two LF bytes and the original CLI JSON line including its final LF. Stop on missing or changed input. No retrieval rerun, reformatting or extra evidence. The three-hit, 4,096-source-byte limit still applies.
-2. Use one fresh session per case with identical settings and only that case’s frozen user input. Exclude tools, repository context, history, other cases, reviewer guidance and prior answers. Keep held-out cases untouched. Save each first response before review. At most three calls, no retries or baseline rerun.
-3. Record client version, reported model, settings and any incomplete output. Compare each answer with the saved baseline on two separate measures, completeness given the hits and citation accuracy. Manually verify each claim against the returned text and its inclusive lines with `git show <commit>:<path>`. Require `repository@commit:path:start-end`. Unsupported additions fail even if true elsewhere.
+We checked all three input hashes before generation [S6]. Each fresh, isolated Codex CLI session (`0.179.0-alpha.5.1`, OpenAI `gpt-6.3-astra`, medium reasoning) received the same user prompt [S1] and original CLI JSON as its Apple counterpart. Input sizes include the prompt, two LF bytes and the JSON line with its final LF. We saved the first answers without retries. No tools, new retrieval, Apple rerun or held-out cases.
 
 | Case | Input bytes | SHA-256 of complete input |
 | --- | ---: | --- |
@@ -72,4 +78,10 @@ After separate approval, allow 15 minutes for one challenger against the saved A
 | D04 | 4,736 | `81ed7c652ea40a20c3cf56261e26b7f7ccf44ac1d0b676c0692058db1b1c49db` |
 | D15 | 4,905 | `a223777f929a926d3397fba38a165f24c4e05cfad59bb9ee32285281aba905a6` |
 
-Use the original reviewer criteria [S1]. D02 must preserve both deadlines and exceptions. D04 should identify what to save and flag missing rollback steps. D15 should distinguish the pilot total from an undecided monthly amount. Report gains and regressions per case. Different client instructions and three examples limit conclusions about the model alone.
+| Case | Change from Apple | Supported Codex citations |
+| --- | --- | ---: |
+| D02 | Preserved immediate denial, the 24-hour purge deadline from detection, cache ownership and separate backups as planned requirements [S2]. | 3/3 |
+| D04 | Identified the revision and manifest hash together and flagged missing rollback steps. The hits covered installation lines 1–16 and the rollout milestones [S7], while line 21 was outside the hits [S3]. | 3/3 |
+| D15 | Distinguished the USD 5 pilot total from the monthly amount still awaiting usage data [S4]. | 1/1 |
+
+Manual Git review confirmed all seven citation occurrences fell within returned passages and supported the claims. Repeated citations count separately. D04’s “known-good” pin was advice to preserve a trusted revision. Installation alone cannot establish trust. Three development cases and different client instructions limit conclusions about the model alone.
