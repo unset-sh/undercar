@@ -91,7 +91,9 @@ The local CLI built one in-memory Tantivy index from the four pinned paths. Only
 
 **Keep 4,096-byte grouping.** The [smaller Markdown passage test](evaluations/EVAL-010-retrieval-comparison.md#markdown-passage-results) reduced coverage from 13/15 to 11/15. It lost D08 and D10 while saving only 232 source bytes. All 82 passages matched Git.
 
-**Next proposed step** is a [45-minute Ettin comparison](evaluations/EVAL-010-retrieval-comparison.md#proposed-ettin-comparison) on the original frozen top 20. Compare BM25, Ettin 17M and equal-weight reciprocal rank fusion using one scoring pass. Keep manual Git verification and the five held-out cases untouched. This plan authorizes no model calls, downloads, integration or services.
+**Ettin remains unmeasured.** The [ONNX attempt](evaluations/EVAL-010-retrieval-comparison.md#ettin-onnx-compatibility-stop) reproduced BM25 at 13/15 but stopped at tokenizer loading. Native PyTorch dependencies resolved in a dry run only.
+
+**Next proposed step** is one [30-minute native PyTorch retry](evaluations/EVAL-010-retrieval-comparison.md#proposed-native-pytorch-retry) on the same frozen top 20. Compare BM25, Ettin and equal-weight reciprocal rank fusion using one scoring pass. Keep manual Git verification and the five held-out cases untouched. Stop if patches are needed. No downloads, model calls, integration or services are authorized by this plan.
 
 For future comparisons, track required facts, useful and empty hits, source and total response bytes, build and query time separately. Keep citation quality distinct from generation as in [ALCE](https://aclanthology.org/2023.emnlp-main.398/). Local results do not complete Stage 0, replace client checks or authorize service milestones.
 
