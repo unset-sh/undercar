@@ -166,7 +166,7 @@ The [local router](../guidance/router.md) links to [retrieval guidance](../guida
 
 **[Direct Codex trial](evaluations/EVAL-014-structured-answer-handoff.md#direct-agent-trial) and [retrieval-first follow-up](evaluations/EVAL-014-structured-answer-handoff.md#retrieval-first-trial).** The initial run read both notes twice. With the revised guidance, the follow-up received note bodies only from the CLI. Both runs cited the evidence correctly but omitted that rollback depends on a future consumer. Stage 0 remains partial.
 
-**Proposed next step.** Isolate [qualification preservation](evaluations/EVAL-014-structured-answer-handoff.md#proposed-qualification-check) with one prompt-only comparison on the same fixture. Keep retrieval fixed and verify citations manually against Git. Leave shared guidance and held-out cases untouched.
+**[Qualification check](evaluations/EVAL-014-structured-answer-handoff.md#qualification-check) passed on the rollback fixture only.** With identical retrieval and one added prompt sentence, Codex distinguished current installer behavior from future consumer rollback. Manual Git review confirmed both citations. The [on-demand reference](../guidance/references/retrieval.md) now includes that sentence. Its effect there remains unverified.
 
 ## Areas and delivery order
 
