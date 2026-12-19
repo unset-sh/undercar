@@ -178,6 +178,10 @@ Run [EVAL-015](evaluations/EVAL-015-development-retrieval.md) with `python3 scri
 
 [EVAL-016](evaluations/EVAL-016-development-retrieval.md) exercised [unified retrieval](../README.md#search-documents-and-notes-together) across project docs, guidance and an eligible note. Five of ten tasks had complete evidence. Two missed indexed material and three required code or tests outside the document scope. Keep the current limits. For the next batch, evaluate an explicitly approved [code lookup](#code-aware-retrieval-for-development-tasks) for those three gaps separately from ranking improvements. Manual Git verification remains required.
 
+**Proposed next batch.** Compare [task-oriented context assembly](design.md#task-oriented-context-assembly) with the frozen EVAL-016 results on the same ten development questions and revision. Keep expected ranges out of selection. For DEV-005, DEV-008 and DEV-010, allow separately approved native code search. For DEV-007 and DEV-011, test whether selecting complementary document evidence recovers the missed facts. Keep the five complete cases as regression checks.
+
+Review the batch together. Record the decision each task can support, missing or unsupported claims, verified ranges and bytes in the existing CSV and Markdown format. A useful improvement recovers missing evidence without losing previously supported decisions or exceeding access, hit, byte or hop limits. Keep manual Git verification, held-out cases and the original results separate. This evaluates evidence sufficiency only.
+
 ## Areas and delivery order
 
 The [seven areas of work](design.md#areas-of-work) separate responsibilities. Use this map to review an area without losing its prerequisites:
