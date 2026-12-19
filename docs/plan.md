@@ -62,7 +62,7 @@ Imported from [agent-kit PR #63](https://github.com/unset-sh/agent-kit/pull/63),
 - **[Weighted keywords](evaluations/EVAL-009-simplification-retrieval.md#weighted-keyword-result) recovered the stopping conditions.** Record guidance remained partial even across ten hits. Defer Laya because the shortlist lacks setup and control details.
 - **[Markdown section retrieval](evaluations/EVAL-009-simplification-retrieval.md#markdown-section-retrieval-result) recovered the missing setup and control details** and preserved the stopping conditions. The two saved ranges used 2,973 of 4,096 source bytes.
 - **[Removing the fallback](evaluations/EVAL-009-simplification-retrieval.md#context-reduction-result) saved 698 of 2,973 source bytes (23.5%).** Both simplification answers remained supported by the unchanged Investigation section. This result is specific to one question.
-- **Local retrieval:** [DSG-002](DSG-002-local-retrieval.md) has a [20-question dataset](#local-retrieval-and-evaluation-dataset) and an [offline Rust CLI](../README.md#search-a-local-git-snapshot). Only the development cases have run. The comparison with native search remains pending. Laya stays deferred.
+- **Local retrieval:** [DSG-002](DSG-002-local-retrieval.md) has a [20-question dataset](#local-retrieval-and-evaluation-dataset) and an [offline Rust CLI](../README.md#search-a-local-git-snapshot). Only the development cases have run. The [development comparison](evaluations/EVAL-010-retrieval-comparison.md) is complete. Laya stays deferred.
 - Stage 0 stays partial. Native search and manual Git verification remain the pilot. Uncommitted indexing and the earlier no-retrieval failure remain unresolved. No shared engine selection, model calls or services.
 
 ## Local retrieval and evaluation dataset
@@ -83,16 +83,13 @@ The local CLI built one in-memory Tantivy index from the four pinned paths. Only
 - **D06 changed from sufficient to partial.** The original lookup returned the beginning of DSG-001 whenever its ID appeared. Ranking the full question with BM25 still retrieved the [proposal status](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/DSG-001-minimal-rust-notes-index.md#L1-L9) and comparison, but missed the [limited CLI and database scope](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/DSG-001-minimal-rust-notes-index.md#L12-L18).
 - **D15 retrieved evidence of an unspecified amount.** [Design line 1040](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/design.md#L1040) distinguishes the pilot budget from the undecided monthly cap.
 
-This is development evidence only. It measures neither generated answers nor comparative performance. The five held-out cases remain unused. Keep native search and manual verification as the pilot.
+### Development comparison and next decision
 
-### First comparison after authorization
+[EVAL-010](evaluations/EVAL-010-retrieval-comparison.md) records the native Git and Tantivy comparison. The final responses covered the selected evidence for 10/15 and 13/15 questions respectively. All 78 passages matched Git. Tantivy used more context. Its first 10 candidates could cover 14/15 questions, and its first 20 could cover all 15 within the same output budget. These are potential gains, not reranker results.
 
-- Freeze the paths, commits, questions, judged evidence and limits before running the native [weighted section baseline](evaluations/EVAL-009-simplification-retrieval.md#markdown-section-retrieval-result) and [local Rust path](DSG-002-local-retrieval.md). Use the same inputs and output budget. Compare whole paths because both ranking and passage selection differ.
-- For native ranking, sum `ln((N + 1) / (df + 1))` over distinct matching terms in each line. For each question, `N` counts all candidate lines and `df` counts those containing the term. Break ties in Git order.
-- For each answerable question, count required facts supported in the first three returned passages and how many returned passages support any required fact. Record empty results, missing qualifications, conflicts and unsupported cases separately. Verify every citation and its meaning manually with `git show`. Track source bytes, total response bytes, build time and query latency separately.
-- Require every citation to resolve and preserve its evidence. Review per-question regressions before promotion. Keep generation and citation quality distinct, following [ALCE](https://aclanthology.org/2023.emnlp-main.398/). No automatic grading model or one-off fallback removal test.
+**Next proposed step** is a [single offline TinyBERT versus MiniLM comparison](evaluations/EVAL-010-retrieval-comparison.md#proposed-offline-reranker-test) against BM25 on the same frozen top 20. Keep manual Git verification and the five held-out cases untouched. No model downloads, inference or integration are authorized by this plan.
 
-This local comparison can precede shared services. It does not complete Stage 0, replace client checks or authorize service milestones.
+For future comparisons, track required facts, useful and empty hits, source and total response bytes, build and query time separately. Keep citation quality distinct from generation as in [ALCE](https://aclanthology.org/2023.emnlp-main.398/). Local results do not complete Stage 0, replace client checks or authorize service milestones.
 
 ## Areas and delivery order
 
