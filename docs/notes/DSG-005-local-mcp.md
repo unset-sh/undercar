@@ -1,21 +1,30 @@
 ---
 id: DSG-005
 kind: design
-title: How can a local client reuse the retrieval CLI?
+title: How can a local MCP client reuse the retrieval CLI?
 status: proposed
 scope: unset-sh/undercar
 tags: [retrieval, mcp]
+related: [RES-001]
+relations:
+  RES-001: informed-by
+code_refs:
+  - id: S1
+    repository: unset-sh/undercar
+    revision: "1ec0ce4861c6dbd825f2558d4824324f1c5d29be"
+    path: src/main.rs
+    lines: [143, 167]
 ---
 
-# How can a local client reuse the retrieval CLI?
+# How can a local MCP client reuse the retrieval CLI?
 
-Evaluate a maintained Rust MCP SDK before adding dependencies. Let one client launch a read-only stdio process. Fix the repository, reviewed commit and approved Markdown and code paths at launch. Reject scope overrides.
+Start with one client-launched stdio process. Evaluate [rmcp](RES-001-rust-mcp.md) for protocol handling. Share the existing Rust retrieval logic with the CLI. Keep the CLI usable alone.
 
-| Tool | Existing behavior to reuse |
-| --- | --- |
-| `search(question)` | Task selection over the approved snapshot |
-| `read(id)` | Exact note lookup with direct links |
+At launch, fix the checkout, repository label, full reviewed commit and approved inputs. Separate structured notes, ordinary Markdown and optional code. Allow current notes only. Reject extra arguments and scope overrides.
 
-Keep the CLI’s visibility checks, citations and omission flags. One lookup per task shares three hits, 8,192 source bytes and one hop. Exclude arbitrary file reads, writes, network listeners and persistent indexes.
+- `search(question)` uses task selection across those inputs.
+- `read(id)` uses exact lookup on the structured subset. The CLI parses every note input as a record [S1]. Keep ordinary documents and code out of this call.
 
-Before trying deeper traversal, compare search and map lookup against the CLI at the same pin with a disposable protocol client and no model. Check ranges, bytes and denied links. Verify citations manually against Git. Exit with the client and confirm the CLI still works alone.
+Preserve CLI visibility checks and JSON, including citations and omissions. Limit each tool request independently to three hits, 8,192 source bytes and one hop. The [agent guidance](../../guidance/references/retrieval.md) owns the task budget and one-lookup rule. Reserve stdout for protocol traffic. Exit with the client.
+
+Exclude arbitrary path reads, writes, network listeners, persistent indexes, model calls and deeper traversal.

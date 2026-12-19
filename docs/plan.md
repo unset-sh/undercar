@@ -193,7 +193,7 @@ After selection, use task IDs, expected evidence and prior outcomes to score and
 ### First knowledge collection and local MCP
 
 1. [EVAL-019](evaluations/EVAL-019-note-collection.md) checked the [code search map](notes/GRAPH-002-code-search.md), a missing member and one maintenance question. Revalidate citations and reader access when sources change. Keep frozen scores separate.
-2. Evaluate [local MCP parity](notes/DSG-005-local-mcp.md) before changing traversal. Keep the CLI fallback and defer deployment and client configuration.
+2. The [Rust SDK review](notes/RES-001-rust-mcp.md) favors evaluating rmcp first. Check dependency fit before adopting it. Scope the [two read-only tools](notes/DSG-005-local-mcp.md) to one pinned snapshot and require [offline CLI parity](notes/TEST-003-local-mcp.md) before changing traversal. Keep the CLI fallback. Deployment and client configuration remain deferred.
 3. After read-only parity, evaluate [single-note authoring](notes/DSG-006-note-authoring.md) on one new draft and one edit. Check that ambiguous matches and ID collisions cannot overwrite a note. Verify Git citations manually and rebuild derived metadata without changing the Markdown.
 
 ### Adaptive traversal pilot
