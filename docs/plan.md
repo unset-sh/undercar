@@ -109,7 +109,7 @@ The [manual span audit](evaluations/EVAL-010-retrieval-comparison.md#manual-evid
 
 **[Manual one-hop walkthrough](evaluations/EVAL-011-note-authoring.md#manual-one-hop-results)** reached the map in 1,069 source bytes but left the supporting note outside the reader’s context. Manual filtering withheld the revealing map and link in the restricted case. Automated enforcement remains untested.
 
-**Next proposed step** is a [15-minute manual comparison](evaluations/EVAL-011-note-authoring.md#proposed-selective-evidence-expansion) of one hop against one selective supporting-note lookup. Keep the same 4,096-byte total, recheck access before disclosure and verify citations manually against Git. One hop remains the default.
+**[Selective evidence expansion](evaluations/EVAL-011-note-authoring.md#manual-selective-expansion-results) remains a candidate.** One additional note completed the evidence for this question in 1,900 bytes total. Both restricted variants returned the same 684 bytes after manual filtering. Keep one hop by default. Any trial of a single supporting-note lookup must share the original 4,096-byte budget, recheck access and eligibility before disclosure and verify citations manually against Git.
 
 For future comparisons, track required facts, useful and empty hits, source and total response bytes, build and query time separately. Keep citation quality distinct from generation as in [ALCE](https://aclanthology.org/2023.emnlp-main.398/). Local results do not complete Stage 0, replace client checks or authorize service milestones.
 
