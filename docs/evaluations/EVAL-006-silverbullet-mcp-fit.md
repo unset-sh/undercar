@@ -91,7 +91,7 @@ The writer profile showed no connected apps after revocation. Token reuse was un
 
 The pass covers retrieval and manual interpretation on this fixture only. Automatic authority filtering, citation enforcement, generated answers and client compatibility remain unverified. The original write suite remains deferred.
 
-## Proposed manual authority check
+## Manual authority check
 
 Use the existing [reviewed source facts](../design.md#central-notes-and-automatic-indexing) and native Git. For each claim, start with what the question asks.
 
@@ -99,7 +99,18 @@ Use the existing [reviewed source facts](../design.md#central-notes-and-automati
 2. **Check authority.** Verify the passage, explicit status and applicable supersession links at the approved Git revision. Cite the full commit, path and line range. A commit alone cannot establish approval. Use superseded decisions only for history and label drafts as proposals. For actual behavior, check the relevant code or test evidence separately from accepted intent.
 3. **Report the boundary.** If the checked notes lack support, say so. If retrieval failed, the revision or scope cannot be verified, or applicable decisions conflict without a clear successor, report the uncertainty. Never silently substitute Git for a missing retrieval result.
 
-For the next desk review, reuse these examples in reversed order. The accepted expiry and unsupported size answer should stay the same. Then omit the accepted hit and require an unresolved current expiry. This proposal needs no new schema, ranking service or model.
+### Manual review results
+
+After [PR #41](https://github.com/unset-sh/undercar/pull/41), both cases passed in a desk review of the saved searches and full reads. We reversed page order for both queries, then removed the accepted page and all its excerpts.
+
+| Pages available in order | Accepted expiry | Size limit |
+| --- | --- | --- |
+| current, old, draft | 30 days | Unsupported by these notes |
+| old, draft | Unresolved | Unsupported by the remaining notes |
+
+Reordering preserved the answer. With the accepted hit missing, the superseded 90-day rule and untracked 7-day proposal could establish no current expiry. We excluded the earlier answer from that case. Neither set of notes supported a size limit.
+
+The saved lines matched the [original manual Git checks](#text-retrieval-result). The fixture had been deleted, so fresh Git verification was unavailable. This result covers manual interpretation only. No model or service ran. Automated enforcement and generation remain untested.
 
 ## Reuse and authentication alternatives
 
