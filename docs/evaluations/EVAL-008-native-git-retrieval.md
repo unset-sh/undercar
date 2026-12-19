@@ -53,4 +53,26 @@ The question yielded eight distinct words of at least four letters — `what`, `
 | 2 | [README, line 7](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/README.md#L7) | does, installation | General setup information. The second term occurs in a link target. |
 | 3 | [Design, line 13](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/design.md#L13) | does, install | Describes the scope of a proposal. |
 
-Manual `git show` checks confirmed all three citations. The two unnecessary lines added 775 bytes of text alongside the 668-byte guide passage, excluding citation prefixes and line breaks. This known question demonstrates sufficient evidence without a hand-picked phrase. It cannot establish a general ranking cutoff. The run stopped before generation. No model calls or services were used.
+Manual `git show` checks confirmed all three citations. The two unnecessary lines added 775 bytes of text alongside the 668-byte guide passage, excluding citation prefixes and line breaks. This known question demonstrates sufficient evidence without a hand-picked phrase. It cannot establish a general ranking cutoff. This retrieval-only run stopped before generation. No model calls or services were used.
+
+## End-to-end offline RAG result
+
+**Retrieval and citation checks passed for this known question. Answer completeness was partial.** After [PR #48](https://github.com/unset-sh/undercar/pull/48), one disposable run repeated the [question-based search](#question-based-retrieval-result) and sent the question and all three ranked lines directly to a fresh Apple Foundation Models session. It used the original EVAL-007 instruction with `SystemLanguageModel.default` on macOS 27.2. The exact model build was unknown. The input and first answer were saved before review. No manual selection, retries or external services were involved.
+
+```text
+The install lock protects each revision, preventing cooperating installers from publishing that revision concurrently (232d4f08ec2a4eeafec57627f67df5b9bf20974c:docs/local-installation.md:23). If installation is interrupted, a killed process can leave a lock/staging directory; inspect it and confirm no installer is active before manually removing those specific leftovers (232d4f08ec2a4eeafec57627f67df5b9bf20974c:docs/local-installation.md:23).
+```
+
+- **Retrieval.** Eight terms yielded 234 candidate lines. The input matched the earlier question-based search byte for byte. Manual Git checks confirmed all three lines at the pinned revision. Only the first hit supported the answer.
+- **Citations.** Both citations pointed to the same [guide passage, line 23](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/local-installation.md#L23). Manual `git show` review confirmed the commit, path, line and support for both claims.
+- **Completeness.** The answer covered concurrent publication of the same revision, possible leftovers after a killed process and the check before removal. As in the earlier fixed-phrase run, it omitted that normal failures clean up that attempt’s lock and staging directory. The first hit contained that detail.
+
+The scoring criteria required both cleanup cases. The question asked what can happen if installation is interrupted, without explicitly asking for a comparison. This single run cannot establish why the answer omitted normal cleanup or whether the extra passages affected it.
+
+## Proposed question comparison
+
+For one later generation check, change only the question.
+
+> What does the install lock protect, and how does cleanup differ between a normal installation failure and a killed installer process?
+
+Keep the three saved lines in order, the original instruction and the same on-device model setting. Use one fresh session without the assessment or earlier answers. Save the first answer and check the lock, both cleanup cases and citation support manually against Git. Holding retrieval fixed isolates the wording change from ranking changes. This comparison would test one question, with no change to shared guidance.
