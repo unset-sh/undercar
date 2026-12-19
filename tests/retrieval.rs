@@ -147,6 +147,7 @@ fn note_fixture() -> (tempfile::TempDir, String) {
     for (path, text) in [
         ("a.md", a.clone()),
         ("guide.md", "# Guide\nRollback guideonly.\n".to_owned()),
+        ("rule.md", "----\n\nOrdinary divider.\n".to_owned()),
         ("bad.md", "---\nid: SPEC-004\nsecretkeyword".to_owned()),
         (
             "large-guide.md",
@@ -393,4 +394,17 @@ fn unified_shares_byte_limit_and_rejects_broken_headers() {
         .unwrap();
     assert!(!bad.status.success());
     assert!(bad.stdout.is_empty());
+}
+
+#[test]
+fn unified_accepts_a_document_starting_with_a_thematic_break() {
+    let (fixture, sha) = note_fixture();
+    let row = note_query(
+        fixture.path(),
+        &sha,
+        &["--path", "rule.md"],
+        &["--unified", "divider"],
+    );
+    assert_eq!(row["hits"][0]["source_type"], "document");
+    assert_eq!(row["hits"][0]["text"], "----\n\nOrdinary divider.\n");
 }

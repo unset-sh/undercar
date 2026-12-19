@@ -129,9 +129,12 @@ fn main() -> Result<()> {
     for path in paths {
         let source = read_blob(commit, path)?;
         if unified
-            && !source
+            && source
                 .trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
-                .starts_with("---")
+                .lines()
+                .next()
+                .map(str::trim_end)
+                != Some("---")
         {
             passages.extend(passages::for_ranking(path, &source));
         } else if structured || unified || args.contains_id("note") {

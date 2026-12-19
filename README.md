@@ -42,7 +42,7 @@ cargo run --locked --offline -- --unified --repo unset-sh/undercar \
   -- "What did the first development batch establish?"
 ```
 
-Headerless documents must be approved in full. A leading `---` requires a valid structured note. Invalid headers fail the request. The CLI checks note visibility before ranking. Use `--structured` for a notes-only scope where missing headers must fail.
+Headerless documents must be approved in full. An opening line containing only `---` requires a valid structured note. A longer Markdown divider such as `----` is ordinary document content. Invalid headers fail the request. The CLI checks note visibility before ranking. Use `--structured` for a notes-only scope where missing headers must fail.
 
 One BM25 ranking mixes document passages with eligible notes. At the first ranked note, try its whole text and direct links in order. Skip other note candidates and continue through matching document passages. Hits carry `source_type` (`document` or `note`). All share three slots and 8,192 source bytes. A skipped hit due to either limit sets `incomplete`. Check support manually even when it is false. Embedded code references remain text and never trigger extra reads.
 
