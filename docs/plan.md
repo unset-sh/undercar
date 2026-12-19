@@ -103,7 +103,9 @@ The [manual span audit](evaluations/EVAL-010-retrieval-comparison.md#manual-evid
 
 **Keep greedy BM25.** [Automatic block extraction](evaluations/EVAL-010-retrieval-comparison.md#automatic-extraction-results) saved 58.3% of source bytes but reduced complete evidence from 13/15 to 9/15. The result does not establish how purpose-written notes perform.
 
-**Next proposed review** is [EVAL-011](evaluations/EVAL-011-note-authoring.md), a 20-minute manual walkthrough using two short notes about source revocation and one concept map. Check standalone answers against Git, simulate link suggestions and verify the combined byte budget and map visibility. Automatic linking remains untested. No implementation or model run is authorized.
+**[Manual note walkthrough](evaluations/EVAL-011-note-authoring.md#manual-walkthrough-results) passed on one example.** Two revocation notes and a concept map used 2,184 of 4,096 source bytes. Manual review caught a restricted target in both the header and diagram. Automatic linking and visibility enforcement remain untested.
+
+**Next proposed step** is a [20-minute agent authoring test](evaluations/EVAL-011-note-authoring.md#proposed-agent-authoring-test) on a pinned installer change. Review the first draft of two notes and a concept map against Git, scoring content and links separately from size. It requires separate approval. No implementation, model calls or services are authorized here.
 
 For future comparisons, track required facts, useful and empty hits, source and total response bytes, build and query time separately. Keep citation quality distinct from generation as in [ALCE](https://aclanthology.org/2023.emnlp-main.398/). Local results do not complete Stage 0, replace client checks or authorize service milestones.
 
