@@ -19,7 +19,7 @@ sources:
 
 ## Method
 
-[TEST-005](../notes/TEST-005-task-hit-limit.md) replayed [EVAL-018](EVAL-018-development-tasks.md) condition 3 once per arm on DEV-014–019 [S2]. Disposable builds [S1] varied only the two output checks in `src/notes.rs`. Ranking, code quotas, access, one hop and 8,192 source bytes stayed fixed. We froze all 12 responses before scoring.
+[TEST-005](../notes/TEST-005-task-hit-limit.md) replayed [EVAL-018](EVAL-018-development-tasks.md) condition 3 once per arm using [DEV-014–019](EVAL-018-questions.csv) from [S1] against documents and code at [S2]. Disposable builds [S1] varied only the two output checks in `src/notes.rs`. Ranking, code quotas, access, one hop and 8,192 source bytes stayed fixed. We froze all 12 responses before scoring.
 
 ## Results and limits
 
