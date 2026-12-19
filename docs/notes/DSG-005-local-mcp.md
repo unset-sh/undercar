@@ -18,13 +18,15 @@ code_refs:
 
 # How can a local MCP client reuse the retrieval CLI?
 
-Start with one client-launched stdio process. Evaluate [rmcp](RES-001-rust-mcp.md) for protocol handling. Share the existing Rust retrieval logic with the CLI. Keep the CLI usable alone.
+Propose one opt-in stdio mode in the existing Rust CLI. Use [rmcp 3.16.0](../evaluations/EVAL-020-rmcp-compatibility.md) for protocol handling. Keep ordinary CLI startup independent of MCP.
 
-At launch, fix the checkout, repository label, full reviewed commit and approved inputs. Separate structured notes, ordinary Markdown and optional code. Allow current notes only. Reject extra arguments and scope overrides.
+Fix checkout, repository, reviewed commit and approved paths at launch. Use current notes only. Reject extra fields and scope overrides.
 
-- `search(question)` uses task selection across those inputs.
-- `read(id)` uses exact lookup on the structured subset. The CLI parses every note input as a record [S1]. Keep ordinary documents and code out of this call.
+- `search(question)` reuses task selection over notes, documents and optional approved code.
+- `read(id)` reuses exact lookup on structured notes only [S1].
 
-Preserve CLI visibility checks and JSON, including citations and omissions. Limit each tool request independently to three hits, 8,192 source bytes and one hop. The [agent guidance](../../guidance/references/retrieval.md) owns the task budget and one-lookup rule. Reserve stdout for protocol traffic. Exit with the client.
+Share retrieval functions that return CLI JSON. Only the CLI prints that JSON. MCP returns it as structured tool output. Preserve visibility, citations and omission flags. Keep denied lookups empty and incomplete. Never forward raw errors.
 
-Exclude arbitrary path reads, writes, network listeners, persistent indexes, model calls and deeper traversal.
+Allow three hits, 8,192 source bytes and one hop per request. [Agent guidance](../../guidance/references/retrieval.md) owns task budgets. Reserve stdout for protocol traffic and exit on EOF.
+
+No writes, arbitrary path reads, listeners, persistent index, models or deeper traversal.
