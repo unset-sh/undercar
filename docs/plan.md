@@ -193,7 +193,7 @@ After selection, use task IDs, expected evidence and prior outcomes to score and
 ### First knowledge collection and local MCP
 
 1. [EVAL-019](evaluations/EVAL-019-note-collection.md) checked the [code search map](notes/GRAPH-002-code-search.md), a missing member and one maintenance question. Revalidate citations and reader access when sources change. Keep frozen scores separate.
-2. The [Rust SDK review](notes/RES-001-rust-mcp.md) favors evaluating rmcp first. Check dependency fit before adopting it. Scope the [two read-only tools](notes/DSG-005-local-mcp.md) to one pinned snapshot and require [offline CLI parity](notes/TEST-003-local-mcp.md) before changing traversal. Keep the CLI fallback. Deployment and client configuration remain deferred.
+2. [EVAL-020](evaluations/EVAL-020-rmcp-compatibility.md) verified the [preferred SDK](notes/RES-001-rust-mcp.md) builds on Apple Silicon macOS. The first proposed implementation adds one [read-only stdio mode](notes/DSG-005-local-mcp.md). Share CLI retrieval and keep its output unchanged. Pin rmcp 3.16.0 with the tested features, declare only required direct runtime dependencies and review the actual lockfile diff. Expose only `search` and `read`. Require existing CLI tests and [TEST-003](notes/TEST-003-local-mcp.md) against its original input pin, including manual Git verification. Stop on mismatch and retain the standalone CLI. Defer deployment and client configuration.
 3. After read-only parity, evaluate [single-note authoring](notes/DSG-006-note-authoring.md) on one new draft and one edit. Check that ambiguous matches and ID collisions cannot overwrite a note. Verify Git citations manually and rebuild derived metadata without changing the Markdown.
 
 ### Adaptive traversal pilot

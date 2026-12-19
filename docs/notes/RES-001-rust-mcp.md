@@ -30,4 +30,4 @@ Try **rmcp** first. All three document stdio. The official SDK gives us a docume
 | rust-mcp-sdk [S2] | Separate server and stdio flags. Disable defaults to avoid client, auth, SSE and HTTP features. |
 | pmcp [S3] | Server builder and run_stdio support a direct integration. Optional tool macros offer another way to define schemas. |
 
-Documentation review only. Versions identify the pages inspected. Before adoption verify maintenance, license, locked dependency changes, Rust compatibility and client negotiation. No build, runtime or performance comparison yet.
+Versions identify the pages inspected. [EVAL-020](../evaluations/EVAL-020-rmcp-compatibility.md) checked the rmcp build only. Verify maintenance, licensing and negotiation before adoption. No runtime or performance comparison yet.
