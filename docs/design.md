@@ -1194,6 +1194,14 @@ Undercar is a shared context entry point plus small native client adapters, not 
 
 Use approved disposable public-code fixtures to compare Serena plus native search against the same setup plus Graphify: find an existing helper, trace callers/imports, locate an established assertion pattern, and assess a refactor's affected sites. Record correctness, missing/dynamic relationships, startup/update cost, context volume and maintenance overhead. No shared whole-code ingestion or deployment follows from this evaluation. Adopt only if the extra map changes task outcomes enough to justify it.
 
+#### Automatic code context
+
+Once configured and authorized, the client routes code questions without asking the user to name a tool. Keep this local to the active worktree. Skip code tools for documentation-only requests and isolated generation evaluations.
+
+1. For a definition, reference or relevant `code_refs` lookup, resolve the authorized checkout and use Serena automatically in read-only mode. Recheck the worktree and revision on context switches. Never guess between checkouts. Fall back to scoped native search if Serena is unavailable or cannot resolve the symbol.
+2. For a cross-file impact question, also query the matching `STRUCT-*` view automatically when Graphify is enabled. Use [automatic graph freshness](#automatic-graph-freshness) to maintain it independently of the request. A missing or stale graph must not delay the local answer. If local changes could add or remove callers, skip graph results even when the target file is unchanged.
+3. Verify candidate relationships against the checkout and cite committed facts from Git. Label uncommitted observations separately. Return only relevant, deduplicated locations and limitations within the task budget. Tool routing grants no permission to edit files, install dependencies, publish code or modify note links.
+
 #### Automatic graph freshness
 
 `STRUCT-*` identifies a rebuildable view of code relationships for an approved repository and ref. Keep generated graph data outside Git. Authors maintain conceptual `GRAPH-*` notes separately. Resolve [`code_refs`](#code-references-at-an-exact-revision) against the referenced code repository, which can differ from the note repository. Record source locations and distinguish observed edges from inferred or proposed ones. Verify claims manually against Git, the authority for committed code. Edges cannot create reviewed note links or expand access.
@@ -1205,6 +1213,16 @@ If a local extractor is adopted, schedule bounded refresh jobs within the planne
 3. **Check every read.** Recheck scope and access, then compare the graph key with the requested snapshot. For current queries resolve the approved tip again. If freshness is unknown, the graph is missing or mismatched, or local edits affect the target, skip graph results and use Serena or native search within authorized scope. Never serve an older graph as current. Historical queries require explicit authorization and an exact revision match.
 
 Scoped Git history is another optional source adapter: bounded path/symbol/revision queries into approved history, with citations and access checks. Current-file approval does not automatically approve deleted historical content. Avoid embedding the entire Git history; native Git lookup remains the fallback.
+
+### Context management
+
+After [routing](#automatic-code-context), select the smallest set of authorized passages and tool results that supports the task. Reserve space for required evidence, citations, exceptions and errors first. Share one task budget across tools and follow-ups. If decisive evidence cannot fit, report the gap. Git remains authoritative for committed code. Keep the frozen retrieval-to-answer baseline unchanged.
+
+1. **Rank relevant code.** Borrow [Aider’s repository map](https://aider.chat/docs/repomap.html) approach. Start with paths and symbols named in the question, active files and verified `code_refs`. Prefer signatures and locations for orientation, then inspect only relevant bodies. Use Serena and native search without requiring a graph. When a fresh, authorized `STRUCT-*` view exists, compare [personalized PageRank](https://github.com/Aider-AI/aider/blob/main/aider/repomap.py) over those existing edges with the simpler ordering. Ranking cannot grant access, establish a fact or extend note traversal. No second permanent index is needed.
+2. **Deduplicate exact repeats.** Within one authorized session and worktree, reuse identical content only when source identity, revision or local snapshot, range and content hash match. Keep every required citation and status. Enable deduplication only for clients that can confirm the original is still in context and recover it byte for byte. If either capability is absent or uncertain, return the authorized original within budget. Recheck access and freshness before reuse or recovery. Invalidate references on changes, compaction or session reset. Deny revoked content immediately and discard its references.
+3. **Compress selected output.** Evaluate the optional local [sqz Rust engine](https://github.com/ojuschugh1/sqz/blob/main/sqz_engine/src/engine.rs) only for repetitive build logs and passing-test noise. Preserve failures, exit status, diagnostics and omissions explicitly. Label summaries and keep authorized originals recoverable. Bypass compression for code, returned evidence, citations, metadata and structured CLI responses. Exclude sensitive output from sqz and its cache. If fidelity or recovery is uncertain, use the original within budget or report incomplete coverage.
+
+Use ephemeral session state. Do not assume a persistent cache hit proves that a client still has the text. Graphify and sqz remain independent candidates. Neither is required for local operation.
 
 ### Beads alongside OpenSpec
 
