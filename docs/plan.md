@@ -188,7 +188,21 @@ After selection, use task IDs, expected evidence and prior outcomes to score and
 
 **[EVAL-017 results](evaluations/EVAL-017-task-context.md).** The frozen baseline supported 5/10 decisions. The revised document selector supported 7/10 and adding approved code supported 10/10. All 90 ranges matched Git. We tuned on the development batch after a first-pass regression. Keep task mode opt-in and check fresh development work before drawing broader conclusions. Stage 0 remains partial.
 
-**Next batch.** [EVAL-018](evaluations/EVAL-018-development-tasks.md) plans six fresh development decisions at the PR #92 merge. Compare the same three modes before tuning. Check whether unrelated code displaces useful evidence and whether the hits expose a false premise. Manual Git verification remains required.
+**[EVAL-018 results](evaluations/EVAL-018-development-tasks.md).** Unified BM25 and task documents each supported 2/6 decisions. Approved code raised coverage to 4/6 with two partial results and no regressions. Two of seven code hits were unrelated. Keep the selector unchanged. Stage 0 remains partial.
+
+### First knowledge collection and local MCP
+
+1. [EVAL-019](evaluations/EVAL-019-note-collection.md) checked the [code search map](notes/GRAPH-002-code-search.md), a missing member and one maintenance question. Revalidate citations and reader access when sources change. Keep frozen scores separate.
+2. Evaluate [local MCP parity](notes/DSG-005-local-mcp.md) before changing traversal. Keep the CLI fallback and defer deployment and client configuration.
+3. After read-only parity, evaluate [single-note authoring](notes/DSG-006-note-authoring.md) on one new draft and one edit. Check that ambiguous matches and ID collisions cannot overwrite a note. Verify Git citations manually and rebuild derived metadata without changing the Markdown.
+
+### Adaptive traversal pilot
+
+Track [the review lookup miss](notes/FND-001-traversal-discovery.md) separately from link depth. After parity, use [TEST-001](notes/TEST-001-traversal.md) to compare the one-hop baseline with [adaptive task search](notes/DSG-003-adaptive-traversal.md).
+
+#### Extended mode comparison
+
+Only for recurring complex-task gaps, use [TEST-002](notes/TEST-002-extended-mode.md) to separate exploration from output cost. Keep standard defaults unchanged.
 
 ## Areas and delivery order
 
