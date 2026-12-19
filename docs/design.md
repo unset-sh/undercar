@@ -631,6 +631,8 @@ For example, the writer can tag `SPEC-013` with `revocation` and add `related: [
 
 #### Code references at an exact revision
 
+[Code annotations](notes/DSG-007-code-annotations.md) use the same reference in both directions. A note cites code directly. A code selection can find notes through overlapping references without adding comments or IDs to source files.
+
 A `REF-*` document or an existing finding can use optional `code_refs` entries. Each identifies a canonical repository, full commit, repository-relative file path and inclusive one-based line range; an optional symbol helps locate the concept but does not replace the commit/path/range citation.
 
 ```yaml
