@@ -178,13 +178,15 @@ Run [EVAL-015](evaluations/EVAL-015-development-retrieval.md) with `python3 scri
 
 [EVAL-016](evaluations/EVAL-016-development-retrieval.md) exercised [unified retrieval](../README.md#search-documents-and-notes-together) across project docs, guidance and an eligible note. Five of ten tasks had complete evidence. Two missed indexed material and three required code or tests outside the document scope.
 
-**Proposed next batch.** Compare [task-oriented context assembly](design.md#task-oriented-context-assembly) on all ten EVAL-016 development questions at the original Git revision. Route from question text alone. Keep the same limits per task in each condition (three hits, 8,192 UTF-8 source bytes and one hop for note links).
+**EVAL-017 comparison protocol.** Compare [task-oriented context assembly](design.md#task-oriented-context-assembly) on all ten EVAL-016 development questions at the original Git revision. Route from question text alone. Keep the same limits per task in each condition (three hits, 8,192 UTF-8 source bytes and one hop for note links).
 
 1. **Baseline.** Reuse the frozen EVAL-016 results unchanged.
 2. **Document selection.** Use task-oriented selection over the same six approved Markdown files. Compare with the baseline to measure selection changes.
 3. **Code access.** Keep the same selection method and add only separately approved [native code search](#code-aware-retrieval-for-development-tasks). Make the same code scope available for every question. Compare with step 2 to measure the effect of access.
 
 After selection, use task IDs, expected evidence and prior outcomes to score and diagnose all three conditions together. Verify claims manually against pinned Git ranges. Record supported decisions, gaps, unsupported claims, ranges and bytes in separate results using the existing CSV and Markdown format. Check for regressions on the five previously complete cases. This measures evidence sufficiency only. Leave held-out cases untouched.
+
+**[EVAL-017 results](evaluations/EVAL-017-task-context.md).** The frozen baseline supported 5/10 decisions. The revised document selector supported 7/10 and adding approved code supported 10/10. All 90 ranges matched Git. We tuned on the development batch after a first-pass regression. Keep task mode opt-in and check fresh development work before drawing broader conclusions. Stage 0 remains partial.
 
 ## Areas and delivery order
 

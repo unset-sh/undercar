@@ -166,6 +166,12 @@ fn note_fixture() -> (tempfile::TempDir, String) {
         std::fs::write(dir.join(path), text).unwrap();
     }
     std::fs::write(dir.join("duplicate.md"), &a).unwrap();
+    std::fs::write(dir.join("lib.rs"), "fn rollback() {\n    restore();\n}\n").unwrap();
+    std::fs::write(
+        dir.join("checks.rs"),
+        "#[test]\nfn rollback_test_covers_restore() {}\n// rollback tests\n",
+    )
+    .unwrap();
     run(&["add", "."]);
     run(&[
         "-c",
@@ -407,4 +413,120 @@ fn unified_accepts_a_document_starting_with_a_thematic_break() {
     );
     assert_eq!(row["hits"][0]["source_type"], "document");
     assert_eq!(row["hits"][0]["text"], "----\n\nOrdinary divider.\n");
+}
+
+#[test]
+fn task_uses_only_approved_pinned_code_for_implementation_questions() {
+    let (fixture, sha) = note_fixture();
+    let dir = fixture.path();
+    std::fs::write(dir.join("lib.rs"), "uncommitted").unwrap();
+    let docs = ["--path", "guide.md"];
+    let mixed = [
+        "--path",
+        "guide.md",
+        "--code",
+        "lib.rs",
+        "--code",
+        "checks.rs",
+    ];
+    let query = |paths: &[&str], q: &str| note_query(dir, &sha, paths, &["--task", q]);
+    let q = "Where is rollback defined?";
+    let plain = query(&docs, q);
+    assert_eq!(plain["hits"][0]["source_type"], "document");
+    let row = query(&mixed, q);
+    assert_eq!(row["hits"][0]["source_type"], "code");
+    assert_eq!(
+        row["hits"][0]["text"],
+        "fn rollback() {\n    restore();\n}\n"
+    );
+    assert_eq!(row["hits"][0]["end"], 3);
+    assert!(!row.to_string().contains("GRAPH-001"));
+    let question = "What is the rollback guide?";
+    assert_eq!(query(&docs, question), query(&mixed, question));
+    let tests = query(&mixed, "Which tests cover rollback?");
+    assert_eq!(tests["hits"][0]["path"], "checks.rs");
+    assert_eq!(tests["hits"].as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn code_paths_require_task_mode_and_cannot_bypass_note_checks() {
+    let (fixture, sha) = note_fixture();
+    for args in [
+        ["--unified", "--code", "lib.rs"],
+        ["--task", "--code", "a.md"],
+        ["--task", "--code", "../lib.rs"],
+    ] {
+        let out = cli()
+            .current_dir(fixture.path())
+            .args([&sha, "--path", "guide.md"])
+            .args(args)
+            .arg("Where is rollback?")
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+        assert!(out.stdout.is_empty());
+    }
+}
+
+#[test]
+fn task_preserves_one_hop_and_shared_budget() {
+    let (fixture, sha) = note_fixture();
+    let paths = [
+        "--path",
+        "b.md",
+        "--include-status",
+        "proposed",
+        "--code",
+        "lib.rs",
+    ];
+    let row = note_query(
+        fixture.path(),
+        &sha,
+        &paths,
+        &["--task", "Where is rollback?"],
+    );
+    let hits = row["hits"].as_array().unwrap();
+    assert_eq!(hits.len(), 3);
+    assert_eq!(hits[0]["source_type"], "code");
+    assert_eq!(hits[1]["id"], "SPEC-001");
+    assert_eq!(hits[2]["id"], "GRAPH-001");
+    let large = note_query(
+        fixture.path(),
+        &sha,
+        &["--path", "large-guide.md", "--code", "lib.rs"],
+        &["--task", "Where is rollback guideonly?"],
+    );
+    assert_eq!(large["hits"].as_array().unwrap().len(), 1);
+    assert_eq!(large["incomplete"], true);
+    assert_eq!(
+        large["source_bytes"],
+        hits[0]["text"]
+            .as_str()
+            .unwrap()
+            .lines()
+            .map(str::len)
+            .sum::<usize>()
+    );
+    let doc_only = note_query(
+        fixture.path(),
+        &sha,
+        &["--path", "guide.md", "--code", "missing.rs"],
+        &["--task", "What is guideonly?"],
+    );
+    assert_eq!(doc_only["hits"][0]["path"], "guide.md");
+}
+
+#[test]
+fn routing_terms_alone_do_not_reserve_code_slots() {
+    let (fixture, sha) = note_fixture();
+    for question in [
+        "Which test covers frobnication?",
+        "Which tests cover frobnication?",
+    ] {
+        let query = |paths: &[&str]| note_query(fixture.path(), &sha, paths, &["--task", question]);
+        assert_eq!(
+            query(&["--path", "guide.md", "--code", "checks.rs"]),
+            query(&["--path", "guide.md"])
+        );
+    }
 }

@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Deserialize)]
 pub struct Header {
     pub id: String,
-    kind: String,
+    pub kind: String,
     title: String,
     scope: String,
     status: String,
@@ -155,6 +155,14 @@ impl Evidence {
         }
     }
 
+    pub fn add_code(&mut self, ranges: Vec<&crate::passages::Passage>) {
+        for p in ranges {
+            if self.reserve(p.bytes) {
+                self.hits.push(json!({"source_type":"code","path":p.path,"start":p.start,"end":p.end,"text":p.text}));
+            }
+        }
+    }
+
     // Only call with a visible root. Never follow a target's own links.
     pub fn expand(&mut self, notes: &BTreeMap<String, Note>, id: &str) {
         let mut seen = BTreeSet::new();
@@ -184,6 +192,9 @@ impl Evidence {
 
     pub fn label_sources(&mut self) {
         for hit in &mut self.hits {
+            if hit.get("source_type").is_some() {
+                continue;
+            }
             hit["source_type"] = json!(if hit.get("id").is_some() {
                 "note"
             } else {

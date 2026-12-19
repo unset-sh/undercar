@@ -48,6 +48,21 @@ One BM25 ranking mixes document passages with eligible notes. At the first ranke
 
 Run `python3 scripts/evaluate-development.py EVAL-016` to refresh the [mixed development batch](docs/evaluations/EVAL-016-development-retrieval.md).
 
+### Assemble development context
+
+Use `--task` for a development decision. Supply at least one approved Markdown path. Omit `--code` for document-only selection. Add it once per separately approved Rust, Python or TypeScript file when implementation evidence is allowed.
+
+```sh
+cargo run --locked --offline -- --task --repo unset-sh/undercar \
+  --commit 2637712f3f14702cee3eef8cb8a09c552bec8bb8 \
+  --path README.md --code src/notes.rs --code tests/retrieval.rs \
+  -- "Which tests cover the exact UTF-8 byte limit?"
+```
+
+The selector preserves the leading BM25 pair and prefers complementary terms for the third candidate. Rationale questions favor matching evaluation, research and decision notes there. Location or test cues enable lexical search of approved Git blobs at the same revision. Up to one code range (two for tests) comes first. Each uses at most 64 lines and may contain part of a function. Check the inclusive lines manually. Code, notes and passages share three hits, 8,192 source bytes and one note hop. No recursive source discovery or execution occurs.
+
+Run `python3 scripts/evaluate-development.py EVAL-017` for the [three-way comparison](docs/evaluations/EVAL-017-task-context.md). Existing evaluation commands retain their original modes.
+
 ### Look up a structured note
 
 Use `--note ID` instead of a question. For example, in a checkout with three approved [structured notes](docs/note-templates/README.md#shared-header) and a proposed map, run this after reviewing the commit and paths.

@@ -1216,7 +1216,7 @@ Scoped Git history is another optional source adapter: bounded path/symbol/revis
 
 ### Task-oriented context assembly
 
-**Proposal for local development tasks.** Start with the decision the developer needs to make and what would count as success. Use the [existing router](#small-workflow-router) to select only questions whose answers could change the next action. Reuse evidence across questions. Routine edits may need no retrieval.
+**Local development tasks.** Start with the decision the developer needs to make and what would count as success. Use the [existing router](#small-workflow-router) to select only questions whose answers could change the next action. Reuse evidence across questions. Routine edits may need no retrieval.
 
 | Question | What would help decide? | First source to check |
 | --- | --- | --- |
@@ -1231,6 +1231,8 @@ For a document-only answer, keep the [single lookup](../guidance/references/retr
 Select evidence **before** giving it to the agent. Share three hits and 8,192 UTF-8 source bytes across documents, notes and code, with one hop for note links. Keep distinct, cited ranges that add necessary facts. Reserve room for required tests or code when selecting passages. Never silently add a second full response or broaden access. Stop when the decision is supported or report what is missing. Verify claims manually against the pinned Git ranges in a separate review.
 
 In evaluations, route from the question text alone within the approved source scope. Keep task IDs, labels, expected ranges and prior results out of routing and evidence selection. Use them only for scoring and diagnosis after selection is complete.
+
+The opt-in [local selector](../README.md#assemble-development-context) uses English question cues and lexical overlap as a first approximation. It compares five-character word prefixes, retains BM25 order on ties and uses note kinds for rationale. Code ranking considers test context, path and declaration terms, then body overlap. This does not resolve symbols or establish causality. The five questions guide agent judgment rather than requiring five queries.
 
 ### Context management
 

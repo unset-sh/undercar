@@ -1,5 +1,6 @@
 mod notes;
 mod passages;
+mod task;
 
 use clap::{ArgAction, Command, arg};
 use passages::{BUDGET, Passage};
@@ -36,12 +37,17 @@ fn git(args: &[&str]) -> Result<String> {
     Ok(String::from_utf8(output.stdout)?)
 }
 
-fn read_blob(commit: &str, path: &str) -> Result<String> {
-    if !path.ends_with(".md")
+fn read_blob(commit: &str, path: &str, code: bool) -> Result<String> {
+    let allowed = if code {
+        matches!(path.rsplit_once('.'), Some((_, "rs" | "py" | "ts")))
+    } else {
+        path.ends_with(".md")
+    };
+    if !allowed
         || path.chars().any(char::is_control)
         || path.split('/').any(|s| matches!(s, "" | "." | ".."))
     {
-        return Err(format!("expected a repository-relative Markdown file: {path:?}").into());
+        return Err(format!("expected an approved repository-relative file: {path:?}").into());
     }
     let entry = git(&["ls-tree", "--full-tree", "-z", commit, "--", path])?;
     let (meta, name) = entry
@@ -97,7 +103,14 @@ fn main() -> Result<()> {
         )
         .arg(arg!(--structured "Rank eligible notes and return the best note and its direct links"))
         .arg(arg!(--unified "Rank headerless Markdown and eligible structured notes together"))
-        .group(clap::ArgGroup::new("note-mode").args(["note", "structured", "unified"]))
+        .arg(arg!(--task "Prefer complementary development evidence"))
+        .arg(
+            arg!(--code <FILE> "Approved code path for task search, repeat per file")
+                .requires("task")
+                .conflicts_with_all(["unified", "structured", "note"])
+                .action(ArgAction::Append),
+        )
+        .group(clap::ArgGroup::new("note-mode").args(["note", "structured", "unified", "task"]))
         .arg(arg!([QUESTION] ... "One or more quoted questions").required_unless_present("note"))
         .get_matches();
     let repo = args.get_one::<String>("repo").unwrap();
@@ -113,7 +126,8 @@ fn main() -> Result<()> {
         .get_many::<String>("path")
         .unwrap()
         .collect::<BTreeSet<_>>();
-    let unified = args.get_flag("unified");
+    let task_mode = args.get_flag("task");
+    let unified = args.get_flag("unified") || task_mode;
     let structured = args.get_flag("structured");
     let ordinary = !structured && !unified;
     let statuses = args
@@ -127,7 +141,7 @@ fn main() -> Result<()> {
     let mut notes = BTreeMap::new();
     let mut passages = Vec::new();
     for path in paths {
-        let source = read_blob(commit, path)?;
+        let source = read_blob(commit, path, false)?;
         if unified
             && source
                 .trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
@@ -172,6 +186,13 @@ fn main() -> Result<()> {
     let searcher = index.reader()?.searcher();
     let mut analyzer = index.tokenizer_for_field(body)?;
 
+    let code_paths = args
+        .get_many::<String>("code")
+        .into_iter()
+        .flatten()
+        .collect::<BTreeSet<_>>();
+    let mut code = Vec::new();
+    let mut loaded = false;
     for original in args.get_many::<String>("QUESTION").unwrap() {
         let question = original.trim();
         if question.is_empty() {
@@ -225,6 +246,26 @@ fn main() -> Result<()> {
         }
         if !ordinary {
             let mut evidence = notes::Evidence::default();
+            if task_mode {
+                let task = task::Task::new(question);
+                task.complement(&mut ranked, |path| {
+                    ids_by_path.get(path).is_some_and(|id| {
+                        matches!(
+                            records[*id].header.kind.as_str(),
+                            "evaluation" | "architecture-decision" | "design-decision" | "research"
+                        )
+                    })
+                });
+                if task.locate {
+                    if !loaded {
+                        for path in &code_paths {
+                            code.extend(task::code_passages(path, &read_blob(commit, path, true)?));
+                        }
+                        loaded = true;
+                    }
+                    evidence.add_code(task.code(&code));
+                }
+            }
             let mut expanded = false;
             for (_, p) in ranked {
                 if let Some(id) = ids_by_path.get(p.path.as_str()) {
