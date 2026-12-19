@@ -194,8 +194,9 @@ After selection, use task IDs, expected evidence and prior outcomes to score and
 
 1. [EVAL-019](evaluations/EVAL-019-note-collection.md) checked the [code search map](notes/GRAPH-002-code-search.md), a missing member and one maintenance question. Revalidate citations and reader access when sources change. Keep frozen scores separate.
 2. [EVAL-020](evaluations/EVAL-020-rmcp-compatibility.md) checked rmcp compatibility. The optional [read-only stdio mode](notes/DSG-005-local-mcp.md) shares CLI retrieval. [TEST-003](notes/TEST-003-local-mcp.md) passed with a [disposable client](../scripts/check-mcp.py) and manual Git verification at the frozen revision. Defer deployment and persistent client configuration.
-3. [EVAL-021](evaluations/EVAL-021-codex-mcp-search.md) verified configured Codex search on one TSX question. Two of three hits were useful. Next, run [TEST-004](notes/TEST-004-codex-mcp-read.md) once to check named lookup and use of both linked notes with manual Git verification. Stage 0 remains partial.
-4. Then evaluate [single-note authoring](notes/DSG-006-note-authoring.md) on one new draft and one edit. Check that ambiguous matches and ID collisions cannot overwrite a note. Verify Git citations manually and rebuild derived metadata without changing the Markdown.
+3. [EVAL-021](evaluations/EVAL-021-codex-mcp-search.md) verified configured Codex search on one TSX question. Two of three hits were useful. [EVAL-022](evaluations/EVAL-022-codex-mcp-read.md) records the [TEST-004](notes/TEST-004-codex-mcp-read.md) pass for one named map and both direct links. Stage 0 remains partial.
+4. Next, use [TEST-005](notes/TEST-005-task-hit-limit.md) to compare three and six task hits on the six EVAL-018 development questions. Keep three by default, 8,192 source bytes, one hop and manual Git verification.
+5. Then evaluate [single-note authoring](notes/DSG-006-note-authoring.md) on one new draft and one edit. Check that ambiguous matches and ID collisions cannot overwrite a note. Verify Git citations manually and rebuild derived metadata without changing the Markdown.
 
 ### Adaptive traversal pilot
 
