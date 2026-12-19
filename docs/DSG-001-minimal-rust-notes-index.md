@@ -11,7 +11,7 @@ related: [EVAL-001, EVAL-002, EVAL-003]
 
 Scope a small alternative, not a port of Basic Memory or a compatibility promise. Rust is selected for Undercar's own runtime; the knowledge engine is not selected. This document authorizes no implementation, dependency installation, model calls or deployment. Native search/manual Git verification remain the pilot, Stage 0 stays partial and the earlier no-retrieval failure remains unresolved.
 
-The broader [central-notes direction](design.md#central-notes-and-automatic-indexing) now compares Basic Memory and SilverBullet before custom indexing. Its future automatic refresh does not expand this explicit-import fallback; no Rust prototype is selected.
+The [central-notes direction](design.md#central-notes-and-automatic-indexing) compares Basic Memory with SilverBullet for shared indexing. [DSG-002](DSG-002-local-retrieval.md) takes precedence for the first offline comparison. This PostgreSQL alternative stays conditional.
 
 ## Smallest useful boundary
 
