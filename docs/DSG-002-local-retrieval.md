@@ -40,4 +40,4 @@ This resolves the first local architecture choice only. A small corpus makes reb
 
 ## Decision after the baseline
 
-Use the [planned dataset](plan.md#local-retrieval-and-evaluation-dataset) once implementation is authorized. Keep the simpler native route if the library adds no useful coverage or context savings. If both miss evidence, inspect source coverage and passage boundaries before adding a model. No result here establishes retrieval quality, shared access control or end-to-end answer accuracy.
+Use the [local dataset](plan.md#local-retrieval-and-evaluation-dataset) once implementation is authorized. Keep the simpler native route if the library adds no useful coverage or context savings. If both miss evidence, inspect source coverage and passage boundaries before adding a model. No result here establishes retrieval quality, shared access control or end-to-end answer accuracy.
