@@ -78,8 +78,9 @@ The [Milestone 1 dataset](../evaluations/datasets/public-context.json) starts wi
 
 The local CLI built one in-memory Tantivy index from the four pinned paths. Only the 15 development questions were passed to search. All 37 returned passages matched the cited Git ranges byte for byte. Each response stayed within three passages and 4,096 source bytes. Manual evidence review found the following results.
 
-- **13 of 14 answerable questions had sufficient evidence.** D06 spans two adjacent passages for the scope. D08 is supported by design line 626 without the second example at line 694.
+- **12 of 14 answerable questions had sufficient evidence.** D08 is supported by design line 626 without the second example at line 694.
 - **D04 was partial.** The response included [the revision and manifest hash](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/local-installation.md#L15) but missed [how to return to the previous release](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/local-installation.md#L21).
+- **D06 changed from sufficient to partial.** The original lookup returned the beginning of DSG-001 whenever its ID appeared. Ranking the full question with BM25 still retrieved the [proposal status](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/DSG-001-minimal-rust-notes-index.md#L1-L9) and comparison, but missed the [limited CLI and database scope](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/DSG-001-minimal-rust-notes-index.md#L12-L18).
 - **D15 retrieved evidence of an unspecified amount.** [Design line 1040](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/design.md#L1040) distinguishes the pilot budget from the undecided monthly cap.
 
 This is development evidence only. It measures neither generated answers nor comparative performance. The five held-out cases remain unused. Keep native search and manual verification as the pilot.

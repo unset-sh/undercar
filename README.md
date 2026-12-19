@@ -25,6 +25,6 @@ Repeat `--path` for each approved Markdown file. Supply more quoted questions to
 
 Each output line is JSON for one question. Hits contain verbatim text, a path and inclusive one-based lines. Check the cited revision manually, for example with `git show 232d4f08ec2a4eeafec57627f67df5b9bf20974c:docs/local-installation.md | cat -n`. The [development run](docs/plan.md#local-retrieval-and-evaluation-dataset) used all four dataset paths, so rankings can differ from this single-file example.
 
-A literal file path or recognized note ID selects passages in source order. Other queries use Tantivy BM25. Only plain top-level `id: ` and `status: ` values in simple front matter are supported. Treat results as candidates requiring review. An empty hits array indicates no matches. Oversized indivisible blocks are reported on stderr. The limit is three passages and 4,096 source bytes excluding line endings and JSON metadata.
+A standalone file path or note ID selects passages in source order. Questions mentioning an ID or path use Tantivy BM25. Only simple top-level `id` and `status` fields in a closed opening front matter block are supported. Unclosed blocks supply neither field. Treat results as candidates requiring review. An empty hits array indicates no matches. Oversized indivisible blocks are reported on stderr. The limit is three passages and 4,096 source bytes excluding line endings and JSON metadata.
 
 For local checks run `cargo fmt --all -- --check`, `cargo test --locked` and `cargo clippy --locked --all-targets -- -D warnings`.

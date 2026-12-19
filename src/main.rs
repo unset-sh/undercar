@@ -54,15 +54,13 @@ fn read_blob(commit: &str, path: &str) -> Result<String> {
     git(&["cat-file", "blob", oid])
 }
 
-// The pinned notes use simple scalar front matter. Unknown metadata stays unknown.
-fn header<'a>(source: &'a str, key: &str) -> Option<&'a str> {
-    let mut lines = source.lines();
-    if lines.next()? != "---" {
-        return None;
-    }
-    lines
-        .take_while(|line| *line != "---")
-        .find_map(|line| line.strip_prefix(key).map(str::trim))
+// Only the simple scalar fields used by the pinned notes are supported.
+fn header<'a>(front_matter: &'a str, key: &str) -> Option<&'a str> {
+    let mut fields = front_matter
+        .lines()
+        .filter_map(|line| line.strip_prefix(key).map(str::trim));
+    let value = fields.next()?;
+    (!value.is_empty() && fields.next().is_none()).then_some(value)
 }
 
 fn main() -> Result<()> {
@@ -94,8 +92,9 @@ fn main() -> Result<()> {
         .collect::<BTreeSet<_>>()
     {
         let source = read_blob(commit, path)?;
-        passages.extend(passages::split(path, &source));
-        notes.insert(path.as_str(), source);
+        let (chunks, front_matter) = passages::split(path, &source);
+        passages.extend(chunks);
+        notes.insert(path.as_str(), front_matter.to_owned());
     }
     let mut schema = Schema::builder();
     let body = schema.add_text_field("body", TEXT);
@@ -133,7 +132,7 @@ fn main() -> Result<()> {
         );
         let mut ranked: Vec<(f32, &Passage)> = Vec::new();
         // A literal path or record identifier selects that note in source order.
-        let exact = question.ends_with(".md")
+        let exact = (!question.contains(char::is_whitespace) && question.ends_with(".md"))
             || question.split_once('-').is_some_and(|(kind, number)| {
                 !kind.is_empty()
                     && kind.bytes().all(|c| c.is_ascii_uppercase())
@@ -142,14 +141,7 @@ fn main() -> Result<()> {
             });
         for p in &passages {
             let id = header(&notes[p.path.as_str()], "id: ");
-            if p.path == question
-                || id == Some(question)
-                || id.is_some_and(|id| {
-                    question
-                        .split_whitespace()
-                        .any(|w| w.trim_matches(|c: char| !c.is_alphanumeric()) == id)
-                })
-            {
+            if p.path == question || id == Some(question) {
                 ranked.push((1.0, p));
             }
         }
@@ -194,4 +186,15 @@ fn main() -> Result<()> {
         );
     }
     Ok(())
+}
+
+#[test]
+fn unclosed_front_matter_cannot_supply_metadata() {
+    let source = "---\nid: DSG-555\nstatus: accepted\n# Body\n";
+    let (_, metadata) = passages::split("note.md", source);
+    assert_eq!(header(metadata, "id: "), None);
+    assert_eq!(header(metadata, "status: "), None);
+    let (_, metadata) = passages::split("note.md", "---\nid: DSG-001\n---\nstatus: accepted\n");
+    assert_eq!(header(metadata, "id: "), Some("DSG-001"));
+    assert_eq!(header(metadata, "status: "), None);
 }

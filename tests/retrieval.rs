@@ -77,3 +77,44 @@ fn rejects_symbolic_revisions_and_incomplete_corpora_before_output() {
         assert!(output.stdout.is_empty());
     }
 }
+
+#[test]
+fn standalone_selectors_and_prose_queries_are_distinct() {
+    let commit = git(&["rev-parse", "HEAD"]);
+    let path = "docs/DSG-001-minimal-rust-notes-index.md";
+    let output = cli()
+        .args([
+            commit.trim(),
+            "--path",
+            path,
+            "DSG-001",
+            path,
+            "DSG-999",
+            "Which dependencies does DSG-001 compare?",
+            "Which dependencies are in docs/DSG-001-minimal-rust-notes-index.md",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let rows: Vec<Value> = String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    assert_eq!(rows.len(), 5);
+    assert_eq!(rows[0]["hits"], rows[1]["hits"]);
+    assert_eq!(rows[0]["hits"][0]["start"], 1);
+    assert_eq!(rows[0]["hits"][0]["id"], "DSG-001");
+    assert_eq!(rows[0]["hits"][0]["status"], "proposed");
+    assert_eq!(rows[2]["hits"], serde_json::json!([]));
+    for row in &rows[3..] {
+        assert!(
+            row["hits"].as_array().unwrap().iter().any(|hit| hit["text"]
+                .as_str()
+                .unwrap()
+                .contains("Dependencies and operations")),
+            "{}",
+            row["question"]
+        );
+    }
+}

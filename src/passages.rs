@@ -12,7 +12,8 @@ pub struct Passage {
 }
 
 // Keep source lines verbatim. Only top-level blocks and list items can start a passage.
-pub fn split(path: &str, source: &str) -> Vec<Passage> {
+pub fn split<'a>(path: &str, source: &'a str) -> (Vec<Passage>, &'a str) {
+    let mut front_matter = "";
     let mut offsets = vec![0];
     offsets.extend(source.match_indices('\n').map(|(i, _)| i + 1));
     if offsets.last() != Some(&source.len()) {
@@ -29,6 +30,9 @@ pub fn split(path: &str, source: &str) -> Vec<Passage> {
     {
         match event {
             Event::Start(tag) => {
+                if span.start == 0 && matches!(tag, Tag::MetadataBlock(_)) {
+                    front_matter = &source[span.clone()];
+                }
                 if depth == 0 || (depth == 1 && list && matches!(tag, Tag::Item)) {
                     let line = offsets.partition_point(|&n| n <= span.start) - 1;
                     let heading = match tag {
@@ -95,7 +99,7 @@ pub fn split(path: &str, source: &str) -> Vec<Passage> {
         }
         fresh = false;
     }
-    out
+    (out, front_matter)
 }
 
 #[cfg(test)]
@@ -108,7 +112,7 @@ mod tests {
             "# Policy\r\n- {}\r\n- purge\r\n  - nested\r\n",
             "a".repeat(4080)
         );
-        let p = split("a.md", &input);
+        let (p, _) = split("a.md", &input);
         assert_eq!(p.len(), 2);
         assert_eq!((p[1].start, p[1].end), (3, 4));
         assert!(p[1].heading.contains("Policy"));
@@ -117,7 +121,7 @@ mod tests {
 
     #[test]
     fn skip_whole_oversized_fence_without_bridging_the_gap() {
-        let p = split(
+        let (p, _) = split(
             "a.md",
             &format!("before\n\n```\n{}\n```\nafter", "x".repeat(BUDGET)),
         );
