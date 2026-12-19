@@ -202,7 +202,8 @@ After selection, use task IDs, expected evidence and prior outcomes to score and
 8. [Read-only MCP code references](notes/DSG-009-mcp-code-refs.md) reuse the Rust lookup with separate approval for annotations. The default remains `search` and `read`. [TEST-008](notes/TEST-008-mcp-code-refs.md) passed CLI parity and manual Git verification on its pinned fixtures with a disposable stdio client.
 9. [EVAL-026](evaluations/EVAL-026-codex-mcp-annotations.md) recorded a partial pass. Codex found both notes with `refs_at` and diagnosed the stale path, but missed the pinned loading loop. The revised descriptions point from a note ID to `refs_from`. Their effect remains untested. On a future task, check whether the agent retrieves the relevant code at the correct pin and identifies any gaps. Verify citations manually against Git.
 10. [EVAL-027](evaluations/EVAL-027-single-note-authoring.md) records the manual [TEST-009](notes/TEST-009-single-note-authoring.md) pass. One proposed draft and one body edit each changed a single file. Ownership and collision checks were manual.
-11. The [Rust REF preview](../README.md#preview-a-single-ref-note) implements [DSG-010](notes/DSG-010-single-note-preview.md) for one approved flat directory. Both TEST-009 patches applied in disposable copies. Regression tests cover rejected inputs with empty stdout. Ownership, citation meaning and review remain manual. MCP stays read-only.
+11. [EVAL-028](evaluations/EVAL-028-rust-ref-preview.md) records the [Rust REF preview](../README.md#preview-a-single-ref-note) replay. Both patches applied in disposable copies. The new draft omitted the manual tag and link.
+12. Next, scope [TEST-010](notes/TEST-010-ref-draft-links.md) to one optional author-approved tag and one related ID on a new REF. Keep owner discovery separate, edits body-only and MCP read-only. Verify access and Git citations manually.
 
 ### Adaptive traversal pilot
 
