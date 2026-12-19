@@ -809,3 +809,214 @@ fn refs_budget_counts_whole_utf8_hits_without_three_hit_cap() {
     assert_eq!(many["hits"].as_array().unwrap().len(), 4);
     assert_eq!(many["incomplete"], false);
 }
+
+fn preview(
+    cmd: &mut Command,
+    dir: &tempfile::TempDir,
+    notes: &str,
+    code: &str,
+    args: &[&str],
+    input: &str,
+) -> std::process::Output {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut child = cmd
+        .current_dir(dir.path())
+        .args([
+            notes,
+            "--notes-dir",
+            "notes",
+            "--code",
+            "lib.rs",
+            "--code-commit",
+            code,
+            "--preview-ref",
+        ])
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap()
+}
+
+fn preview_fixture(extra: Option<(&str, &str)>) -> (tempfile::TempDir, String, String) {
+    let (dir, _, code) = refs_fixture();
+    let root = dir.path();
+    let git = |args: &[&str]| fixture_git(root, args);
+    std::fs::create_dir(root.join("notes")).unwrap();
+    // Leave a line after the edit so git apply needs real context.
+    std::fs::write(
+        root.join("notes/ref.md"),
+        git(&["show", "HEAD:one.md"]) + "Last\n",
+    )
+    .unwrap();
+    if let Some((file, source)) = extra {
+        std::fs::write(
+            root.join("notes").join(file),
+            git(&["show", &format!("HEAD:{source}")]),
+        )
+        .unwrap();
+    }
+    git(&["add", "notes"]);
+    git(&[
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "--no-gpg-sign",
+        "-qm",
+        "Notes",
+    ]);
+    let notes = git(&["rev-parse", "HEAD"]);
+    (dir, notes.trim().to_owned(), code)
+}
+
+#[test]
+fn preview_returns_one_patch_without_writing() {
+    let (dir, notes, code) = preview_fixture(None);
+    let root = dir.path();
+    let status = || fixture_git(root, &["status", "--porcelain"]);
+    let before = status();
+    let new = preview(
+        &mut cli(),
+        &dir,
+        &notes,
+        &code,
+        &["new", "--lines", "1-3"],
+        "# Rollback: restore?\n\nOne idea [S1].\n",
+    );
+    assert!(
+        new.status.success(),
+        "{:?}",
+        String::from_utf8_lossy(&new.stderr)
+    );
+    let patch = String::from_utf8(new.stdout).unwrap();
+    assert!(patch.contains("+++ b/notes/REF-002-rollback-restore.md"));
+    assert!(patch.contains("+status: proposed") && patch.contains(&code));
+    let draft_patch = patch;
+    let edit = preview(
+        &mut cli(),
+        &dir,
+        &notes,
+        &code,
+        &["REF-001"],
+        "Replacement\nLast\n",
+    );
+    assert!(
+        edit.status.success(),
+        "{:?}",
+        String::from_utf8_lossy(&edit.stderr)
+    );
+    let patch = String::from_utf8(edit.stdout).unwrap();
+    assert!(patch.contains("+++ b/notes/ref.md") && patch.contains("-First\n+Replacement"));
+    assert_eq!(status(), before);
+    let original = fixture_git(root, &["show", "HEAD:notes/ref.md"]);
+    let file = root.join("notes/ref.md");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), original);
+
+    // Apply only inside this fixture to verify the actual patch paths and unchanged header.
+    std::fs::write(root.join("preview.patch"), draft_patch + &patch).unwrap();
+    fixture_git(root, &["apply", "preview.patch"]);
+    assert_eq!(
+        std::fs::read_to_string(file).unwrap(),
+        original.replace("First\n", "Replacement\n")
+    );
+    let draft = std::fs::read_to_string(root.join("notes/REF-002-rollback-restore.md")).unwrap();
+    assert!(draft.contains("id: REF-002\n") && draft.contains("lines: [1, 3]"));
+    assert!(draft.ends_with("# Rollback: restore?\n\nOne idea [S1].\n"));
+}
+
+#[test]
+fn preview_rejects_invalid_inputs_without_a_partial_patch() {
+    let (dir, notes, code) = preview_fixture(Some(("REF-003-topic.md", "two.md")));
+    for (pin, args, input) in [
+        (&code[..], &["new", "--lines", "1-2"][..], "# Topic\nBody"),
+        (&code, &["new", "--lines", "1-4"], "# Other\nBody"),
+        (&code, &["new", "--lines", "1-2"], "# Other\n "),
+        (&code, &["new"], "# Other\nBody"),
+        (&code, &["new", "--lines", "2-1"], "# Other\nBody"),
+        (&code, &["new", "--lines", "1-2"], "Missing title\nBody"),
+        (&code, &["REF-001", "--code", "checks.rs"], "Body"),
+        (&code, &["REF-001", "--task"], "Body"),
+        (&code, &["REF-001"], "  "),
+        (&code, &["REF-001", "--lines", "1-2"], "Body"),
+        (&code, &["REF-999"], "Body"),
+        (&notes, &["REF-001"], "Body"),
+        ("HEAD", &["REF-001"], "Body"),
+    ] {
+        let out = preview(&mut cli(), &dir, &notes, pin, args, input);
+        assert!(
+            !out.status.success() && out.stdout.is_empty(),
+            "{args:?} {input}"
+        );
+    }
+    for source in ["one.md", "wrong.md", "invalid.md", "blocked.md", "empty.md"] {
+        let (dir, notes, code) = preview_fixture(Some(("other.md", source)));
+        let id = match source {
+            "wrong.md" => "REF-005",
+            "invalid.md" => "REF-006",
+            "blocked.md" => "REF-004",
+            "empty.md" => "REF-011",
+            _ => "REF-001",
+        };
+        let out = preview(&mut cli(), &dir, &notes, &code, &[id], "Replacement");
+        assert!(!out.status.success() && out.stdout.is_empty(), "{source}");
+    }
+}
+
+fn preview_with_config(
+    key: &str,
+    value: &str,
+    args: &[&str],
+    input: &str,
+) -> (tempfile::TempDir, String) {
+    let (dir, notes, code) = preview_fixture(None);
+    let mut cmd = cli();
+    cmd.env("GIT_CONFIG_COUNT", "1")
+        .env("GIT_CONFIG_KEY_0", key)
+        .env("GIT_CONFIG_VALUE_0", value);
+    let out = preview(&mut cmd, &dir, &notes, &code, args, input);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    (dir, String::from_utf8(out.stdout).unwrap())
+}
+
+#[test]
+fn preview_ignores_zero_diff_context() {
+    let (dir, patch) =
+        preview_with_config("diff.context", "0", &["REF-001"], "Replacement\nLast\n");
+    std::fs::write(dir.path().join("edit.patch"), patch).unwrap();
+    fixture_git(dir.path(), &["apply", "--check", "edit.patch"]);
+}
+
+#[test]
+fn preview_preserves_crlf_with_autocrlf() {
+    let input = "# Restore\r\n\r\nOne idea [S1].\r\n";
+    let (dir, patch) =
+        preview_with_config("core.autocrlf", "true", &["new", "--lines", "1-2"], input);
+    std::fs::write(dir.path().join("new.patch"), patch).unwrap();
+    fixture_git(
+        dir.path(),
+        &[
+            "-c",
+            "core.autocrlf=false",
+            "apply",
+            "--whitespace=nowarn",
+            "new.patch",
+        ],
+    );
+    let draft = std::fs::read(dir.path().join("notes/REF-002-restore.md")).unwrap();
+    assert!(draft.ends_with(input.as_bytes()));
+}
