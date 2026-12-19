@@ -122,43 +122,79 @@ pub fn lookup(
     id: &str,
     statuses: &[&str],
 ) -> Value {
-    if !visible(notes, repo, id, statuses) {
-        return json!({"repository":repo,"commit":commit,"question":id,
-            "source_bytes":0,"hits":[],"incomplete":true});
+    let mut evidence = Evidence::default();
+    if visible(notes, repo, id, statuses) {
+        evidence.expand(notes, id);
+    } else {
+        evidence.incomplete = true;
     }
-    let mut hits = Vec::new();
-    let mut seen = BTreeSet::new();
-    let mut bytes = 0;
-    let mut incomplete = false;
-    let root = &notes[id].header;
-    let links = root.related.iter().map(String::as_str);
-    for target in std::iter::once(id).chain(links) {
-        if !seen.insert(target) {
-            continue;
+    evidence.response(repo, commit, id)
+}
+
+#[derive(Default)]
+pub struct Evidence {
+    hits: Vec<Value>,
+    bytes: usize,
+    incomplete: bool,
+}
+
+impl Evidence {
+    fn reserve(&mut self, size: usize) -> bool {
+        if self.hits.len() == crate::MAX_HITS || self.bytes + size > BUDGET {
+            self.incomplete = true;
+            return false;
         }
-        if hits.len() == crate::MAX_HITS {
-            incomplete = true;
-            break;
+        self.bytes += size;
+        true
+    }
+
+    pub fn document(&mut self, p: &crate::passages::Passage) {
+        if self.reserve(p.bytes) {
+            self.hits
+                .push(json!({"path": p.path, "start": p.start, "end": p.end, "text": p.text}));
         }
-        let note = &notes[target];
-        let size = note.text.lines().map(str::len).sum::<usize>();
-        if bytes + size > BUDGET {
-            incomplete = true;
-            if target == id {
-                break;
+    }
+
+    // Only call with a visible root. Never follow a target's own links.
+    pub fn expand(&mut self, notes: &BTreeMap<String, Note>, id: &str) {
+        let mut seen = BTreeSet::new();
+        let root = &notes[id].header;
+        let links = root.related.iter().map(String::as_str);
+        for target in std::iter::once(id).chain(links) {
+            if !seen.insert(target) {
+                continue;
             }
-            continue;
-        }
-        bytes += size;
-        let h = &note.header;
-        let mut hit = json!({"id":h.id,"kind":h.kind,"title":h.title,"scope":h.scope,"status":h.status,
+            let note = &notes[target];
+            let size = note.text.lines().map(str::len).sum::<usize>();
+            if !self.reserve(size) {
+                if target == id || self.hits.len() == crate::MAX_HITS {
+                    break;
+                }
+                continue;
+            }
+            let h = &note.header;
+            let mut hit = json!({"id":h.id,"kind":h.kind,"title":h.title,"scope":h.scope,"status":h.status,
             "path":note.path,"start":1,"end":note.text.lines().count(),"text":note.text});
-        if target != id {
-            hit["relation"] = json!(root.relations.get(target));
+            if target != id {
+                hit["relation"] = json!(root.relations.get(target));
+            }
+            self.hits.push(hit);
         }
-        hits.push(hit);
     }
-    json!({"repository":repo,"commit":commit,"question":id,"source_bytes":bytes,"hits":hits,"incomplete":incomplete})
+
+    pub fn label_sources(&mut self) {
+        for hit in &mut self.hits {
+            hit["source_type"] = json!(if hit.get("id").is_some() {
+                "note"
+            } else {
+                "document"
+            });
+        }
+    }
+
+    pub fn response(self, repo: &str, commit: &str, question: &str) -> Value {
+        json!({"repository":repo,"commit":commit,"question":question,"source_bytes":self.bytes,"hits":self.hits,"incomplete":self.incomplete})
+    }
 }
 
 #[cfg(test)]

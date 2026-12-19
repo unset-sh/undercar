@@ -6,7 +6,7 @@ For mechanical edits with no behavior change, such as a typo or formatting corre
 
 | Task | Read |
 | --- | --- |
-| Answer a question from approved project notes | [Local retrieval](references/retrieval.md) before opening any notes |
+| Answer a question from approved project notes or documents | [Local retrieval](references/retrieval.md) before opening source files |
 | Write, fix or refactor code | [Ponytail adaptation](ponytail.md), then [core](../vendor/ponytail/skills_ponytail_SKILL.md) |
 | Review a change | [Ponytail adaptation](ponytail.md), then [review](../vendor/ponytail/skills_ponytail-review_SKILL.md) |
 | Substantial feature, unclear approach or unexplained failure | [Investigation](../skills/investigation/SKILL.md) |

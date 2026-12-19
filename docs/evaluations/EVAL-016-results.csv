@@ -1,0 +1,11 @@
+id,source_commit,hits,source_bytes,returned_ranges,source_types,incomplete
+DEV-004,2637712f3f14702cee3eef8cb8a09c552bec8bb8,3,4028,docs/local-installation.md:17-24 docs/local-installation.md:25-33 docs/local-installation.md:1-16,document document document,True
+DEV-005,2637712f3f14702cee3eef8cb8a09c552bec8bb8,3,5164,README.md:13-33 docs/evaluations/EVAL-015-development-retrieval.md:1-29 README.md:1-12,document note document,True
+DEV-006,2637712f3f14702cee3eef8cb8a09c552bec8bb8,3,4223,README.md:51-63 README.md:34-50 docs/local-installation.md:17-24,document document document,True
+DEV-007,2637712f3f14702cee3eef8cb8a09c552bec8bb8,3,5051,README.md:13-33 README.md:34-50 README.md:51-63,document document document,True
+DEV-008,2637712f3f14702cee3eef8cb8a09c552bec8bb8,3,3902,README.md:34-50 README.md:51-63 guidance/references/testing.md:1-7,document document document,True
+DEV-009,2637712f3f14702cee3eef8cb8a09c552bec8bb8,3,4028,docs/local-installation.md:17-24 docs/local-installation.md:1-16 docs/local-installation.md:25-33,document document document,True
+DEV-010,2637712f3f14702cee3eef8cb8a09c552bec8bb8,3,3619,README.md:51-63 docs/local-installation.md:25-33 docs/evaluations/EVAL-015-development-retrieval.md:1-29,document document note,True
+DEV-011,2637712f3f14702cee3eef8cb8a09c552bec8bb8,3,4462,guidance/references/integration.md:1-5 docs/evaluations/EVAL-015-development-retrieval.md:1-29 README.md:13-33,document note document,True
+DEV-012,2637712f3f14702cee3eef8cb8a09c552bec8bb8,3,3078,guidance/references/documentation.md:1-5 guidance/references/testing.md:1-7 README.md:1-12,document document document,True
+DEV-013,2637712f3f14702cee3eef8cb8a09c552bec8bb8,3,5687,docs/evaluations/EVAL-015-development-retrieval.md:1-29 README.md:13-33 README.md:34-50,note document document,True

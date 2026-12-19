@@ -176,6 +176,8 @@ Keep BM25, 4,096-byte Markdown grouping, up to three hits and one hop. Allow 8,1
 
 Run [EVAL-015](evaluations/EVAL-015-development-retrieval.md) with `python3 scripts/evaluate-development.py`. Keep question IDs stable for unchanged tasks. Review the generated ranges against Git and record conclusions in the evaluation. The first batch found sufficient evidence at both budgets. End-to-end task outcomes remain untested.
 
+[EVAL-016](evaluations/EVAL-016-development-retrieval.md) exercised [unified retrieval](../README.md#search-documents-and-notes-together) across project docs, guidance and an eligible note. Five of ten tasks had complete evidence. Two missed indexed material and three required code or tests outside the document scope. Keep the current limits. For the next batch, evaluate an explicitly approved [code lookup](#code-aware-retrieval-for-development-tasks) for those three gaps separately from ranking improvements. Manual Git verification remains required.
+
 ## Areas and delivery order
 
 The [seven areas of work](design.md#areas-of-work) separate responsibilities. Use this map to review an area without losing its prerequisites:

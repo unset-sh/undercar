@@ -1,0 +1,11 @@
+id,task,question,expected_ranges
+DEV-004,debugging,Why does a repeat install refuse a release containing an extra empty directory?,docs/local-installation.md:19
+DEV-005,debugging,Where should I normalize leading spaces in CSV development questions before checking responses?,scripts/evaluate-development.py:29-32 scripts/evaluate-development.py:40-44
+DEV-006,feature,Which visibility checks must a new search mode apply before indexing linked notes?,README.md:45-49
+DEV-007,feature,Did increasing the source byte budget improve the first batch and what limit should a new mode share?,docs/evaluations/EVAL-015-development-retrieval.md:23-29 README.md:43
+DEV-008,refactoring,Which function checks transitive visibility and prevents cycles when refactoring related links?,src/notes.rs:98-116
+DEV-009,refactoring,What file permissions and directory layout must a refactored bundle installer preserve?,docs/local-installation.md:13
+DEV-010,testing,Which tests cover the exact UTF-8 byte limit for whole notes and two ordinary passages?,src/notes.rs:219-229 tests/retrieval.rs:286-298
+DEV-011,testing,How should I reproduce a regression and verify the final candidate after review changes?,guidance/references/testing.md:5-7 guidance/references/integration.md:5
+DEV-012,documentation,When should a behavior change update an existing page and which documentation format fits a task?,guidance/references/documentation.md:3-5
+DEV-013,documentation,What limits should I document about the first development batch before claiming end-to-end task success?,docs/evaluations/EVAL-015-development-retrieval.md:29

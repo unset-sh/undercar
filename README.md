@@ -31,6 +31,23 @@ To rerun the [development question batch](docs/plan.md#development-task-batches)
 
 For local checks run `cargo fmt --all -- --check`, `cargo test --locked` and `cargo clippy --locked --all-targets -- -D warnings`.
 
+### Search documents and notes together
+
+Use `--unified` with explicitly approved Markdown at one reviewed commit. For example, from the repository root:
+
+```sh
+cargo run --locked --offline -- --unified --repo unset-sh/undercar \
+  --commit 2637712f3f14702cee3eef8cb8a09c552bec8bb8 \
+  --path README.md --path docs/evaluations/EVAL-015-development-retrieval.md \
+  -- "What did the first development batch establish?"
+```
+
+Headerless documents must be approved in full. A leading `---` requires a valid structured note. Invalid headers fail the request. The CLI checks note visibility before ranking. Use `--structured` for a notes-only scope where missing headers must fail.
+
+One BM25 ranking mixes document passages with eligible notes. At the first ranked note, try its whole text and direct links in order. Skip other note candidates and continue through matching document passages. Hits carry `source_type` (`document` or `note`). All share three slots and 8,192 source bytes. A skipped hit due to either limit sets `incomplete`. Check support manually even when it is false. Embedded code references remain text and never trigger extra reads.
+
+Run `python3 scripts/evaluate-development.py EVAL-016` to refresh the [mixed development batch](docs/evaluations/EVAL-016-development-retrieval.md).
+
 ### Look up a structured note
 
 Use `--note ID` instead of a question. For example, in a checkout with three approved [structured notes](docs/note-templates/README.md#shared-header) and a proposed map, run this after reviewing the commit and paths.
