@@ -203,7 +203,8 @@ After selection, use task IDs, expected evidence and prior outcomes to score and
 9. [EVAL-026](evaluations/EVAL-026-codex-mcp-annotations.md) recorded a partial pass. Codex found both notes with `refs_at` and diagnosed the stale path, but missed the pinned loading loop. The revised descriptions point from a note ID to `refs_from`. Their effect remains untested. On a future task, check whether the agent retrieves the relevant code at the correct pin and identifies any gaps. Verify citations manually against Git.
 10. [EVAL-027](evaluations/EVAL-027-single-note-authoring.md) records the manual [TEST-009](notes/TEST-009-single-note-authoring.md) pass. One proposed draft and one body edit each changed a single file. Ownership and collision checks were manual.
 11. [EVAL-028](evaluations/EVAL-028-rust-ref-preview.md) records the [Rust REF preview](../README.md#preview-a-single-ref-note) replay. Both patches applied in disposable copies. The new draft omitted the manual tag and link.
-12. [TEST-010](notes/TEST-010-ref-draft-links.md) passed in disposable copies with neither option, one tag, one related ID and both together. Only the requested draft fields changed. Repeated options and either option on an edit returned no patch. Owner discovery, readership and Git citation review remain manual. MCP stays read-only.
+12. [EVAL-029](evaluations/EVAL-029-ref-draft-links.md) records all four [TEST-010](notes/TEST-010-ref-draft-links.md) choices passing on one draft. Edits remain body-only.
+13. Next, evaluate [citation-based suggestions](notes/TEST-011-ref-suggestions.md) before preview. Reuse visible pinned matches. Require explicit approval for each tag or link and verify the evidence manually against Git. Keep MCP read-only.
 
 ### Adaptive traversal pilot
 
