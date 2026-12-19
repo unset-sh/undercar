@@ -192,7 +192,7 @@ After selection, use task IDs, expected evidence and prior outcomes to score and
 
 ### First knowledge collection and local MCP
 
-1. Review the [code search map](notes/GRAPH-002-code-search.md) and its two references for reader access and Git accuracy. Check direct links, a missing member and a fresh maintenance question with the unchanged CLI. Revalidate citations when behavior changes. Keep frozen scores separate.
+1. [EVAL-019](evaluations/EVAL-019-note-collection.md) checked the [code search map](notes/GRAPH-002-code-search.md), a missing member and one maintenance question. Revalidate citations and reader access when sources change. Keep frozen scores separate.
 2. Evaluate [local MCP parity](notes/DSG-005-local-mcp.md) before changing traversal. Keep the CLI fallback and defer deployment and client configuration.
 
 ### Adaptive traversal pilot
