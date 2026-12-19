@@ -105,7 +105,9 @@ The [manual span audit](evaluations/EVAL-010-retrieval-comparison.md#manual-evid
 
 **[Manual note walkthrough](evaluations/EVAL-011-note-authoring.md#manual-walkthrough-results) passed on one example.** Two revocation notes and a concept map used 2,184 of 4,096 source bytes. Manual review caught a restricted target in both the header and diagram. Automatic linking and visibility enforcement remain untested.
 
-**[Agent authoring](evaluations/EVAL-011-note-authoring.md#agent-authoring-results) was a partial pass.** Two accurate installer notes and their map used 3,595 of 4,096 source bytes. The map carried the relationship without a direct note link. Future reviews accept [supported map links](design.md#self-contained-notes-and-concept-maps) and use 1,500 characters per note as a soft review threshold. Keep manual Git verification, the one-hop retrieval limit and greedy BM25 unchanged. Stage 0 remains partial.
+**[Agent authoring](evaluations/EVAL-011-note-authoring.md#agent-authoring-results) was a partial pass.** Two accurate installer notes and their map used 3,595 of 4,096 source bytes. The map carried the relationship without a direct note link. Keep [one subject per note](design.md#self-contained-notes-and-concept-maps), allow supported map links and use 1,500 characters as a soft review threshold. Keep manual Git verification, the one-hop retrieval limit and greedy BM25 unchanged. Stage 0 remains partial.
+
+**Next proposed step** is a [15-minute manual one-hop walkthrough](evaluations/EVAL-011-note-authoring.md#proposed-one-hop-walkthrough). Start from one installer note, compare an incoming map reference with an explicit link to the map, and check what remains unsupported or restricted.
 
 For future comparisons, track required facts, useful and empty hits, source and total response bytes, build and query time separately. Keep citation quality distinct from generation as in [ALCE](https://aclanthology.org/2023.emnlp-main.398/). Local results do not complete Stage 0, replace client checks or authorize service milestones.
 

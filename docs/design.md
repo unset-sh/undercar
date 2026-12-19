@@ -560,7 +560,7 @@ Acceptance, authority, task completion, verification results, applicable scope a
 
 #### Self-contained notes and concept maps
 
-**Write the smallest note that still answers one question.** Keep a conclusion with the conditions that make it true. Split when two conclusions can change or be superseded independently. Update an existing owner first. A section with a stable anchor is enough unless the topic needs its own identity or review history.
+**One concept or subject per note.** Answer one focused question. Keep its conditions, exceptions, examples and evidence together. Split independently changeable conclusions even in a short note. A `GRAPH-*` map can cover several concepts around one relationship question. The linked notes own the individual answers. Update an existing owner first. A section with a stable anchor is enough unless the topic needs its own identity or review history.
 
 Use the existing header for the chosen kind. Give the note a searchable title and open with the subject, answer, scope and any decisive exception. Preserve the distinction between proposed, accepted, implemented and verified. Add just enough rationale and a precise source for someone to check the answer. Link related decisions instead of retelling them. Read the note alone before review. If a missing heading or neighbor changes its meaning, restore that context.
 
