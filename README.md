@@ -57,3 +57,5 @@ undercar --repo unset-sh/undercar --commit "$(git rev-parse HEAD)" \
 ```
 
 The CLI checks visibility before indexing, ranks eligible passages with BM25 and uses the best match’s parsed note ID for whole-note lookup. The JSON preserves the original question. Only the winning note and its direct links share the three-hit, 4,096-byte budget. An empty result with `incomplete: false` means no eligible passage matched. Structured search ranks even indivisible blocks above 4,096 bytes. If the winning note exceeds the budget, the result is empty with `incomplete: true`. The CLI never substitutes a lower-ranked note. Verify the cited Git lines manually.
+
+See the [proposed retrieval-to-answer workflow](docs/plan.md#answer-from-structured-retrieval) for the agent prompt, citation checks and how to handle missing evidence.
