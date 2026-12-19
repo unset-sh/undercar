@@ -188,6 +188,8 @@ After selection, use task IDs, expected evidence and prior outcomes to score and
 
 **[EVAL-017 results](evaluations/EVAL-017-task-context.md).** The frozen baseline supported 5/10 decisions. The revised document selector supported 7/10 and adding approved code supported 10/10. All 90 ranges matched Git. We tuned on the development batch after a first-pass regression. Keep task mode opt-in and check fresh development work before drawing broader conclusions. Stage 0 remains partial.
 
+**Next batch.** [EVAL-018](evaluations/EVAL-018-development-tasks.md) plans six fresh development decisions at the PR #92 merge. Compare the same three modes before tuning. Check whether unrelated code displaces useful evidence and whether the hits expose a false premise. Manual Git verification remains required.
+
 ## Areas and delivery order
 
 The [seven areas of work](design.md#areas-of-work) separate responsibilities. Use this map to review an area without losing its prerequisites:

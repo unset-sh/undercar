@@ -1,0 +1,7 @@
+id,task,question,expected_ranges
+DEV-014,feature,Where would I allow TSX source files and which file restrictions must stay in place?,src/main.rs:40-63 README.md:53
+DEV-015,debugging,Why does a missing code path pass for a guide question but fail when I ask where a function lives?,src/main.rs:259-266 src/main.rs:52-55
+DEV-016,refactoring,Which function splits long code excerpts and how should I explain a function cut off mid-body?,src/task.rs:123-150 README.md:62
+DEV-017,testing,Which installer test should I keep when changing how we roll back to a previous release and what does it verify?,scripts/install-bundle.test.ts:64-75
+DEV-018,review,Which test proves that installing a new pin automatically deletes older releases?,docs/local-installation.md:21
+DEV-019,documentation,Can our release notes claim that task mode completed all ten development tasks based on EVAL-017?,docs/evaluations/EVAL-017-task-context.md:26-33 docs/evaluations/EVAL-017-task-context.md:40
