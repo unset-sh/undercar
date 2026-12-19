@@ -71,23 +71,23 @@ Each model scored the same 300 question and passage pairs once, without answer k
 
 Read these one-based ranks in output order against the [frozen candidate ranges](EVAL-010-candidates.json). Verify each range with `git show <commit>:<path>` at the original source pin.
 
-| Case | BM25 | TinyBERT | MiniLM |
-| --- | --- | --- | --- |
-| D01 | 1, 4 | 1, 4 | 9 |
-| D02 | 1 | 2, 18 | 2, 18 |
-| D03 | 1, 2, 9 | 1, 2, 9 | 1, 2, 9 |
-| D04 | 1, 4 | 9, 11, 18 | 9, 4, 18 |
-| D05 | 1, 2, 3 | 2, 4, 3 | 18 |
-| D06 | 1, 3, 8 | 3, 4 | 4, 3 |
-| D07 | 1, 8 | 1, 19 | 1, 8 |
-| D08 | 1, 20 | 10, 4 | 1, 20 |
-| D09 | 1, 13 | 1, 13 | 1, 13 |
-| D10 | 1 | 1 | 1 |
-| D11 | 1, 9 | 1, 11 | 1, 9 |
-| D12 | 1 | 1 | 1 |
-| D13 | 1, 8 | 2 | 1, 8 |
-| D14 | 1 | 17, 2 | 1 |
-| D15 | 1 | 1 | 4 |
+| Case | BM25 | TinyBERT | MiniLM | Native Ettin | Fusion |
+| --- | --- | --- | --- | --- | --- |
+| D01 | 1, 4 | 1, 4 | 9 | 1, 4 | 1, 4 |
+| D02 | 1 | 2, 18 | 2, 18 | 8, 14, 18 | 2, 18 |
+| D03 | 1, 2, 9 | 1, 2, 9 | 1, 2, 9 | 1, 2, 9 | 1, 2, 9 |
+| D04 | 1, 4 | 9, 11, 18 | 9, 4, 18 | 9, 4, 18 | 3 |
+| D05 | 1, 2, 3 | 2, 4, 3 | 18 | 2, 1, 3 | 1, 2, 3 |
+| D06 | 1, 3, 8 | 3, 4 | 4, 3 | 4, 3 | 1, 3, 10 |
+| D07 | 1, 8 | 1, 19 | 1, 8 | 1, 8 | 1, 8 |
+| D08 | 1, 20 | 10, 4 | 1, 20 | 1, 20 | 1, 20 |
+| D09 | 1, 13 | 1, 13 | 1, 13 | 11, 9 | 1, 13 |
+| D10 | 1 | 1 | 1 | 13, 7 | 1 |
+| D11 | 1, 9 | 1, 11 | 1, 9 | 1, 9 | 1, 9 |
+| D12 | 1 | 1 | 1 | 9, 6 | 1 |
+| D13 | 1, 8 | 2 | 1, 8 | 1, 8 | 1, 8 |
+| D14 | 1 | 17, 2 | 1 | 17, 2 | 2, 17 |
+| D15 | 1 | 1 | 4 | 4 | 1 |
 
 ### Run settings
 
@@ -120,13 +120,30 @@ The [original CLI](https://github.com/unset-sh/undercar/commit/6a98a7738fdad5bdf
 
 The [Ettin 17M v1 checkpoint](https://huggingface.co/cross-encoder/ettin-reranker-17m-v1/tree/9e4aa35321a6dd1a43ca313f500c4b4f7cfb5cc6) (Apache-2.0) supplied an ARM64 INT8 encoder and separate scoring modules. The verified files totaled 20,980,510 bytes. The encoder SHA-256 was `b485f6bf9da93544a6caee44c3170d12db4d5aa35350ea21d1dfd4a8281ed903` and the tokenizer JSON SHA-256 was `28c5e078e4c52aa37cf0e6de1a212878f3dbd58dd1c70466298efe0b6b86db35`.
 
-On Apple M5 with Python 3.12.13, Sentence Transformers 5.7.0 and Torch 2.7.0, the stock ONNX loader failed during processor initialization. Transformers 4.57.6 could not load `TokenizersBackend`. Optimum ONNX 0.1.0 required Transformers >=4.36 and <4.58, excluding the checkpoint's recorded 5.7.0. We stopped without patches or dependency overrides. The input limit and complete scoring path remain unverified. Neither Ettin nor fusion produced a ranking, timing or memory result. Keep BM25.
+On Apple M5 with Python 3.12.13, Sentence Transformers 5.7.0 and Torch 2.7.0, the stock ONNX loader failed during processor initialization. Transformers 4.57.6 could not load `TokenizersBackend`. Optimum ONNX 0.1.0 required Transformers >=4.36 and <4.58, excluding the checkpoint's recorded 5.7.0. We stopped without patches or dependency overrides. This ONNX attempt stopped before input validation or scoring. INT8 performance remains unknown.
 
-## Proposed native PyTorch retry
+## Native Ettin results
 
-After separate authorization, allow **30 minutes** for one disposable CPU run. Use the same checkpoint with its native weights and [stock CrossEncoder](https://huggingface.co/cross-encoder/ettin-reranker-17m-v1), without the ONNX extra. A wheel-only dry run on this Mac resolved Python 3.12.13 with Torch 2.7.0, Sentence Transformers 5.4.1 and Transformers 5.7.0. It did not install packages, load weights or run inference. Native results cannot establish INT8 performance. No training, generation, integration, services or held-out cases.
+**Keep BM25.** Native PyTorch scored all 300 development pairs without patches or truncation. Neither alternative recovered a missed case while preserving every BM25 success.
 
-1. **Freeze the control.** Use D01–D15 and the [original 20 candidates per question](EVAL-010-candidates.json) from 4,096-byte grouping. Reconstruct the exact text at the original Git pin and reproduce the [BM25 selection ranks](#selection-audit), 28 passages and 13/15 coverage. Stop on mismatch. The unrestricted 37-passage run is a separate comparison.
-2. **Check compatibility first.** Load the pinned tokenizer and native weights locally on CPU. Record licences, versions, hashes, total artifact size and CPU settings. Verify pooling, dense layers and normalization load from the checkpoint and every pair fits the verified input limit including special tokens. Stop on truncation, missing weights, unsupported dependencies, remote code, patches or a need for custom scoring.
-3. **Score once.** Supply only the question and verbatim passage, with no headings added, metadata or answer keys. Use one finite relevance score per pair (300 total). Sort descending, breaking ties by original BM25 rank. Reuse those ranks for equal-weight reciprocal rank fusion. With one-based BM25 rank `b` and Ettin rank `e`, sort by `1/(60+b) + 1/(60+e)` descending, then by lower `b`. Fix 60 before scoring and do not tune it.
-4. **Compare identically.** For each order, scan only the 20 candidates and skip passages that do not fit. Return up to three original passages within 4,096 source bytes excluding line endings. Manually verify every Git citation and expected fact, including qualifications and D15. Report per-case gains and losses, source bytes, load time, scoring and fusion latency separately, and peak process memory. Consider further evaluation only for an order that recovers D04 or D06 without losing any covered case or citation integrity. Otherwise retain BM25. Development gains alone do not authorize adoption.
+| Order | Covered | Passages | Source bytes | Gained vs BM25 | Lost vs BM25 |
+| --- | ---: | ---: | ---: | --- | --- |
+| BM25, first 20 | 13/15 | 28 | 54,862 | — | — |
+| Native Ettin | 8/15 | 33 | 55,254 | D04 | D02, D09, D10, D12, D14, D15 |
+| Equal-weight fusion | 11/15 | 29 | 54,850 | — | D02, D14 |
+
+All 90 returned passages matched pinned Git ranges. Manual review confirmed that only Ettin in this comparison recovered [D04 rollback](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/local-installation.md#L15-L21). Fusion found planned rollback behavior but missed the manifest SHA-256 and current installer limits. Both alternatives missed [D02 revocation and D14 expiry](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/plan.md#L218-L219). All orders missed D06's full scope. D15 counts only when the passage distinguishes the total pilot budget from the unspecified monthly cap.
+
+The [selection audit](#selection-audit) uses the same frozen top 20 and output budget. Stock CrossEncoder scored each question and verbatim passage once. All scores were finite. The longest pair used 954 of 7,999 tokens including special tokens. Fusion reused one-based BM25 and Ettin ranks `b` and `e` with `1/(60+b) + 1/(60+e)`. Both sorts used descending scores and broke ties by lower BM25 rank.
+
+The [same checkpoint](#ettin-onnx-compatibility-stop) used native FP32 weights, CLS pooling, dense layers and layer normalization. Verified files totaled 71,046,734 bytes. The root `model.safetensors` SHA-256 was `f970cbb7ae7f14082852ca6fb91a3171b346bdd9c78e871e1e8a0fdbde98ceb3`. Apple M5 ARM64 CPU, Python 3.12.13, Torch 2.7.0, Sentence Transformers 5.4.1, Transformers 5.7.0, one intra-op and one inter-op thread, batch size one.
+
+Loading after imports and preflight took 132.2 ms. Scoring including tokenization took 8.700 s total, median 589.6 ms per question. Fusion added a median 2.542 µs per question in a separate process. Peak scoring process RSS was 569.7 MiB. These single-run timings exclude retrieval and do not measure cold start or INT8 performance.
+
+## Proposed complementary evidence test
+
+Can choosing a set of passages together recover evidence that greedy BM25 selection leaves out? After separate approval, allow **20 minutes** for one disposable offline comparison. Keep BM25 retrieval unchanged.
+
+1. Replay D01–D15 from the [frozen top 20](EVAL-010-candidates.json) at the original Git pin. Stop unless the control reproduces the [BM25 ranks](#selection-audit), 28 passages, 54,862 source bytes and 13/15 coverage.
+2. Compare one alternative. Enumerate sets of one to three whole candidates totaling at most 4,096 UTF-8 source bytes excluding line endings. Maximize the number of distinct question terms present across the set, counting each once. For both question and verbatim text, lowercase and extract `[a-z0-9]+` tokens of four or more characters. Break ties by fewer passages, then lexicographically earliest ascending BM25 ranks. Return in BM25 order. Use no answer keys, citation hints or per-case tuning.
+3. Term coverage is only a proxy. After selection, manually verify every citation and required fact against pinned Git, including D15. Report gains, losses, passages and bytes. Consider further evaluation only if D04 or D06 improves to complete coverage with no lost cases or citation errors. Keep BM25 regardless of this development result. No held-out access, models, services or integration.
