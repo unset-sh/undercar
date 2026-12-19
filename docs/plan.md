@@ -93,7 +93,9 @@ The local CLI built one in-memory Tantivy index from the four pinned paths. Only
 
 **Retain BM25 selection.** After the [ONNX compatibility stop](evaluations/EVAL-010-retrieval-comparison.md#ettin-onnx-compatibility-stop), [native Ettin](evaluations/EVAL-010-retrieval-comparison.md#native-ettin-results) scored all 300 pairs without truncation. It covered 8/15 and combined ranking covered 11/15. Both lost cases that BM25 covered.
 
-**Next proposed step** is a [20-minute offline selection test](evaluations/EVAL-010-retrieval-comparison.md#proposed-complementary-evidence-test). Compare greedy BM25 selection with one set of passages chosen for distinct question terms under the same budget. Keep the frozen top 20, manual Git verification and all five held-out cases untouched. Separate approval is required. No model calls, services or integration.
+**Keep greedy BM25.** [Distinct-term selection](evaluations/EVAL-010-retrieval-comparison.md#complementary-evidence-results) covered 7/15 against 13/15 with the same BM25 candidates. Manual Git review credited equivalent evidence for D08. Neither method recovered D04 or D06.
+
+**Next proposed step** is a [30-minute offline paraphrase comparison](evaluations/EVAL-010-retrieval-comparison.md#proposed-paraphrase-comparison) on five development questions and five fixed rewrites. Search the full pinned corpus independently with BM25 and one local embedding model, then compare their fused ranks under the same output budget. Keep manual Git verification and the five held-out cases untouched. Model use requires separate approval. No services or integration.
 
 For future comparisons, track required facts, useful and empty hits, source and total response bytes, build and query time separately. Keep citation quality distinct from generation as in [ALCE](https://aclanthology.org/2023.emnlp-main.398/). Local results do not complete Stage 0, replace client checks or authorize service milestones.
 
