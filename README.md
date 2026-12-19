@@ -63,6 +63,24 @@ The selector preserves the leading BM25 pair and prefers complementary terms for
 
 Run `python3 scripts/evaluate-development.py EVAL-017` for the [three-way comparison](docs/evaluations/EVAL-017-task-context.md). Existing evaluation commands retain their original modes.
 
+### Use local MCP over stdio
+
+Build with the optional `mcp` feature. Have the client launch the binary in the checkout with a reviewed commit and explicit paths. For example, the [TEST-003](docs/notes/TEST-003-local-mcp.md) fixture uses the following commands.
+
+```sh
+cargo build --locked --features mcp
+target/debug/undercar --mcp --repo unset-sh/undercar \
+  --commit 1ec0ce4861c6dbd825f2558d4824324f1c5d29be \
+  --path docs/notes/GRAPH-002-code-search.md \
+  --path docs/notes/REF-001-code-eligibility.md \
+  --path docs/notes/REF-002-code-loading.md \
+  --path README.md --code src/main.rs
+```
+
+`search(question)` runs task search. `read(id)` looks up a current note and its direct links. Each returns CLI JSON as structured output with up to three hits, 8,192 source bytes and one hop. Clients cannot change the scope or include other statuses. Verify citations against Git and check `incomplete` before answering.
+
+The process exits when the client closes stdin. To reproduce the offline comparison after building, run `python3 scripts/check-mcp.py` from the repository root with the fixture commit available locally.
+
 ### Look up a structured note
 
 Use `--note ID` instead of a question. For example, in a checkout with three approved [structured notes](docs/note-templates/README.md#shared-header) and a proposed map, run this after reviewing the commit and paths.
