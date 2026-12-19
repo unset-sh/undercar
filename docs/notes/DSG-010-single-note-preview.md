@@ -12,7 +12,7 @@ relations:
 
 # How can the Rust CLI preview one note change?
 
-Start [single-note authoring](DSG-006-note-authoring.md) with one local REF preview. Search approved notes first. The author resolves ambiguous matches and explicitly chooses new or an existing ID. Supply Markdown on stdin.
+Use existing retrieval to [find the owner](DSG-006-note-authoring.md) before preview. Resolve ambiguity manually. The local REF preview takes an explicit new or edit-by-ID choice and Markdown on stdin. It never searches.
 
 - **New.** Take a heading, body and one approved Git citation. Derive title, unused ID and filename, kind and proposed status. Use the approved scope. Review tags and links manually.
 - **Edit.** Replace only the confirmed REF body. Preserve its path and header byte for byte, including citations. Check decisions and links during review.
