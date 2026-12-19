@@ -55,8 +55,21 @@ Manual `git show` and byte checks verified both saved ranges. The context grew f
 
 The nearby guidance was known in advance. This result establishes evidence coverage for one example only. Laya remains deferred. No reranking, generation or services were used.
 
-## Proposed context reduction test
+## Context reduction result
 
-Does the complete section still support both answers without the fallback line? Make one offline comparison against the saved 2,973-byte result. Keep the question, revision and expanded section unchanged. Omit only the fallback line, with no replacement or further trimming.
+**Removing the planning fallback saved 698 source bytes (23.5%) and preserved both answers for this question.** The [comparison scoped in PR #53](https://github.com/unset-sh/undercar/pull/53) kept the question and [Investigation section](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/design.md#L218-L229) unchanged. Only [plan line 227](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/plan.md#L227) and its citation were omitted. Manual `git show` and byte checks confirmed both ranges. Source text fell from 2,973 to 2,275 bytes, excluding citations and line endings.
 
-Save the resulting passage and its citation before scoring. Verify the retained range manually with `git show`. Check stopping conditions and record contents separately, including setup, control and any lost qualifications. Report source bytes saved using the same counting method. Count a reduction as useful only if both answers remain fully supported. Stop after this comparison. A single known example cannot justify dropping fallback lines generally.
+- **When to stop.** Line 226 retains the decision threshold, material changes in scope, risk or authorization, and the agreed budget and permissions.
+- **What to record.** Lines 220–224 retain expected behavior, sources and versions, setup and control, observations, limits, decision or unresolved gap and next action. They also preserve failures and distinguish observations from implementation.
+
+The omitted checklist concerns a separate evaluation. This known example establishes manual evidence coverage only. It does not justify discarding fallback lines generally.
+
+## Proposed second question
+
+> Under the Undercar plan, when must access stop after source revocation is detected, and when must active copies be purged?
+
+Run one offline comparison at the same pinned revision. Use the [weighted method](#weighted-keyword-result) with this question’s own terms and candidate counts. Replace 381 in the weight formula with the new matching line count plus one. Keep the first three hits in rank order and repeat the [section expansion](#markdown-section-retrieval-result) with the same 4,096-byte budget.
+
+Save the unedited result and a copy omitting only fallback lines and their citations. If there is no fallback, report that the reduction was untested. If every hit falls back, record that removal leaves no evidence. Do not substitute another question or passage.
+
+Verify each range manually with `git show`. Score access cutoff and active-copy purge separately before and after removal, including timing and scope qualifications. Record bytes saved and any lost support. Count a reduction as useful only if both answers remain sufficient. Stop without tuning, generation or Laya scoring.
