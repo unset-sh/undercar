@@ -562,6 +562,8 @@ fn refs_fixture() -> (tempfile::TempDir, String, String) {
     put("invalid.md", &note("006", "1,4", "secret"));
     put("limit.md", &note("007", "1,1", &"é".repeat(4096)));
     put("overflow.md", &note("008", "1,1", &"é".repeat(4097)));
+    put("empty.md", &note("011", "1,1", ""));
+    put("blank.md", &note("012", "1,1", " \t\n  \n"));
     put("many.md", &note("009", "1,1;1,2;1,3;2,2", "Four spans"));
     put(
         "linked.md",
@@ -672,6 +674,31 @@ fn refs_withhold_stale_unapproved_and_invisible_targets() {
         assert_eq!(row["hits"], serde_json::json!([]));
         assert_eq!(row["source_bytes"], 0);
         assert!(!row.to_string().contains("secret"));
+    }
+}
+
+#[test]
+fn refs_reject_matching_notes_without_body_text() {
+    let (dir, notes, code) = refs_fixture();
+    for (file, id) in [("empty.md", "REF-011"), ("blank.md", "REF-012")] {
+        for (mode, query) in [("--refs-from", id), ("--refs-at", "1-1")] {
+            let out = cli()
+                .current_dir(dir.path())
+                .args([&notes, "--code-commit", &code, "--code", "lib.rs"])
+                .args(["--path", file, mode, query])
+                .output()
+                .unwrap();
+            assert!(!out.status.success(), "{mode} accepted {file}");
+            assert!(out.stdout.is_empty());
+            assert!(String::from_utf8_lossy(&out.stderr).contains("invalid code reference input"));
+        }
+        let disjoint = refs(
+            &dir,
+            &notes,
+            &code,
+            &["--path", file, "--code", "lib.rs", "--refs-at", "2-2"],
+        );
+        assert_eq!(disjoint["hits"], serde_json::json!([]));
     }
 }
 

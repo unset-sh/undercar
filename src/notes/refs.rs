@@ -79,17 +79,18 @@ pub fn lookup(args: &ArgMatches) -> Result<Value> {
             continue;
         }
 
-        // The YAML slice excludes the closing delimiter. Cite whole original lines.
+        // The YAML slice ends just before the closing delimiter. Skip its line.
+        let body = note.text[note.yaml_len..]
+            .split_once('\n')
+            .map_or("", |(_, body)| body);
+        if body.trim().is_empty() {
+            return Err("missing note body".into());
+        }
         let header_end = yaml.lines().count() + 1;
         if at.is_some() {
             let start = header_end + 1;
             let end = note.text.lines().count();
-            let body = note
-                .text
-                .split_inclusive('\n')
-                .skip(header_end)
-                .collect::<String>();
-            if start <= end && out.reserve_bytes(body.lines().map(str::len).sum()) {
+            if out.reserve_bytes(body.lines().map(str::len).sum()) {
                 out.hits.push(
                     json!({"id":id,"note":{"path":note.path,"start":start,"end":end},
                     "code_ranges":ranges,"source_type":"note","text":body}),
