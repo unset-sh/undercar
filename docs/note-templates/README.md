@@ -24,14 +24,14 @@ related: ["<stable note ID>"]
 
 - Use `proposed`, `current`, `historical` or `superseded` for document status. Keep decisions, implementation and observed verification separate. Preserve existing IDs when editing.
 - Omit unused fields. Tags aid discovery. Add `related` only for supported associations. Use [finding metadata](../design.md#lightweight-records-and-retrieval) for scoped findings and [explicit links](../design.md#explicit-record-links) for reviewed finding-level supersession.
-- Put references in the header. Research requires at least one inspected source. For other notes cite claims that depend on external facts, code or observations. Refer to local source IDs such as `[S1]` beside the claims. IDs remain stable within the note. For unversioned pages give `accessed_at: "YYYY-MM-DD"` with the actual date instead of guessing a revision. Identify compatibility gaps.
+- Put references in the header. Research requires at least one inspected source. For other notes cite claims that depend on external facts, code or observations. Both `sources` and `code_refs` accept an optional `id`. Keep IDs stable and unique across both lists within a note. Cite `id: S1` as `[S1]` beside the claim. For unversioned pages give `accessed_at: "YYYY-MM-DD"` with the actual date instead of guessing a revision. Identify compatibility gaps.
 - For code, cite the exact file and inclusive lines at a full commit. Existing [code_refs](../design.md#code-references-at-an-exact-revision) can carry the same evidence without a second copy in `sources`. Manually check the cited text against Git. Identify uncommitted evidence separately. Leave the note's own path, hash and commit to the index.
 
 Write the answer first. Keep essential exceptions nearby. Use the template headings where helpful and remove prompts. Around 1,500 characters including YAML and citations, check whether a second independently useful subject deserves its own note. Review the entire raw file for its audience, including URLs and links.
 
 ## Relationship labels
 
-The optional `relations` mapping explains selected IDs already listed in `related`. Read each label from this note toward its target. For example, a design note could contain this header fragment.
+The optional `relations` mapping labels existing links. During review, check that every key in `relations` appears in `related`. A missing target makes the label invalid and never creates a link. Read each label from this note toward its target. For example, a design note could contain this header fragment.
 
 ```yaml
 related: [SPEC-004, INV-003, RES-008]
@@ -48,7 +48,7 @@ relations:
 | `checks` | A scenario tests a condition | TEST → INV or SPEC |
 | `supports` | An observation gives evidence for a claim | EVI → FND |
 
-Use a plain association when a label adds little. Choose at most one label per target. Qualify partial support in the body. A scenario can check a requirement even when no run has passed. Labels confer no approval, verification or access. Flag unknown labels or targets outside `related` for review. Never expand retrieval through labels, implied inverses or shared sources. The one-hop limit and existing supersession rules stand.
+Use a plain association when a label adds little. Choose at most one label per target. Qualify partial support in the body. A scenario can check a requirement even when no run has passed. Labels confer no approval, verification or access. Flag unknown labels for review. Never expand retrieval through labels, implied inverses or shared sources. The one-hop limit and existing supersession rules stand.
 
 ## Automatic shared-source discovery
 

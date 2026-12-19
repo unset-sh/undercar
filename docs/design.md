@@ -632,7 +632,8 @@ A `REF-*` document or an existing finding can use optional `code_refs` entries. 
 
 ```yaml
 code_refs:
-  - repository: unset-sh/unset
+  - id: S2
+    repository: unset-sh/unset
     revision: "<full Git commit>"
     path: src/network/response.ts
     lines: [42, 58]
@@ -665,7 +666,8 @@ scope:
 versions:                         # only dependencies material to findings
   runtime: "<exact installed version>"
 sources:                          # evidence for this finding
-  - url: "<official documentation or source URL>"
+  - id: S1
+    url: "<official documentation or source URL>"
     revision: "<release or commit, when available>"
     accessed_at: "<date>"
 ---
