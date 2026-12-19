@@ -21,13 +21,31 @@ related: [EVAL-008]
 
 Manual `git show` checks confirmed all three lines. The third says to stop when evidence supports the decision or when scope, risk or authorization changes materially. None mentions simplification or identifies the contents of an experiment record. The two unrelated lines contributed 1,563 of 2,027 text bytes (77%), excluding citation prefixes and line endings. This measures one question. No tuning, model calls or services were involved.
 
-## Proposed comparison
+## Weighted keyword result
 
-Does adding a local relevance scorer improve the first three results enough to justify another dependency? This is a proposed offline test only.
+**Stopping guidance improved from partial to sufficient. Record contents improved from absent to partial.** After [PR #51](https://github.com/unset-sh/undercar/pull/51), the same 380 lines reproduced the original top three before weighting. Each line then scored the sum of `ln(381 / (1 + df))` for each distinct matching term, where `df` counts candidate lines containing that term. Ties retained Git order. The top ten and top three were saved before review. Git search took 57.5 ms and ranking took 2.9 ms in this single run, excluding verification.
 
-1. **Freeze the candidates.** Reuse the question, commit and 380 matching lines above. Give each distinct matching term a weight of `ln(381 / (1 + df))`, where `df` counts candidate lines containing that term. Sum weights per line and freeze the ten highest scores. Break ties in Git order. Save the first three as the weighted keyword result.
-2. **Check coverage before inference.** Verify against pinned guidance that the ten lines contain evidence for both parts. If either is missing, record a candidate selection gap and stop. A reranker cannot recover excluded text. If the keyword top three already cover both parts without unrelated lines, stop there.
-3. **Only if separately authorized**, use one pinned local [Laya](https://github.com/NandhaKishorM/laya) checkpoint to score each of those same ten lines once. Supply only the question and line text. Ask how directly the line answers the question, using ordered labels “unrelated”, “topic only”, “answers one part”, “answers both”. Rank by expected ordinal score, breaking ties in Git order. Record package and checkpoint revisions. Stop if local scoring requires a service or silent truncation. No generated answers, retries or tuning.
-4. **Compare the top three.** Preserve the original lines and manually verify every citation with `git show`. Assess stopping conditions and record contents separately as absent, partial or sufficient. Compare unrelated bytes and elapsed time, including model loading. Prefer keywords unless reranking improves coverage without losing support for either part, or reduces unrelated bytes at equal coverage. A gain here justifies testing another question before adoption.
+| Rank | Pinned Git source | Score | Assessment |
+| --- | --- | --- | --- |
+| 1 | [docs/plan.md L227](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/plan.md#L227) | 7.9045 | Evaluation checklist, no direct answer |
+| 2 | [docs/design.md L220](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/design.md#L220) | 6.2872 | Experiment sequence and partial record contents |
+| 3 | [docs/design.md L226](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/design.md#L226) | 6.0646 | Stopping conditions |
+| 4 | [docs/design.md L236](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/design.md#L236) | 6.0646 | Debugging, adjacent context |
+| 5 | [docs/design.md L1170](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/design.md#L1170) | 5.9183 | Unrelated trace cleanup |
+| 6 | [docs/design.md L402](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/design.md#L402) | 5.0270 | Documentation workflow |
+| 7 | [vendor/ponytail/skills_ponytail_SKILL.md L21](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/vendor/ponytail/skills_ponytail_SKILL.md#L21) | 5.0270 | General scoping |
+| 8 | [docs/design.md L176](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/design.md#L176) | 5.0060 | Workflow routing |
+| 9 | [docs/design.md L152](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/design.md#L152) | 4.8521 | Investigation context |
+| 10 | [docs/plan.md L222](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/plan.md#L222) | 4.8521 | Proposed finding records and version evidence, partial |
 
-This measures the added value of reranking a keyword shortlist. It cannot establish standalone Laya retrieval quality or a general ranking policy.
+Manual `git show` and byte checks confirmed all ten lines. The top three contained 1,526 source bytes excluding citation prefixes and line breaks. The first 698 bytes supplied no direct answer. Rank 2 connected the simplification experiment to the stopping conditions at rank 3. Stop once evidence supports the decision or scope, risk or authorization changes materially. Rank 2 also identified the question, existing evidence, experiment, observation, decision or gap and next action.
+
+**Laya deferred.** Even the top ten lacked the setup and control details specified by the [Investigation skill](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/skills/investigation/SKILL.md#L20) and [design](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/design.md#L224). Those references served only as manual checks. Reranking cannot recover absent text. No Laya scoring ran and its quality remains unknown.
+
+## Proposed Markdown section test
+
+Can nearby Markdown supply the missing record details at a reasonable context cost? Run one offline comparison using only the three weighted hits above, in order, at the same commit. The nearby guidance is already known, so this checks a retrieval method on one example.
+
+1. Start with the three original lines. For each hit, locate the nearest preceding Markdown heading and include it through the line before the next heading of any level or end of file. Ignore heading-like text in fenced code. Group hits by file and section, keeping their earliest rank.
+2. For this test only, replace each group’s lines with its complete section if the resulting combined source text fits 4,096 bytes, excluding citation prefixes and line breaks. Otherwise retain the original hit lines and flag the fallback. Count each source line once. No truncation, replacement hits or reranking.
+3. Save the unedited passages with commit, path and line ranges before scoring. Verify every range manually with `git show`. Compare stopping guidance and record contents separately against the weighted top three. Check for setup and control details, preserved stopping conditions, total bytes and unrelated context. Record gaps and stop without tuning, generation or model scoring.
