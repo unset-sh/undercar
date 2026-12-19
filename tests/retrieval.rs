@@ -54,7 +54,7 @@ fn returns_only_cited_git_lines_and_handles_empty_results() {
         assert_eq!(hit["text"], text);
         bytes += text.lines().map(str::len).sum::<usize>();
     }
-    assert!(bytes <= 4096);
+    assert!(bytes <= 8192);
     assert_eq!(rows[0]["source_bytes"], bytes);
     for row in &rows[1..] {
         assert!(row["hits"].as_array().unwrap().is_empty());
@@ -146,13 +146,14 @@ fn note_fixture() -> (tempfile::TempDir, String) {
     .replace("current", "proposed");
     for (path, text) in [
         ("a.md", a.clone()),
+        ("sections.md", ("é".repeat(2048) + "\n\n").repeat(3)),
         ("map.md", map.clone()),
         ("b.md", note("SPEC-002", "") + "Budget rollback overflow.\n"),
         (
             "big.md",
             note("SPEC-003", "")
                 + "Overflow overflow overflow.\n\n# Appendix\nNeedle "
-                + &"é".repeat(2048),
+                + &"é".repeat(4096),
         ),
     ] {
         std::fs::write(dir.join(path), text).unwrap();
@@ -280,4 +281,18 @@ fn structured_search_ranks_a_match_inside_an_oversized_block() {
     assert_eq!(result["source_bytes"], 0);
     assert_eq!(result["hits"], serde_json::json!([]));
     assert_eq!(query(&["--structured", "absentword"])["incomplete"], false);
+}
+
+#[test]
+fn ordinary_search_fits_two_complete_groups_at_the_byte_limit() {
+    let (fixture, sha) = note_fixture();
+    let row = note_query(
+        fixture.path(),
+        &sha,
+        &["--path", "sections.md"],
+        &["sections.md"],
+    );
+    assert_eq!(row["source_bytes"], 8192);
+    assert_eq!(row["hits"].as_array().unwrap().len(), 2);
+    assert_eq!(row["hits"][1]["start"], 3);
 }

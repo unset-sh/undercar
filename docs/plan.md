@@ -109,7 +109,7 @@ The [manual span audit](evaluations/EVAL-010-retrieval-comparison.md#manual-evid
 
 **[Manual one-hop walkthrough](evaluations/EVAL-011-note-authoring.md#manual-one-hop-results)** reached the map in 1,069 source bytes but left the supporting note outside the reader’s context. Manual filtering withheld the revealing map and link in the restricted case. Automated enforcement remains untested.
 
-**[Selective evidence expansion](evaluations/EVAL-011-note-authoring.md#manual-selective-expansion-results) remains a candidate.** One additional note completed the evidence for this question in 1,900 bytes total. Both restricted variants returned the same 684 bytes after manual filtering. Keep one hop by default. Any trial of a single supporting-note lookup must share the original 4,096-byte budget, recheck access and eligibility before disclosure and verify citations manually against Git.
+**[Selective evidence expansion](evaluations/EVAL-011-note-authoring.md#manual-selective-expansion-results) remains a candidate.** One additional note completed the evidence for this question in 1,900 bytes total. Both restricted variants returned the same 684 bytes after manual filtering. Keep one hop by default. Any trial of a single supporting-note lookup must share the same 8,192-byte response budget, recheck access and eligibility before disclosure and verify citations manually against Git.
 
 For future comparisons, track required facts, useful and empty hits, source and total response bytes, build and query time separately. Keep citation quality distinct from generation as in [ALCE](https://aclanthology.org/2023.emnlp-main.398/). Local results do not complete Stage 0, replace client checks or authorize service milestones.
 
@@ -123,7 +123,7 @@ The [local CLI](../README.md#look-up-a-structured-note) supports opt-in exact-ID
 
 1. Reuse the Markdown parser’s front matter and use `serde-saphyr` for the [shared header](note-templates/README.md#shared-header). Read stable ID, kind, title, scope, document status, `related` and optional `relations`. Preserve tags, sources and `code_refs` verbatim in the cited note. Never fetch them automatically.
 2. Resolve unique IDs only within the approved paths at the same repository and commit. Return the complete starting note first, then eligible direct `related` targets in declared order, once each. Flag labels for undeclared targets without creating links. Keep [one hop](design.md#explicit-record-links) as the limit. No implied backlinks, tag matches or recursive traversal.
-3. Require current, authorized sources and recheck scope, access and freshness before disclosure. Reject malformed or ambiguous records. Withhold any raw note that would expose restricted references. Report incomplete evidence without revealing unavailable targets. Share **three hits and 4,096 UTF-8 source bytes** across the response, including headers and citations in the source, excluding line endings. Never truncate a note to fit.
+3. Require current, authorized sources and recheck scope, access and freshness before disclosure. Reject malformed or ambiguous records. Withhold any raw note that would expose restricted references. Report incomplete evidence without revealing unavailable targets. Share **three hits and 8,192 UTF-8 source bytes** across the response, including headers and citations in the source, excluding line endings. Never truncate a note to fit.
 
 **Local verification.** In a disposable Git fixture with an explicitly included proposed map, starting at a note returned that note and the map. Starting at the map returned both members in order. All five returned ranges matched Git. Tests cover duplicate IDs, invalid labels, excluded targets and budget overflow. D02, D04 and D15 matched the frozen JSON byte for byte. Keep manual Git verification. Held-out cases remain untouched. Selective expansion remains a candidate. Cross-repository resolution, supersession logic, graph tools and model calls remain deferred.
 
@@ -131,7 +131,7 @@ The [local CLI](../README.md#look-up-a-structured-note) supports opt-in exact-ID
 
 [Granite and BM25](evaluations/EVAL-013-structured-note-embeddings.md#results) each found an acceptable starting note on 6/6 queries. Direct links raised complete evidence from 2/6 to 6/6 for each. Granite added no complete paraphrase. Keep BM25 and defer further embedding work. Stage 0 remains partial.
 
-The [local structured search](../README.md#search-structured-notes-by-question) automates the manual handoff in EVAL-013. It checks scope, status and link visibility before indexing. Existing BM25 scoring and tie-breaking select the starting passage. Its parsed note ID drives whole-note lookup with the original question, one hop, three hits and 4,096 source bytes. The caller still approves raw content and verifies freshness. Ordinary search and exact `--note` remain separate modes.
+The [local structured search](../README.md#search-structured-notes-by-question) automates the manual handoff in EVAL-013. It checks scope, status and link visibility before indexing. Existing BM25 scoring and tie-breaking select the starting passage. Its parsed note ID drives whole-note lookup with the original question, one hop, three hits and 8,192 source bytes. The caller still approves raw content and verifies freshness. Ordinary search and exact `--note` remain separate modes.
 
 **Local verification.** In a disposable reconstruction of the six notes, all six development queries matched manual BM25 → `--note` after preserving the question. All ten returned ranges including repeats matched Git. Regression tests cover linked and standalone answers, misses, hidden links and an oversized winner without fallback. Ordinary D02, D04 and D15 outputs matched frozen JSON byte for byte. Keep manual Git verification. No held-out cases, model calls or services were used for this step.
 
@@ -141,7 +141,7 @@ The [local structured search](../README.md#search-structured-notes-by-question) 
 
 **[Hosted generation](evaluations/EVAL-014-structured-answer-handoff.md#hosted-generation-results)** passed all three selected cases given the supplied hits. Manual Git review confirmed four citation occurrences. Retrieval remained partial in the second case. That check used prepared inputs.
 
-**Frozen comparison protocol**
+**Frozen comparison protocol (historical 4,096-byte CLI at `f811a3d`)**
 
 1. Confirm the agent may receive the selected Git snapshot’s content. Use one successful `--structured` JSON response for the original question. Stop on a CLI error or malformed response. Keep one hop, at most three whole notes and 4,096 UTF-8 source bytes including YAML, excluding line endings and JSON overhead.
 2. Give the agent only the [EVAL-012 prompt](https://github.com/unset-sh/undercar/blob/f7e9c1a5d9157f1d8cf9e3d8ede8ed5ce188309b/docs/plan.md#minimal-generation-prompt) without the Markdown quote marker, two LF bytes and the unedited JSON line including its final LF. Preserve `question`, hit order, status, citations and `incomplete`. No extra lookups, tools, prior answers or reviewer notes.
@@ -166,7 +166,21 @@ The [local router](../guidance/router.md) links to [retrieval guidance](../guida
 
 **[Direct Codex trial](evaluations/EVAL-014-structured-answer-handoff.md#direct-agent-trial) and [retrieval-first follow-up](evaluations/EVAL-014-structured-answer-handoff.md#retrieval-first-trial).** The initial run read both notes twice. With the revised guidance, the follow-up received note bodies only from the CLI. Both runs cited the evidence correctly but omitted that rollback depends on a future consumer. Stage 0 remains partial.
 
-**[Qualification check](evaluations/EVAL-014-structured-answer-handoff.md#qualification-check) passed on the rollback fixture only.** With identical retrieval and one added prompt sentence, Codex distinguished current installer behavior from future consumer rollback. Manual Git review confirmed both citations. The [on-demand reference](../guidance/references/retrieval.md) now includes that sentence. Its effect there remains unverified.
+**[Qualification check](evaluations/EVAL-014-structured-answer-handoff.md#qualification-check).** The prompt reminder worked on this fixture. The [final reference trial](evaluations/EVAL-014-structured-answer-handoff.md#final-reference-trial) also preserved the qualification, but two direct Git reads before answering made attribution inconclusive. End the rollback sequence here.
+
+### Development task batches
+
+Use the local CLI during normal development. Group a few distinct tasks in one review, such as diagnosing a failure, changing a feature and reviewing its tests. Record the evidence needed and whether it helped complete each task. Prioritize enough evidence to act, tolerate some irrelevant context and adjust retrieval only for recurring gaps or material errors.
+
+Keep BM25, 4,096-byte Markdown grouping, up to three hits and one hop. Allow 8,192 UTF-8 source bytes per response, including YAML and excluding line endings and JSON overhead. Use only approved current sources. Verify citations manually against Git after answering. Flag unsupported claims, missing qualifications and extra reads separately. Preserve the frozen comparisons and held-out set. Stage 0 remains partial.
+
+**First offline batch.** Ordinary BM25 searched the four files cited below together at `f811a3df07644cc9a3d4a31f2bb82c80d61dfc6b`. All nine new passages matched Git. Manual review found supporting evidence under both limits. Only the third passage changed for the visibility question, adding no necessary evidence. This checks retrieval only. End-to-end task outcomes remain untested.
+
+| Development question | Supporting Git lines | Source bytes (old → new) |
+| --- | --- | ---: |
+| What should I check before removing a stale install lock after a killed process? | `docs/local-installation.md:23` — confirm no active installer and remove only its leftovers | 3,730 → 3,730 |
+| Why is an entire note withheld when a related target beyond the first hop is missing? | `README.md:45` — prevent disclosure of a withheld ID | 3,555 → 4,712 |
+| How do I verify a regression fix before integration? | `guidance/references/testing.md:5-7` and `guidance/references/integration.md:5` — reproduce the failure, verify the fix and recheck the final candidate | 2,677 → 2,677 |
 
 ## Areas and delivery order
 

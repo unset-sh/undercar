@@ -1,6 +1,8 @@
 use pulldown_cmark::{Event, Options, Parser, Tag};
 
-pub const BUDGET: usize = 4096;
+pub const BUDGET: usize = 8192;
+// Keep BM25 grouping independent of how much evidence fits in a response.
+const GROUP_BYTES: usize = 4096;
 
 pub struct Passage {
     pub path: String,
@@ -54,7 +56,7 @@ fn split_blocks<'a>(path: &str, source: &'a str, keep_oversized: bool) -> (Vec<P
                 }
                 if depth == 0 {
                     list = matches!(tag, Tag::List(_))
-                        && source[span.clone()].lines().map(str::len).sum::<usize>() > BUDGET;
+                        && source[span.clone()].lines().map(str::len).sum::<usize>() > GROUP_BYTES;
                 }
                 depth += 1;
             }
@@ -87,7 +89,7 @@ fn split_blocks<'a>(path: &str, source: &'a str, keep_oversized: bool) -> (Vec<P
         }
         if !fresh
             && let Some(prev) = out.last_mut()
-            && prev.bytes + bytes <= BUDGET
+            && prev.bytes + bytes <= GROUP_BYTES
         {
             prev.text.push_str(text);
             prev.end = last;
@@ -126,6 +128,14 @@ mod tests {
         assert_eq!((p[1].start, p[1].end), (3, 4));
         assert!(p[1].heading.contains("Policy"));
         assert_eq!(p[0].text.clone() + &p[1].text, input);
+    }
+
+    #[test]
+    fn indivisible_block_can_use_the_full_response_budget() {
+        let input = "é".repeat(4096);
+        let (passages, _) = split("a.md", &input);
+        assert_eq!(passages.len(), 1);
+        assert_eq!(passages[0].text, input);
     }
 
     #[test]

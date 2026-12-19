@@ -41,7 +41,11 @@ sources:
 - **The answer preserved the qualification.** It distinguished retaining the revision and manifest SHA-256 now from a future consumer selecting the previous revision and path. It correctly stated that the installer leaves pins unchanged.
 - **Manual Git verification.** Both cited ranges, `RUN-001.md:1-16` and `RUN-002.md:1-16`, matched local fixture commit `5491898c77d5189edca815ebb27e83afbef9d1b8`. Line 16 of each supports the corresponding claim.
 
-This trial tested the sentence in the prompt. Its effect in the [retrieval reference](../../guidance/references/retrieval.md) remains unverified.
+## Final reference trial
+
+**The answer preserved the qualification on this fixture. The reference-only comparison was inconclusive.** One fresh read-only Codex session used the original prompt without the reminder. Only the working copy of the [retrieval reference](https://github.com/unset-sh/undercar/blob/f811a3df07644cc9a3d4a31f2bb82c80d61dfc6b/guidance/references/retrieval.md) changed. The model, settings and pinned notes stayed fixed. One CLI call returned identical JSON (1,040 of the original 4,096 bytes).
+
+Codex retained the revision and manifest SHA-256 and said a future consumer could select the previous revision and path. It also reread the last line of each note through Git before answering. That extra lookup broke the comparison protocol. Separate manual Git review verified both citations at line 16 of each note in fixture commit `5491898c77d5189edca815ebb27e83afbef9d1b8`. No retries, services or held-out cases. Close this example and [evaluate development work in batches](../plan.md#development-task-batches).
 
 ## Offline walkthrough
 
@@ -82,7 +86,7 @@ These selected cases establish a manual handoff only. They do not show that the 
 <details>
 <summary>Reconstruct the two local Git snapshots</summary>
 
-Use a fresh SHA-1 repository with ordinary UTF-8 files, LF endings and a final LF. Set author and committer to `Fixture <fixture@example.invalid>` at `2026-01-01T00:00:00Z` for both unsigned commits. Run the CLI from the fixture root with `--structured --repo unset-sh/undercar --path RUN-001.md --path RUN-002.md`, the corresponding full `--commit` and one question above. Use default current status.
+To reproduce the original budget, use the CLI at `f811a3df07644cc9a3d4a31f2bb82c80d61dfc6b`. Use a fresh SHA-1 repository with ordinary UTF-8 files, LF endings and a final LF. Set author and committer to `Fixture <fixture@example.invalid>` at `2026-01-01T00:00:00Z` for both unsigned commits. Run the CLI from the fixture root with `--structured --repo unset-sh/undercar --path RUN-001.md --path RUN-002.md`, the corresponding full `--commit` and one question above. Use default current status.
 
 1. Commit only the two files below with message `Rollback notes`. Expect `8935a597a72628388a27fce529930a3ee4417c6c` for complete and no match.
 2. Append one LF, 3,057 lowercase ASCII x characters and a final LF to RUN-002.md. Commit with message `Linked note over remaining budget`. Expect `a8ede517f73d689af3abd28c1a5d317923fb6041` for partial.
