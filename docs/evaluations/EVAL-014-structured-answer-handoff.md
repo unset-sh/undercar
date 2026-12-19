@@ -15,6 +15,14 @@ sources:
 
 **The offline walkthrough and the later hosted Codex check each passed all three selected cases.** We used the [merged workflow](../plan.md#answer-from-structured-retrieval) [S1] with one hop, three whole notes and 4,096 UTF-8 source bytes including YAML, excluding line endings and JSON overhead. The offline walkthrough ended before generation. Neither phase used held-out cases or an Undercar service.
 
+## Direct agent trial
+
+**Partial.** One fresh, read-only Codex session used the complete rollback question and both approved paths in a disposable checkout with [guidance from PR #85](https://github.com/unset-sh/undercar/tree/631cbb6c6a3435d17d51b4e49cc40a1ac24ca65a/guidance). The prompt supplied the repository, reviewed fixture commit and permission to read both notes. It named neither the reference nor the CLI and did not request citations. The model and reasoning setting matched the hosted check. No retries, services or held-out cases.
+
+- **Discovery and retrieval passed.** Codex read the contract and router, found the reference and ran `undercar --structured` once with the original question. Both notes fit (1,040 of 4,096 source bytes, `incomplete: false`).
+- **Context loading failed.** The same shell command that opened the reference also ran `git show` on both notes before retrieval. Both full texts entered context twice. We cannot attribute the answer to CLI hits alone.
+- **Citation support passed.** Manual Git review matched both hits and citations to lines 1–16 of each note at local fixture commit `cba0a5fa07870a79e40be1f8e95be9d283531f23`. The answer paired the revision with the manifest SHA-256 and described selecting the previous revision and path. It omitted the explicit “future consumer” qualification, so full answer completeness remains unproven.
+
 ## Offline walkthrough
 
 The complete and partial cases asked “What should I retain from the installer JSON for a bundle pin, and how do I roll back?” The no-match case asked “Which database engines support replication?”

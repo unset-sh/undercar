@@ -1,8 +1,8 @@
 # Answer from approved project notes
 
-Confirm the repository, reviewed full commit, freshness, explicit Markdown paths and permission to share their raw contents with this client. If the local CLI or approved inputs are missing, report the limitation. Never broaden access automatically.
+Retrieve first. Use the approved scope and Git metadata to confirm the repository, reviewed full commit, freshness, explicit Markdown paths and permission to share their raw contents with this client. If the local CLI or approved inputs are missing, report the limitation. Never broaden access automatically.
 
-Run once from the repository root. Use one `--path` per approved file (two shown), current notes by default and the original question as one literal argument.
+Keep note bodies out of context until the CLI returns them. Run once from the repository root. Use one `--path` per approved file (two shown), current notes by default and the original question as one literal argument.
 
 ```sh
 undercar --structured --repo "$repo" --commit "$commit" \
@@ -15,4 +15,4 @@ Stop on command failure, malformed JSON or a mismatched repository, commit or qu
 - Cite each factual claim as `repository@commit:path:start-end` using the response and the hit’s inclusive lines. Embedded references alone provide no evidence.
 - Identify gaps even when `incomplete` is false. With no hits, give no citation and report omitted evidence if `incomplete` is true or no eligible match if false. Only call a decision unresolved when the text says so.
 
-For separate manual review, compare each cited range with `git show <commit>:<path>` and check that it supports the claim.
+Reserve direct note reads for separate manual verification after the answer. Compare each cited range with `git show <commit>:<path>` and check that it supports the claim.
