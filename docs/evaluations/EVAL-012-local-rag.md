@@ -57,3 +57,19 @@ Manual Git review distinguished evidence available to the reader from the review
 - **D15.** The excerpt mentioned a future cap but omitted the distinction between the USD 5 total pilot budget and an undecided monthly limit [S4]. Both D02 and D15 attributed their excerpts to unrelated operations guidance [S5].
 
 This single run cannot isolate the effects of the model, prompt or JSON format. The exact model build was unavailable. Keep manual Git verification. Code-aware tools and structural graphs were outside this baseline.
+
+## Proposed generation comparison
+
+After separate approval, allow 15 minutes for one challenger against the saved Apple answers. Use Codex CLI with the `gpt-6.3-astra` candidate previously used in [EVAL-011](EVAL-011-note-authoring.md#agent-authoring-results), subject to availability and approval for hosted processing of these public inputs. Stop if unavailable or if tool-free isolation cannot be maintained.
+
+1. Before any call, verify all three saved `input.md` files against the table. Each contains the exact prompt [S1] without the Markdown quote marker, two LF bytes and the original CLI JSON line including its final LF. Stop on missing or changed input. No retrieval rerun, reformatting or extra evidence. The three-hit, 4,096-source-byte limit still applies.
+2. Use one fresh session per case with identical settings and only that case’s frozen user input. Exclude tools, repository context, history, other cases, reviewer guidance and prior answers. Keep held-out cases untouched. Save each first response before review. At most three calls, no retries or baseline rerun.
+3. Record client version, reported model, settings and any incomplete output. Compare each answer with the saved baseline on two separate measures, completeness given the hits and citation accuracy. Manually verify each claim against the returned text and its inclusive lines with `git show <commit>:<path>`. Require `repository@commit:path:start-end`. Unsupported additions fail even if true elsewhere.
+
+| Case | Input bytes | SHA-256 of complete input |
+| --- | ---: | --- |
+| D02 | 4,853 | `fb17904b59fbd5af3623bc4e513a1ba96a657ffeb4ca4a4c2f49554b28721cfd` |
+| D04 | 4,736 | `81ed7c652ea40a20c3cf56261e26b7f7ccf44ac1d0b676c0692058db1b1c49db` |
+| D15 | 4,905 | `a223777f929a926d3397fba38a165f24c4e05cfad59bb9ee32285281aba905a6` |
+
+Use the original reviewer criteria [S1]. D02 must preserve both deadlines and exceptions. D04 should identify what to save and flag missing rollback steps. D15 should distinguish the pilot total from an undecided monthly amount. Report gains and regressions per case. Different client instructions and three examples limit conclusions about the model alone.

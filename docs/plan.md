@@ -117,7 +117,7 @@ For future comparisons, track required facts, useful and empty hits, source and 
 
 **[EVAL-012](evaluations/EVAL-012-local-rag.md)** recorded sufficient evidence for D02 and D15 and partial coverage for D04. All seven passages matched Git. None of the three first answers met all requirements. Two cited unrelated text and one used the correct range with a malformed citation. The [original prompt and acceptance cases](https://github.com/unset-sh/undercar/blob/f7e9c1a5d9157f1d8cf9e3d8ede8ed5ce188309b/docs/plan.md#L116-L134) remain pinned.
 
-Keep greedy BM25, up to three hits and 4,096 source bytes per question. Score retrieval, answer completeness and citation support separately with manual Git verification. A future generation comparison can hold the prompt and CLI JSON fixed. It requires separate approval. Keep held-out cases and code-aware tools outside this comparison.
+Keep greedy BM25, up to three hits and 4,096 source bytes per question. Score retrieval, answer completeness and citation support separately with manual Git verification. The next proposed [generation comparison](evaluations/EVAL-012-local-rag.md#proposed-generation-comparison) uses one challenger, the three frozen inputs and the saved Apple answers. Verify input hashes before any call. Hosted processing and execution require separate approval. Keep held-out cases and code-aware tools outside this comparison.
 
 ## Areas and delivery order
 
