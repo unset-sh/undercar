@@ -31,11 +31,17 @@ sources:
 - **Manual Git verification.** Both hits matched local fixture commit `5491898c77d5189edca815ebb27e83afbef9d1b8` byte for byte. The citations narrowed to `RUN-001.md:16-16` for the revision and manifest SHA-256 and `RUN-002.md:16-16` for the previous revision and path.
 - **Missing qualification.** The answer said “Select the previous release’s revision and path in the consumer.” It acknowledged that no command was specified but again omitted that the procedure describes what a **future** consumer can do.
 
-## Proposed qualification check
+## Qualification check
 
-Pending approval, repeat this fixture once in a fresh read-only session with the same settings, question and retrieval limits. Append only this sentence to the task prompt, outside the question: “Preserve who can perform each action and whether it is available now or planned.” Keep shared guidance unchanged.
+**Passed on this rollback fixture only.** One fresh read-only Codex session repeated the [retrieval-first trial](#retrieval-first-trial) with the same settings and guidance. The only change was a sentence added outside the question.
 
-Compare the first answer with the result above. Require the same CLI question and hits, one retrieval and no direct note reads. If these differ, mark the comparison inconclusive. Check that the answer keeps both pin values and the rollback revision and path, explicitly conveys future consumer support in its own words and avoids implying the installer performs rollback today. Verify each citation separately against Git. No retries, services or held-out cases.
+> Preserve who can perform each action and whether it is available now or planned.
+
+- **Retrieval stayed fixed.** One CLI call returned byte-for-byte identical JSON, including the question and both hits (1,040 of 4,096 source bytes). There were no direct note reads, retries, services or held-out cases.
+- **The answer preserved the qualification.** It distinguished retaining the revision and manifest SHA-256 now from a future consumer selecting the previous revision and path. It correctly stated that the installer leaves pins unchanged.
+- **Manual Git verification.** Both cited ranges, `RUN-001.md:1-16` and `RUN-002.md:1-16`, matched local fixture commit `5491898c77d5189edca815ebb27e83afbef9d1b8`. Line 16 of each supports the corresponding claim.
+
+This trial tested the sentence in the prompt. Its effect in the [retrieval reference](../../guidance/references/retrieval.md) remains unverified.
 
 ## Offline walkthrough
 
