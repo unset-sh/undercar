@@ -17,6 +17,37 @@ pub struct Header {
     relations: BTreeMap<String, String>,
 }
 
+// Keep authored categories aligned with docs/design.md. Local prefixes are allowed.
+fn valid_kind(id: &str, kind: &str) -> bool {
+    let Some((prefix, _)) = id.split_once('-') else {
+        return false;
+    };
+    let expected = match prefix {
+        "CON" => "concept",
+        "RES" => "research",
+        "SPEC" => "specification",
+        "INV" => "invariant",
+        "DSG" => "design",
+        "TSK" => "task",
+        "STD" => "standard",
+        "CHK" => "checklist",
+        "RUN" => "runbook",
+        "ADR" => "architecture-decision",
+        "DDR" => "design-decision",
+        "REF" => "code-reference",
+        "PAT" => "pattern",
+        "TEST" => "test-scenario",
+        "EVI" => "evidence",
+        "EVAL" => "evaluation",
+        "FND" => "finding",
+        "HND" => "handoff",
+        "GRAPH" => "concept-map",
+        "STRUCT" => return false, // Derived graph, never an authored note.
+        _ => return !kind.trim().is_empty(),
+    };
+    kind == expected
+}
+
 pub struct Note<'a> {
     pub header: Header,
     path: &'a str,
@@ -39,7 +70,7 @@ impl<'a> Note<'a> {
             .ok_or("unclosed note header")?;
         let header: Header = serde_saphyr::from_str(raw).map_err(|_| "invalid note YAML")?;
         if !is_id(&header.id)
-            || header.kind.trim().is_empty()
+            || !valid_kind(&header.id, &header.kind)
             || header.title.trim().is_empty()
             || header.scope.trim().is_empty()
             || !matches!(
@@ -71,20 +102,29 @@ pub fn lookup(
     id: &str,
     statuses: &[&str],
 ) -> Value {
-    let eligible = |id: &str| {
-        notes.get(id).filter(|n| {
+    // A raw header names its targets. Check visibility before emitting any text,
+    // including cycles and references beyond the one-hop output boundary.
+    let mut pending = vec![id];
+    let mut checked = BTreeSet::new();
+    while let Some(target) = pending.pop() {
+        if !checked.insert(target) {
+            continue;
+        }
+        let Some(note) = notes.get(target).filter(|n| {
             n.header.scope == repo
                 && (n.header.status == "current" || statuses.contains(&n.header.status.as_str()))
-        })
-    };
+        }) else {
+            return json!({"repository":repo,"commit":commit,"question":id,
+                "source_bytes":0,"hits":[],"incomplete":true});
+        };
+        pending.extend(note.header.related.iter().map(String::as_str));
+    }
     let mut hits = Vec::new();
     let mut seen = BTreeSet::new();
     let mut bytes = 0;
     let mut incomplete = false;
-    let root = eligible(id);
-    let links = root
-        .into_iter()
-        .flat_map(|n| n.header.related.iter().map(String::as_str));
+    let root = &notes[id].header;
+    let links = root.related.iter().map(String::as_str);
     for target in std::iter::once(id).chain(links) {
         if !seen.insert(target) {
             continue;
@@ -93,16 +133,7 @@ pub fn lookup(
             incomplete = true;
             break;
         }
-        // Whole headers are visible. Never print a note naming an unavailable target.
-        let Some(note) =
-            eligible(target).filter(|n| n.header.related.iter().all(|r| eligible(r).is_some()))
-        else {
-            incomplete = true;
-            if target == id {
-                break;
-            }
-            continue;
-        };
+        let note = &notes[target];
         let size = note.text.lines().map(str::len).sum::<usize>();
         if bytes + size > BUDGET {
             incomplete = true;
@@ -116,7 +147,7 @@ pub fn lookup(
         let mut hit = json!({"id":h.id,"kind":h.kind,"title":h.title,"scope":h.scope,"status":h.status,
             "path":note.path,"start":1,"end":note.text.lines().count(),"text":note.text});
         if target != id {
-            hit["relation"] = json!(root.and_then(|r| r.header.relations.get(target)));
+            hit["relation"] = json!(root.relations.get(target));
         }
         hits.push(hit);
     }
@@ -131,6 +162,17 @@ mod tests {
         format!(
             "---\nid: {id}\nkind: specification\ntitle: Test\nscope: org/repo\nstatus: current\n{extra}---\nBody"
         )
+    }
+
+    #[test]
+    fn known_prefix_requires_its_document_kind() {
+        let spec = note("SPEC-004", "");
+        let map = spec.replace("specification", "concept-map");
+        assert!(Note::parse("a.md", map.clone()).is_err());
+        assert!(Note::parse("a.md", spec.replace("SPEC-", "GRAPH-")).is_err());
+        assert!(Note::parse("a.md", map.replace("SPEC-", "GRAPH-")).is_ok());
+        assert!(Note::parse("a.md", spec.replace("SPEC-", "LOCAL-")).is_ok());
+        assert!(Note::parse("a.md", spec.replace("SPEC-", "STRUCT-")).is_err());
     }
 
     #[test]

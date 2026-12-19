@@ -40,6 +40,8 @@ undercar --repo unset-sh/undercar --commit "$(git rev-parse HEAD)" \
 
 The first hit is the complete note. Direct `related` targets follow once each in header order. A linked hit’s `relation` is its declared label or null. Starting at a map can return its members. Starting at a member never traverses through the map. All hits share the same three-hit and 4,096-byte limit, including YAML. Check every returned range against Git.
 
-Only exact repository scope and `current` status qualify by default. Repeat `--include-status` to allow proposed, historical or superseded records. Duplicate IDs, invalid required fields and invalid relationship labels fail the lookup. Missing or ineligible references withhold the entire referring note. An unavailable or oversized starting note returns no hits. Check `incomplete` for omissions.
+Only exact repository scope and `current` status qualify by default. Repeat `--include-status` to allow proposed, historical or superseded records. Known prefixes must match their [document kinds](docs/design.md#document-categories-and-repository-routing). Custom prefixes remain valid. `STRUCT` is reserved for derived graphs. Duplicate IDs, invalid required fields and invalid relationship labels fail the lookup.
+
+Before returning raw headers, the CLI checks visibility along declared `related` links, including links beyond the first hop. A missing or ineligible target anywhere along those links withholds the entire result so a referring header cannot reveal a withheld ID. Only direct links contribute hits. An unavailable or oversized starting note returns no hits. Check `incomplete` for omissions.
 
 The caller must verify freshness and approve the entire raw content of every path for the reader, including prose, tags and citations. The local CLI checks declared links within this snapshot. It cannot detect sensitive text or remote revocations. It never fetches sources or code references.

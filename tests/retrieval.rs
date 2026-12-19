@@ -203,6 +203,12 @@ fn structured_lookup_uses_only_approved_committed_notes() {
         lookup("GRAPH-001", &all[..2])["hits"],
         serde_json::json!([])
     );
+    // The proposed map is selected but one of its members is outside the approved paths.
+    let withheld = lookup("SPEC-001", &all[2..]);
+    assert_eq!(withheld["hits"], serde_json::json!([]));
+    assert_eq!(withheld["source_bytes"], 0);
+    assert_eq!(withheld["incomplete"], true);
+    assert!(!withheld.to_string().contains("GRAPH-001"));
     let restricted = lookup("GRAPH-001", &all[2..]);
     assert_eq!(restricted["incomplete"], true);
     assert!(!restricted.to_string().contains("SPEC-002"));
