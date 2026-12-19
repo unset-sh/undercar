@@ -1,15 +1,15 @@
 ---
 id: EVAL-006
 kind: evaluation
-title: SilverBullet MCP authentication and retrieval scope
+title: SilverBullet MCP authentication and text retrieval results
 status: proposed
 scope: unset-sh/undercar
 related: [EVAL-005, DSG-001]
 ---
 
-# SilverBullet MCP authentication and retrieval scope
+# SilverBullet MCP authentication and text retrieval results
 
-**Writer OAuth, MCP initialization and tool discovery passed on one disposable fixture.** Note retrieval and answer quality remain untested. The earlier incomplete attempts are preserved below.
+**Text retrieval passed on one disposable fixture with manual interpretation and Git verification.** Both searches returned the uncommitted draft first. Search order alone could not establish the accepted decision or whether the notes answered the question. Automated answer quality remains untested.
 
 ## Initial setup attempt
 
@@ -74,17 +74,32 @@ The [retry scoped in PR #39](https://github.com/unset-sh/undercar/blob/002feae47
 
 This pass applies only to Inspector and this fixture. Client compatibility, permission isolation and the original write suite remain open.
 
-## Proposed text retrieval test
+## Text retrieval result
 
-One 20-minute disposable run, including setup and three minutes for cleanup, pending separate authorization. Reuse the same pins, loopback topology and scoped writer OAuth. Keep Runtime API, semantic search, shell, sync and update checks off. Use only native MCP text search and plain reads after discovery. No MCP writes, HTTP fallback, patches, adapters, model calls or persistent services.
+The [test scoped in PR #40](https://github.com/unset-sh/undercar/blob/397e7ec8e93b0a149a2321f230ed019afc11e91d/docs/evaluations/EVAL-006-silverbullet-mcp-fit.md#proposed-text-retrieval-test) ran on December 19, 2026 from about 02:05 through cleanup at 02:09:08 UTC, within 20 minutes. It reused SilverBullet 3.0.1, Inspector 2.20.0, Node 26.12.1 and MCP 2025-11-25 with a non-admin writer scoped to Fixture. The standard bridge allowed outbound traffic with loopback publishing. Setup required explicit HTTP transport and corrections to browser control selection.
 
-1. In a fresh synthetic space, commit two notes about chat exports. Mark `current.md` accepted with a 30-day expiry and an explicit link superseding `old.md`, marked superseded with a 90-day expiry. Leave `draft.md` untracked with a proposed 7-day expiry. Record the full commit, expected bytes and initial Git status.
-2. Ask “When do chat exports expire?” Search for `chat exports` without supplying paths. Read returned candidates and record which statuses surfaced. Require the current and historical evidence to distinguish 30 days from the superseded 90 days. Record draft visibility separately. A draft hit cannot support a committed claim.
-3. Ask “What is the chat export size limit?” Search for `chat export size limit`. Expect “unsupported by these notes” with no invented limit or citation, even if related text matches. A tool error or unavailable index is inconclusive.
-4. Save MCP evidence before checking Git. Manually cite each supported claim with full commit, path and line range. Compare the returned text, status and supersession link against `git show <commit>:<path>`. Confirm the draft is absent from that commit. Git cannot fill a missing MCP hit.
-5. Verify unchanged HEAD, status and note bytes. Revoke access and repeat cleanup above. Stop by minute 17 or sooner if the supported path fails. Report retrieval, manual interpretation, citation checks and cleanup separately. A pass requires both expected outcomes, verified citations and unchanged fixture with cleanup.
+Both native MCP searches returned the same three pages in order — `draft`, `old`, `current`. Each search reported complete results. The excerpts showed expiry values without decision status. Full MCP reads captured before Git verification supplied the statuses and supersession link.
 
-This tests the evidence available for a future RAG answer. It cannot establish automated citation enforcement or generation quality. Native search and manual Git verification remain the pilot. Stage 0 stays partial. Uncommitted indexing and the earlier no-retrieval failure remain unresolved.
+| Search | Manually assessed answer | Evidence |
+| --- | --- | --- |
+| `chat exports` | The accepted expiry is **30 days**. | The accepted note explicitly supersedes the 90-day decision. The 7-day proposal was untracked. |
+| `chat export size limit` | **Unsupported by these notes.** | Inspector confirmed the query. All three pages discussed expiry. None specified a size limit. |
+
+Manual `git show` checks matched the complete committed reads at fixture revision `7201ec8782895066fe09273b43ee4b6cf5714c51`. At that revision, `current.md#L2-L6` records acceptance, 30 days and the link to the old note. `old.md#L2-L5` marks 90 days superseded. The tree excluded `draft.md`. HEAD, status (only `?? draft.md`) and all note bytes stayed unchanged. These citations record checks made before fixture deletion and cannot be reopened in Undercar.
+
+The writer profile showed no connected apps after revocation. Token reuse was untested. Cleanup removed trial processes, containers, network, temporary state, credentials, Git fixture and index. Docker and listener checks were clear. Shared images remained. No MCP writes, HTTP note fallback, patches, adapters, model calls or persistent services.
+
+The pass covers retrieval and manual interpretation on this fixture only. Automatic authority filtering, citation enforcement, generated answers and client compatibility remain unverified. The original write suite remains deferred.
+
+## Proposed manual authority check
+
+Use the existing [reviewed source facts](../design.md#central-notes-and-automatic-indexing) and native Git. For each claim, start with what the question asks.
+
+1. **Check relevance.** Read the full candidate in the requested project and scope. Require a passage that answers the specific question. Rank, matching words and recency only help find candidates.
+2. **Check authority.** Verify the passage, explicit status and applicable supersession links at the approved Git revision. Cite the full commit, path and line range. A commit alone cannot establish approval. Use superseded decisions only for history and label drafts as proposals. For actual behavior, check the relevant code or test evidence separately from accepted intent.
+3. **Report the boundary.** If the checked notes lack support, say so. If retrieval failed, the revision or scope cannot be verified, or applicable decisions conflict without a clear successor, report the uncertainty. Never silently substitute Git for a missing retrieval result.
+
+For the next desk review, reuse these examples in reversed order. The accepted expiry and unsupported size answer should stay the same. Then omit the accepted hit and require an unresolved current expiry. This proposal needs no new schema, ranking service or model.
 
 ## Reuse and authentication alternatives
 
