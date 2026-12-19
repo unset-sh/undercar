@@ -18,10 +18,17 @@ sources:
 
 ## Scenario
 
-Extend the [preview tests](../../tests/retrieval.rs) with the [TEST-009](TEST-009-single-note-authoring.md) draft at [S1]. After separate owner discovery, preview the same input twice, first unchanged and then with the proposed options `--tag code-search --related REF-001`. Review the existing tag and target manually.
+Use the [TEST-009](TEST-009-single-note-authoring.md) draft at [S1] for all four [preview tests](../../tests/retrieval.rs). Resolve ownership separately. Review the tag, target, readership and `src/main.rs:27–40` [S1] manually.
 
 ## Expected result
 
-Only `tags: [code-search]` and `related: [REF-001]` differ in the resulting Markdown. Keep the proposed status, ID, path, body and citation. Verify `src/main.rs:27–40` [S1] and readership manually. Return one diff. Leave neighbors untouched.
+| Draft options | Added YAML fields |
+| --- | --- |
+| Neither | None |
+| `--tag code-search` | `tags: [code-search]` |
+| `--related REF-001` | `related: [REF-001]` |
+| Both | Both fields |
 
-Reuse current-note visibility checks. Reject a missing, hidden or self target, a blank tag or either option on an edit with no patch. Keep ownership, tags and links explicit. Defer suggestions, typed links, indexing and writes.
+Compare parsed values. Keep all other metadata, the path, body and citation unchanged. Return one diff per case. Leave neighbors untouched.
+
+Reuse current-note visibility checks. Reject repeated `--tag` or `--related`, a blank tag, a missing, hidden or self target, or either option on an edit. Return no patch on rejection. Defer suggestions, typed links, indexing and writes.
