@@ -41,17 +41,26 @@ We manually checked the citations against [Git read options](https://github.com/
 
 **Future reviews** follow the [note and map guidance](../design.md#self-contained-notes-and-concept-maps). A supported map can carry the relationship on its own. Review length around 1,500 characters. Keep manual Git verification and score the combined byte budget separately. This single draft set establishes neither reliable automatic linking nor a retrieval improvement.
 
-## Proposed one-hop walkthrough
+## Manual one-hop results
 
-Allow 15 minutes for a manual comparison. Reconstruct three disposable summaries from the [installer results](#agent-authoring-results). The original drafts were discarded. Keep one subject per note. Use `SPEC-014` for replacement refs, `SPEC-015` for missing objects and `GRAPH-002` for how both protections affect pinned reads. The map declares both IDs in `related` and labels each connection with its supporting ID.
+**Navigation worked in this example. The supporting evidence remained incomplete.** The [manual walkthrough](https://github.com/unset-sh/undercar/blob/86a6550b56c92970224a3b41c9635287a172dd31/docs/evaluations/EVAL-011-note-authoring.md#proposed-one-hop-walkthrough) used three disposable summaries reconstructed from the installer trial. Starting only from `SPEC-014`, we asked “Which other protection affects pinned reads, and what happens if a required blob is missing?” The proposed map was eligible for this comparison.
 
-Start with `SPEC-014` as the only match. Ask “Which other protection affects pinned reads, and what happens if a required blob is missing?” Hold the reader, source revision, status selection (explicitly include the proposed map) and 4,096-byte source budget fixed. Follow [declared links](../design.md#explicit-record-links) once. Change only the starting note’s `related` field. The extra link is a test variant, with no requirement to add reciprocal links.
+| Scenario | Reader-visible context | Source bytes | Result |
+| --- | --- | ---: | --- |
+| Incoming map reference only | `SPEC-014` | 684 | No outgoing link identified the other protection. |
+| Explicit link to map | `SPEC-014` + `GRAPH-002` | 1,069 | The map named disabled lazy fetching and failure before publication. Its supporting note was a second hop away. |
+| Same link, simulated restriction on `SPEC-015` | Sanitized `SPEC-014` | 684 | We withheld the revealing map and removed its reference. No restricted note ID or map label remained in the returned text. |
 
-| Starting note | Expected context | What the reader can establish |
-| --- | --- | --- |
-| No outgoing link | `SPEC-014` alone | An incoming map reference or shared tag cannot supply the other answer. |
-| `related: [GRAPH-002]` | `SPEC-014` and the eligible map | Identify the other protection and its supporting note. Stop before `SPEC-015`, even with space left. |
+The linked note used 704 bytes and the map 365. Adding the 831-byte supporting note would have used **1,900 of 4,096 bytes**. We calculated that total from the reconstructed files. The supporting note was never returned in the one-hop comparison.
 
-Record what the map reveals separately from what the retrieved notes substantiate. A label may summarize the outcome. Mark missing evidence incomplete and identify any separate lookup needed. Do not count the reviewer’s Git access as retrieved context. Repeat the second case with a simulated restriction on `SPEC-015`. Withhold the revealing map and any references that expose restricted information.
+Manual review of the [pinned installer and regression assertions](#agent-authoring-results) confirmed that a missing required blob causes local failure without fetching or publishing a release. We excluded the reviewer's Git access when scoring the reader's evidence. The restriction applied to the note, while the shared Git source remained public. This exercise tested neither automated enforcement nor runtime retrieval.
 
-Manually verify both answers against the pinned installer and regression assertions cited above. Record returned IDs, source bytes, unsupported claims and any visibility leak. This checks the proposed navigation rules only. No runtime, model or service is needed.
+## Proposed selective evidence expansion
+
+Allow 15 minutes for a disposable manual comparison. Reconstruct the three summaries once and freeze them for both variants. Use the same question, installer revision, reader, status selection and explicit starting link above. Count all returned UTF-8 source bytes together, including YAML and citations, excluding line endings. The **4,096-byte** budget never resets.
+
+1. Record the [one-hop baseline](../design.md#explicit-record-links). Separate what the map says from what the supporting notes establish.
+2. Only for an unanswered evidence need, try one additional lookup of the single supporting ID named on the relevant map connection and declared in its `related` list. Recheck the reader’s access and the scope, status and freshness of each note, map and cited source before disclosure. Include the complete eligible note once if it fits, then stop. If the target is ambiguous, unavailable or too large, leave the answer incomplete. No recursive traversal.
+3. Repeat both variants with the target restricted. Withhold the revealing map and references in both. Return no restricted identifiers, snippets or existence hints.
+
+Record visible IDs, bytes, unsupported claims and disclosures for each variant. Manually check claims and line citations against the same Git pin. Look for better evidence in the allowed case and identical safe output in the restricted case. The default stays at one hop. This is a proposed exercise only.

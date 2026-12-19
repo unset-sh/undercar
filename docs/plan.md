@@ -107,7 +107,9 @@ The [manual span audit](evaluations/EVAL-010-retrieval-comparison.md#manual-evid
 
 **[Agent authoring](evaluations/EVAL-011-note-authoring.md#agent-authoring-results) was a partial pass.** Two accurate installer notes and their map used 3,595 of 4,096 source bytes. The map carried the relationship without a direct note link. Keep [one subject per note](design.md#self-contained-notes-and-concept-maps), allow supported map links and use 1,500 characters as a soft review threshold. Keep manual Git verification, the one-hop retrieval limit and greedy BM25 unchanged. Stage 0 remains partial.
 
-**Next proposed step** is a [15-minute manual one-hop walkthrough](evaluations/EVAL-011-note-authoring.md#proposed-one-hop-walkthrough). Start from one installer note, compare an incoming map reference with an explicit link to the map, and check what remains unsupported or restricted.
+**[Manual one-hop walkthrough](evaluations/EVAL-011-note-authoring.md#manual-one-hop-results)** reached the map in 1,069 source bytes but left the supporting note outside the reader’s context. Manual filtering withheld the revealing map and link in the restricted case. Automated enforcement remains untested.
+
+**Next proposed step** is a [15-minute manual comparison](evaluations/EVAL-011-note-authoring.md#proposed-selective-evidence-expansion) of one hop against one selective supporting-note lookup. Keep the same 4,096-byte total, recheck access before disclosure and verify citations manually against Git. One hop remains the default.
 
 For future comparisons, track required facts, useful and empty hits, source and total response bytes, build and query time separately. Keep citation quality distinct from generation as in [ALCE](https://aclanthology.org/2023.emnlp-main.398/). Local results do not complete Stage 0, replace client checks or authorize service milestones.
 
