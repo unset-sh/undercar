@@ -529,6 +529,7 @@ Use stable, repository-scoped IDs for maintained engineering documents when a du
 | `EVAL-*` | evaluation | Optional method, tested revisions/configuration, results and limitations |
 | `FND-*` | finding | Optional actionable finding with separate decision, implementation and verification states |
 | `HND-*` | handoff | Optional unfinished-work context: revision/diff, blockers and next authorized action |
+| `GRAPH-*` | concept-map | Optional map of named concepts and their relationships, with links to supporting notes |
 
 For new documents, prefer descriptive names such as `STD-001-repository-layout.md`. Standards describe what applies now; decision records explain why and link to the resulting maintained standard. A checklist verifies work; a runbook explains how to perform it. A code reference can link a relevant standard or decision without making the referenced code a normative rule. Reuse an existing finding's code references rather than creating a duplicate REF document. No per-function records or automatic record generation. EVAL, FND and HND are naming aliases for the existing evaluation, finding and handoff kinds described below, not additional lifecycles or schemas. Preserve existing IDs and batch links; do not duplicate or rename existing reports/findings just to add a prefix. Use SPEC, DSG and TSK for new human-readable artifacts where a repository adopts this convention. Existing OpenSpec specs/designs/tasks or other maintained artifacts keep their IDs, paths and authority; do not create parallel prefixed copies. A change-specific DSG links to a durable ADR/DDR only when the decision needs a separate long-lived home. A TSK records completion with PR/commit and verification links; it does not require a separate DONE record. Prefixes alone do not make files compatible with OpenSpec skills: retain its supported layout or explicitly evaluate a schema/mapping before using its CLI to manage custom names. A handoff links to those artifacts rather than copying their decisions; completed work does not require a handoff document.
 
@@ -556,6 +557,56 @@ Keep authoring metadata small and derive the rest deterministically. Assign a st
 
 Acceptance, authority, task completion, verification results, applicable scope and supersession remain explicit reviewed facts in the source artifact or its linked authoritative task/decision record. Do not infer them from a prefix, a merge, a checkbox alone, similarity or an indexing timestamp. TSK progress uses the existing task owner (for example OpenSpec or a linked issue); it is not a second independent task tracker. Reviewed relationships may be proposed by tooling later, but no automatic approval, supersession, canonical rewrite or model-assisted enrichment is authorized here.
 
+
+#### Self-contained notes and concept maps
+
+**Write the smallest note that still answers one question.** Keep a conclusion with the conditions that make it true. Split when two conclusions can change or be superseded independently. Update an existing owner first. A section with a stable anchor is enough unless the topic needs its own identity or review history.
+
+Use the existing header for the chosen kind. Give the note a searchable title and open with the subject, answer, scope and any decisive exception. Preserve the distinction between proposed, accepted, implemented and verified. Add just enough rationale and a precise source for someone to check the answer. Link related decisions instead of retelling them. Read the note alone before review. If a missing heading or neighbor changes its meaning, restore that context. There is no fixed word count.
+
+**Example notes on revocation.** Both proposals remain unverified.
+
+- `SPEC-012` — **When does access end?** The proposal denies reads of all stored revisions and dependent retrieval caches immediately on detecting revocation, even during ordinary retention. Physical cleanup can finish later. [Source for immediate denial](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/plan.md#L219).
+- `SPEC-013` — **When must active copies disappear?** The proposal requires purging affected active text and vectors within 24 hours of detecting revocation, including fetched Git history, temporary and staging copies and embedding caches without another authorized owner. Backups follow their own lifecycle. The deadline grants no additional read access. [Source for cleanup and backup scope](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/plan.md#L219).
+
+**Use a map when readers need to understand how concepts connect.** A `GRAPH-*` note answers a focus question. Concepts are nodes, labeled arrows explain their relationships, and each arrow names the note supporting it. A concept needs no separate file. Use a short text list or a diagram, whichever is clearer. For example, `GRAPH-001-source-revocation.md` could contain the following.
+
+```yaml
+---
+id: GRAPH-001
+kind: concept-map
+title: What changes when a source is revoked?
+status: proposed
+scope: unset-sh/undercar
+tags: [revocation, access-control]
+related: [SPEC-012, SPEC-013]
+---
+```
+
+```mermaid
+flowchart LR
+    R[Revocation detected] -->|blocks reads under SPEC-012| A[Stored revisions and caches]
+    R -->|triggers SPEC-013| B[Active copy cleanup]
+    B -->|excludes under SPEC-013| C[Backups]
+```
+
+The map helps readers find evidence. The supporting notes own the rules, exceptions and status. Use the existing [explicit links](#explicit-record-links) for navigation. The diagram labels explain the concepts and are never parsed as permissions or a second link index. Review affected maps when a source changes or is superseded. A stale or missing reference cannot support a claim.
+
+**Before committing a map**, check that everyone who can read the repository may see every ID, tag, link, label and relationship in the raw Markdown. Omit sensitive connections or keep the map in a suitably restricted repository. Retrieval filters cannot hide Git history.
+
+For future retrieval, prefer a whole eligible short note if it fits. Otherwise return a coherent cited section with its qualifications or report incomplete evidence. Follow only relevant declared links within one hop and the same budget. Cite the actual supporting revision and lines. If a map itself exposes a restricted target, withhold the map from that audience, including its raw header and diagram. Do not infer links from similarity or add a graph service.
+
+#### Linking while writing
+
+Use the context the writing model already has. While drafting the note, it identifies the question, keeps exceptions with the answer, chooses the right owner and explains how concepts relate. Draft the note and its links in one Git change using the existing client and local Git search. Routine retrieval can then follow reviewed links without asking another model to reconstruct them.
+
+Keep mechanical work deterministic. Undercar can resolve IDs, check that cited ranges exist at the pin, derive backlinks and enforce access limits. A valid range alone cannot establish that a claim is true. Keep manual Git verification and human review of meaning. No second model pass or background job is required.
+
+1. **Find the owner.** Check explicit IDs first, then search authorized titles, subject terms and nearby maps for the same concept. Read the relevant passages. Update the existing note if it already owns the answer.
+2. **Draft tags and links.** Reuse a few existing topic names in optional `tags` for discovery. A shared tag alone never creates a link. Populate `related` with distinct, unambiguous IDs whose content supports the association. If the new fact changes an existing map, update its labeled relationship and supporting ID together. Derive backlinks from incoming links at lookup time. Avoid rewriting neighbors or creating a map for every note.
+3. **Check the diff.** Resolve IDs against the proposed snapshot, including notes added together. Check repository, audience, source lines and status. Preserve unrelated links. Omit self-links and duplicates. Leave uncertain matches out of YAML and flag them only for authorized reviewers. No match is fine. Similarity alone cannot justify a link, and the agent must never infer acceptance or supersession.
+
+For example, the writer can tag `SPEC-013` with `revocation` and add `related: [SPEC-012]` after verifying the access rule. Use `[[SPEC-012]]` in prose only if it resolves to that same note. The YAML `related` list remains authoritative. No reciprocal edit is needed. Review the draft links with the note in the normal PR. Only reviewed source changes feed the shared index.
 
 #### Code references at an exact revision
 
