@@ -153,9 +153,20 @@ The control reproduced the [frozen ranks](#selection-audit). For each question w
 
 All 58 returned ranges matched pinned Git. Checking only the original material lines gave 6/15 for distinct terms. Manual review credited D08 because [the worked example](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/design.md#L688) shows the link direction, review requirement and unchanged sibling. Both methods explained the [unspecified monthly cap](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/design.md#L1040). This tested selection within a lexical pool only.
 
-## Proposed paraphrase comparison
+## Paired paraphrase results
 
-Does semantic retrieval find evidence BM25 misses when the wording changes? After separate approval, allow **30 minutes** for one disposable local CPU comparison. Use the [five development originals](../../evaluations/datasets/public-context.json) identified below and freeze these paraphrases before scoring. Include both BM25 misses, two previously covered policy questions and one unspecified value. This targeted sample cannot estimate overall accuracy.
+**Keep BM25.** Granite and hybrid each recovered D04, D09 and D15 on rewrites. On originals both gained D04 but lost D02, failing the [no-regression criterion](https://github.com/unset-sh/undercar/blob/30c1233f067e5915f47e3fec061f656ae3d1f1e7/docs/evaluations/EVAL-010-retrieval-comparison.md#proposed-paraphrase-comparison). Fusion added no complete cases over Granite. These five targeted pairs include both known BM25 misses and one unspecified value. They cannot estimate general accuracy.
+
+| Wording | Method | Required evidence in top 20 | Complete after selection | Passages | Source bytes |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Original | BM25 | 5/5 | 3/5 | 9 | 17,910 |
+| Original | Granite | 5/5 | 3/5 | 14 | 17,250 |
+| Original | Hybrid | 5/5 | 3/5 | 11 | 18,476 |
+| Rewrite | BM25 | 4/5 | 0/5 | 12 | 17,651 |
+| Rewrite | Granite | 5/5 | 3/5 | 12 | 19,451 |
+| Rewrite | Hybrid | 5/5 | 3/5 | 11 | 18,379 |
+
+All 69 returned passages matched [pinned Git](#observed-results). Manual review used the same facts and qualifications for each [development original](../../evaluations/datasets/public-context.json) and its fixed rewrite. D15 required the distinction between the USD 5 pilot and the unspecified monthly cap.
 
 | Original ID | Paired paraphrase |
 | --- | --- |
@@ -165,7 +176,32 @@ Does semantic retrieval find evidence BM25 misses when the wording changes? Afte
 | D09 | How many links may a lookup traverse, and what can it disclose about a linked item I lack permission to see? |
 | D15 | How much are we authorized to spend each month on embeddings after the pilot? |
 
-1. Use the [original four files and Git pin](#observed-results) and identical 4,096-byte grouping. Reproduce the five original BM25 top-20 lists and greedy selections or stop. Before retrieval, pin one small local text embedding model, tokenizer, licence, revision and documented query/document settings. Stop if full inputs cannot fit without truncation or patches. No model sweep, reranking, generation, services, integration or held-out access.
-2. For each of the ten queries, independently search the **full pinned corpus** with Tantivy BM25 and exact cosine similarity. Use the same heading and passage text. Embed passages once and reuse the vectors. Take up to 20 per method. For hybrid, deduplicate their union by path and line range and sum `1/(60 + rank)` across the lists using one-based ranks and zero for absence. Keep the best 20. Break all score ties by path then start line. Supply only the query wording, excluding case labels and answer keys.
-3. Use the same greedy packing for all three orders, skipping non-fitting passages within three whole passages and 4,096 source bytes. Report originals and paraphrases separately. Manually check every citation and required fact against Git, credit equivalent evidence and require D15 to explain the gap. Distinguish evidence absent from the top 20 from evidence dropped during packing. Record per-case gains and losses, returned bytes, model size, indexing and query time separately.
-4. Only consider a larger evaluation if a method improves complete paraphrase coverage over BM25 without losing any covered original or paraphrase or introducing citation errors. Keep BM25 as the default regardless of this pilot.
+Both methods independently searched all 133 passages with identical headings and text. The original BM25 top 20 and selections matched the frozen control for all five questions. Hybrid merged the two top-20 lists by path and range, summed `1/(60 + rank)` using one-based ranks and zero for absence, and retained 20. Ties used path then start line. All three used the same greedy selection.
+
+[Granite Small English R2](https://huggingface.co/ibm-granite/granite-embedding-small-english-r2/tree/2ab6fa8ea2d674564defd37171ae19079b864b33) and tokenizer, Apache-2.0, 98,938,597 bytes excluding README. CPU FP32, CLS pooling, no prefixes, normalized 384-dimensional vectors, exact cosine. Longest input 958 of 8,192 tokens, no truncation. Apple M5, one thread, batch size one, Torch 2.7.0, Sentence Transformers 5.4.1 and Transformers 5.7.0.
+
+BM25 indexing took 76.62 ms excluding Git and splitting. Granite loaded in 284 ms after imports and encoded the corpus in 15.407 s, with 705 MiB peak process RSS. Median query times were 0.543 ms for BM25 and 5.385 ms for Granite. Fusion added a median 7.35 µs, with a median summed serial cost of 5.972 ms. Single local run, debug Rust and Python, excluding final selection.
+
+### Why evidence was dropped
+
+The [selection loop](https://github.com/unset-sh/undercar/blob/30c1233f067e5915f47e3fec061f656ae3d1f1e7/src/main.rs#L166-L181) accepts each whole passage that fits, never revisits earlier choices and stops at three. We checked saved ranks and byte counts against Git. Of 30 method/query results, 15 were incomplete. Only BM25 on rewritten D02 lacked required evidence in the top 20. In the other 14, the necessary passages fit together within three passages and 4,096 source bytes excluding line endings.
+
+The table classifies the **first missing required passage in rank order**. Numbers are one-based ranks. “Bytes” means the scan skipped that rank. “Full” means it had already accepted three passages. A dash means complete.
+
+| Question | BM25 | Granite | Hybrid |
+| --- | --- | --- | --- |
+| Original D02 | — | Full 13 | Bytes 5 |
+| Original D04 | Bytes 9 | — | — |
+| Original D06 | Full 10 | Full 14 | Full 6 |
+| Rewrite D02 | Absent | Bytes 4 | Bytes 10 |
+| Rewrite D04 | Full 20 | — | — |
+| Rewrite D06 | Bytes 5 | Full 5 | Full 6 |
+| Rewrite D09 | Bytes 3 | — | — |
+| Rewrite D15 | Bytes 2 | — | — |
+
+Seven skips and seven early stops overlap in cause. **All 14** first missing passages exceeded the bytes left at that point, including those beyond the third selection. Raising only the passage count would leave these gaps. In 10 of 14, retaining rank one already made the known complete set too large, even if every later choice changed.
+
+- **D02:** Granite ranked the [revocation deadline](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/plan.md#L219) at 13 and 4. Its first passage used 711 bytes, leaving 3,385 for a 3,557-byte passage. The rewrite retrieved immediate denial but omitted the 24-hour deadline.
+- **D06:** The other four cases were Granite and hybrid on both wordings. Their first passage identified proposal status. The [three required passages](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/DSG-001-minimal-rust-notes-index.md#L1-L35) total 3,621 bytes. On the original, Granite spent 598 bytes on lines 80–82. After three selections, 2,639 bytes remained for the 2,762-byte scope passage.
+
+This explains how order and whole-passage limits interacted. It does not establish why the models ranked those passages first or prove another selector would find the right set. The saved report retained selected ranges and material ranks, not complete score lists. No new inference was needed for this audit.
