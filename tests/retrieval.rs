@@ -119,10 +119,9 @@ fn standalone_selectors_and_prose_queries_are_distinct() {
     }
 }
 
-#[test]
-fn structured_lookup_uses_only_approved_committed_notes() {
-    let dir = tempfile::tempdir().unwrap();
-    let dir = dir.path();
+fn note_fixture() -> (tempfile::TempDir, String) {
+    let fixture = tempfile::tempdir().unwrap();
+    let dir = fixture.path();
     let run = |args: &[&str]| {
         let out = Command::new("git")
             .current_dir(dir)
@@ -138,7 +137,7 @@ fn structured_lookup_uses_only_approved_committed_notes() {
             "---\nid: '{id}'\nkind: specification\ntitle: Test\nscope: unset-sh/undercar\nstatus: current\n{extra}---\n# Body\n"
         )
     };
-    let a = note("SPEC-001", "related: [GRAPH-001]\n");
+    let a = note("SPEC-001", "related: [GRAPH-001]\n") + "Rollback rollback rollback.\n";
     let map = note(
         "GRAPH-001",
         "related: [SPEC-002, SPEC-001, SPEC-002]\nrelations:\n  SPEC-002: supports\n",
@@ -148,7 +147,13 @@ fn structured_lookup_uses_only_approved_committed_notes() {
     for (path, text) in [
         ("a.md", a.clone()),
         ("map.md", map.clone()),
-        ("b.md", note("SPEC-002", "")),
+        ("b.md", note("SPEC-002", "") + "Budget rollback overflow.\n"),
+        (
+            "big.md",
+            note("SPEC-003", "")
+                + "Overflow overflow overflow.\n\n# Appendix\nNeedle "
+                + &"é".repeat(2048),
+        ),
     ] {
         std::fs::write(dir.join(path), text).unwrap();
     }
@@ -166,28 +171,32 @@ fn structured_lookup_uses_only_approved_committed_notes() {
     ]);
     let sha = run(&["rev-parse", "HEAD"]);
     std::fs::write(dir.join("a.md"), "uncommitted").unwrap();
-    let lookup = |id: &str, extra: &[&str]| {
-        let out = cli()
-            .current_dir(dir)
-            .args([
-                sha.trim(),
-                "--path",
-                "a.md",
-                "--path",
-                "map.md",
-                "--note",
-                id,
-            ])
-            .args(extra)
-            .output()
-            .unwrap();
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        serde_json::from_slice::<Value>(&out.stdout).unwrap()
-    };
+    (fixture, sha.trim().to_owned())
+}
+
+fn note_query(dir: &std::path::Path, sha: &str, extra: &[&str], query: &[&str]) -> Value {
+    let out = cli()
+        .current_dir(dir)
+        .args([sha, "--path", "a.md", "--path", "map.md"])
+        .args(extra)
+        .args(query)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    serde_json::from_slice::<Value>(&out.stdout).unwrap()
+}
+
+#[test]
+fn structured_lookup_uses_only_approved_committed_notes() {
+    let (fixture, sha) = note_fixture();
+    let dir = fixture.path();
+    let a = std::fs::read_to_string(dir.join("duplicate.md")).unwrap();
+    let map = std::fs::read_to_string(dir.join("map.md")).unwrap();
+    let lookup = |id: &str, extra: &[&str]| note_query(dir, &sha, extra, &["--note", id]);
     let all = ["--path", "b.md", "--include-status", "proposed"];
     let row = lookup("SPEC-001", &all);
     assert_eq!(row["hits"].as_array().unwrap().len(), 2);
@@ -228,4 +237,47 @@ fn structured_lookup_uses_only_approved_committed_notes() {
     assert!(!duplicate.status.success());
     assert!(duplicate.stdout.is_empty());
     assert!(String::from_utf8_lossy(&duplicate.stderr).contains("duplicate note ID"));
+}
+
+#[test]
+fn structured_search_ranks_visible_notes_then_expands_only_the_winner() {
+    let (fixture, sha) = note_fixture();
+    let dir = fixture.path();
+    let all = ["--path", "b.md", "--include-status", "proposed"];
+    let search =
+        |question: &str, extra: &[&str]| note_query(dir, &sha, extra, &["--structured", question]);
+    for (question, id) in [
+        ("How does rollback work?", "SPEC-001"),
+        (" Budget? ", "SPEC-002"),
+    ] {
+        let mut expected = note_query(dir, &sha, &all, &["--note", id]);
+        expected["question"] = question.into();
+        assert_eq!(search(question, &all), expected);
+    }
+    // With the proposed map hidden, the weaker eligible match must win.
+    assert_eq!(search("rollback", &all[..2])["hits"][0]["id"], "SPEC-002");
+    for row in [search("nomatchxyz", &all), search("rollback", &all[2..])] {
+        assert_eq!(row["hits"], serde_json::json!([]));
+        assert_eq!(row["source_bytes"], 0);
+        assert_eq!(row["incomplete"], false);
+        assert!(!row.to_string().contains("GRAPH-001"));
+    }
+    // An oversized winner must not fall back to the smaller matching note.
+    let big = search("Overflow", &["--path", "big.md", "--path", "b.md"]);
+    assert_eq!(big["hits"], serde_json::json!([]));
+    assert_eq!(big["incomplete"], true);
+}
+
+#[test]
+fn structured_search_ranks_a_match_inside_an_oversized_block() {
+    let (fixture, sha) = note_fixture();
+    let query = |args: &[&str]| note_query(fixture.path(), &sha, &["--path", "big.md"], args);
+    let ordinary = query(&["Needle"]);
+    assert_eq!(ordinary["hits"], serde_json::json!([]));
+
+    let result = query(&["--structured", "Needle"]);
+    assert_eq!(result["incomplete"], true);
+    assert_eq!(result["source_bytes"], 0);
+    assert_eq!(result["hits"], serde_json::json!([]));
+    assert_eq!(query(&["--structured", "absentword"])["incomplete"], false);
 }

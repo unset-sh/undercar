@@ -11,8 +11,17 @@ pub struct Passage {
     pub bytes: usize,
 }
 
-// Keep source lines verbatim. Only top-level blocks and list items can start a passage.
 pub fn split<'a>(path: &str, source: &'a str) -> (Vec<Passage>, &'a str) {
+    split_blocks(path, source, false)
+}
+
+// Structured search ranks blocks but applies the output budget to whole notes.
+pub fn for_note_ranking(path: &str, source: &str) -> Vec<Passage> {
+    split_blocks(path, source, true).0
+}
+
+// Keep source lines verbatim. Only top-level blocks and list items can start a passage.
+fn split_blocks<'a>(path: &str, source: &'a str, keep_oversized: bool) -> (Vec<Passage>, &'a str) {
     let mut front_matter = "";
     let mut offsets = vec![0];
     offsets.extend(source.match_indices('\n').map(|(i, _)| i + 1));
@@ -71,7 +80,7 @@ pub fn split<'a>(path: &str, source: &'a str) -> (Vec<Passage>, &'a str) {
             continue;
         }
         let bytes = text.lines().map(str::len).sum::<usize>();
-        if bytes > BUDGET {
+        if bytes > BUDGET && !keep_oversized {
             eprintln!("omitted oversized block {path}:{}-{last}", first + 1);
             fresh = true;
             continue;
