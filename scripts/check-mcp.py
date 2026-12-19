@@ -40,11 +40,16 @@ def verify(result, cli, expected, size, incomplete):
     print(cli[-1], len(expected), size, incomplete)
 
 
-async def check_refs(call, base, code_pin):
-    # No --code approval for search, even though annotations use src/main.rs.
+async def check_refs(call, base, code_pin, search_flags):
     search = (await call("search", {"question": QUESTION}))["result"]["structuredContent"]
-    assert search == json.loads(subprocess.check_output(base + ["--task", QUESTION]))
-    assert search["hits"] and all(h["source_type"] == "note" for h in search["hits"])
+    assert search == json.loads(subprocess.check_output(base + search_flags + ["--task", QUESTION]))
+    if search_flags:
+        assert any(h["source_type"] == "code" for h in search["hits"])
+        note = (await call("read", {"id": "GRAPH-002"}))["result"]["structuredContent"]
+        assert note == json.loads(subprocess.check_output(base + ["--note", "GRAPH-002"]))
+        print("Combined approvals: search and read match CLI at", NOTE_PIN[:7])
+    else:
+        assert search["hits"] and all(h["source_type"] == "note" for h in search["hits"])
     cli = base + ["--code", "src/main.rs", "--code-commit", code_pin]
     for name, args in REF_CALLS.items():
         if code_pin == NOTE_PIN and name == "refs_from":
@@ -66,12 +71,13 @@ async def check_refs(call, base, code_pin):
         print(name, code_pin[:7], matches, payload["source_bytes"])
 
 
-async def session(restricted=False, code_pin=None):
+async def session(restricted=False, code_pin=None, combined=False):
     paths = [v for p in (NOTES[:-1] if restricted else NOTES) for v in ("--path", p)]
     base = BASE + [NOTE_PIN if code_pin else PIN] + paths
     flags = ["--refs-code", "src/main.rs", "--code-commit", code_pin] if code_pin else EXTRA
+    search_flags = ["--code", "src/main.rs"] if combined else []
     proc = await asyncio.create_subprocess_exec(
-        *base, "--mcp", *flags, stdin=asyncio.subprocess.PIPE,
+        *base, "--mcp", *flags, *search_flags, stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
 
     async def send(method, params, request_id=None):
@@ -105,7 +111,7 @@ async def session(restricted=False, code_pin=None):
         assert sorted(t["name"] for t in tools) == sorted(calls)
         assert all(t["annotations"]["readOnlyHint"] for t in tools)
         if code_pin:
-            await check_refs(call, base, code_pin)
+            await check_refs(call, base, code_pin, search_flags)
             for start, end in [(0, 1), (52, 51)]:
                 reply = await call("refs_at", {"start": start, "end": end})
                 assert reply["error"]["message"] == "Retrieval failed"
@@ -147,3 +153,4 @@ for restricted in (False, True):
     asyncio.run(asyncio.wait_for(session(restricted), timeout=15))
 for pin in (CODE_PIN, NOTE_PIN):
     asyncio.run(asyncio.wait_for(session(code_pin=pin), timeout=15))
+asyncio.run(asyncio.wait_for(session(code_pin=CODE_PIN, combined=True), timeout=15))
