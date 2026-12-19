@@ -613,7 +613,7 @@ The supporting notes own the rules, exceptions and status. Use the existing [exp
 
 **Before committing a map**, check that everyone who can read the repository may see every ID, tag, link, label and relationship in the raw Markdown. Omit sensitive connections or keep the map in a suitably restricted repository. Retrieval filters cannot hide Git history.
 
-For future retrieval, prefer a whole eligible short note if it fits. Otherwise return a coherent cited section with its qualifications or report incomplete evidence. Follow only relevant declared links within one hop and the same budget. Cite the actual supporting revision and lines. If a map itself exposes a restricted target, withhold the map from that audience, including its raw header and diagram. Do not infer links from similarity or add a graph service.
+For future retrieval, prefer a whole eligible short note if it fits. Otherwise return a coherent cited section with its qualifications or report incomplete evidence. Follow relevant declared links one hop by default. The [adaptive traversal proposal](#adaptive-link-traversal) keeps the same output budget. Cite the actual supporting revision and lines. If a map itself exposes a restricted target, withhold the map from that audience, including its raw header and diagram. Do not infer links from similarity or add a graph service.
 
 #### Linking while writing
 
@@ -701,9 +701,27 @@ supersedes:
 
 Extract the explicit links into PostgreSQL alongside record metadata, derived from Git and rebuilt with the index. No graph database or graph service is needed. Validate duplicate IDs, missing/ambiguous targets and supersession cycles; do not guess a target or apply invalid supersession. Report diagnostics to authorized maintainers. Publish content and resolved links consistently with source snapshots; recheck eligibility at retrieval time.
 
-Text search can optionally expand a matched record by **at most one hop along its declared links**, with no recursive traversal. Linked context shares the existing passage/token budget, is deduplicated, and includes its relationship, source citation and decision/implementation/verification states. Apply repository scope, access, eligibility, document-state and external-processing rules to each target before including it; a link cannot expand authorized query scope. Historical/superseded or proposed targets require the existing explicit status selection. Do not expose inaccessible target identifiers, titles, snippets or existence diagnostics in retrieval responses. Deleted, expired or unresolved targets yield no linked passage, never stale cached content. Explicit links to unavailable artifacts remain useful locally but do not imply shared-index availability.
+The text search baseline expands a matched record by **at most one hop along its declared links**. The proposed local task search exception is bounded below. Linked context shares the existing passage/token budget, is deduplicated, and includes its relationship, source citation and decision/implementation/verification states. Apply repository scope, access, eligibility, document-state and external-processing rules to each target before including it; a link cannot expand authorized query scope. Historical/superseded or proposed targets require the existing explicit status selection. Do not expose inaccessible target identifiers, titles, snippets or existence diagnostics in retrieval responses. Deleted, expired or unresolved targets yield no linked passage, never stale cached content. Explicit links to unavailable artifacts remain useful locally but do not imply shared-index availability.
 
 This is optional context enrichment for exact/text retrieval in Milestone 2; embeddings may later discover related concepts but do not own these links. A matched finding may include a brief batch summary through its one-hop `batch` link, but must not automatically expand that summary into sibling findings. Finding-to-batch grouping and related/supersedes links share the same budget and target checks.
+
+### Adaptive link traversal
+
+Proposed for local task search after the one-hop CLI and MCP baseline. Keep the existing selector for starting evidence. Count the starting note as depth zero. Exact ID reads and ordinary searches stay at one hop.
+
+| Depth | When task search may follow links |
+| --- | --- |
+| 1 | Default. Inspect direct links and stop if they cover the question. |
+| 2 | Automatically follow a relevant branch only when a subject term from the original question remains uncovered. For example, a note may link to a map that leads to a supporting note. |
+| 3 | Only on an explicit caller request for deeper investigation. Never follow a fourth edge. |
+
+Use the same search call. Allow an explicit one-hop ceiling to reproduce the baseline. A depth request sets a maximum, never a quota. Follow only outgoing, reviewed `related` links at the same repository and commit. A map needs an explicit link from the starting note. Tags, shared sources, inferred inverses, batch membership and supersession never open new paths.
+
+Explore breadth first, visiting at most 20 distinct notes including the root across the entire lookup. Deduplicate by stable ID and keep the shortest path. Apply the existing scope, status, visibility and disclosure checks before using each candidate for ranking or traversal. Never cross a denied intermediary or expose a protected link. The exploration cap cannot truncate transitive visibility checks. Withhold any note whose full visibility cannot be established.
+
+Prefer evidence that adds missing subject terms, then shorter paths and declared order. Keep the root when it fits and use remaining slots for complementary evidence. A map used for navigation need not consume a hit. Preserve actual Git ranges and distinguish indirect support from direct links. All documents, notes and code share **three hits and 8,192 UTF-8 source bytes** including YAML and excluding line endings and JSON overhead. Report omissions when the exploration or output cap cuts off eligible evidence. Never refill the budget with another lookup.
+
+For complex code changes, count only note links as hops. A caller, implementation and regression test may all be close to the starting note yet compete with a required policy for three slots. Preserve the most useful evidence and identify any unsupported part of the decision without disclosing restricted content. Do not infer code dependencies from note proximity.
 
 ### Worked mapping to Basic Memory
 
@@ -1228,7 +1246,7 @@ Scoped Git history is another optional source adapter: bounded path/symbol/revis
 
 For a document-only answer, keep the [single lookup](../guidance/references/retrieval.md) and report gaps. For a development task, choose the most direct approved source first. Use unified search for written context and scoped native Git search for implementation facts. Follow a remaining gap only if it affects the decision. An unknown rationale stays unknown. Report conflicts between intended and observed behavior.
 
-Select evidence **before** giving it to the agent. Share three hits and 8,192 UTF-8 source bytes across documents, notes and code, with one hop for note links. Keep distinct, cited ranges that add necessary facts. Reserve room for required tests or code when selecting passages. Never silently add a second full response or broaden access. Stop when the decision is supported or report what is missing. Verify claims manually against the pinned Git ranges in a separate review.
+Select evidence **before** giving it to the agent. Share three hits and 8,192 UTF-8 source bytes across documents, notes and code, with one hop by default for note links. [Adaptive traversal](#adaptive-link-traversal) changes which candidates may be considered within that budget. Keep distinct, cited ranges that add necessary facts. Reserve room for required tests or code when selecting passages. Never silently add a second full response or broaden access. Stop when the decision is supported or report what is missing. Verify claims manually against the pinned Git ranges in a separate review.
 
 In evaluations, route from the question text alone within the approved source scope. Keep task IDs, labels, expected ranges and prior results out of routing and evidence selection. Use them only for scoring and diagnosis after selection is complete.
 
