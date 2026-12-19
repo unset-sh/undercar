@@ -2,40 +2,53 @@
 id: EVAL-018
 kind: evaluation
 title: Does task selection support fresh development decisions?
-status: proposed
+status: current
 scope: unset-sh/undercar
 related: [EVAL-017]
 sources:
   - id: S1
     url: "https://github.com/unset-sh/undercar/tree/55c94e27d72300284ac708f77f64c910f7f69903"
     revision: "55c94e27d72300284ac708f77f64c910f7f69903"
+  - id: S2
+    url: "https://github.com/unset-sh/undercar/tree/f1735c5acedf5fba92513412bc0904e63e83f96b/docs/evaluations"
+    revision: "f1735c5acedf5fba92513412bc0904e63e83f96b"
 ---
 
 # Fresh development tasks
 
-Planned offline batch. Freeze the [six questions](EVAL-018-questions.csv), scope and scoring before retrieval. Use the unchanged CLI and sources at S1. These are development cases. Keep held-out material excluded.
+Adding approved code supplied complete evidence for four of six development decisions. Both document modes covered two. The [results CSV](EVAL-018-results.csv) records each response’s ranges, source types, byte count and omissions.
 
 ## Comparison
 
-Run each question once per condition. Pass only the question text to the selector.
+We ran the unchanged local CLI against S1 using the [six frozen questions](EVAL-018-questions.csv), scope and scoring from S2. Each condition received only question text, once per question. DEV-015 stayed unchanged.
 
 1. Unified BM25 over README.md, docs/local-installation.md, guidance/references/retrieval.md, guidance/references/testing.md and the Markdown reports for [EVAL-016](EVAL-016-development-retrieval.md) and [EVAL-017](EVAL-017-task-context.md).
 2. Task mode over exactly those documents.
 3. Task mode with the same documents plus src/main.rs, src/task.rs, src/notes.rs, src/passages.rs, tests/retrieval.rs, scripts/install-bundle.ts, scripts/install-bundle.test.ts and scripts/evaluate-development.py for every question.
 
-Keep the same three hits, 8,192 UTF-8 source bytes excluding line endings and one note hop per response. Save all 18 outputs before scoring. Use the EVAL-017 results CSV format. No retries, tuning, model calls or services.
+We saved all 18 responses before scoring. Every response returned three hits and flagged omitted evidence. The largest used 7,423 of 8,192 UTF-8 source bytes, excluding line endings. Note expansion stayed within one hop. No retries, tuning, model calls, services or held-out cases were used.
 
 ## Manual scoring
 
-| Task | Evidence needed to act |
-| --- | --- |
-| DEV-014 | Locate the extension check, identify the documented language list and preserve repository-relative regular files at the pin. |
-| DEV-015 | Explain lazy loading on a location cue and the missing-path error during Git lookup. |
-| DEV-016 | Locate the splitter and explain that 64-line chunks can divide a declaration. |
-| DEV-017 | Identify the rollback test, preserved old bytes and verification of the original hash on return. |
-| DEV-018 | Reject the premise using the explicit no-cleanup policy. An empty response cannot establish this. A preservation test supports the correction. |
-| DEV-019 | Distinguish 10/10 evidence coverage with code from task completion and disclose tuning on the same batch. |
+We scored only the returned text. Complete requires all requested facts, partial requires some and missing means none. Equivalent evidence counted. Manual review checked support against S1 after scoring. All 54 ranges, including repeats, matched Git byte for byte. Verification supplied no missing facts.
 
-Score complete, partial or missing from the hits alone. Accept equivalent evidence at S1. Record unrelated code slots and misleading matches separately, especially on DEV-018. Then manually check each citation and qualification with `git show <S1>:<path> | cat -n`. Verification cannot supply missing facts.
+| Condition | Complete | Partial | Missing | Total source bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Unified BM25 | 2 | 2 | 2 | 34,898 |
+| Task documents | 2 | 2 | 2 | 37,456 |
+| Task documents and code | 4 | 2 | 0 | 28,438 |
 
-Compare document selection against unified search and code access against documents alone. Report per-task gains, regressions and bytes. Investigate recurring gaps or material errors before adjusting the selector. This batch measures evidence sufficiency only.
+Both document modes scored identically on each task. All ranges below refer to S1.
+
+| Task | Both document modes | With code | Evidence and gaps |
+| --- | --- | --- | --- |
+| DEV-014 | Partial | Partial | All found pinned input restrictions at `README.md:24`. Code added the extension and regular-file checks at `src/main.rs:40-63`. None returned the documented language list at `README.md:53`. |
+| DEV-015 | Missing | Partial | Code found the missing-path error at `src/main.rs:52-55`. No response showed when a location cue triggers loading at `src/main.rs:259-266`. |
+| DEV-016 | Partial | Complete | `README.md:62` explained the 64-line limit. Code identified the splitter and how it can divide a function at `src/task.rs:123-150`. |
+| DEV-017 | Missing | Complete | Rollback instructions alone did not identify a test. `scripts/install-bundle.test.ts:64-75` checked preservation of old bytes and the original hash on return. |
+| DEV-018 | Complete | Complete | `docs/local-installation.md:21` explicitly ruled out automatic cleanup. The preservation test corroborated it. |
+| DEV-019 | Complete | Complete | [EVAL-017](EVAL-017-task-context.md) lines 26–33 and 40 limited the 10/10 result to evidence coverage after tuning on that batch. |
+
+Two of seven code hits were unrelated. DEV-017 and DEV-018 both returned `scripts/install-bundle.test.ts:136-149`. Its hash check concerns replacement refs and cannot prove rollback or deletion. Neither lost required evidence.
+
+No score regressed. This small batch measures evidence sufficiency only. Keep the selector unchanged and use the two partial cases to guide the [first knowledge collection](../plan.md#first-knowledge-collection-and-local-mcp).

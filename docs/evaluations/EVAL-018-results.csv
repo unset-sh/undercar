@@ -1,0 +1,19 @@
+condition,id,source_commit,hits,source_bytes,returned_ranges,source_types,incomplete
+baseline,DEV-014,55c94e27d72300284ac708f77f64c910f7f69903,3,5626,guidance/references/retrieval.md:1-22 README.md:13-33 docs/local-installation.md:17-24,document document document,True
+baseline,DEV-015,55c94e27d72300284ac708f77f64c910f7f69903,3,4628,guidance/references/retrieval.md:1-22 README.md:83-95 README.md:34-50,document document document,True
+baseline,DEV-016,55c94e27d72300284ac708f77f64c910f7f69903,3,7118,README.md:51-65 guidance/references/retrieval.md:1-22 docs/evaluations/EVAL-017-task-context.md:1-40,document document note,True
+baseline,DEV-017,55c94e27d72300284ac708f77f64c910f7f69903,3,5626,README.md:13-33 guidance/references/retrieval.md:1-22 docs/local-installation.md:17-24,document document document,True
+baseline,DEV-018,55c94e27d72300284ac708f77f64c910f7f69903,3,4477,docs/local-installation.md:17-24 guidance/references/retrieval.md:1-22 guidance/references/testing.md:1-7,document document document,True
+baseline,DEV-019,55c94e27d72300284ac708f77f64c910f7f69903,3,7423,docs/evaluations/EVAL-017-task-context.md:1-40 docs/evaluations/EVAL-016-development-retrieval.md:1-32 README.md:51-65,note note document,True
+documents,DEV-014,55c94e27d72300284ac708f77f64c910f7f69903,3,6183,guidance/references/retrieval.md:1-22 README.md:13-33 README.md:66-82,document document document,True
+documents,DEV-015,55c94e27d72300284ac708f77f64c910f7f69903,3,5749,guidance/references/retrieval.md:1-22 README.md:83-95 docs/evaluations/EVAL-016-development-retrieval.md:1-32,document document note,True
+documents,DEV-016,55c94e27d72300284ac708f77f64c910f7f69903,3,7118,README.md:51-65 guidance/references/retrieval.md:1-22 docs/evaluations/EVAL-017-task-context.md:1-40,document document note,True
+documents,DEV-017,55c94e27d72300284ac708f77f64c910f7f69903,3,5626,README.md:13-33 guidance/references/retrieval.md:1-22 docs/local-installation.md:17-24,document document document,True
+documents,DEV-018,55c94e27d72300284ac708f77f64c910f7f69903,3,5357,docs/local-installation.md:17-24 guidance/references/retrieval.md:1-22 docs/local-installation.md:1-16,document document document,True
+documents,DEV-019,55c94e27d72300284ac708f77f64c910f7f69903,3,7423,docs/evaluations/EVAL-017-task-context.md:1-40 docs/evaluations/EVAL-016-development-retrieval.md:1-32 README.md:51-65,note note document,True
+code,DEV-014,55c94e27d72300284ac708f77f64c910f7f69903,3,5357,src/main.rs:40-66 guidance/references/retrieval.md:1-22 README.md:13-33,code document document,True
+code,DEV-015,55c94e27d72300284ac708f77f64c910f7f69903,3,4286,src/main.rs:40-66 guidance/references/retrieval.md:1-22 README.md:83-95,code document document,True
+code,DEV-016,55c94e27d72300284ac708f77f64c910f7f69903,3,4948,src/task.rs:123-176 README.md:51-65 guidance/references/retrieval.md:1-22,code document document,True
+code,DEV-017,55c94e27d72300284ac708f77f64c910f7f69903,3,3626,scripts/install-bundle.test.ts:64-76 scripts/install-bundle.test.ts:136-149 README.md:13-33,code code document,True
+code,DEV-018,55c94e27d72300284ac708f77f64c910f7f69903,3,2798,scripts/install-bundle.test.ts:64-76 scripts/install-bundle.test.ts:136-149 docs/local-installation.md:17-24,code code document,True
+code,DEV-019,55c94e27d72300284ac708f77f64c910f7f69903,3,7423,docs/evaluations/EVAL-017-task-context.md:1-40 docs/evaluations/EVAL-016-development-retrieval.md:1-32 README.md:51-65,note note document,True

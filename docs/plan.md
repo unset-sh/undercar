@@ -188,7 +188,16 @@ After selection, use task IDs, expected evidence and prior outcomes to score and
 
 **[EVAL-017 results](evaluations/EVAL-017-task-context.md).** The frozen baseline supported 5/10 decisions. The revised document selector supported 7/10 and adding approved code supported 10/10. All 90 ranges matched Git. We tuned on the development batch after a first-pass regression. Keep task mode opt-in and check fresh development work before drawing broader conclusions. Stage 0 remains partial.
 
-**Next batch.** [EVAL-018](evaluations/EVAL-018-development-tasks.md) plans six fresh development decisions at the PR #92 merge. Compare the same three modes before tuning. Check whether unrelated code displaces useful evidence and whether the hits expose a false premise. Manual Git verification remains required.
+**[EVAL-018 results](evaluations/EVAL-018-development-tasks.md).** Unified BM25 and task documents each supported 2/6 decisions. Approved code raised coverage to 4/6 with two partial results and no regressions. Two of seven code hits were unrelated. Keep the selector unchanged. Stage 0 remains partial.
+
+### First knowledge collection and local MCP
+
+Proposed next steps, in order. Keep the local CLI as the fallback. This trial leaves shared deployment and client configuration for later.
+
+1. **Author two notes and a map.** Use the [existing templates](note-templates/README.md) in a small Git-backed collection under `docs/notes/`. One REF explains which code files are eligible and connects the documented languages to the Git checks (DEV-014). The other REF explains when code loads and why a missing path can go unnoticed until a question triggers code search (DEV-015). Cite both the trigger and failure site. Use stable IDs, a shared topic tag and manually verified full-commit line references. One GRAPH map links directly to both notes. Keep each note independently useful. Link existing guidance and avoid copying evaluation answers.
+2. **Check the collection with the unchanged CLI.** Review all three raw files for the intended reader before indexing. At one reviewed pin, look up the map and confirm both direct members fit. Check that removing a required target withholds the referring map. Try a fresh maintenance question and record whether the hits connect policy to implementation. Recheck source pins when behavior changes. Keep the frozen development scores separate.
+3. **Expose the same reads over local MCP.** Evaluate a maintained Rust MCP SDK before adding dependencies. Start with one client-launched stdio process. Fix the repository, reviewed commit and approved Markdown and code paths at launch. Offer only `search(question)` via task mode and `read(id)` via exact note lookup. Reuse the CLI’s one-hop links, visibility checks, citations and omission flags. No arbitrary file reads, writes, network listener or persistent index.
+4. **Verify parity offline.** Use a disposable protocol client without a model. Compare search and map lookup against CLI output at the same pin, including ranges, bytes and denied links. Reject scope overrides. Use one lookup per task with at most three hits, 8,192 source bytes and one hop. Verify citations manually against Git. Exit with the client and confirm the CLI still works alone.
 
 ## Areas and delivery order
 
