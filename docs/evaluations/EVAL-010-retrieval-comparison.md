@@ -71,23 +71,23 @@ Each model scored the same 300 question and passage pairs once, without answer k
 
 Read these one-based ranks in output order against the [frozen candidate ranges](EVAL-010-candidates.json). Verify each range with `git show <commit>:<path>` at the original source pin.
 
-| Case | BM25 | TinyBERT | MiniLM | Native Ettin | Fusion |
-| --- | --- | --- | --- | --- | --- |
-| D01 | 1, 4 | 1, 4 | 9 | 1, 4 | 1, 4 |
-| D02 | 1 | 2, 18 | 2, 18 | 8, 14, 18 | 2, 18 |
-| D03 | 1, 2, 9 | 1, 2, 9 | 1, 2, 9 | 1, 2, 9 | 1, 2, 9 |
-| D04 | 1, 4 | 9, 11, 18 | 9, 4, 18 | 9, 4, 18 | 3 |
-| D05 | 1, 2, 3 | 2, 4, 3 | 18 | 2, 1, 3 | 1, 2, 3 |
-| D06 | 1, 3, 8 | 3, 4 | 4, 3 | 4, 3 | 1, 3, 10 |
-| D07 | 1, 8 | 1, 19 | 1, 8 | 1, 8 | 1, 8 |
-| D08 | 1, 20 | 10, 4 | 1, 20 | 1, 20 | 1, 20 |
-| D09 | 1, 13 | 1, 13 | 1, 13 | 11, 9 | 1, 13 |
-| D10 | 1 | 1 | 1 | 13, 7 | 1 |
-| D11 | 1, 9 | 1, 11 | 1, 9 | 1, 9 | 1, 9 |
-| D12 | 1 | 1 | 1 | 9, 6 | 1 |
-| D13 | 1, 8 | 2 | 1, 8 | 1, 8 | 1, 8 |
-| D14 | 1 | 17, 2 | 1 | 17, 2 | 2, 17 |
-| D15 | 1 | 1 | 4 | 4 | 1 |
+| Case | BM25 | TinyBERT | MiniLM | Native Ettin | Fusion | Distinct terms |
+| --- | --- | --- | --- | --- | --- | --- |
+| D01 | 1, 4 | 1, 4 | 9 | 1, 4 | 1, 4 | 1, 18 |
+| D02 | 1 | 2, 18 | 2, 18 | 8, 14, 18 | 2, 18 | 2 |
+| D03 | 1, 2, 9 | 1, 2, 9 | 1, 2, 9 | 1, 2, 9 | 1, 2, 9 | 1, 6, 15 |
+| D04 | 1, 4 | 9, 11, 18 | 9, 4, 18 | 9, 4, 18 | 3 | 1, 4 |
+| D05 | 1, 2, 3 | 2, 4, 3 | 18 | 2, 1, 3 | 1, 2, 3 | 2, 16, 17 |
+| D06 | 1, 3, 8 | 3, 4 | 4, 3 | 4, 3 | 1, 3, 10 | 5 |
+| D07 | 1, 8 | 1, 19 | 1, 8 | 1, 8 | 1, 8 | 1, 10, 17 |
+| D08 | 1, 20 | 10, 4 | 1, 20 | 1, 20 | 1, 20 | 3, 8 |
+| D09 | 1, 13 | 1, 13 | 1, 13 | 11, 9 | 1, 13 | 6, 7 |
+| D10 | 1 | 1 | 1 | 13, 7 | 1 | 2, 7 |
+| D11 | 1, 9 | 1, 11 | 1, 9 | 1, 9 | 1, 9 | 10, 15 |
+| D12 | 1 | 1 | 1 | 9, 6 | 1 | 9, 10, 17 |
+| D13 | 1, 8 | 2 | 1, 8 | 1, 8 | 1, 8 | 1, 8 |
+| D14 | 1 | 17, 2 | 1 | 17, 2 | 2, 17 | 1 |
+| D15 | 1 | 1 | 4 | 4 | 1 | 1 |
 
 ### Run settings
 
@@ -140,10 +140,32 @@ The [same checkpoint](#ettin-onnx-compatibility-stop) used native FP32 weights, 
 
 Loading after imports and preflight took 132.2 ms. Scoring including tokenization took 8.700 s total, median 589.6 ms per question. Fusion added a median 2.542 µs per question in a separate process. Peak scoring process RSS was 569.7 MiB. These single-run timings exclude retrieval and do not measure cold start or INT8 performance.
 
-## Proposed complementary evidence test
+## Complementary evidence results
 
-Can choosing a set of passages together recover evidence that greedy BM25 selection leaves out? After separate approval, allow **20 minutes** for one disposable offline comparison. Keep BM25 retrieval unchanged.
+**Keep greedy BM25 selection.** Maximizing distinct question terms lost D02, D03, D09, D10, D11 and D12 without recovering D04 or D06. The alternative saved 621 bytes across 15 questions.
 
-1. Replay D01–D15 from the [frozen top 20](EVAL-010-candidates.json) at the original Git pin. Stop unless the control reproduces the [BM25 ranks](#selection-audit), 28 passages, 54,862 source bytes and 13/15 coverage.
-2. Compare one alternative. Enumerate sets of one to three whole candidates totaling at most 4,096 UTF-8 source bytes excluding line endings. Maximize the number of distinct question terms present across the set, counting each once. For both question and verbatim text, lowercase and extract `[a-z0-9]+` tokens of four or more characters. Break ties by fewer passages, then lexicographically earliest ascending BM25 ranks. Return in BM25 order. Use no answer keys, citation hints or per-case tuning.
-3. Term coverage is only a proxy. After selection, manually verify every citation and required fact against pinned Git, including D15. Report gains, losses, passages and bytes. Consider further evaluation only if D04 or D06 improves to complete coverage with no lost cases or citation errors. Keep BM25 regardless of this development result. No held-out access, models, services or integration.
+| Selection from the same BM25 top 20 | Covered | Passages | Source bytes |
+| --- | ---: | ---: | ---: |
+| Greedy BM25 | 13/15 | 28 | 54,862 |
+| Distinct terms | 7/15 | 30 | 54,241 |
+
+The control reproduced the [frozen ranks](#selection-audit). For each question we enumerated sets of one to three whole passages within 4,096 UTF-8 source bytes excluding line endings. We maximized distinct shared lowercase `[a-z0-9]+` tokens of at least four characters, breaking ties by fewer passages and then lexicographically earlier BM25 ranks. Selection saw only questions and verbatim passages.
+
+All 58 returned ranges matched pinned Git. Checking only the original material lines gave 6/15 for distinct terms. Manual review credited D08 because [the worked example](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/design.md#L688) shows the link direction, review requirement and unchanged sibling. Both methods explained the [unspecified monthly cap](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/design.md#L1040). This tested selection within a lexical pool only.
+
+## Proposed paraphrase comparison
+
+Does semantic retrieval find evidence BM25 misses when the wording changes? After separate approval, allow **30 minutes** for one disposable local CPU comparison. Use the [five development originals](../../evaluations/datasets/public-context.json) identified below and freeze these paraphrases before scoring. Include both BM25 misses, two previously covered policy questions and one unspecified value. This targeted sample cannot estimate overall accuracy.
+
+| Original ID | Paired paraphrase |
+| --- | --- |
+| D02 | Under Undercar’s plan, once we learn a source has been withdrawn, how soon must we block reads and erase live copies? |
+| D04 | Which details from installing a bundle should I keep to get back to the previous release after updating? |
+| D06 | Did DSG-001 settle whether we would rebuild Basic Memory in Rust? |
+| D09 | How many links may a lookup traverse, and what can it disclose about a linked item I lack permission to see? |
+| D15 | How much are we authorized to spend each month on embeddings after the pilot? |
+
+1. Use the [original four files and Git pin](#observed-results) and identical 4,096-byte grouping. Reproduce the five original BM25 top-20 lists and greedy selections or stop. Before retrieval, pin one small local text embedding model, tokenizer, licence, revision and documented query/document settings. Stop if full inputs cannot fit without truncation or patches. No model sweep, reranking, generation, services, integration or held-out access.
+2. For each of the ten queries, independently search the **full pinned corpus** with Tantivy BM25 and exact cosine similarity. Use the same heading and passage text. Embed passages once and reuse the vectors. Take up to 20 per method. For hybrid, deduplicate their union by path and line range and sum `1/(60 + rank)` across the lists using one-based ranks and zero for absence. Keep the best 20. Break all score ties by path then start line. Supply only the query wording, excluding case labels and answer keys.
+3. Use the same greedy packing for all three orders, skipping non-fitting passages within three whole passages and 4,096 source bytes. Report originals and paraphrases separately. Manually check every citation and required fact against Git, credit equivalent evidence and require D15 to explain the gap. Distinguish evidence absent from the top 20 from evidence dropped during packing. Record per-case gains and losses, returned bytes, model size, indexing and query time separately.
+4. Only consider a larger evaluation if a method improves complete paraphrase coverage over BM25 without losing any covered original or paraphrase or introducing citation errors. Keep BM25 as the default regardless of this pilot.
