@@ -164,7 +164,9 @@ The [local router](../guidance/router.md) links to [retrieval guidance](../guida
 
 **Offline compatibility passed.** We ran the documented command in a disposable [EVAL-014 fixture](evaluations/EVAL-014-structured-answer-handoff.md#hosted-generation-results). Combining each unedited JSON line with the frozen prompt and two LF bytes reproduced the complete, partial and no-match inputs byte for byte. Manual Git review verified all three returned ranges. No model calls, services or held-out cases were used for this check.
 
-**[Direct Codex trial](evaluations/EVAL-014-structured-answer-handoff.md#direct-agent-trial) was partial.** Codex found the reference, ran the CLI once and cited both notes correctly. It also read both notes before retrieval and omitted the future-consumer qualification. The router and reference now direct agents to retrieve first. A future check should confirm that only returned hits supply note content before the answer and that qualifications survive. Verify citations separately against Git. Stage 0 remains partial.
+**[Direct Codex trial](evaluations/EVAL-014-structured-answer-handoff.md#direct-agent-trial) and [retrieval-first follow-up](evaluations/EVAL-014-structured-answer-handoff.md#retrieval-first-trial).** The initial run read both notes twice. With the revised guidance, the follow-up received note bodies only from the CLI. Both runs cited the evidence correctly but omitted that rollback depends on a future consumer. Stage 0 remains partial.
+
+**Proposed next step.** Isolate [qualification preservation](evaluations/EVAL-014-structured-answer-handoff.md#proposed-qualification-check) with one prompt-only comparison on the same fixture. Keep retrieval fixed and verify citations manually against Git. Leave shared guidance and held-out cases untouched.
 
 ## Areas and delivery order
 

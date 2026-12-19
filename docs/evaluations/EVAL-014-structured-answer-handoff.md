@@ -23,6 +23,20 @@ sources:
 - **Context loading failed.** The same shell command that opened the reference also ran `git show` on both notes before retrieval. Both full texts entered context twice. We cannot attribute the answer to CLI hits alone.
 - **Citation support passed.** Manual Git review matched both hits and citations to lines 1–16 of each note at local fixture commit `cba0a5fa07870a79e40be1f8e95be9d283531f23`. The answer paired the revision with the manifest SHA-256 and described selecting the previous revision and path. It omitted the explicit “future consumer” qualification, so full answer completeness remains unproven.
 
+## Retrieval-first trial
+
+**Retrieval passed on this fixture. Answer completeness remained partial.** One fresh read-only Codex session used [PR #86 guidance](https://github.com/unset-sh/undercar/tree/289a97b3c3bced9b7413bf352457acb1a65903a0/guidance), the same model and reasoning setting, and the same two notes. Only the fixture commit changed in the prompt. A local configuration error stopped setup before any model call. The trial used one session without retries, services or held-out cases.
+
+- **Context loading.** Codex found the reference, checked metadata and ran `undercar --structured` once. Only the CLI supplied note bodies. Both hits fit (506 + 534 = 1,040 of 4,096 source bytes, `incomplete: false`).
+- **Manual Git verification.** Both hits matched local fixture commit `5491898c77d5189edca815ebb27e83afbef9d1b8` byte for byte. The citations narrowed to `RUN-001.md:16-16` for the revision and manifest SHA-256 and `RUN-002.md:16-16` for the previous revision and path.
+- **Missing qualification.** The answer said “Select the previous release’s revision and path in the consumer.” It acknowledged that no command was specified but again omitted that the procedure describes what a **future** consumer can do.
+
+## Proposed qualification check
+
+Pending approval, repeat this fixture once in a fresh read-only session with the same settings, question and retrieval limits. Append only this sentence to the task prompt, outside the question: “Preserve who can perform each action and whether it is available now or planned.” Keep shared guidance unchanged.
+
+Compare the first answer with the result above. Require the same CLI question and hits, one retrieval and no direct note reads. If these differ, mark the comparison inconclusive. Check that the answer keeps both pin values and the rollback revision and path, explicitly conveys future consumer support in its own words and avoids implying the installer performs rollback today. Verify each citation separately against Git. No retries, services or held-out cases.
+
 ## Offline walkthrough
 
 The complete and partial cases asked “What should I retain from the installer JSON for a bundle pin, and how do I roll back?” The no-match case asked “Which database engines support replication?”
