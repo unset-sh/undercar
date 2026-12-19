@@ -1,10 +1,15 @@
 """Regenerate development retrieval measurements from the repository root."""
 
+import argparse
 import csv
 import json
 import subprocess
 from pathlib import Path
 
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("batch", nargs="?", default="EVAL-015", choices=["EVAL-015", "EVAL-016"])
+batch = parser.parse_args().batch
+unified = batch == "EVAL-016"
 directory = Path("docs/evaluations")
 commit = "f811a3df07644cc9a3d4a31f2bb82c80d61dfc6b"
 repo = "unset-sh/undercar"
@@ -16,13 +21,20 @@ paths = [
     "guidance/references/integration.md",
 ]
 
-with (directory / "EVAL-015-questions.csv").open(encoding="utf-8", newline="") as source:
+if unified:
+    commit = "2637712f3f14702cee3eef8cb8a09c552bec8bb8"
+    paths.extend(["guidance/references/documentation.md",
+                  "docs/evaluations/EVAL-015-development-retrieval.md"])
+
+with (directory / f"{batch}-questions.csv").open(encoding="utf-8", newline="") as source:
     cases = list(csv.DictReader(source, strict=True))
 if not cases or len({c["id"] for c in cases}) != len(cases):
     raise ValueError("Expected a nonempty development batch with unique IDs")
 
 command = ["cargo", "run", "--quiet", "--offline", "--locked", "--",
            "--repo", repo, "--commit", commit]
+if unified:
+    command.append("--unified")
 for path in paths:
     command.extend(["--path", path])
 questions = []
@@ -37,6 +49,9 @@ responses = [json.loads(line) for line in output.splitlines()]
 if len(responses) != len(cases):
     raise ValueError("Expected one response per development question")
 
+columns = ["id", "source_commit", "hits", "source_bytes", "returned_ranges"]
+if unified:
+    columns.extend(["source_types", "incomplete"])
 rows = []
 for case, result in zip(cases, responses):
     if (result["repository"], result["commit"], result["question"]) != (
@@ -45,9 +60,12 @@ for case, result in zip(cases, responses):
         raise ValueError(f"Unexpected response for {case['id']}")
     hits = result["hits"]
     ranges = " ".join(f"{h['path']}:{h['start']}-{h['end']}" for h in hits)
-    rows.append([case["id"], commit, len(hits), result["source_bytes"], ranges])
+    row = [case["id"], commit, len(hits), result["source_bytes"], ranges]
+    if unified:
+        row.extend([" ".join(h["source_type"] for h in hits), result["incomplete"]])
+    rows.append(row)
 
-with (directory / "EVAL-015-results.csv").open("w", encoding="utf-8", newline="") as out:
+with (directory / f"{batch}-results.csv").open("w", encoding="utf-8", newline="") as out:
     writer = csv.writer(out, lineterminator="\n")
-    writer.writerow(["id", "source_commit", "hits", "source_bytes", "returned_ranges"])
+    writer.writerow(columns)
     writer.writerows(rows)

@@ -96,7 +96,8 @@ fn main() -> Result<()> {
                 .value_parser(["proposed", "historical", "superseded"]),
         )
         .arg(arg!(--structured "Rank eligible notes and return the best note and its direct links"))
-        .group(clap::ArgGroup::new("note-mode").args(["note", "structured"]))
+        .arg(arg!(--unified "Rank headerless Markdown and eligible structured notes together"))
+        .group(clap::ArgGroup::new("note-mode").args(["note", "structured", "unified"]))
         .arg(arg!([QUESTION] ... "One or more quoted questions").required_unless_present("note"))
         .get_matches();
     let repo = args.get_one::<String>("repo").unwrap();
@@ -112,7 +113,9 @@ fn main() -> Result<()> {
         .get_many::<String>("path")
         .unwrap()
         .collect::<BTreeSet<_>>();
+    let unified = args.get_flag("unified");
     let structured = args.get_flag("structured");
+    let ordinary = !structured && !unified;
     let statuses = args
         .get_many::<String>("include-status")
         .into_iter()
@@ -125,7 +128,16 @@ fn main() -> Result<()> {
     let mut passages = Vec::new();
     for path in paths {
         let source = read_blob(commit, path)?;
-        if structured || args.contains_id("note") {
+        if unified
+            && source
+                .trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
+                .lines()
+                .next()
+                .map(str::trim_end)
+                != Some("---")
+        {
+            passages.extend(passages::for_ranking(path, &source));
+        } else if structured || unified || args.contains_id("note") {
             let note = notes::Note::parse(path, source)?;
             if records.insert(note.header.id.clone(), note).is_some() {
                 return Err("duplicate note ID".into());
@@ -143,7 +155,7 @@ fn main() -> Result<()> {
     for (id, note) in &records {
         if notes::visible(&records, repo, id, &statuses) {
             ids_by_path.insert(note.path, id);
-            passages.extend(passages::for_note_ranking(note.path, &note.text));
+            passages.extend(passages::for_ranking(note.path, &note.text));
         }
     }
     let mut schema = Schema::builder();
@@ -182,10 +194,10 @@ fn main() -> Result<()> {
         );
         let mut ranked: Vec<(f32, &Passage)> = Vec::new();
         // A literal path or record identifier selects that note in source order.
-        let exact = !structured
+        let exact = ordinary
             && ((!question.contains(char::is_whitespace) && question.ends_with(".md"))
                 || is_id(question));
-        if !structured {
+        if ordinary {
             for p in &passages {
                 let id = header(&notes[p.path.as_str()], "id: ");
                 if p.path == question || id == Some(question) {
@@ -211,21 +223,26 @@ fn main() -> Result<()> {
                     .then_with(|| (&x.path, x.start).cmp(&(&y.path, y.start)))
             });
         }
-        if structured {
-            let mut row = match ranked.first() {
-                Some((_, p)) => notes::lookup(
-                    &records,
-                    repo,
-                    commit,
-                    ids_by_path[p.path.as_str()],
-                    &statuses,
-                ),
-                None => {
-                    json!({"repository":repo,"commit":commit,"source_bytes":0,"hits":[],"incomplete":false})
+        if !ordinary {
+            let mut evidence = notes::Evidence::default();
+            let mut expanded = false;
+            for (_, p) in ranked {
+                if let Some(id) = ids_by_path.get(p.path.as_str()) {
+                    if !expanded {
+                        evidence.expand(&records, id);
+                        expanded = true;
+                    }
+                } else {
+                    evidence.document(p);
                 }
-            };
-            row["question"] = json!(original);
-            println!("{row}");
+                if structured {
+                    break;
+                }
+            }
+            if unified {
+                evidence.label_sources();
+            }
+            println!("{}", evidence.response(repo, commit, original));
             continue;
         }
         let mut remaining = BUDGET;

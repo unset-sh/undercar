@@ -146,6 +146,13 @@ fn note_fixture() -> (tempfile::TempDir, String) {
     .replace("current", "proposed");
     for (path, text) in [
         ("a.md", a.clone()),
+        ("guide.md", "# Guide\nRollback guideonly.\n".to_owned()),
+        ("rule.md", "----\n\nOrdinary divider.\n".to_owned()),
+        ("bad.md", "---\nid: SPEC-004\nsecretkeyword".to_owned()),
+        (
+            "large-guide.md",
+            "guideonly ".to_owned() + &"x".repeat(8182),
+        ),
         ("sections.md", ("é".repeat(2048) + "\n\n").repeat(3)),
         ("map.md", map.clone()),
         ("b.md", note("SPEC-002", "") + "Budget rollback overflow.\n"),
@@ -295,4 +302,109 @@ fn ordinary_search_fits_two_complete_groups_at_the_byte_limit() {
     assert_eq!(row["source_bytes"], 8192);
     assert_eq!(row["hits"].as_array().unwrap().len(), 2);
     assert_eq!(row["hits"][1]["start"], 3);
+}
+
+#[test]
+fn unified_ranks_documents_and_visible_notes_with_one_hop() {
+    let (fixture, sha) = note_fixture();
+    let search = |extra: &[&str], question: &str| {
+        note_query(fixture.path(), &sha, extra, &["--unified", question])
+    };
+    let paths = [
+        "--path",
+        "guide.md",
+        "--path",
+        "b.md",
+        "--include-status",
+        "proposed",
+    ];
+    let row = search(&paths, " rollback ");
+    assert_eq!(row["question"], " rollback ");
+    let hits = row["hits"].as_array().unwrap();
+    assert_eq!(hits.len(), 3);
+    assert_eq!(row["incomplete"], false);
+    let note = hits.iter().find(|h| h["id"] == "SPEC-001").unwrap();
+    assert_eq!(note["source_type"], "note");
+    assert!(note["text"].as_str().unwrap().starts_with("---"));
+    assert!(hits.iter().any(|h| h["id"] == "GRAPH-001"));
+    assert!(!hits.iter().any(|h| h["id"] == "SPEC-002"));
+    let doc = hits
+        .iter()
+        .find(|h| h["source_type"] == "document")
+        .unwrap();
+    assert_eq!(doc["text"], "# Guide\nRollback guideonly.\n");
+    assert_eq!(doc["start"], 1);
+    assert_eq!(doc["end"], 2);
+    let bytes: usize = hits
+        .iter()
+        .flat_map(|h| h["text"].as_str().unwrap().lines())
+        .map(str::len)
+        .sum();
+    assert_eq!(row["source_bytes"], bytes);
+    let hidden = search(&paths[..2], "rollback");
+    assert_eq!(hidden["hits"].as_array().unwrap().len(), 1);
+    assert_eq!(hidden["hits"][0]["path"], "guide.md");
+    assert!(!hidden.to_string().contains("GRAPH-001"));
+    let miss = search(&paths, "nohitsxyz");
+    assert_eq!(miss["hits"], serde_json::json!([]));
+    assert_eq!(miss["incomplete"], false);
+}
+
+#[test]
+fn unified_shares_byte_limit_and_rejects_broken_headers() {
+    let (fixture, sha) = note_fixture();
+    let row = note_query(
+        fixture.path(),
+        &sha,
+        &["--path", "guide.md", "--path", "large-guide.md"],
+        &["--unified", "guideonly"],
+    );
+    assert_eq!(row["hits"].as_array().unwrap().len(), 1);
+    assert_eq!(row["incomplete"], true);
+    assert!(row["source_bytes"].as_u64().unwrap() <= 8192);
+    let mixed = note_query(
+        fixture.path(),
+        &sha,
+        &["--path", "large-guide.md", "--path", "b.md"],
+        &["--unified", "guideonly budget"],
+    );
+    assert_eq!(mixed["hits"].as_array().unwrap().len(), 1);
+    assert_eq!(mixed["incomplete"], true);
+    assert!(mixed["source_bytes"].as_u64().unwrap() <= 8192);
+    let oversized = note_query(
+        fixture.path(),
+        &sha,
+        &["--path", "big.md"],
+        &["--unified", "Needle"],
+    );
+    assert_eq!(oversized["hits"], serde_json::json!([]));
+    assert_eq!(oversized["incomplete"], true);
+    let bad = cli()
+        .current_dir(fixture.path())
+        .args([
+            &sha,
+            "--unified",
+            "--path",
+            "guide.md",
+            "--path",
+            "bad.md",
+            "secretkeyword",
+        ])
+        .output()
+        .unwrap();
+    assert!(!bad.status.success());
+    assert!(bad.stdout.is_empty());
+}
+
+#[test]
+fn unified_accepts_a_document_starting_with_a_thematic_break() {
+    let (fixture, sha) = note_fixture();
+    let row = note_query(
+        fixture.path(),
+        &sha,
+        &["--path", "rule.md"],
+        &["--unified", "divider"],
+    );
+    assert_eq!(row["hits"][0]["source_type"], "document");
+    assert_eq!(row["hits"][0]["text"], "----\n\nOrdinary divider.\n");
 }

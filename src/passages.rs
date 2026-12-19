@@ -17,8 +17,8 @@ pub fn split<'a>(path: &str, source: &'a str) -> (Vec<Passage>, &'a str) {
     split_blocks(path, source, false)
 }
 
-// Structured search ranks blocks but applies the output budget to whole notes.
-pub fn for_note_ranking(path: &str, source: &str) -> Vec<Passage> {
+// Rank even oversized blocks so output selection can report omissions.
+pub fn for_ranking(path: &str, source: &str) -> Vec<Passage> {
     split_blocks(path, source, true).0
 }
 
