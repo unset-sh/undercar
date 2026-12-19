@@ -564,10 +564,10 @@ Acceptance, authority, task completion, verification results, applicable scope a
 
 Use the existing header for the chosen kind. Give the note a searchable title and open with the subject, answer, scope and any decisive exception. Preserve the distinction between proposed, accepted, implemented and verified. Add just enough rationale and a precise source for someone to check the answer. Link related decisions instead of retelling them. Read the note alone before review. If a missing heading or neighbor changes its meaning, restore that context. There is no fixed word count.
 
-**Illustrative notes for one question.** These IDs are examples only. The underlying [planned behavior](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/plan.md#L219) is unverified.
+**Example notes on revocation.** Both proposals remain unverified.
 
-- `SPEC-012` — **When does access end?** The proposal denies reads of all stored revisions and dependent retrieval caches immediately on detecting revocation, even during ordinary retention. Physical cleanup can finish later.
-- `SPEC-013` — **When must active copies disappear?** The proposal requires purging affected active text and vectors within 24 hours of detecting revocation, including fetched Git history, temporary and staging copies and embedding caches without another authorized owner. Backups follow their own lifecycle. The deadline grants no additional read access.
+- `SPEC-012` — **When does access end?** The proposal denies reads of all stored revisions and dependent retrieval caches immediately on detecting revocation, even during ordinary retention. Physical cleanup can finish later. [Source for immediate denial](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/plan.md#L219).
+- `SPEC-013` — **When must active copies disappear?** The proposal requires purging affected active text and vectors within 24 hours of detecting revocation, including fetched Git history, temporary and staging copies and embedding caches without another authorized owner. Backups follow their own lifecycle. The deadline grants no additional read access. [Source for cleanup and backup scope](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/plan.md#L219).
 
 **Use a map when readers need to understand how concepts connect.** A `GRAPH-*` note answers a focus question. Concepts are nodes, labeled arrows explain their relationships, and each arrow names the note supporting it. A concept needs no separate file. Use a short text list or a diagram, whichever is clearer. For example, `GRAPH-001-source-revocation.md` could contain the following.
 
@@ -578,6 +578,7 @@ kind: concept-map
 title: What changes when a source is revoked?
 status: proposed
 scope: unset-sh/undercar
+tags: [revocation, access-control]
 related: [SPEC-012, SPEC-013]
 ---
 ```
@@ -591,7 +592,9 @@ flowchart LR
 
 The map helps readers find evidence. The supporting notes own the rules, exceptions and status. Use the existing [explicit links](#explicit-record-links) for navigation. The diagram labels explain the concepts and are never parsed as permissions or a second link index. Review affected maps when a source changes or is superseded. A stale or missing reference cannot support a claim.
 
-Keep maps readable in Git. For future retrieval, prefer a whole eligible short note if it fits. Otherwise return a coherent cited section with its qualifications or report incomplete evidence. Follow only relevant declared links within one hop and the same budget. Cite the actual supporting revision and lines. If a map itself exposes a restricted target, withhold the map from that audience, including its raw header and diagram. Do not infer links from similarity or add a graph service.
+**Before committing a map**, check that everyone who can read the repository may see every ID, tag, link, label and relationship in the raw Markdown. Omit sensitive connections or keep the map in a suitably restricted repository. Retrieval filters cannot hide Git history.
+
+For future retrieval, prefer a whole eligible short note if it fits. Otherwise return a coherent cited section with its qualifications or report incomplete evidence. Follow only relevant declared links within one hop and the same budget. Cite the actual supporting revision and lines. If a map itself exposes a restricted target, withhold the map from that audience, including its raw header and diagram. Do not infer links from similarity or add a graph service.
 
 #### Linking while writing
 
@@ -600,10 +603,10 @@ Use the context the writing model already has. While drafting the note, it ident
 Keep mechanical work deterministic. Undercar can resolve IDs, check that cited ranges exist at the pin, derive backlinks and enforce access limits. A valid range alone cannot establish that a claim is true. Keep manual Git verification and human review of meaning. No second model pass or background job is required.
 
 1. **Find the owner.** Check explicit IDs first, then search authorized titles, subject terms and nearby maps for the same concept. Read the relevant passages. Update the existing note if it already owns the answer.
-2. **Draft the links.** Populate `related` with distinct, unambiguous IDs whose content supports the association. If the new fact changes an existing map, update its labeled relationship and supporting ID together. Derive backlinks from incoming links at lookup time. Avoid rewriting neighbors or creating a map for every note.
+2. **Draft tags and links.** Reuse a few existing topic names in optional `tags` for discovery. A shared tag alone never creates a link. Populate `related` with distinct, unambiguous IDs whose content supports the association. If the new fact changes an existing map, update its labeled relationship and supporting ID together. Derive backlinks from incoming links at lookup time. Avoid rewriting neighbors or creating a map for every note.
 3. **Check the diff.** Resolve IDs against the proposed snapshot, including notes added together. Check repository, audience, source lines and status. Preserve unrelated links. Omit self-links and duplicates. Leave uncertain matches out of YAML and flag them only for authorized reviewers. No match is fine. Similarity alone cannot justify a link, and the agent must never infer acceptance or supersession.
 
-For example, a writer adding `SPEC-013` can resolve the named access rule to `SPEC-012`, include `related: [SPEC-012]` and update `GRAPH-001` without a reciprocal edit to `SPEC-012`. Review the draft links with the note in the normal PR. Only reviewed source changes feed the shared index.
+For example, the writer can tag `SPEC-013` with `revocation` and add `related: [SPEC-012]` after verifying the access rule. Use `[[SPEC-012]]` in prose only if it resolves to that same note. The YAML `related` list remains authoritative. No reciprocal edit is needed. Review the draft links with the note in the normal PR. Only reviewed source changes feed the shared index.
 
 #### Code references at an exact revision
 
