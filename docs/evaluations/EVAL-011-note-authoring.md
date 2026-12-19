@@ -40,3 +40,18 @@ Both notes stood alone and used relevant tags, including `commit-pinning` and `o
 We manually checked the citations against [Git read options](https://github.com/unset-sh/undercar/blob/599d73c91c71717d3ef46d727ea3fe8adc607425/scripts/install-bundle.ts#L13-L21), [object reads and publication order](https://github.com/unset-sh/undercar/blob/599d73c91c71717d3ef46d727ea3fe8adc607425/scripts/install-bundle.ts#L58-L115) and [both regression tests](https://github.com/unset-sh/undercar/blob/599d73c91c71717d3ef46d727ea3fe8adc607425/scripts/install-bundle.test.ts#L136-L170). The drafts distinguished assertions from observed behavior. No installer tests ran.
 
 **Future reviews** follow the [note and map guidance](../design.md#self-contained-notes-and-concept-maps). A supported map can carry the relationship on its own. Review length around 1,500 characters. Keep manual Git verification and score the combined byte budget separately. This single draft set establishes neither reliable automatic linking nor a retrieval improvement.
+
+## Proposed one-hop walkthrough
+
+Allow 15 minutes for a manual comparison. Reconstruct three disposable summaries from the [installer results](#agent-authoring-results). The original drafts were discarded. Keep one subject per note. Use `SPEC-014` for replacement refs, `SPEC-015` for missing objects and `GRAPH-002` for how both protections affect pinned reads. The map declares both IDs in `related` and labels each connection with its supporting ID.
+
+Start with `SPEC-014` as the only match. Ask “Which other protection affects pinned reads, and what happens if a required blob is missing?” Hold the reader, source revision, status selection (explicitly include the proposed map) and 4,096-byte source budget fixed. Follow [declared links](../design.md#explicit-record-links) once. Change only the starting note’s `related` field. The extra link is a test variant, with no requirement to add reciprocal links.
+
+| Starting note | Expected context | What the reader can establish |
+| --- | --- | --- |
+| No outgoing link | `SPEC-014` alone | An incoming map reference or shared tag cannot supply the other answer. |
+| `related: [GRAPH-002]` | `SPEC-014` and the eligible map | Identify the other protection and its supporting note. Stop before `SPEC-015`, even with space left. |
+
+Record what the map reveals separately from what the retrieved notes substantiate. A label may summarize the outcome. Mark missing evidence incomplete and identify any separate lookup needed. Do not count the reviewer’s Git access as retrieved context. Repeat the second case with a simulated restriction on `SPEC-015`. Withhold the revealing map and any references that expose restricted information.
+
+Manually verify both answers against the pinned installer and regression assertions cited above. Record returned IDs, source bytes, unsupported claims and any visibility leak. This checks the proposed navigation rules only. No runtime, model or service is needed.

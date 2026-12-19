@@ -515,21 +515,35 @@ Resume/handoff preserves only the goal and authorized scope, checkout/revision a
 
 Use stable, repository-scoped IDs for maintained engineering documents when a durable reference helps. These are lightweight categories of existing Markdown artifacts, not mandatory documents for every task or separate storage schemas. Keep established ADR/OpenSpec formats and repository-owned paths; do not rename existing files merely to adopt a prefix.
 
+For a new note, load the [shared header](note-templates/README.md#shared-header) and only the template linked from its kind. Templates are proposed documentation, outside the installed guidance bundle.
+
 | Prefix | Kind | Purpose |
 | --- | --- | --- |
-| `SPEC-*` | specification | Required behavior, constraints and acceptance scenarios |
-| `DSG-*` | design | A change's technical approach, alternatives and tradeoffs |
-| `TSK-*` | task | Implementation progress, acceptance evidence and remaining work |
-| `STD-*` | standard | Current rules and conventions, including applicability, required action and verification |
-| `CHK-*` | checklist | Short verification steps for a review, release or migration |
-| `RUN-*` | runbook | Procedures for a task or recovery, with prerequisites and expected outcomes |
-| `ADR-*` | architecture-decision | Architecture choices, rationale and consequences |
-| `DDR-*` | design-decision | Product, interaction or visual-design choices and rationale |
-| `REF-*` | code-reference | Optional explanation or finding tied to precise code evidence; not a copy of the code |
-| `EVAL-*` | evaluation | Optional method, tested revisions/configuration, results and limitations |
-| `FND-*` | finding | Optional actionable finding with separate decision, implementation and verification states |
-| `HND-*` | handoff | Optional unfinished-work context: revision/diff, blockers and next authorized action |
-| `GRAPH-*` | concept-map | Optional map of named concepts and their relationships, with links to supporting notes |
+| `CON-*` | [concept](note-templates/CON.md) | Optional explanation of one domain concept, its meaning and boundaries |
+| `RES-*` | [research](note-templates/RES.md) | Optional comparison of existing solutions for one question, with dated or versioned sources, tradeoffs and limits |
+| `SPEC-*` | [specification](note-templates/SPEC.md) | Required behavior, constraints and acceptance scenarios |
+| `INV-*` | [invariant](note-templates/INV.md) | Optional condition that must hold across changes, with scope, exceptions and a link to the governing requirement |
+| `DSG-*` | [design](note-templates/DSG.md) | A change's technical approach, alternatives and tradeoffs |
+| `TSK-*` | [task](note-templates/TSK.md) | Implementation progress, acceptance evidence and remaining work |
+| `STD-*` | [standard](note-templates/STD.md) | Current rules and conventions, including applicability, required action and verification |
+| `CHK-*` | [checklist](note-templates/CHK.md) | Short verification steps for a review, release or migration |
+| `RUN-*` | [runbook](note-templates/RUN.md) | Procedures for a task or recovery, with prerequisites and expected outcomes |
+| `ADR-*` | [architecture-decision](note-templates/ADR.md) | Architecture choices, rationale and consequences |
+| `DDR-*` | [design-decision](note-templates/DDR.md) | Product, interaction or visual-design choices and rationale |
+| `REF-*` | [code-reference](note-templates/REF.md) | Optional explanation or finding tied to precise code evidence; not a copy of the code |
+| `PAT-*` | [pattern](note-templates/PAT.md) | Optional reusable approach to a recurring problem, when it applies and where to find a working example |
+| `TEST-*` | [test-scenario](note-templates/TEST.md) | Optional reusable verification scenario with conditions, expected outcome and links to existing tests |
+| `EVI-*` | [evidence](note-templates/EVI.md) | Optional observation supporting one claim, with source, revision, environment, outcome and limitations |
+| `EVAL-*` | [evaluation](note-templates/EVAL.md) | Optional method, tested revisions/configuration, results and limitations |
+| `FND-*` | [finding](note-templates/FND.md) | Optional actionable finding with separate decision, implementation and verification states |
+| `HND-*` | [handoff](note-templates/HND.md) | Optional unfinished-work context: revision/diff, blockers and next authorized action |
+| `GRAPH-*` | [concept-map](note-templates/GRAPH.md) | Optional map of named concepts and their relationships, with links to supporting notes |
+
+Create an optional note only when one subject needs an independent reference or review history. If an existing source already answers the question, link it directly.
+
+Use `PAT` for how to reuse an approach. Link the example in code or `REF` and leave mandatory conventions in `STD`. Use `INV` for what must stay true across changes. Keep a constraint local to one feature in its `SPEC` unless it needs separate review. Use `RES` for what alternatives exist. Link measured results in `EVAL` and the adopted choice in the relevant decision record.
+
+Link glossary entries, acceptance scenarios, executable tests and results without copying them. Keep one-off evidence with its claim. A test describes what should happen. Evidence records what was observed at a specific revision. A test definition alone cannot prove a passing run.
 
 For new documents, prefer descriptive names such as `STD-001-repository-layout.md`. Standards describe what applies now; decision records explain why and link to the resulting maintained standard. A checklist verifies work; a runbook explains how to perform it. A code reference can link a relevant standard or decision without making the referenced code a normative rule. Reuse an existing finding's code references rather than creating a duplicate REF document. No per-function records or automatic record generation. EVAL, FND and HND are naming aliases for the existing evaluation, finding and handoff kinds described below, not additional lifecycles or schemas. Preserve existing IDs and batch links; do not duplicate or rename existing reports/findings just to add a prefix. Use SPEC, DSG and TSK for new human-readable artifacts where a repository adopts this convention. Existing OpenSpec specs/designs/tasks or other maintained artifacts keep their IDs, paths and authority; do not create parallel prefixed copies. A change-specific DSG links to a durable ADR/DDR only when the decision needs a separate long-lived home. A TSK records completion with PR/commit and verification links; it does not require a separate DONE record. Prefixes alone do not make files compatible with OpenSpec skills: retain its supported layout or explicitly evaluate a schema/mapping before using its CLI to manage custom names. A handoff links to those artifacts rather than copying their decisions; completed work does not require a handoff document.
 
@@ -560,7 +574,7 @@ Acceptance, authority, task completion, verification results, applicable scope a
 
 #### Self-contained notes and concept maps
 
-**Write the smallest note that still answers one question.** Keep a conclusion with the conditions that make it true. Split when two conclusions can change or be superseded independently. Update an existing owner first. A section with a stable anchor is enough unless the topic needs its own identity or review history.
+**One concept or subject per note.** Answer one focused question. Keep its conditions, exceptions, examples and evidence together. Split independently changeable conclusions even in a short note. A `GRAPH-*` map can cover several concepts around one relationship question. The linked notes own the individual answers. Update an existing owner first. A section with a stable anchor is enough unless the topic needs its own identity or review history.
 
 Use the existing header for the chosen kind. Give the note a searchable title and open with the subject, answer, scope and any decisive exception. Preserve the distinction between proposed, accepted, implemented and verified. Add just enough rationale and a precise source for someone to check the answer. Link related decisions instead of retelling them. Read the note alone before review. If a missing heading or neighbor changes its meaning, restore that context.
 
@@ -618,7 +632,8 @@ A `REF-*` document or an existing finding can use optional `code_refs` entries. 
 
 ```yaml
 code_refs:
-  - repository: unset-sh/unset
+  - id: S2
+    repository: unset-sh/unset
     revision: "<full Git commit>"
     path: src/network/response.ts
     lines: [42, 58]
@@ -651,7 +666,8 @@ scope:
 versions:                         # only dependencies material to findings
   runtime: "<exact installed version>"
 sources:                          # evidence for this finding
-  - url: "<official documentation or source URL>"
+  - id: S1
+    url: "<official documentation or source URL>"
     revision: "<release or commit, when available>"
     accessed_at: "<date>"
 ---
@@ -668,6 +684,8 @@ Markdown remains the source of truth. Begin with exact/text search and metadata 
 Only explicitly allowlisted public-safe records enter the pilot corpus. A header is not authorization to publish, index or send data to an embedding provider. Private code findings and handoffs remain outside the public-doc pilot; later private ingestion requires a separate policy decision. Record retrieval does not expand the current embedding budget or authorize background calls.
 
 ### Explicit record links
+
+Optional [relationship labels](note-templates/README.md#relationship-labels) explain declared associations. Future [shared-source discovery](note-templates/README.md#automatic-shared-source-discovery) suggests connections for review without adding traversal paths.
 
 Give each record a stable ID unique within its repository; moving a file does not change its ID. Section anchors are unique within a record. A finding’s `batch` identifies its grouping record; optional YAML `related` and `supersedes` lists reference stable IDs. Bare IDs resolve in the same repository; cross-repository references explicitly include the canonical repository identity. A reference identifies a record, while a returned citation identifies its actual indexed revision and anchor.
 
