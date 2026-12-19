@@ -9,11 +9,11 @@ related: [DSG-002, EVAL-009]
 
 # Native Git and Tantivy retrieval on development questions
 
-**Tantivy returned the selected evidence for 13 of 15 development questions, compared with 10 for Git.** It used more source bytes. All required passages for the two remaining Tantivy cases were available by rank 15. That gives us a reason to test reranking. It does not establish that either model will improve selection.
+**Tantivy returned the selected evidence for 13 of 15 development questions, compared with 10 for Git.** It used more source bytes. All required passages for the two remaining Tantivy cases were available by rank 15. The [offline reranker comparison](#offline-reranker-results) favored keeping BM25.
 
 ## Observed results
 
-Use the [development questions and expected evidence](../../evaluations/datasets/public-context.json) with only the four listed files at [232d4f08](https://github.com/unset-sh/undercar/tree/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs). The five held-out questions were excluded. No model or service ran.
+Use the [development questions and expected evidence](../../evaluations/datasets/public-context.json) with only the four listed files at [232d4f08](https://github.com/unset-sh/undercar/tree/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs). The first comparison used no model or service. Both comparisons excluded the five held-out questions.
 
 | Measure | Weighted Git | Tantivy BM25 |
 | --- | ---: | ---: |
@@ -49,11 +49,62 @@ Final responses and candidate subsets had the same limit of three passages and 4
 
 Git still missed D04, D06 and D10 at depth 10, and D04 and D06 at depth 20. Tantivy could cover [D04 rollback](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/local-installation.md#L15-L21) with ranks 4 and 9 (3,165 bytes). [D06 proposal scope](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/DSG-001-minimal-rust-notes-index.md#L1-L18) needed ranks 3, 10 and 15 (3,621 bytes).
 
-## Proposed offline reranker test
+## Offline reranker results
 
-After separate authorization, allow **45 minutes for one local CPU comparison**. No application integration, service, training, generation, hosted inference or held-out cases.
+**Keep Tantivy BM25.** Neither reranker recovered a missed case while preserving all covered cases. The control below stops at rank 20, so it returned fewer passages than the unrestricted CLI above despite covering the same 13 questions.
 
-1. Use the ARM64 INT8 ONNX exports of [TinyBERT-L2-v2](https://huggingface.co/cross-encoder/ms-marco-TinyBERT-L2-v2/tree/main/onnx) and [MiniLM-L2-v2](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L2-v2/tree/main/onnx) from the MS MARCO cross-encoders. Pin and record model and tokenizer revisions, file hashes, licences, runtime and CPU settings before scoring. Stop if local execution needs patches, remote code or an unsupported export.
-2. Reconstruct the saved ranges with `git show <commit>:<path>` using inclusive one-based lines. Verify the pin, paths and ordered ranges before use. Give each model only the same 15 questions paired with the same 20 verbatim passages per question (300 pairs per model). No answer keys or metadata. Use each matching tokenizer, a 512-token pair limit including special tokens, and truncate only the passage for scoring. Record truncations.
-3. Compare original BM25 order with each model's descending relevance scores, breaking ties by original rank. Use only those 20 candidates for **all three** runs. Scan in order, skip passages that do not fit and return up to three original, untruncated passages within 4,096 source bytes. Record the restricted BM25 control separately from the full CLI result above.
-4. Manually verify every returned Git citation and expected fact, including qualifications and D15. Record gained and lost cases, source bytes, model load time, per-question scoring latency and peak memory on the same machine. Consider a follow-up only if a model recovers at least one miss without losing a previously covered case or citation integrity. Otherwise keep BM25. Even a gain here requires independent evaluation before adoption.
+| Order | Covered | Passages | Source bytes | Load (ms) | Median scoring (ms/question) | Peak process RSS (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| BM25, first 20 | 13/15 | 28 | 54,862 | — | — | — |
+| TinyBERT-L2-v2 | 9/15 | 29 | 54,686 | 52.3 | 76.6 | 92.9 |
+| MiniLM-L2-v2 | 10/15 | 26 | 55,127 | 22.6 | 305.1 | 166.1 |
+
+- TinyBERT recovered neither miss and lost D02, D08, D13 and D14.
+- MiniLM recovered D04 but lost D01, D02, D05 and D15. It found the [deferred spending decision](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/design.md#L1260) without the distinction between the pilot budget and a monthly limit.
+- Both missed the [revocation deadlines](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/plan.md#L219). All three missed D06's full scope. Manual review used the same evidence criteria above. All 83 returned passages matched the pinned Git ranges byte for byte.
+
+Each model scored the same 300 question and passage pairs once, without answer keys or added metadata. Scores sorted descending with original rank breaking ties. All three orders used the same greedy selection within the frozen 20, skipping passages that did not fit and returning up to three original passages within 4,096 source bytes.
+
+**Configuration remains an open question.** Each tokenizer truncated the right end of the passage in 197/300 pairs at the 512-token limit including the question and special tokens. The returned text stayed intact. BM25 indexed the full passages with heading paths. A reranker could miss a qualification near the end or lack a parent heading. This run did not isolate those effects, compare precision formats or tune settings. It cannot establish why coverage fell.
+
+### Selection audit
+
+Read these one-based ranks in output order against the [frozen candidate ranges](EVAL-010-candidates.json). Verify each range with `git show <commit>:<path>` at the original source pin.
+
+| Case | BM25 | TinyBERT | MiniLM |
+| --- | --- | --- | --- |
+| D01 | 1, 4 | 1, 4 | 9 |
+| D02 | 1 | 2, 18 | 2, 18 |
+| D03 | 1, 2, 9 | 1, 2, 9 | 1, 2, 9 |
+| D04 | 1, 4 | 9, 11, 18 | 9, 4, 18 |
+| D05 | 1, 2, 3 | 2, 4, 3 | 18 |
+| D06 | 1, 3, 8 | 3, 4 | 4, 3 |
+| D07 | 1, 8 | 1, 19 | 1, 8 |
+| D08 | 1, 20 | 10, 4 | 1, 20 |
+| D09 | 1, 13 | 1, 13 | 1, 13 |
+| D10 | 1 | 1 | 1 |
+| D11 | 1, 9 | 1, 11 | 1, 9 |
+| D12 | 1 | 1 | 1 |
+| D13 | 1, 8 | 2 | 1, 8 |
+| D14 | 1 | 17, 2 | 1 |
+| D15 | 1 | 1 | 4 |
+
+### Run settings
+
+Apple M5 ARM64, Python 3.12.13, ONNX Runtime 1.32.0 CPU, one intra-op and one inter-op thread, sequential execution, NumPy 2.5.5 and tokenizers 0.21.4 with parallelism off. Both runs used the supported passage-only truncation API after a setup failure before scoring. Load includes tokenizer and session setup. Scoring includes tokenization and 20 sequential inferences per question. These single-run figures exclude retrieval. BM25 reused saved ranks.
+
+Both Apache-2.0 exports used `onnx/model_qint8_arm64.onnx` and their matching tokenizer at the linked revision. Shared tokenizer SHA-256 is `d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66`.
+
+| Revision | ONNX SHA-256 | Config SHA-256 |
+| --- | --- | --- |
+| [TinyBERT](https://huggingface.co/cross-encoder/ms-marco-TinyBERT-L2-v2/tree/81d1926f67cb8eee2c2be17ca9f793c7c3bd20cc) | `7497b40504d425ef6482693039690106dca4f1f8d88fb5c4aedd63e73ed6ef68` | `2144195e107cd7ea61556478e7add12986ebfbc3085f924fc0b90c2410604879` |
+| [MiniLM](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L2-v2/tree/1b5cd67b15209f24824c50370e0397743aa9b787) | `09fb2faaa61c554136314e6e4476f330638a5b157f1f7715cfe7aa319164b212` | `7868e36c3024c21f7a3ac64e058b36898a331035784cce7ec1496b434aa44c4f` |
+
+## Proposed smaller Markdown passage test
+
+After separate authorization, spend at most **20 minutes** on one disposable, offline BM25 comparison. No model calls, downloads, services, integration or held-out cases.
+
+1. Use the [original CLI](https://github.com/unset-sh/undercar/commit/6a98a7738fdad5bdfa93d052e500875d89a01f07), the same four pinned documents and only D01–D15. Reproduce the unrestricted 13/15 control before comparing. Stop on a mismatch.
+2. Change only the passage grouping target from 4,096 to **2,048 source bytes** in a temporary copy. Keep headings and complete blocks. Split long lists only between top-level items with nested content intact. Keep indivisible blocks up to 4,096 bytes on their own and report larger omissions. Keep the hard output limit separate from the grouping target.
+3. Rebuild each in-memory index from the same source. Smaller passages change the candidates, so use each full BM25 ranking rather than the frozen reranker pool. Keep tokenization, heading context, tie breaks and the three-passage, 4,096-byte response limit unchanged.
+4. Manually check evidence and citations against Git, including D15. Record per-case gains, losses, split qualifications, omissions and source bytes. Pursue smaller passages only if all citations remain valid, no case regresses and coverage improves or equal coverage uses fewer total bytes. Otherwise retain the current grouping. Stop after one comparison. This tests BM25 passage selection only and cannot establish the cause of reranker losses.
