@@ -127,9 +127,17 @@ The [local CLI](../README.md#look-up-a-structured-note) supports opt-in exact-ID
 
 **Local verification.** In a disposable Git fixture with an explicitly included proposed map, starting at a note returned that note and the map. Starting at the map returned both members in order. All five returned ranges matched Git. Tests cover duplicate IDs, invalid labels, excluded targets and budget overflow. D02, D04 and D15 matched the frozen JSON byte for byte. Keep manual Git verification. Held-out cases remain untouched. Selective expansion remains a candidate. Cross-repository resolution, supersession logic, graph tools and model calls remain deferred.
 
-### Proposed local comparison — structured note embeddings
+### Structured note retrieval
 
-After separate approval, [EVAL-013](evaluations/EVAL-013-structured-note-embeddings.md) compares BM25 and pinned Granite on six disposable notes and three development question pairs. Score the first note and the same one-hop response separately. Keep manual Git verification, three hits and 4,096 source bytes. BM25 remains the default. This offline comparison leaves Stage 0 partial and does not activate milestone 3.
+[Granite and BM25](evaluations/EVAL-013-structured-note-embeddings.md#results) each found an acceptable starting note on 6/6 queries. Direct links raised complete evidence from 2/6 to 6/6 for each. Granite added no complete paraphrase. Keep BM25 and defer further embedding work. Stage 0 remains partial.
+
+**Proposed next step, pending approval.** Replace the manual handoff in EVAL-013 with one opt-in natural-language mode in the local Rust CLI. Keep ordinary search, exact `--note` lookup and their JSON unchanged.
+
+1. Parse the approved structured Markdown paths at one pinned commit. Reuse existing scope, status and visibility checks before ranking. Exclude ineligible starting notes from the index. The caller still verifies freshness and approves raw content.
+2. Use existing Tantivy BM25 scoring and tie-breaking. Resolve the first matching passage to its note through the parsed path and ID. Pass only that ID to the existing whole-note lookup and preserve the original question in the JSON. Return no hits on a miss. Preserve incomplete results without fallback or extra ranked hits.
+3. Keep declared order, one hop, three hits and 4,096 UTF-8 source bytes across the entire response, excluding line endings and JSON overhead. No second expansion, embeddings, generation or services.
+
+**Acceptance.** In a disposable Git fixture, compare one linked question and one standalone question with manual BM25 → `--note` lookup. Check a no-match query and a withheld map with a missing member. Verify no restricted IDs or text appear. Manually check each inclusive range with `git show <commit>:<path>`. Confirm ordinary D02, D04 and D15 responses remain byte-identical to the frozen JSON. Leave held-out cases untouched.
 
 ## Areas and delivery order
 
