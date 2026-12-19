@@ -118,3 +118,108 @@ fn standalone_selectors_and_prose_queries_are_distinct() {
         );
     }
 }
+
+#[test]
+fn structured_lookup_uses_only_approved_committed_notes() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let run = |args: &[&str]| {
+        let out = Command::new("git")
+            .current_dir(dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{:?}", out.stderr);
+        String::from_utf8(out.stdout).unwrap()
+    };
+    run(&["init", "-q"]);
+    let note = |id: &str, extra: &str| {
+        format!(
+            "---\nid: '{id}'\nkind: specification\ntitle: Test\nscope: unset-sh/undercar\nstatus: current\n{extra}---\n# Body\n"
+        )
+    };
+    let a = note("SPEC-001", "related: [GRAPH-001]\n");
+    let map = note(
+        "GRAPH-001",
+        "related: [SPEC-002, SPEC-001, SPEC-002]\nrelations:\n  SPEC-002: supports\n",
+    )
+    .replace("specification", "concept-map")
+    .replace("current", "proposed");
+    for (path, text) in [
+        ("a.md", a.clone()),
+        ("map.md", map.clone()),
+        ("b.md", note("SPEC-002", "")),
+    ] {
+        std::fs::write(dir.join(path), text).unwrap();
+    }
+    std::fs::write(dir.join("duplicate.md"), &a).unwrap();
+    run(&["add", "."]);
+    run(&[
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "--no-gpg-sign",
+        "-qm",
+        "Fixture",
+    ]);
+    let sha = run(&["rev-parse", "HEAD"]);
+    std::fs::write(dir.join("a.md"), "uncommitted").unwrap();
+    let lookup = |id: &str, extra: &[&str]| {
+        let out = cli()
+            .current_dir(dir)
+            .args([
+                sha.trim(),
+                "--path",
+                "a.md",
+                "--path",
+                "map.md",
+                "--note",
+                id,
+            ])
+            .args(extra)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    let all = ["--path", "b.md", "--include-status", "proposed"];
+    let row = lookup("SPEC-001", &all);
+    assert_eq!(row["hits"].as_array().unwrap().len(), 2);
+    assert_eq!(row["hits"][0]["text"], a);
+    assert_eq!(row["hits"][1]["text"], map);
+    assert_eq!(row["hits"][1]["end"], map.lines().count());
+    let row = lookup("GRAPH-001", &all);
+    assert_eq!(row["hits"][1]["id"], "SPEC-002");
+    assert_eq!(row["hits"][1]["relation"], "supports");
+    assert_eq!(row["hits"][2]["id"], "SPEC-001");
+    assert_eq!(row["incomplete"], false);
+    assert_eq!(
+        lookup("GRAPH-001", &all[..2])["hits"],
+        serde_json::json!([])
+    );
+    let restricted = lookup("GRAPH-001", &all[2..]);
+    assert_eq!(restricted["incomplete"], true);
+    assert!(!restricted.to_string().contains("SPEC-002"));
+    let duplicate = cli()
+        .current_dir(dir)
+        .args([
+            sha.trim(),
+            "--path",
+            "a.md",
+            "--path",
+            "duplicate.md",
+            "--note",
+            "SPEC-001",
+        ])
+        .output()
+        .unwrap();
+    assert!(!duplicate.status.success());
+    assert!(duplicate.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&duplicate.stderr).contains("duplicate note ID"));
+}

@@ -1,3 +1,4 @@
+mod notes;
 mod passages;
 
 use clap::{ArgAction, Command, arg};
@@ -15,6 +16,8 @@ use tantivy::{
     schema::{IndexRecordOption, STORED, Schema, TEXT, Value},
     tokenizer::TokenStream,
 };
+
+const MAX_HITS: usize = 3;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -63,6 +66,15 @@ fn header<'a>(front_matter: &'a str, key: &str) -> Option<&'a str> {
     (!value.is_empty() && fields.next().is_none()).then_some(value)
 }
 
+fn is_id(id: &str) -> bool {
+    id.split_once('-').is_some_and(|(kind, number)| {
+        !kind.is_empty()
+            && kind.bytes().all(|c| c.is_ascii_uppercase())
+            && !number.is_empty()
+            && number.bytes().all(|c| c.is_ascii_digit())
+    })
+}
+
 fn main() -> Result<()> {
     let args = Command::new("undercar")
         .about("Search explicitly selected Markdown at a local Git commit")
@@ -73,7 +85,17 @@ fn main() -> Result<()> {
                 .required(true)
                 .action(ArgAction::Append),
         )
-        .arg(arg!(<QUESTION> ... "One or more quoted questions"))
+        .arg(
+            arg!(--note <ID> "Return one complete note and its direct links")
+                .conflicts_with("QUESTION"),
+        )
+        .arg(
+            arg!(--"include-status" <STATUS> "Also admit this note status")
+                .requires("note")
+                .action(ArgAction::Append)
+                .value_parser(["proposed", "historical", "superseded"]),
+        )
+        .arg(arg!([QUESTION] ... "One or more quoted questions").required_unless_present("note"))
         .get_matches();
     let repo = args.get_one::<String>("repo").unwrap();
     let commit = args.get_one::<String>("commit").unwrap();
@@ -84,13 +106,30 @@ fn main() -> Result<()> {
         return Err("expected a full 40-digit commit ID".into());
     }
 
-    let mut notes = BTreeMap::new();
-    let mut passages = Vec::new();
-    for path in args
+    let paths = args
         .get_many::<String>("path")
         .unwrap()
-        .collect::<BTreeSet<_>>()
-    {
+        .collect::<BTreeSet<_>>();
+    if let Some(id) = args.get_one::<String>("note") {
+        let statuses = args
+            .get_many::<String>("include-status")
+            .into_iter()
+            .flatten()
+            .map(String::as_str)
+            .collect::<Vec<_>>();
+        let mut records = BTreeMap::new();
+        for path in paths {
+            let note = notes::Note::parse(path, read_blob(commit, path)?)?;
+            if records.insert(note.header.id.clone(), note).is_some() {
+                return Err("duplicate note ID".into());
+            }
+        }
+        println!("{}", notes::lookup(&records, repo, commit, id, &statuses));
+        return Ok(());
+    }
+    let mut notes = BTreeMap::new();
+    let mut passages = Vec::new();
+    for path in paths {
         let source = read_blob(commit, path)?;
         let (chunks, front_matter) = passages::split(path, &source);
         passages.extend(chunks);
@@ -133,12 +172,7 @@ fn main() -> Result<()> {
         let mut ranked: Vec<(f32, &Passage)> = Vec::new();
         // A literal path or record identifier selects that note in source order.
         let exact = (!question.contains(char::is_whitespace) && question.ends_with(".md"))
-            || question.split_once('-').is_some_and(|(kind, number)| {
-                !kind.is_empty()
-                    && kind.bytes().all(|c| c.is_ascii_uppercase())
-                    && !number.is_empty()
-                    && number.bytes().all(|c| c.is_ascii_digit())
-            });
+            || is_id(question);
         for p in &passages {
             let id = header(&notes[p.path.as_str()], "id: ");
             if p.path == question || id == Some(question) {
@@ -175,7 +209,7 @@ fn main() -> Result<()> {
                 "id":header(note,"id: "), "status":header(note,"status: ")}),
             );
             remaining -= p.bytes;
-            if hits.len() == 3 {
+            if hits.len() == MAX_HITS {
                 break;
             }
         }
