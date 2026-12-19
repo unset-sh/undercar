@@ -83,6 +83,7 @@ The revocation question tests retrieval of policy wording only. Milestone 2 stil
 ### First comparison after authorization
 
 - Freeze the paths, commits, questions, judged evidence and limits before running the native [weighted section baseline](evaluations/EVAL-009-simplification-retrieval.md#markdown-section-retrieval-result) and [local Rust path](DSG-002-local-retrieval.md). Use the same inputs and output budget. Compare whole paths because both ranking and passage selection differ.
+- For native ranking, sum `ln((N + 1) / (df + 1))` over distinct matching terms in each line. For each question, `N` counts all candidate lines and `df` counts those containing the term. Break ties in Git order.
 - For each answerable question, count required facts supported in the first three returned passages and how many returned passages support any required fact. Record empty results, missing qualifications, conflicts and unsupported cases separately. Verify every citation and its meaning manually with `git show`. Track source bytes, total response bytes, build time and query latency separately.
 - Require every citation to resolve and preserve its evidence. Review per-question regressions before promotion. Keep generation and citation quality distinct, following [ALCE](https://aclanthology.org/2023.emnlp-main.398/). No automatic grading model or one-off fallback removal test.
 
