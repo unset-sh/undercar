@@ -62,7 +62,7 @@ Imported from [agent-kit PR #63](https://github.com/unset-sh/agent-kit/pull/63),
 - **[Weighted keywords](evaluations/EVAL-009-simplification-retrieval.md#weighted-keyword-result) recovered the stopping conditions.** Record guidance remained partial even across ten hits. Defer Laya because the shortlist lacks setup and control details.
 - **[Markdown section retrieval](evaluations/EVAL-009-simplification-retrieval.md#markdown-section-retrieval-result) recovered the missing setup and control details** and preserved the stopping conditions. The two saved ranges used 2,973 of 4,096 source bytes.
 - **[Removing the fallback](evaluations/EVAL-009-simplification-retrieval.md#context-reduction-result) saved 698 of 2,973 source bytes (23.5%).** Both simplification answers remained supported by the unchanged Investigation section. This result is specific to one question.
-- **Local retrieval:** [DSG-002](DSG-002-local-retrieval.md) has a [20-question dataset](#local-retrieval-and-evaluation-dataset) ready for review. No comparison has run on it. Laya stays deferred.
+- **Local retrieval:** [DSG-002](DSG-002-local-retrieval.md) has a [20-question dataset](#local-retrieval-and-evaluation-dataset) and an [offline Rust CLI](../README.md#search-a-local-git-snapshot). Only the development cases have run. The comparison with native search remains pending. Laya stays deferred.
 - Stage 0 stays partial. Native search and manual Git verification remain the pilot. Uncommitted indexing and the earlier no-retrieval failure remain unresolved. No shared engine selection, model calls or services.
 
 ## Local retrieval and evaluation dataset
@@ -73,6 +73,16 @@ The [Milestone 1 dataset](../evaluations/datasets/public-context.json) starts wi
 - Index only the listed paths at the recorded commit. Send only the question to retrieval. Keep the dataset, expected answers and reports out of the corpus.
 - Check each expected point against the returned text. Citations use repository-relative paths and inclusive one-based lines. Inspect them with `git show <commit>:<path>`. Accept other passages at the same pin if they support the same facts and qualifications.
 - For `no_answer` cases the requested value is unspecified. The cited text explains the gap. Record that evidence separately from an empty result and reject any inferred value.
+
+### Rust development run
+
+The local CLI built one in-memory Tantivy index from the four pinned paths. Only the 15 development questions were passed to search. All 37 returned passages matched the cited Git ranges byte for byte. Each response stayed within three passages and 4,096 source bytes. Manual evidence review found the following results.
+
+- **13 of 14 answerable questions had sufficient evidence.** D06 spans two adjacent passages for the scope. D08 is supported by design line 626 without the second example at line 694.
+- **D04 was partial.** The response included [the revision and manifest hash](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/local-installation.md#L15) but missed [how to return to the previous release](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/local-installation.md#L21).
+- **D15 retrieved evidence of an unspecified amount.** [Design line 1040](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/design.md#L1040) distinguishes the pilot budget from the undecided monthly cap.
+
+This is development evidence only. It measures neither generated answers nor comparative performance. The five held-out cases remain unused. Keep native search and manual verification as the pilot.
 
 ### First comparison after authorization
 
