@@ -151,7 +151,7 @@ fn note_fixture() -> (tempfile::TempDir, String) {
         (
             "big.md",
             note("SPEC-003", "")
-                + "Overflow overflow overflow.\n\n# Appendix\n"
+                + "Overflow overflow overflow.\n\n# Appendix\nNeedle "
                 + &"é".repeat(2048),
         ),
     ] {
@@ -266,4 +266,18 @@ fn structured_search_ranks_visible_notes_then_expands_only_the_winner() {
     let big = search("Overflow", &["--path", "big.md", "--path", "b.md"]);
     assert_eq!(big["hits"], serde_json::json!([]));
     assert_eq!(big["incomplete"], true);
+}
+
+#[test]
+fn structured_search_ranks_a_match_inside_an_oversized_block() {
+    let (fixture, sha) = note_fixture();
+    let query = |args: &[&str]| note_query(fixture.path(), &sha, &["--path", "big.md"], args);
+    let ordinary = query(&["Needle"]);
+    assert_eq!(ordinary["hits"], serde_json::json!([]));
+
+    let result = query(&["--structured", "Needle"]);
+    assert_eq!(result["incomplete"], true);
+    assert_eq!(result["source_bytes"], 0);
+    assert_eq!(result["hits"], serde_json::json!([]));
+    assert_eq!(query(&["--structured", "absentword"])["incomplete"], false);
 }

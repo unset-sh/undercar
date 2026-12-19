@@ -143,7 +143,7 @@ fn main() -> Result<()> {
     for (id, note) in &records {
         if notes::visible(&records, repo, id, &statuses) {
             ids_by_path.insert(note.path, id);
-            passages.extend(passages::split(note.path, &note.text).0);
+            passages.extend(passages::for_note_ranking(note.path, &note.text));
         }
     }
     let mut schema = Schema::builder();
