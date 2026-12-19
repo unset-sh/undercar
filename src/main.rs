@@ -83,6 +83,12 @@ fn is_id(id: &str) -> bool {
     })
 }
 
+fn valid_commit(commit: &str) -> bool {
+    commit.len() == 40
+        && commit.bytes().all(|c| c.is_ascii_hexdigit())
+        && git(&["cat-file", "-t", commit]).is_ok_and(|kind| kind.trim() == "commit")
+}
+
 fn main() -> Result<()> {
     let command = Command::new("undercar")
         .about("Search explicitly selected Markdown at a local Git commit")
@@ -105,35 +111,50 @@ fn main() -> Result<()> {
         )
         .arg(arg!(--structured "Rank eligible notes and return the best note and its direct links"))
         .arg(arg!(--unified "Rank headerless Markdown and eligible structured notes together"))
-        .arg(arg!(--task "Prefer complementary development evidence").group("task-mode"))
+        .arg(arg!(--task "Prefer complementary development evidence").group("code-mode"))
+        .arg(arg!(--"refs-from" <ID> "Read code spans cited by one note").group("code-mode"))
+        .arg(arg!(--"refs-at" <RANGE> "Find notes overlapping START-END").group("code-mode"))
+        .arg(arg!(--"code-commit" <SHA> "Full local commit for code references").requires("refs"))
+        .group(
+            clap::ArgGroup::new("refs")
+                .args(["refs-from", "refs-at"])
+                .requires_all(["code", "code-commit"])
+                .conflicts_with_all(["QUESTION", "note-mode", "include-status"]),
+        )
         .arg(
-            arg!(--code <FILE> "Approved code path for task search, repeat per file")
-                .requires("task-mode")
+            arg!(--code <FILE> "Approved code path (repeatable for task search)")
+                .requires("code-mode")
                 .conflicts_with_all(["unified", "structured", "note"])
                 .action(ArgAction::Append),
         )
         .group(clap::ArgGroup::new("note-mode").args(["note", "structured", "unified", "task"]))
-        .arg(arg!([QUESTION] ... "One or more quoted questions").required_unless_present("note"));
+        .arg(
+            arg!([QUESTION] ... "One or more quoted questions")
+                .required_unless_present_any(["note", "refs"]),
+        );
     #[cfg(feature = "mcp")]
     let command = command
         .arg(
             arg!(--mcp "Serve read-only task search and note lookup on stdio")
-                .group("task-mode")
+                .group("code-mode")
                 .conflicts_with_all(["QUESTION", "note-mode", "include-status"]),
         )
         .mut_arg("QUESTION", |q| q.required_unless_present("mcp"));
     let args = command.get_matches();
     let commit = args.get_one::<String>("commit").unwrap();
-    if commit.len() != 40
-        || !commit.bytes().all(|c| c.is_ascii_hexdigit())
-        || git(&["cat-file", "-t", commit])?.trim() != "commit"
-    {
+    if !valid_commit(commit) {
         return Err("expected a full 40-digit commit ID".into());
     }
 
     #[cfg(feature = "mcp")]
     if args.get_flag("mcp") {
         return mcp::serve(args);
+    }
+
+    if args.contains_id("refs") {
+        let row = notes::refs::lookup(&args).map_err(|_| "invalid code reference input")?;
+        println!("{row}");
+        return Ok(());
     }
 
     retrieve(
@@ -160,7 +181,7 @@ fn retrieve<'a>(
         .get_many::<String>("path")
         .unwrap()
         .collect::<BTreeSet<_>>();
-    let task_mode = args.contains_id("task-mode");
+    let task_mode = args.contains_id("code-mode");
     let unified = args.get_flag("unified") || task_mode;
     let structured = args.get_flag("structured");
     let ordinary = !structured && !unified;

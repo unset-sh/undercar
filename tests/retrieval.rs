@@ -119,18 +119,20 @@ fn standalone_selectors_and_prose_queries_are_distinct() {
     }
 }
 
+fn fixture_git(dir: &std::path::Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{:?}", out.stderr);
+    String::from_utf8(out.stdout).unwrap()
+}
+
 fn note_fixture() -> (tempfile::TempDir, String) {
     let fixture = tempfile::tempdir().unwrap();
     let dir = fixture.path();
-    let run = |args: &[&str]| {
-        let out = Command::new("git")
-            .current_dir(dir)
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{:?}", out.stderr);
-        String::from_utf8(out.stdout).unwrap()
-    };
+    let run = |args: &[&str]| fixture_git(dir, args);
     run(&["init", "-q"]);
     let note = |id: &str, extra: &str| {
         format!(
@@ -529,4 +531,281 @@ fn routing_terms_alone_do_not_reserve_code_slots() {
             query(&["--path", "guide.md"])
         );
     }
+}
+
+fn refs_fixture() -> (tempfile::TempDir, String, String) {
+    let (dir, code) = note_fixture();
+    let put = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
+    let note = |id: &str, lines: &str, body: &str| {
+        let refs = lines.split(';').map(|pair| format!(
+            "  - {{repository: unset-sh/undercar, revision: '{code}', path: lib.rs, lines: [{pair}]}}\n"
+        )).collect::<String>();
+        format!(
+            "---\nid: REF-{id}\nkind: code-reference\ntitle: Test\nscope: unset-sh/undercar\nstatus: current\ncode_refs:\n{refs}---\n{body}"
+        )
+    };
+    put("one.md", &note("001", "2,3;1,2;2,3", "First\n"));
+    put("two.md", &note("002", "1,1", "Second\n"));
+    put(
+        "hidden.md",
+        &note("003", "1,1", "secret").replace("current", "proposed"),
+    );
+    put(
+        "blocked.md",
+        &note("004", "1,1", "secret").replace("status:", "related: [REF-999]\nstatus:"),
+    );
+    put(
+        "wrong.md",
+        &note("005", "1,1", "secret")
+            .replace("repository: unset-sh/undercar", "repository: other/repo"),
+    );
+    put("invalid.md", &note("006", "1,4", "secret"));
+    put("limit.md", &note("007", "1,1", &"é".repeat(4096)));
+    put("overflow.md", &note("008", "1,1", &"é".repeat(4097)));
+    put("empty.md", &note("011", "1,1", ""));
+    put("blank.md", &note("012", "1,1", " \t\n  \n"));
+    put("many.md", &note("009", "1,1;1,2;1,3;2,2", "Four spans"));
+    put(
+        "linked.md",
+        &note("010", "1,1", "Linked").replace("status:", "related: [REF-002]\nstatus:"),
+    );
+    put("lib.rs", "different revision\nline two\nline three\n");
+    let git = |args: &[&str]| fixture_git(dir.path(), args);
+    git(&["add", "."]);
+    git(&[
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "--no-gpg-sign",
+        "-qm",
+        "References",
+    ]);
+    let notes = git(&["rev-parse", "HEAD"]).trim().to_owned();
+    put("lib.rs", "uncommitted");
+    put("one.md", "uncommitted");
+    (dir, notes, code)
+}
+
+fn refs(dir: &tempfile::TempDir, notes: &str, code: &str, args: &[&str]) -> Value {
+    let out = cli()
+        .current_dir(dir.path())
+        .args([notes, "--code-commit", code])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+#[test]
+fn refs_use_two_pins_and_retain_all_distinct_overlaps() {
+    let (dir, notes, code) = refs_fixture();
+    let run = |mode, query| {
+        refs(
+            &dir,
+            &notes,
+            &code,
+            &[
+                "--path", "two.md", "--path", "one.md", "--code", "lib.rs", mode, query,
+            ],
+        )
+    };
+    let row = run("--refs-at", "2-2");
+    assert_eq!(row["commit"], notes);
+    assert_eq!(row["code_commit"], code);
+    assert_eq!(row["code_path"], "lib.rs");
+    assert_eq!(row["source_bytes"], 5);
+    assert_eq!(row["hits"].as_array().unwrap().len(), 1);
+    let hit = &row["hits"][0];
+    assert_eq!(hit["text"], "First\n");
+    assert_eq!(
+        hit["note"],
+        serde_json::json!({"path":"one.md","start":12,"end":12})
+    );
+    assert_eq!(hit["code_ranges"], serde_json::json!([[1, 2], [2, 3]]));
+    let all = run("--refs-at", "1-1");
+    assert_eq!(all["hits"][0]["id"], "REF-001");
+    assert_eq!(all["hits"][1]["id"], "REF-002");
+    let row = run("--refs-from", "REF-001");
+    assert_eq!(row["hits"].as_array().unwrap().len(), 2);
+    assert_eq!(row["hits"][0]["text"], "fn rollback() {\n    restore();\n");
+    assert_eq!(row["hits"][1]["text"], "    restore();\n}\n");
+    assert_eq!(row["hits"][1]["code_ranges"], serde_json::json!([[2, 3]]));
+    assert_eq!(row["hits"][0]["note"]["end"], 11);
+}
+
+#[test]
+fn refs_withhold_stale_unapproved_and_invisible_targets() {
+    let (dir, notes, code) = refs_fixture();
+    let run = |pin, file, path| {
+        refs(
+            &dir,
+            &notes,
+            pin,
+            &["--path", file, "--code", path, "--refs-at", "1-1"],
+        )
+    };
+    for row in [
+        run(&notes, "one.md", "lib.rs"),
+        run(&code, "one.md", "checks.rs"),
+        run(&code, "hidden.md", "lib.rs"),
+        run(&code, "blocked.md", "lib.rs"),
+        run(&code, "wrong.md", "lib.rs"),
+        refs(
+            &dir,
+            &notes,
+            &code,
+            &[
+                "--path",
+                "hidden.md",
+                "--code",
+                "lib.rs",
+                "--refs-from",
+                "REF-003",
+            ],
+        ),
+    ] {
+        assert_eq!(row["hits"], serde_json::json!([]));
+        assert_eq!(row["source_bytes"], 0);
+        assert!(!row.to_string().contains("secret"));
+    }
+}
+
+#[test]
+fn refs_reject_matching_notes_without_body_text() {
+    let (dir, notes, code) = refs_fixture();
+    for (file, id) in [("empty.md", "REF-011"), ("blank.md", "REF-012")] {
+        for (mode, query) in [("--refs-from", id), ("--refs-at", "1-1")] {
+            let out = cli()
+                .current_dir(dir.path())
+                .args([&notes, "--code-commit", &code, "--code", "lib.rs"])
+                .args(["--path", file, mode, query])
+                .output()
+                .unwrap();
+            assert!(!out.status.success(), "{mode} accepted {file}");
+            assert!(out.stdout.is_empty());
+            assert!(String::from_utf8_lossy(&out.stderr).contains("invalid code reference input"));
+        }
+        let disjoint = refs(
+            &dir,
+            &notes,
+            &code,
+            &["--path", file, "--code", "lib.rs", "--refs-at", "2-2"],
+        );
+        assert_eq!(disjoint["hits"], serde_json::json!([]));
+    }
+}
+
+#[test]
+fn refs_reject_bad_inputs_before_output() {
+    let (dir, notes, code) = refs_fixture();
+    for scope in [
+        &["--code", "lib.rs"][..],
+        &["--code-commit", &code],
+        &["--code", "lib.rs", "--code-commit", "HEAD"],
+    ] {
+        let out = cli()
+            .current_dir(dir.path())
+            .args([&notes, "--path", "one.md", "--refs-at", "1-1"])
+            .args(scope)
+            .output()
+            .unwrap();
+        assert!(!out.status.success() && out.stdout.is_empty());
+        assert!(!String::from_utf8_lossy(&out.stderr).contains("panicked"));
+    }
+    for extra in [
+        &["--refs-at", "0-1"][..],
+        &["--refs-at", "3-2"],
+        &["--refs-at", "1-4"],
+        &["--refs-at", "1-1", "--refs-from", "REF-001"],
+        &["--refs-at", "1-1", "--task"],
+        &["--refs-at", "1-1", "--include-status", "proposed"],
+        &["--refs-at", "1-1", "--code", "checks.rs"],
+        &["--refs-at", "1-1", "--path", "invalid.md"],
+        &["--refs-from", "bad"],
+        &["--refs-at", "1-1", "question"],
+    ] {
+        let out = cli()
+            .current_dir(dir.path())
+            .args([
+                &notes,
+                "--path",
+                "one.md",
+                "--code",
+                "lib.rs",
+                "--code-commit",
+                &code,
+            ])
+            .args(extra)
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{extra:?}");
+        assert!(out.stdout.is_empty());
+        assert!(!String::from_utf8_lossy(&out.stderr).contains("secret"));
+    }
+}
+
+#[test]
+fn refs_budget_counts_whole_utf8_hits_without_three_hit_cap() {
+    let (dir, notes, code) = refs_fixture();
+    let run = |file, mode, q| {
+        refs(
+            &dir,
+            &notes,
+            &code,
+            &["--path", file, "--code", "lib.rs", mode, q],
+        )
+    };
+    let reverse = refs(
+        &dir,
+        &notes,
+        &code,
+        &[
+            "--code",
+            "lib.rs",
+            "--refs-at",
+            "1-1",
+            "--path",
+            "one.md",
+            "--path",
+            "two.md",
+            "--path",
+            "many.md",
+            "--path",
+            "linked.md",
+        ],
+    );
+    assert_eq!(reverse["hits"].as_array().unwrap().len(), 4);
+    let forward = refs(
+        &dir,
+        &notes,
+        &code,
+        &[
+            "--code",
+            "lib.rs",
+            "--refs-from",
+            "REF-010",
+            "--path",
+            "two.md",
+            "--path",
+            "linked.md",
+        ],
+    );
+    assert_eq!(forward["hits"].as_array().unwrap().len(), 1);
+    assert_eq!(forward["hits"][0]["id"], "REF-010");
+    let exact = run("limit.md", "--refs-at", "1-1");
+    assert_eq!(exact["source_bytes"], 8192);
+    assert_eq!(exact["incomplete"], false);
+    let large = run("overflow.md", "--refs-at", "1-1");
+    assert_eq!(large["hits"], serde_json::json!([]));
+    assert_eq!(large["incomplete"], true);
+    let many = run("many.md", "--refs-from", "REF-009");
+    assert_eq!(many["hits"].as_array().unwrap().len(), 4);
+    assert_eq!(many["incomplete"], false);
 }

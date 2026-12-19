@@ -63,6 +63,27 @@ The selector preserves the leading BM25 pair and prefers complementary terms for
 
 Run `python3 scripts/evaluate-development.py EVAL-017` for the [three-way comparison](docs/evaluations/EVAL-017-task-context.md). Existing evaluation commands retain their original modes.
 
+### Follow code references in either direction
+
+From the repository root, approve the notes and one code file at their own full Git commits. This [TEST-007](docs/notes/TEST-007-code-annotations.md) example finds notes about the missing-path check.
+
+```sh
+cargo run --locked --offline -- --repo unset-sh/undercar \
+  --commit 978eaabc54196d975757da15f97b1c5de2a2c0ed \
+  --path docs/notes/GRAPH-002-code-search.md \
+  --path docs/notes/REF-001-code-eligibility.md \
+  --path docs/notes/REF-002-code-loading.md \
+  --code-commit 55c94e27d72300284ac708f77f64c910f7f69903 \
+  --code src/main.rs --refs-at 52-55
+```
+
+- `--refs-at START-END` returns each overlapping note body once without YAML. Both references match here. Choose the notes that support your question.
+- Replace `--refs-at 52-55` with `--refs-from REF-001` to read the cited code at lines 40–64.
+
+The JSON field `note` cites the returned body or the header declaring the code span at `commit`. Each `code_ranges` pair cites matching lines in `code_path` at `code_commit`. All ranges are one-based and inclusive. Verify the repository label, permissions and cited text manually against Git.
+
+Only visible current notes and exact repository, revision and path matches qualify. Include related notes for visibility checks. The lookup follows one code reference hop and never expands related notes. These CLI modes share an 8,192-byte source limit per request, excluding line endings. They skip whole hits that cannot fit and set `incomplete`. Ordinary search and MCP keep their three-hit cap.
+
 ### Use local MCP over stdio
 
 Build with the optional `mcp` feature. Have the client launch the binary in the checkout with a reviewed commit and explicit paths. For example, the [TEST-003](docs/notes/TEST-003-local-mcp.md) fixture uses the following commands.
