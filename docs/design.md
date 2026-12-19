@@ -515,27 +515,29 @@ Resume/handoff preserves only the goal and authorized scope, checkout/revision a
 
 Use stable, repository-scoped IDs for maintained engineering documents when a durable reference helps. These are lightweight categories of existing Markdown artifacts, not mandatory documents for every task or separate storage schemas. Keep established ADR/OpenSpec formats and repository-owned paths; do not rename existing files merely to adopt a prefix.
 
+For a new note, load the [shared header](note-templates/README.md#shared-header) and only the template linked from its kind. Templates are proposed documentation, outside the installed guidance bundle.
+
 | Prefix | Kind | Purpose |
 | --- | --- | --- |
-| `CON-*` | concept | Optional explanation of one domain concept, its meaning and boundaries |
-| `RES-*` | research | Optional comparison of existing solutions for one question, with dated or versioned sources, tradeoffs and limits |
-| `SPEC-*` | specification | Required behavior, constraints and acceptance scenarios |
-| `INV-*` | invariant | Optional condition that must hold across changes, with scope, exceptions and a link to the governing requirement |
-| `DSG-*` | design | A change's technical approach, alternatives and tradeoffs |
-| `TSK-*` | task | Implementation progress, acceptance evidence and remaining work |
-| `STD-*` | standard | Current rules and conventions, including applicability, required action and verification |
-| `CHK-*` | checklist | Short verification steps for a review, release or migration |
-| `RUN-*` | runbook | Procedures for a task or recovery, with prerequisites and expected outcomes |
-| `ADR-*` | architecture-decision | Architecture choices, rationale and consequences |
-| `DDR-*` | design-decision | Product, interaction or visual-design choices and rationale |
-| `REF-*` | code-reference | Optional explanation or finding tied to precise code evidence; not a copy of the code |
-| `PAT-*` | pattern | Optional reusable approach to a recurring problem, when it applies and where to find a working example |
-| `TEST-*` | test-scenario | Optional reusable verification scenario with conditions, expected outcome and links to existing tests |
-| `EVI-*` | evidence | Optional observation supporting one claim, with source, revision, environment, outcome and limitations |
-| `EVAL-*` | evaluation | Optional method, tested revisions/configuration, results and limitations |
-| `FND-*` | finding | Optional actionable finding with separate decision, implementation and verification states |
-| `HND-*` | handoff | Optional unfinished-work context: revision/diff, blockers and next authorized action |
-| `GRAPH-*` | concept-map | Optional map of named concepts and their relationships, with links to supporting notes |
+| `CON-*` | [concept](note-templates/CON.md) | Optional explanation of one domain concept, its meaning and boundaries |
+| `RES-*` | [research](note-templates/RES.md) | Optional comparison of existing solutions for one question, with dated or versioned sources, tradeoffs and limits |
+| `SPEC-*` | [specification](note-templates/SPEC.md) | Required behavior, constraints and acceptance scenarios |
+| `INV-*` | [invariant](note-templates/INV.md) | Optional condition that must hold across changes, with scope, exceptions and a link to the governing requirement |
+| `DSG-*` | [design](note-templates/DSG.md) | A change's technical approach, alternatives and tradeoffs |
+| `TSK-*` | [task](note-templates/TSK.md) | Implementation progress, acceptance evidence and remaining work |
+| `STD-*` | [standard](note-templates/STD.md) | Current rules and conventions, including applicability, required action and verification |
+| `CHK-*` | [checklist](note-templates/CHK.md) | Short verification steps for a review, release or migration |
+| `RUN-*` | [runbook](note-templates/RUN.md) | Procedures for a task or recovery, with prerequisites and expected outcomes |
+| `ADR-*` | [architecture-decision](note-templates/ADR.md) | Architecture choices, rationale and consequences |
+| `DDR-*` | [design-decision](note-templates/DDR.md) | Product, interaction or visual-design choices and rationale |
+| `REF-*` | [code-reference](note-templates/REF.md) | Optional explanation or finding tied to precise code evidence; not a copy of the code |
+| `PAT-*` | [pattern](note-templates/PAT.md) | Optional reusable approach to a recurring problem, when it applies and where to find a working example |
+| `TEST-*` | [test-scenario](note-templates/TEST.md) | Optional reusable verification scenario with conditions, expected outcome and links to existing tests |
+| `EVI-*` | [evidence](note-templates/EVI.md) | Optional observation supporting one claim, with source, revision, environment, outcome and limitations |
+| `EVAL-*` | [evaluation](note-templates/EVAL.md) | Optional method, tested revisions/configuration, results and limitations |
+| `FND-*` | [finding](note-templates/FND.md) | Optional actionable finding with separate decision, implementation and verification states |
+| `HND-*` | [handoff](note-templates/HND.md) | Optional unfinished-work context: revision/diff, blockers and next authorized action |
+| `GRAPH-*` | [concept-map](note-templates/GRAPH.md) | Optional map of named concepts and their relationships, with links to supporting notes |
 
 Create an optional note only when one subject needs an independent reference or review history. If an existing source already answers the question, link it directly.
 
@@ -680,6 +682,8 @@ Markdown remains the source of truth. Begin with exact/text search and metadata 
 Only explicitly allowlisted public-safe records enter the pilot corpus. A header is not authorization to publish, index or send data to an embedding provider. Private code findings and handoffs remain outside the public-doc pilot; later private ingestion requires a separate policy decision. Record retrieval does not expand the current embedding budget or authorize background calls.
 
 ### Explicit record links
+
+Optional [relationship labels](note-templates/README.md#relationship-labels) explain declared associations. Future [shared-source discovery](note-templates/README.md#automatic-shared-source-discovery) suggests connections for review without adding traversal paths.
 
 Give each record a stable ID unique within its repository; moving a file does not change its ID. Section anchors are unique within a record. A finding’s `batch` identifies its grouping record; optional YAML `related` and `supersedes` lists reference stable IDs. Bare IDs resolve in the same repository; cross-repository references explicitly include the canonical repository identity. A reference identifies a record, while a returned citation identifies its actual indexed revision and anchor.
 
