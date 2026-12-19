@@ -167,7 +167,11 @@ fn note_fixture() -> (tempfile::TempDir, String) {
     }
     std::fs::write(dir.join("duplicate.md"), &a).unwrap();
     std::fs::write(dir.join("lib.rs"), "fn rollback() {\n    restore();\n}\n").unwrap();
-    std::fs::write(dir.join("checks.rs"), "#[test]\nfn rollback_test() {}\n").unwrap();
+    std::fs::write(
+        dir.join("checks.rs"),
+        "#[test]\nfn rollback_test_covers_restore() {}\n// rollback tests\n",
+    )
+    .unwrap();
     run(&["add", "."]);
     run(&[
         "-c",
@@ -510,4 +514,19 @@ fn task_preserves_one_hop_and_shared_budget() {
         &["--task", "What is guideonly?"],
     );
     assert_eq!(doc_only["hits"][0]["path"], "guide.md");
+}
+
+#[test]
+fn routing_terms_alone_do_not_reserve_code_slots() {
+    let (fixture, sha) = note_fixture();
+    for question in [
+        "Which test covers frobnication?",
+        "Which tests cover frobnication?",
+    ] {
+        let query = |paths: &[&str]| note_query(fixture.path(), &sha, paths, &["--task", question]);
+        assert_eq!(
+            query(&["--path", "guide.md", "--code", "checks.rs"]),
+            query(&["--path", "guide.md"])
+        );
+    }
 }

@@ -18,6 +18,7 @@ fn words(text: &str) -> BTreeSet<String> {
 
 pub struct Task {
     terms: BTreeSet<String>,
+    subject: BTreeSet<String>,
     pub locate: bool,
     tests: bool,
     rationale: bool,
@@ -30,21 +31,32 @@ impl Task {
             .map(str::to_lowercase)
             .collect();
         let any = |list: &[&str]| list.iter().any(|s| tokens.contains(*s));
-        let tests = any(&["test", "tests", "assertion", "assertions"]);
-        let locate = tests
-            || any(&[
-                "where",
-                "function",
-                "method",
-                "symbol",
-                "caller",
-                "callers",
-                "definition",
-                "implementation",
-                "class",
-            ]);
+        const TEST: &[&str] = &["test", "tests", "assertion", "assertions"];
+        const LOCATION: &[&str] = &[
+            "where",
+            "function",
+            "method",
+            "symbol",
+            "caller",
+            "callers",
+            "definition",
+            "implementation",
+            "class",
+        ];
+        let tests = any(TEST);
+        let locate = tests || any(LOCATION);
+        // Routing cues select the search mode, but cannot establish relevance.
+        let subject = tokens
+            .iter()
+            .map(String::as_str)
+            .filter(|t| {
+                !TEST.contains(t) && !LOCATION.contains(t) && !matches!(*t, "cover" | "covers")
+            })
+            .flat_map(words)
+            .collect();
         Self {
             terms: words(question),
+            subject,
             locate,
             tests,
             rationale: any(&[
@@ -84,7 +96,7 @@ impl Task {
         for p in passages {
             let names = words(&p.heading);
             let body = words(&p.text);
-            let overlap = self.terms.intersection(&body).count();
+            let overlap = self.subject.intersection(&body).count();
             if overlap == 0 {
                 continue;
             }
@@ -92,7 +104,7 @@ impl Task {
                 || p.text.trim_start().starts_with("#[test]");
             let score = (
                 test == self.tests,
-                self.terms.intersection(&names).count(),
+                self.subject.intersection(&names).count(),
                 overlap,
             );
             hits.push((score, p));
