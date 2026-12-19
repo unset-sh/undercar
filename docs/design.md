@@ -518,7 +518,9 @@ Use stable, repository-scoped IDs for maintained engineering documents when a du
 | Prefix | Kind | Purpose |
 | --- | --- | --- |
 | `CON-*` | concept | Optional explanation of one domain concept, its meaning and boundaries |
+| `RES-*` | research | Optional comparison of existing solutions for one question, with dated or versioned sources, tradeoffs and limits |
 | `SPEC-*` | specification | Required behavior, constraints and acceptance scenarios |
+| `INV-*` | invariant | Optional condition that must hold across changes, with scope, exceptions and a link to the governing requirement |
 | `DSG-*` | design | A change's technical approach, alternatives and tradeoffs |
 | `TSK-*` | task | Implementation progress, acceptance evidence and remaining work |
 | `STD-*` | standard | Current rules and conventions, including applicability, required action and verification |
@@ -527,6 +529,7 @@ Use stable, repository-scoped IDs for maintained engineering documents when a du
 | `ADR-*` | architecture-decision | Architecture choices, rationale and consequences |
 | `DDR-*` | design-decision | Product, interaction or visual-design choices and rationale |
 | `REF-*` | code-reference | Optional explanation or finding tied to precise code evidence; not a copy of the code |
+| `PAT-*` | pattern | Optional reusable approach to a recurring problem, when it applies and where to find a working example |
 | `TEST-*` | test-scenario | Optional reusable verification scenario with conditions, expected outcome and links to existing tests |
 | `EVI-*` | evidence | Optional observation supporting one claim, with source, revision, environment, outcome and limitations |
 | `EVAL-*` | evaluation | Optional method, tested revisions/configuration, results and limitations |
@@ -534,7 +537,11 @@ Use stable, repository-scoped IDs for maintained engineering documents when a du
 | `HND-*` | handoff | Optional unfinished-work context: revision/diff, blockers and next authorized action |
 | `GRAPH-*` | concept-map | Optional map of named concepts and their relationships, with links to supporting notes |
 
-Use `CON`, `TEST` or `EVI` only when one subject needs an independent reference or review history. Reuse a glossary entry, acceptance scenario, executable test or evaluation when it already answers the question. Link to the original instead of copying test steps, logs or results. Keep one-off evidence with its claim. A test describes what should happen. Evidence records what was observed at a specific revision. A test definition alone cannot prove a passing run.
+Create an optional note only when one subject needs an independent reference or review history. If an existing source already answers the question, link it directly.
+
+Use `PAT` for how to reuse an approach. Link the example in code or `REF` and leave mandatory conventions in `STD`. Use `INV` for what must stay true across changes. Keep a constraint local to one feature in its `SPEC` unless it needs separate review. Use `RES` for what alternatives exist. Link measured results in `EVAL` and the adopted choice in the relevant decision record.
+
+Link glossary entries, acceptance scenarios, executable tests and results without copying them. Keep one-off evidence with its claim. A test describes what should happen. Evidence records what was observed at a specific revision. A test definition alone cannot prove a passing run.
 
 For new documents, prefer descriptive names such as `STD-001-repository-layout.md`. Standards describe what applies now; decision records explain why and link to the resulting maintained standard. A checklist verifies work; a runbook explains how to perform it. A code reference can link a relevant standard or decision without making the referenced code a normative rule. Reuse an existing finding's code references rather than creating a duplicate REF document. No per-function records or automatic record generation. EVAL, FND and HND are naming aliases for the existing evaluation, finding and handoff kinds described below, not additional lifecycles or schemas. Preserve existing IDs and batch links; do not duplicate or rename existing reports/findings just to add a prefix. Use SPEC, DSG and TSK for new human-readable artifacts where a repository adopts this convention. Existing OpenSpec specs/designs/tasks or other maintained artifacts keep their IDs, paths and authority; do not create parallel prefixed copies. A change-specific DSG links to a durable ADR/DDR only when the decision needs a separate long-lived home. A TSK records completion with PR/commit and verification links; it does not require a separate DONE record. Prefixes alone do not make files compatible with OpenSpec skills: retain its supported layout or explicitly evaluate a schema/mapping before using its CLI to manage custom names. A handoff links to those artifacts rather than copying their decisions; completed work does not require a handoff document.
 
