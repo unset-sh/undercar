@@ -55,12 +55,19 @@ The linked note used 704 bytes and the map 365. Adding the 831-byte supporting n
 
 Manual review of the [pinned installer and regression assertions](#agent-authoring-results) confirmed that a missing required blob causes local failure without fetching or publishing a release. We excluded the reviewer's Git access when scoring the reader's evidence. The restriction applied to the note, while the shared Git source remained public. This exercise tested neither automated enforcement nor runtime retrieval.
 
-## Proposed selective evidence expansion
+## Manual selective expansion results
 
-Allow 15 minutes for a disposable manual comparison. Reconstruct the three summaries once and freeze them for both variants. Use the same question, installer revision, reader, status selection and explicit starting link above. Count all returned UTF-8 source bytes together, including YAML and citations, excluding line endings. The **4,096-byte** budget never resets.
+**One extra note supplied the missing evidence for this installer question.** The [manual comparison](https://github.com/unset-sh/undercar/blob/0dd8f6e41fd1ba7d400276144c0224b553fe7f91/docs/evaluations/EVAL-011-note-authoring.md#proposed-selective-evidence-expansion) used one frozen set of three disposable summaries. Both variants started with the same linked note, reader, question, revision and status selection as the [one-hop walkthrough](#manual-one-hop-results). Each response shared one 4,096-byte budget across all lookups, counting UTF-8 source text, YAML and citations without line endings.
 
-1. Record the [one-hop baseline](../design.md#explicit-record-links). Separate what the map says from what the supporting notes establish.
-2. Only for an unanswered evidence need, try one additional lookup of the single supporting ID named on the relevant map connection and declared in its `related` list. Recheck the reader’s access and the scope, status and freshness of each note, map and cited source before disclosure. Include the complete eligible note once if it fits, then stop. If the target is ambiguous, unavailable or too large, leave the answer incomplete. No recursive traversal.
-3. Repeat both variants with the target restricted. Withhold the revealing map and references in both. Return no restricted identifiers, snippets or existence hints.
+| Access | Variant | Reader-visible context | Source bytes | Evidence |
+| --- | --- | --- | ---: | --- |
+| Allowed | One hop | `SPEC-014`, `GRAPH-002` | 1,069 | Map summary only for the missing blob |
+| Allowed | Selective | `SPEC-014`, `GRAPH-002`, `SPEC-015` | 1,900 | Complete for this question |
+| Restricted | One hop | Sanitized `SPEC-014` | 684 | Incomplete |
+| Restricted | Selective | Sanitized `SPEC-014` | 684 | Incomplete |
 
-Record visible IDs, bytes, unsupported claims and disclosures for each variant. Manually check claims and line citations against the same Git pin. Look for better evidence in the allowed case and identical safe output in the restricted case. The default stays at one hop. This is a proposed exercise only.
+The expanded context included the full 831-byte supporting note and left 2,196 bytes. Its citations supported disabled lazy fetching and local failure before destination creation or release publication. We manually checked the [pinned installer and regression assertions](#agent-authoring-results) without counting reviewer access as reader evidence. No tests ran.
+
+With `SPEC-015` restricted, we withheld the map and removed its reference from the starting note. Both outputs were byte-for-byte identical and exposed no restricted ID, label or existence hint. The Git source remained public. Manual filtering on one example cannot establish automated access enforcement or general retrieval gains.
+
+**Candidate only.** Keep [one hop](../design.md#explicit-record-links) by default. For a specific evidence gap, consider at most one complete supporting note named on the relevant map connection and declared in the map’s `related` list. Recheck reader access, scope, status and freshness for all notes, the map and sources before disclosure. If the target is ambiguous, unavailable or exceeds the remaining budget, leave the answer incomplete. Stop without further traversal. Keep manual Git verification.
