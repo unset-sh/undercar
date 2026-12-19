@@ -127,6 +127,10 @@ The [local CLI](../README.md#look-up-a-structured-note) supports opt-in exact-ID
 
 **Local verification.** In a disposable Git fixture with an explicitly included proposed map, starting at a note returned that note and the map. Starting at the map returned both members in order. All five returned ranges matched Git. Tests cover duplicate IDs, invalid labels, excluded targets and budget overflow. D02, D04 and D15 matched the frozen JSON byte for byte. Keep manual Git verification. Held-out cases remain untouched. Selective expansion remains a candidate. Cross-repository resolution, supersession logic, graph tools and model calls remain deferred.
 
+### Proposed local comparison — structured note embeddings
+
+After separate approval, [EVAL-013](evaluations/EVAL-013-structured-note-embeddings.md) compares BM25 and pinned Granite on six disposable notes and three development question pairs. Score the first note and the same one-hop response separately. Keep manual Git verification, three hits and 4,096 source bytes. BM25 remains the default. This offline comparison leaves Stage 0 partial and does not activate milestone 3.
+
 ## Areas and delivery order
 
 The [seven areas of work](design.md#areas-of-work) separate responsibilities. Use this map to review an area without losing its prerequisites:
