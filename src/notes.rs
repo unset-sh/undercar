@@ -219,10 +219,10 @@ mod tests {
         assert_eq!(row["incomplete"], true);
         let root = &mut records.get_mut("SPEC-001").unwrap().text;
         let size = root.lines().map(str::len).sum::<usize>();
-        root.push_str(&"a".repeat(4096 - size - 2));
+        root.push_str(&"a".repeat(8192 - size - 2));
         root.push('é');
         let row = run(&records);
-        assert_eq!(row["source_bytes"], 4096);
+        assert_eq!(row["source_bytes"], 8192);
         assert_eq!(row["hits"].as_array().unwrap().len(), 1);
         assert_eq!(row["incomplete"], true);
         records.get_mut("SPEC-001").unwrap().text.push('x');

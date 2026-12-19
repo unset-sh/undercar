@@ -1,0 +1,4 @@
+id,task,question,expected_ranges
+DEV-001,installer recovery,What should I check before removing a stale install lock after a killed process?,docs/local-installation.md:23
+DEV-002,visibility,Why is an entire note withheld when a related target beyond the first hop is missing?,README.md:45
+DEV-003,regression testing,How do I verify a regression fix before integration?,guidance/references/testing.md:5-7 guidance/references/integration.md:5

@@ -25,7 +25,9 @@ Repeat `--path` for each approved Markdown file. Supply more quoted questions to
 
 Each output line is JSON for one question. Hits contain verbatim text, a path and inclusive one-based lines. Check the cited revision manually, for example with `git show 232d4f08ec2a4eeafec57627f67df5b9bf20974c:docs/local-installation.md | cat -n`. The [development run](docs/plan.md#local-retrieval-and-evaluation-dataset) used all four dataset paths, so rankings can differ from this single-file example.
 
-A standalone file path or note ID selects passages in source order. Questions mentioning an ID or path use Tantivy BM25. In this mode only simple top-level `id` and `status` fields in a closed opening front matter block are supported. Unclosed blocks supply neither field. Treat results as candidates requiring review. An empty hits array indicates no matches. Oversized indivisible blocks are reported on stderr. The limit is three passages and 4,096 source bytes excluding line endings and JSON metadata.
+A standalone file path or note ID selects passages in source order. Questions mentioning an ID or path use Tantivy BM25. In this mode only simple top-level `id` and `status` fields in a closed opening front matter block are supported. Unclosed blocks supply neither field. Treat results as candidates requiring review. An empty hits array indicates no matches. The CLI groups Markdown blocks up to 4,096 bytes. Larger indivisible blocks can stand alone up to the response limit. Blocks exceeding it are reported on stderr. The limit is three passages and 8,192 source bytes excluding line endings and JSON metadata.
+
+To rerun the [development question batch](docs/plan.md#development-task-batches) offline and refresh its CSV results, run `python3 scripts/evaluate-development.py` after the initial build. Verify the evidence manually against Git.
 
 For local checks run `cargo fmt --all -- --check`, `cargo test --locked` and `cargo clippy --locked --all-targets -- -D warnings`.
 
@@ -38,7 +40,7 @@ undercar --repo unset-sh/undercar --commit "$(git rev-parse HEAD)" \
   --path a.md --path b.md --path map.md --note SPEC-001 --include-status proposed
 ```
 
-The first hit is the complete note. Direct `related` targets follow once each in header order. A linked hit’s `relation` is its declared label or null. Starting at a map can return its members. Starting at a member never traverses through the map. All hits share the same three-hit and 4,096-byte limit, including YAML. Check every returned range against Git.
+The first hit is the complete note. Direct `related` targets follow once each in header order. A linked hit’s `relation` is its declared label or null. Starting at a map can return its members. Starting at a member never traverses through the map. All hits share the same three-hit and 8,192-byte limit, including YAML. Check every returned range against Git.
 
 Only exact repository scope and `current` status qualify by default. Repeat `--include-status` to allow proposed, historical or superseded records. Known prefixes must match their [document kinds](docs/design.md#document-categories-and-repository-routing). Custom prefixes remain valid. `STRUCT` is reserved for derived graphs. Duplicate IDs, invalid required fields and invalid relationship labels fail the lookup.
 
@@ -56,6 +58,6 @@ undercar --repo unset-sh/undercar --commit "$(git rev-parse HEAD)" \
   "How does rollback work?"
 ```
 
-The CLI checks visibility before indexing, ranks eligible passages with BM25 and uses the best match’s parsed note ID for whole-note lookup. The JSON preserves the original question. Only the winning note and its direct links share the three-hit, 4,096-byte budget. An empty result with `incomplete: false` means no eligible passage matched. Structured search ranks even indivisible blocks above 4,096 bytes. If the winning note exceeds the budget, the result is empty with `incomplete: true`. The CLI never substitutes a lower-ranked note. Verify the cited Git lines manually.
+The CLI checks visibility before indexing, ranks eligible passages with BM25 and uses the best match’s parsed note ID for whole-note lookup. The JSON preserves the original question. Only the winning note and its direct links share the three-hit, 8,192-byte budget. An empty result with `incomplete: false` means no eligible passage matched. Structured search ranks even indivisible blocks above 8,192 bytes. If the winning note exceeds the budget, the result is empty with `incomplete: true`. The CLI never substitutes a lower-ranked note. Verify the cited Git lines manually.
 
 See the [proposed retrieval-to-answer workflow](docs/plan.md#answer-from-structured-retrieval) for the agent prompt, citation checks and how to handle missing evidence.
