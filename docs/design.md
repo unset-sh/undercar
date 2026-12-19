@@ -707,24 +707,7 @@ This is optional context enrichment for exact/text retrieval in Milestone 2; emb
 
 ### Adaptive link traversal
 
-Proposed for local task search after the one-hop CLI and MCP baseline. Keep the existing selector for starting evidence. Count the starting note as depth zero. Exact ID reads and ordinary searches stay at one hop.
-
-Start with one hop. Stop when the evidence covers the question. Automatically follow a relevant branch only while a subject term from the original question remains uncovered. For example, a note may link to a map that leads to a supporting note.
-
-| Task search proposal | Automatic depth limit | Explicit depth limit | Distinct notes explored | Returned hits | Source bytes |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Standard pilot | 2 | 3 | 20 | 3 | 8,192 |
-| Extended trial for complex tasks | 3 | 5 | 50 | 8 | 32,768 |
-
-Extended mode is an [evaluation option](plan.md#extended-mode-comparison) only. The caller must explicitly select it for a single complex task. Reaching a standard limit never switches modes. Within the trial, hops four and five also require an explicit depth request. Reject requests above the selected limit. Both modes use the same selector, source permissions and manual Git verification.
-
-Use the same search call. Allow an explicit one-hop ceiling to reproduce the baseline. A depth request sets a maximum, never a quota. Follow only outgoing, reviewed `related` links at the same repository and commit. A map needs an explicit link from the starting note. Tags, shared sources, inferred inverses, batch membership and supersession never open new paths.
-
-Explore breadth first. Count the root and all branches toward one distinct-note limit per lookup. Deduplicate by stable ID and keep the shortest path. Apply the existing scope, status, visibility and disclosure checks before using each candidate for ranking or traversal. Never cross a denied intermediary or expose a protected link. The exploration cap cannot truncate transitive visibility checks. Withhold any note whose full visibility cannot be established.
-
-Prefer evidence that adds missing subject terms, then shorter paths and declared order. Keep the root when it fits and use remaining slots for complementary evidence. A map used for navigation need not consume a hit. Preserve actual Git ranges and distinguish indirect support from direct links. All documents, notes and code share the selected hit and byte limits. Count UTF-8 source bytes including YAML and excluding line endings and JSON overhead. Report omissions when the exploration or output cap cuts off eligible evidence. Never refill the budget with another lookup.
-
-For complex code changes, count only note links as hops. A caller, implementation and regression test may all be close to the starting note yet compete with a required policy for three slots. Preserve the most useful evidence and identify any unsupported part of the decision without disclosing restricted content. Do not infer code dependencies from note proximity.
+Local task search could follow a second link when evidence is missing. See [DSG-003 for traversal](notes/DSG-003-adaptive-traversal.md) and [DSG-004 for visibility and budgets](notes/DSG-004-evidence-budget.md). The current CLI stays at one hop.
 
 ### Worked mapping to Basic Memory
 

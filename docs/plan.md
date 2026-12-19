@@ -192,30 +192,16 @@ After selection, use task IDs, expected evidence and prior outcomes to score and
 
 ### First knowledge collection and local MCP
 
-Proposed next steps, in order. Keep the local CLI as the fallback. This trial leaves shared deployment and client configuration for later.
-
-1. **Author two notes and a map.** Use the [existing templates](note-templates/README.md) in a small Git-backed collection under `docs/notes/`. One REF explains which code files are eligible and connects the documented languages to the Git checks (DEV-014). The other REF explains when code loads and why a missing path can go unnoticed until a question triggers code search (DEV-015). Cite both the trigger and failure site. Use stable IDs, a shared topic tag and manually verified full-commit line references. One GRAPH map links directly to both notes. Give the first REF an explicit return link to the map so a search can start at that note. Keep each note independently useful. Link existing guidance and avoid copying evaluation answers.
-2. **Check the collection with the unchanged CLI.** Review all three raw files for the intended reader before indexing. At one reviewed pin, look up the map and confirm both direct members fit. Check that removing a required target withholds the referring map. Try a fresh maintenance question and record whether the hits connect policy to implementation. Recheck source pins when behavior changes. Keep the frozen development scores separate.
-3. **Expose the same reads over local MCP.** Evaluate a maintained Rust MCP SDK before adding dependencies. Start with one client-launched stdio process. Fix the repository, reviewed commit and approved Markdown and code paths at launch. Offer only `search(question)` via task mode and `read(id)` via exact note lookup. Reuse the CLI’s one-hop links, visibility checks, citations and omission flags. No arbitrary file reads, writes, network listener or persistent index.
-4. **Verify parity offline.** Use a disposable protocol client without a model. Compare search and map lookup against CLI output at the same pin, including ranges, bytes and denied links. Reject scope overrides. Use one lookup per task with at most three hits, 8,192 source bytes and one hop. Verify citations manually against Git. Exit with the client and confirm the CLI still works alone.
+1. Review the [code search map](notes/GRAPH-002-code-search.md) and its two references for reader access and Git accuracy. Check direct links, a missing member and a fresh maintenance question with the unchanged CLI. Revalidate citations when behavior changes. Keep frozen scores separate.
+2. Evaluate [local MCP parity](notes/DSG-005-local-mcp.md) before changing traversal. Keep the CLI fallback and defer deployment and client configuration.
 
 ### Adaptive traversal pilot
 
-After one-hop parity, evaluate standard [adaptive link traversal](design.md#adaptive-link-traversal) in task search only. Keep exact reads, starting selection and frozen evaluations unchanged. Use the same local search interface for CLI and MCP. Compare a forced one-hop baseline with automatic expansion and an explicit three-hop ceiling on the same pinned inputs.
-
-- **Depth.** A fully answered question stops at one hop. With a missing subject term, the first REF can reach the second through the map at hop two. Use a disposable fourth note to verify that only an explicit request reaches hop three. Reject larger requests.
-- **Bounds and access.** Check the return cycle, duplicate paths and a disposable branch exceeding 20 notes. Verify a denied map cannot act as a bridge and a restricted target beyond the exploration cap still protects referring headers. No hidden IDs or existence hints may appear.
-- **Complex change.** Use one disposable example requiring a policy, caller, implementation and regression test. Check that missing facts are reported even when all sources are nearby. Separately place one supporting note at depth four and confirm it stays out of reach. In the manual review, distinguish depth, candidate cap, code selection, hit count and byte limits. Use these gaps to decide whether to run the optional comparison below.
-- **Value.** Record whether deeper evidence closes a gap without losing required facts. Count explored notes separately from returned hits and bytes. Verify CLI and MCP citations manually against Git. Keep one shared limit of three hits and 8,192 source bytes. Retain the one-hop baseline if deeper traversal adds no useful evidence.
+After parity, use [TEST-001](notes/TEST-001-traversal.md) to compare the one-hop baseline with [adaptive task search](notes/DSG-003-adaptive-traversal.md).
 
 #### Extended mode comparison
 
-Only if complex tasks repeatedly lack required evidence, evaluate the [extended limits](design.md#adaptive-link-traversal) separately. Freeze the question, required facts, approved paths, Git pin and selector. Compare the standard result with two controlled changes on the same complex example.
-
-1. Expand exploration to 50 notes, up to three hops automatically and five by explicit request. Keep three hits and 8,192 bytes. Use the depth-four fixture to confirm the extra evidence is reachable only on request.
-2. Use the same explored candidates and ranking, allowing up to eight hits and 32,768 bytes. Record which additional facts survive selection, irrelevant hits and actual bytes. Flag evidence excluded by code selection separately.
-
-Repeat access and cycle checks at the extended limits. Reject depth six and confirm the next ordinary request retains its defaults. Manually verify every returned citation against Git. Keep the standard defaults even if the trial helps. Consider adoption separately only if the extra evidence justifies the context cost without losing qualifications or weakening access controls.
+Only for recurring complex-task gaps, use [TEST-002](notes/TEST-002-extended-mode.md) to separate exploration from output cost. Keep standard defaults unchanged.
 
 ## Areas and delivery order
 
