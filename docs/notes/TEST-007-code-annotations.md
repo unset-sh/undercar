@@ -27,6 +27,7 @@ Walk through [code annotations](DSG-007-code-annotations.md) manually. Approve G
 
 1. From REF-001 [S1], verify `read_blob` at `src/main.rs:40–64` [S2]. In reverse, line 42 should find only REF-001 for a TSX question.
 2. At lines 52–55 [S2], both notes overlap. For “Why does a guide query pass before a location query fails?”, REF-002 alone supplies the trigger and failure. Verify its other citations separately after selection.
-3. Change only the code revision to [S1]. The old ranges must not count as current. Withhold code access and confirm no restricted matches, counts or excerpts are disclosed.
+3. **Stale revision.** Repeat step 2 at the same path and lines with code access retained. Change only the code revision to [S1]. Exclude the old references from current results.
+4. **Denied access.** Restore step 2’s matching code revision [S2] and withhold only code access. Disclose no restricted matches, counts or excerpts.
 
 Check every claim manually against its Git pin. Record ambiguity and omissions. No automatic edits, models, services or held-out cases.
