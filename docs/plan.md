@@ -115,9 +115,17 @@ For future comparisons, track required facts, useful and empty hits, source and 
 
 ### Local retrieval-to-answer baseline
 
-**[EVAL-012](evaluations/EVAL-012-local-rag.md)** recorded sufficient evidence for D02 and D15 and partial coverage for D04. All seven passages matched Git. None of the three first answers met all requirements. Two cited unrelated text and one used the correct range with a malformed citation. The [original prompt and acceptance cases](https://github.com/unset-sh/undercar/blob/f7e9c1a5d9157f1d8cf9e3d8ede8ed5ce188309b/docs/plan.md#L116-L134) remain pinned.
+**[EVAL-012](evaluations/EVAL-012-local-rag.md)** found sufficient evidence for D02 and D15 and partial coverage for D04. All seven passages matched Git. The [frozen comparison](evaluations/EVAL-012-local-rag.md#codex-generation-comparison) scored three of three Codex answers and zero of three Apple answers as complete and correctly cited given the hits. Codex flagged that the retrieved text omitted the rollback steps. Retrieval stayed fixed. Keep the minimal prompt and score evidence coverage, answer completeness and citation support separately.
 
-Keep greedy BM25, up to three hits and 4,096 source bytes per question. Score retrieval, answer completeness and citation support separately with manual Git verification. The next proposed [generation comparison](evaluations/EVAL-012-local-rag.md#proposed-generation-comparison) uses one challenger, the three frozen inputs and the saved Apple answers. Verify input hashes before any call. Hosted processing and execution require separate approval. Keep held-out cases and code-aware tools outside this comparison.
+### Proposed local step — structured notes and relationships
+
+Scope one opt-in exact-ID lookup in the existing Rust CLI. Use one disposable public Git snapshot, an explicit list of approved Markdown paths and no service. Leave ordinary path lookup, greedy BM25 ranking and baseline JSON unchanged.
+
+1. Reuse the Markdown parser’s front matter and evaluate a maintained Rust YAML crate for the [shared header](note-templates/README.md#shared-header). Read stable ID, kind, title, scope, document status, `related` and optional `relations`. Preserve tags, sources and `code_refs` verbatim in the cited note. Never fetch them automatically.
+2. Resolve unique IDs only within the approved paths at the same repository and commit. Return the complete starting note first, then eligible direct `related` targets in declared order, once each. Flag labels for undeclared targets without creating links. Keep [one hop](design.md#explicit-record-links) as the limit. No implied backlinks, tag matches or recursive traversal.
+3. Require current, authorized sources and recheck scope, access and freshness before disclosure. Reject malformed or ambiguous records. Withhold any raw note that would expose restricted references. Report incomplete evidence without revealing unavailable targets. Share **three hits and 4,096 UTF-8 source bytes** across the response, including headers and citations in the source, excluding line endings. Never truncate a note to fit.
+
+**Acceptance after separate approval.** Use two short notes and a concept map as in [EVAL-011](evaluations/EVAL-011-note-authoring.md#manual-one-hop-results), with an explicitly eligible map. Verify that starting from a note reaches only its declared map, while starting from the map can reach both notes. Check duplicate IDs, undeclared labels, restricted targets and budget overflow. Compare every returned path and inclusive range manually with `git show <commit>:<path>`. Confirm unchanged BM25 results on D02, D04 and D15. Leave held-out cases untouched. Selective expansion remains a candidate. Defer cross-repository resolution, supersession logic, graph tools and model calls.
 
 ## Areas and delivery order
 
