@@ -1,3 +1,4 @@
+pub mod refs;
 use crate::{Result, is_id, passages::BUDGET};
 use pulldown_cmark::{Event, Options, Parser, Tag};
 use serde::Deserialize;
@@ -52,6 +53,7 @@ pub struct Note<'a> {
     pub header: Header,
     pub path: &'a str,
     pub text: String,
+    yaml_len: usize,
 }
 
 impl<'a> Note<'a> {
@@ -91,7 +93,12 @@ impl<'a> Note<'a> {
                 return Err("invalid or undeclared relationship label".into());
             }
         }
-        Ok(Self { header, path, text })
+        Ok(Self {
+            header,
+            path,
+            yaml_len: raw.len(),
+            text,
+        })
     }
 }
 
@@ -140,7 +147,15 @@ pub struct Evidence {
 
 impl Evidence {
     fn reserve(&mut self, size: usize) -> bool {
-        if self.hits.len() == crate::MAX_HITS || self.bytes + size > BUDGET {
+        if self.hits.len() == crate::MAX_HITS {
+            self.incomplete = true;
+            return false;
+        }
+        self.reserve_bytes(size)
+    }
+
+    fn reserve_bytes(&mut self, size: usize) -> bool {
+        if self.bytes + size > BUDGET {
             self.incomplete = true;
             return false;
         }
