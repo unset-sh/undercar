@@ -15,6 +15,11 @@ pub fn diff(args: &ArgMatches, target: &str, input: &str) -> Result<String> {
     let mut paths = args.get_many::<String>("code").unwrap();
     let code = paths.next().unwrap();
     let lines = args.get_one::<String>("lines");
+    let tag = args.get_one::<String>("tag");
+    let related = args.get_one::<String>("related");
+    if target != "new" && (tag.is_some() || related.is_some()) {
+        return Err("--tag and --related are only available for new REFs".into());
+    }
     if paths.next().is_some()
         || !valid_commit(pin)
         || input.trim().is_empty()
@@ -82,6 +87,19 @@ pub fn diff(args: &ArgMatches, target: &str, input: &str) -> Result<String> {
         let title = serde_json::to_string(title)?;
         let scope = serde_json::to_string(repo)?;
         let source = serde_json::to_string(code)?;
+        let mut extra = String::new();
+        if let Some(tag) = tag {
+            if tag.trim().is_empty() || tag.chars().any(char::is_control) {
+                return Err("expected one nonblank, single-line tag".into());
+            }
+            extra.push_str(&format!("tags: {}\n", serde_json::to_string(&[tag])?));
+        }
+        if let Some(other) = related {
+            if !visible(&notes, repo, other, &[]) {
+                return Err("expected a visible current note in the approved directory".into());
+            }
+            extra.push_str(&format!("related: {}\n", serde_json::to_string(&[other])?));
+        }
         let text = format!(
             r#"---
 id: {id}
@@ -89,7 +107,7 @@ kind: code-reference
 title: {title}
 status: proposed
 scope: {scope}
-code_refs:
+{extra}code_refs:
   - id: S1
     repository: {scope}
     revision: "{pin}"

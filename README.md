@@ -101,7 +101,9 @@ The Git helper disables lazy fetching and replacement objects [S1].
 EOF
 ```
 
-For an edit, use `--preview-ref REF-001`, omit `--lines` and supply the **entire replacement body** after the YAML delimiter, including the heading. Keep the notes pin above and use `--code src/main.rs --code-commit 55c94e27d72300284ac708f77f64c910f7f69903` for this note. The original path and header stay byte-for-byte intact. Only current or proposed REFs with all code citations in one approved file at one commit qualify.
+For a new draft, optionally add `--tag code-search`, `--related REF-001` or both before the heredoc. Each option is allowed once. Choose a nonblank single-line tag and a current note visible in the approved directory, including its linked notes. Omitted fields stay absent. The CLI writes the link only into the proposed diff.
+
+For an edit, use `--preview-ref REF-001`, omit `--lines`, `--tag` and `--related`, and supply the **entire replacement body** after the YAML delimiter, including the heading. Keep the notes pin above and use `--code src/main.rs --code-commit 55c94e27d72300284ac708f77f64c910f7f69903` for this note. The original path and header stay byte-for-byte intact. Only current or proposed REFs with all code citations in one approved file at one commit qualify.
 
 Approve the entire flat directory before use. Preview checks direct `.md` files at the notes commit for duplicate IDs and derives the next REF number there. Include linked notes required for visibility. IDs are provisional. Check other directories, local changes and newer revisions for conflicts before applying a patch. Review tags, links, readership and decisions manually. Verify claims against the exact Git lines.
 

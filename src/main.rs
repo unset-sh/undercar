@@ -123,6 +123,8 @@ fn main() -> Result<()> {
             arg!(--lines <RANGE> "Inclusive START-END citation for a new REF")
                 .requires("preview-ref"),
         )
+        .arg(arg!(--tag <TAG> "One approved tag for a new REF").requires("preview-ref"))
+        .arg(arg!(--related <ID> "One visible current note for a new REF").requires("preview-ref"))
         .arg(arg!(--structured "Rank eligible notes and return the best note and its direct links"))
         .arg(arg!(--unified "Rank headerless Markdown and eligible structured notes together"))
         .arg(arg!(--task "Prefer complementary development evidence").group("code-mode"))
