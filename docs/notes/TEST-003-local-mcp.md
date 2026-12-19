@@ -8,15 +8,21 @@ tags: [retrieval, mcp]
 related: [DSG-005]
 relations:
   DSG-005: checks
+sources:
+  - id: S1
+    url: "https://github.com/unset-sh/undercar/tree/1ec0ce4861c6dbd825f2558d4824324f1c5d29be"
+    revision: "1ec0ce4861c6dbd825f2558d4824324f1c5d29be"
 ---
 
 # Do local MCP reads match the CLI?
 
-Future offline check for [DSG-005](DSG-005-local-mcp.md). Use one disposable protocol client without a model. Pin the same reviewed revision and approved files for CLI and MCP. Include the three current code-search notes, README and one approved Rust file.
+Check [local MCP](DSG-005-local-mcp.md) offline with a disposable client and no model. Pin CLI and MCP inputs to S1. Use GRAPH-002, REF-001 and REF-002 from `docs/notes/`. For search only, add `--path README.md --code src/main.rs` to the CLI and approve the same files at MCP launch.
 
-1. Negotiate a session and list only `search` and `read`. Compare one implementation question to CLI task mode. Compare a separate GRAPH-002 lookup to CLI note mode with only the structured paths. Expect the map and both direct members.
-2. In a separate launch omit REF-002. Require the same empty, incomplete lookup as the CLI. No hidden identifiers or raw diagnostics. Reject caller-supplied path, revision or status overrides.
-3. Compare decoded payloads including order, repository, pin, question or ID, hit text, ranges, byte count and omission flag. Manually verify Git citations. Enforce three hits, 8,192 source bytes and one hop per task.
-4. Close stdin. Confirm clean exit, protocol-only stdout and unchanged standalone CLI behavior.
+Negotiate and list only `search` and `read`. In one session, give each request three hits, 8,192 source bytes and one hop.
 
-Stop on any discrepancy. Keep the CLI fallback until parity passes. A protocol fixture cannot establish discovery in actual coding clients.
+1. Search for `Where does read_blob reject a missing path?` (`--task`). Expect `src/main.rs:40-66`, REF-002 and `README.md:34-50` in order, 3,589 bytes and incomplete.
+2. Read GRAPH-002 (`--note`). Expect the map, REF-001 and REF-002 in order, 3,021 bytes and complete.
+
+Relaunch without REF-002. Reading the map must return zero hits, zero bytes and incomplete. No hidden IDs or raw diagnostics. Reject path, revision and status overrides.
+
+Compare decoded CLI and MCP payloads including repository, pin, question or ID, text, ranges, order, bytes and omission flag. Verify citations manually against Git. Close stdin and check clean exit, protocol-only stdout and standalone CLI behavior. Stop on mismatch. Client discovery remains untested.

@@ -25,6 +25,6 @@ At launch, fix the checkout, repository label, full reviewed commit and approved
 - `search(question)` uses task selection across those inputs.
 - `read(id)` uses exact lookup on the structured subset. The CLI parses every note input as a record [S1]. Keep ordinary documents and code out of this call.
 
-Preserve the CLI JSON as the result payload, including visibility checks, citations and omissions. One lookup per task shares three hits, 8,192 source bytes and one hop. Reserve stdout for protocol traffic. Exit with the client.
+Preserve CLI visibility checks and JSON, including citations and omissions. Limit each tool request independently to three hits, 8,192 source bytes and one hop. The [agent guidance](../../guidance/references/retrieval.md) owns the task budget and one-lookup rule. Reserve stdout for protocol traffic. Exit with the client.
 
 Exclude arbitrary path reads, writes, network listeners, persistent indexes, model calls and deeper traversal.
