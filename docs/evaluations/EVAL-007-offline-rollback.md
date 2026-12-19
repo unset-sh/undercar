@@ -48,10 +48,26 @@ The answer correctly described the effect on existing consumers and how to resel
 
 Manual `git show` verification confirmed the cited commit, path and line. One response with supplied evidence leaves independent discovery, automatic passage selection and end-to-end RAG untested.
 
-## Proposed completeness check
+## Prompt-only comparison
 
-For one future comparison, append only this sentence to the original instruction.
+**The second answer was also partial.** After [PR #44](https://github.com/unset-sh/undercar/pull/44), one fresh session used the same Apple Foundation Models default on macOS 27.2 and byte-identical retrieval input. The exact model builds could not be compared. The only change to the runner was appending this sentence to the original instruction.
 
 > Address each part of the question, explain what makes the answer possible, and keep each qualification attached to the action it describes.
 
-Use the same input and default model in a fresh session. Withhold the answer key and prior response. Save the first answer, then check all three points above, the scope of any guarantees and the Git citation separately. A complete answer must cover all three points without unsupported claims and cite the correct source. One comparison cannot establish a general improvement.
+The session received no prior answer, assessment or tools. The first response was saved before scoring. There were no retries or external services.
+
+```text
+Yes, installing a new Undercar bundle does not switch existing consumers, and rollback is possible through re-selecting a previous revision/path. The installer does not modify consumers or their pins ([998a6905260e78f3938f8a5789ad4cbf80987464 — docs/local-installation.md L21]).
+
+- **Switching consumers**: Not possible, as the installer does not modify consumers or their pins.
+- **Rollback**: Possible by re-selecting a previous revision/path, allowing a future consumer to return to it.
+```
+
+| Check | Comparison with the first answer |
+| --- | --- |
+| Why rollback works | Both omitted that releases remain installed side by side. |
+| Effect on consumers | The second answer correctly tied unchanged pins to installation, but its opening “Yes” contradicted the sentence that followed. “Not possible” overstates the restriction unless limited to what the installer does. |
+| Rollback action | Both correctly identified reselecting the prior revision or path. |
+| Citation | Both matched the full commit, path and line in the [retrieval input](#retrieval-input), manually checked with `git show`. |
+
+The second response qualified one claim better without improving coverage. One comparison cannot establish a general prompt effect. No shared guidance changed. Independent passage selection and end-to-end RAG remain untested.
