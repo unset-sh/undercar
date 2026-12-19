@@ -85,9 +85,11 @@ The local CLI built one in-memory Tantivy index from the four pinned paths. Only
 
 ### Development comparison and next decision
 
-[EVAL-010](evaluations/EVAL-010-retrieval-comparison.md) records the native Git and Tantivy comparison. The final responses covered the selected evidence for 10/15 and 13/15 questions respectively. All 78 passages matched Git. Tantivy used more context. Its first 10 candidates could cover 14/15 questions, and its first 20 could cover all 15 within the same output budget. These are potential gains, not reranker results.
+[EVAL-010](evaluations/EVAL-010-retrieval-comparison.md) records the native Git and Tantivy comparison. The final responses covered the selected evidence for 10/15 and 13/15 questions respectively. All 78 passages matched Git. Tantivy used more context. Its first 10 candidates could cover 14/15 questions, and its first 20 could cover all 15 within the same output budget. These candidate counts measure possible coverage before selection.
 
-**Next proposed step** is a [single offline TinyBERT versus MiniLM comparison](evaluations/EVAL-010-retrieval-comparison.md#proposed-offline-reranker-test) against BM25 on the same frozen top 20. Keep manual Git verification and the five held-out cases untouched. No model downloads, inference or integration are authorized by this plan.
+**Keep BM25.** The [offline reranker comparison](evaluations/EVAL-010-retrieval-comparison.md#offline-reranker-results) covered 13/15 with BM25, 9/15 with TinyBERT and 10/15 with MiniLM on the same first 20 candidates. Both rerankers lost previously covered cases. Truncation affected 197/300 pairs per model. Its effect remains unproven.
+
+**Next proposed step** is one [20-minute Markdown passage comparison](evaluations/EVAL-010-retrieval-comparison.md#proposed-smaller-markdown-passage-test) with a 2,048-byte grouping target and the same three-passage, 4,096-byte output limit. Keep manual Git verification and the five held-out cases untouched. No further inference, services or integration.
 
 For future comparisons, track required facts, useful and empty hits, source and total response bytes, build and query time separately. Keep citation quality distinct from generation as in [ALCE](https://aclanthology.org/2023.emnlp-main.398/). Local results do not complete Stage 0, replace client checks or authorize service milestones.
 
