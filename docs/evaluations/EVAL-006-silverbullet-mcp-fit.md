@@ -1,15 +1,15 @@
 ---
 id: EVAL-006
 kind: evaluation
-title: SilverBullet MCP setup results and authentication retry
+title: SilverBullet MCP authentication and retrieval scope
 status: proposed
 scope: unset-sh/undercar
 related: [EVAL-005, DSG-001]
 ---
 
-# SilverBullet MCP setup results and authentication retry
+# SilverBullet MCP authentication and retrieval scope
 
-**Current outcome: host transport passed for one synthetic fixture on the standard bridge; OAuth and authenticated MCP remain unverified.** Earlier incomplete attempts remain recorded below. This is not a retrieval-quality or working-RAG acceptance result.
+**Writer OAuth, MCP initialization and tool discovery passed on one disposable fixture.** Note retrieval and answer quality remain untested. The earlier incomplete attempts are preserved below.
 
 ## Initial setup attempt
 
@@ -63,25 +63,32 @@ No Inspector/browser, OAuth, MCP tools, note API operations or extra note commit
 
 The standard bridge resolves host reachability for this fixture, not the precise cause of prior internal-network behavior. As explicitly accepted, **outbound traffic is possible**; loopback publishing limits inbound access, not egress. No full outbound trace or broad network-access audit was collected. This is not equivalent to the original internal network's egress restriction. [Docker bridge](https://docs.docker.com/engine/network/drivers/bridge/) and [port publishing](https://docs.docker.com/engine/network/port-publishing/) documentation describe the underlying supported configuration.
 
-## Proposed authentication retry on the proven topology
+## Authentication retry result
 
-Scope only; no new execution authorized here. **One 15-minute attempt**, including acquisition/setup and three minutes reserved for cleanup. Reuse the accepted disposable standard bridge and explicit loopback publishing, the same SilverBullet/Inspector 2.20.0 pins, checksum-verified compatible Node, one local non-admin writer, one space and one committed synthetic note. Inspector and the consent browser run on the host with temporary state. The accepted outbound-network tradeoff persists for this test topology; it does not authorize a persistent deployment or extra external services.
+The [retry scoped in PR #39](https://github.com/unset-sh/undercar/blob/002feae47ebcb839a99ccc3392b68b793a84438a/docs/evaluations/EVAL-006-silverbullet-mcp-fit.md#proposed-authentication-retry-on-the-proven-topology) ran on December 19, 2026 from 01:26:24 to 01:30:51 UTC, within 15 minutes. SilverBullet 3.0.1 used the accepted standard bridge with active publishing on `127.0.0.1:16300`. Outbound access remained possible. Inspector 2.20.0 used temporary state and memory-only secrets.
 
-1. Record the fixture's initial Git commit, status and expected bytes. Provision through supported APIs, enabling only native MCP. Confirm actual loopback mapping and host reachability as a brief readiness check, including bounded handling of startup resets; do not repeat the transport evaluation or require product branding in a response. If a port is occupied, select an available loopback port and use one consistent server origin in connection/discovery/redirect configuration; do not stop unrelated services or alter global Docker settings.
-2. Start pinned Inspector with the supported ad-hoc server URL, without `--catalog`, API authentication enabled, explicitly temporary configuration and memory-only secrets. Use a fresh disposable browser profile. Runtime API, semantic search, shell, remote sync and update checks remain off; no normal client configuration, host keychain, model or vendor account.
-3. Activate Inspector's supported connection **switch**, then use its OAuth flow to sign in as the writer and consent only to the fixture space. Capture the reached stage and sanitized errors: discovery, login, consent, callback/token exchange or initialization. Never retain codes, passwords or tokens in the report. No direct token-store edits, admin substitution, custom OAuth, auth removal, patches or adapters.
-4. Require authenticated MCP initialization and tool discovery; call only `help` if needed to confirm the selected space and runtime-disabled state. No note read/search/write calls, model invocation or cross-client test. A loaded UI, reachable port or HTTP 200 alone is not a pass. Verify unchanged Git HEAD/status and exact note bytes independently.
-5. Revoke the disposable connection where supported, then remove all trial processes, containers/network/listeners, credentials, fixture/index data, browser profile and Inspector/runtime/package state. Confirm cleanup. Stop by minute 12 to reserve cleanup time, or earlier if supported authentication cannot proceed. Do not expand the run into another topology or the deferred note suite.
+- A local non-admin writer granted access only to the Fixture space. Two form submissions failed before browser-native text entry succeeded with the same credentials. No application patches were needed.
+- Inspector showed Connected over Streamable HTTP with MCP `2025-11-25`, successful `initialize`, the `notifications/initialized` notification and successful `tools/list`. No tools were invoked, including help or note operations. No model calls ran.
+- Before cleanup, native Git showed one commit at unchanged HEAD `e5064ec5a656be72cc47cb9f61ccbfb3f32d4e82` and clean status. The bytes of `alpha.md` matched the fixture and `beta.md` was absent. The deleted fixture cannot be rechecked.
+- After confirming revocation, the writer profile showed no connected apps. Token reuse was untested. Cleanup removed trial processes, containers, network, credentials, browser and runtime state, fixture and index. No trial listeners remained. Shared images were retained.
 
-Pass requires supported writer consent, authenticated initialization/discovery, unchanged fixture and cleanup. It is not note-operation correctness, RAG quality, revocation assurance, broad permission isolation or actual Codex/Claude/Cursor compatibility. Failure means record the exact boundary and make a design decision, not automatically schedule another nearly identical trial. The previous authentication scope is preserved in [PR #37's merged record](https://github.com/unset-sh/undercar/blob/1a3f9f9940530d4bc1011913a1f580fd675de13d/docs/evaluations/EVAL-006-silverbullet-mcp-fit.md).
+This pass applies only to Inspector and this fixture. Client compatibility, permission isolation and the original write suite remain open.
 
-## Focus on a working RAG
+## Proposed text retrieval test
 
-The next useful outcome after connection is one bounded end-to-end retrieval task on representative Git-backed notes: retrieve relevant text, preserve current versus superseded/draft status, and provide file/commit citations that match native Git. Define the expected answer and a no-support case; do not equate search readiness, connectivity or embeddings with answer quality. Scope that task after the authentication result rather than adding more infrastructure evaluations. Model-assisted generation, embeddings, client rollout and services remain separately authorized work. No engine is adopted by these fixtures. Native search/manual Git verification stay the pilot, Stage 0 stays partial, and the earlier no-retrieval failure and uncommitted-indexing limitation remain unresolved.
+One 20-minute disposable run, including setup and three minutes for cleanup, pending separate authorization. Reuse the same pins, loopback topology and scoped writer OAuth. Keep Runtime API, semantic search, shell, sync and update checks off. Use only native MCP text search and plain reads after discovery. No MCP writes, HTTP fallback, patches, adapters, model calls or persistent services.
+
+1. In a fresh synthetic space, commit two notes about chat exports. Mark `current.md` accepted with a 30-day expiry and an explicit link superseding `old.md`, marked superseded with a 90-day expiry. Leave `draft.md` untracked with a proposed 7-day expiry. Record the full commit, expected bytes and initial Git status.
+2. Ask “When do chat exports expire?” Search for `chat exports` without supplying paths. Read returned candidates and record which statuses surfaced. Require the current and historical evidence to distinguish 30 days from the superseded 90 days. Record draft visibility separately. A draft hit cannot support a committed claim.
+3. Ask “What is the chat export size limit?” Search for `chat export size limit`. Expect “unsupported by these notes” with no invented limit or citation, even if related text matches. A tool error or unavailable index is inconclusive.
+4. Save MCP evidence before checking Git. Manually cite each supported claim with full commit, path and line range. Compare the returned text, status and supersession link against `git show <commit>:<path>`. Confirm the draft is absent from that commit. Git cannot fill a missing MCP hit.
+5. Verify unchanged HEAD, status and note bytes. Revoke access and repeat cleanup above. Stop by minute 17 or sooner if the supported path fails. Report retrieval, manual interpretation, citation checks and cleanup separately. A pass requires both expected outcomes, verified citations and unchanged fixture with cleanup.
+
+This tests the evidence available for a future RAG answer. It cannot establish automated citation enforcement or generation quality. Native search and manual Git verification remain the pilot. Stage 0 stays partial. Uncommitted indexing and the earlier no-retrieval failure remain unresolved.
 
 ## Reuse and authentication alternatives
 
-Do not infer that engine extraction is needed from this setup-only outcome. The pinned [workspace](https://github.com/silverbulletmd/silverbullet/blob/1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d/Cargo.toml) separates search, common, space-tool and MCP crates. However, [server-search](https://github.com/silverbulletmd/silverbullet/blob/1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d/server-search/Cargo.toml) is `publish = false`, depends on a sibling crate and enables semantic features by default. This is a reuse candidate, not evidence of a supported standalone SDK or tested text-only extraction. Compare supported interfaces, upstream cooperation and lower-level crates before taking ownership of a fork; no extraction, rebuild or engine selection now.
+Do not infer that engine extraction is needed from these connection trials. The pinned [workspace](https://github.com/silverbulletmd/silverbullet/blob/1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d/Cargo.toml) separates search, common, space-tool and MCP crates. However, [server-search](https://github.com/silverbulletmd/silverbullet/blob/1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d/server-search/Cargo.toml) is `publish = false`, depends on a sibling crate and enables semantic features by default. This is a reuse candidate, not evidence of a supported standalone SDK or tested text-only extraction. Compare supported interfaces, upstream cooperation and lower-level crates before taking ownership of a fork; no extraction, rebuild or engine selection now.
 
 A future local-only Undercar process could avoid separate login by using an appropriate supported stdio transport and local process permissions. That is a design option, not a claim that this SilverBullet server offers stdio or permission to disable its HTTP authentication. Preserve separate revocable credentials for the shared VM direction. Do not patch authentication out to make this preflight pass; any alternative transport needs its own supported-interface review.
 
