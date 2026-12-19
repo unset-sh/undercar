@@ -709,17 +709,20 @@ This is optional context enrichment for exact/text retrieval in Milestone 2; emb
 
 Proposed for local task search after the one-hop CLI and MCP baseline. Keep the existing selector for starting evidence. Count the starting note as depth zero. Exact ID reads and ordinary searches stay at one hop.
 
-| Depth | When task search may follow links |
-| --- | --- |
-| 1 | Default. Inspect direct links and stop if they cover the question. |
-| 2 | Automatically follow a relevant branch only when a subject term from the original question remains uncovered. For example, a note may link to a map that leads to a supporting note. |
-| 3 | Only on an explicit caller request for deeper investigation. Never follow a fourth edge. |
+Start with one hop. Stop when the evidence covers the question. Automatically follow a relevant branch only while a subject term from the original question remains uncovered. For example, a note may link to a map that leads to a supporting note.
+
+| Task search proposal | Automatic depth limit | Explicit depth limit | Distinct notes explored | Returned hits | Source bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Standard pilot | 2 | 3 | 20 | 3 | 8,192 |
+| Extended trial for complex tasks | 3 | 5 | 50 | 8 | 32,768 |
+
+Extended mode is an [evaluation option](plan.md#extended-mode-comparison) only. The caller must explicitly select it for a single complex task. Reaching a standard limit never switches modes. Within the trial, hops four and five also require an explicit depth request. Reject requests above the selected limit. Both modes use the same selector, source permissions and manual Git verification.
 
 Use the same search call. Allow an explicit one-hop ceiling to reproduce the baseline. A depth request sets a maximum, never a quota. Follow only outgoing, reviewed `related` links at the same repository and commit. A map needs an explicit link from the starting note. Tags, shared sources, inferred inverses, batch membership and supersession never open new paths.
 
-Explore breadth first, visiting at most 20 distinct notes including the root across the entire lookup. Deduplicate by stable ID and keep the shortest path. Apply the existing scope, status, visibility and disclosure checks before using each candidate for ranking or traversal. Never cross a denied intermediary or expose a protected link. The exploration cap cannot truncate transitive visibility checks. Withhold any note whose full visibility cannot be established.
+Explore breadth first. Count the root and all branches toward one distinct-note limit per lookup. Deduplicate by stable ID and keep the shortest path. Apply the existing scope, status, visibility and disclosure checks before using each candidate for ranking or traversal. Never cross a denied intermediary or expose a protected link. The exploration cap cannot truncate transitive visibility checks. Withhold any note whose full visibility cannot be established.
 
-Prefer evidence that adds missing subject terms, then shorter paths and declared order. Keep the root when it fits and use remaining slots for complementary evidence. A map used for navigation need not consume a hit. Preserve actual Git ranges and distinguish indirect support from direct links. All documents, notes and code share **three hits and 8,192 UTF-8 source bytes** including YAML and excluding line endings and JSON overhead. Report omissions when the exploration or output cap cuts off eligible evidence. Never refill the budget with another lookup.
+Prefer evidence that adds missing subject terms, then shorter paths and declared order. Keep the root when it fits and use remaining slots for complementary evidence. A map used for navigation need not consume a hit. Preserve actual Git ranges and distinguish indirect support from direct links. All documents, notes and code share the selected hit and byte limits. Count UTF-8 source bytes including YAML and excluding line endings and JSON overhead. Report omissions when the exploration or output cap cuts off eligible evidence. Never refill the budget with another lookup.
 
 For complex code changes, count only note links as hops. A caller, implementation and regression test may all be close to the starting note yet compete with a required policy for three slots. Preserve the most useful evidence and identify any unsupported part of the decision without disclosing restricted content. Do not infer code dependencies from note proximity.
 
@@ -1246,7 +1249,7 @@ Scoped Git history is another optional source adapter: bounded path/symbol/revis
 
 For a document-only answer, keep the [single lookup](../guidance/references/retrieval.md) and report gaps. For a development task, choose the most direct approved source first. Use unified search for written context and scoped native Git search for implementation facts. Follow a remaining gap only if it affects the decision. An unknown rationale stays unknown. Report conflicts between intended and observed behavior.
 
-Select evidence **before** giving it to the agent. Share three hits and 8,192 UTF-8 source bytes across documents, notes and code, with one hop by default for note links. [Adaptive traversal](#adaptive-link-traversal) changes which candidates may be considered within that budget. Keep distinct, cited ranges that add necessary facts. Reserve room for required tests or code when selecting passages. Never silently add a second full response or broaden access. Stop when the decision is supported or report what is missing. Verify claims manually against the pinned Git ranges in a separate review.
+Select evidence **before** giving it to the agent. Share three hits and 8,192 UTF-8 source bytes across documents, notes and code, with one hop by default for note links. The standard [adaptive traversal pilot](#adaptive-link-traversal) keeps that budget. Only the separate extended trial evaluates more output. Keep distinct, cited ranges that add necessary facts. Reserve room for required tests or code when selecting passages. Never silently add a second full response or broaden access. Stop when the decision is supported or report what is missing. Verify claims manually against the pinned Git ranges in a separate review.
 
 In evaluations, route from the question text alone within the approved source scope. Keep task IDs, labels, expected ranges and prior results out of routing and evidence selection. Use them only for scoring and diagnosis after selection is complete.
 

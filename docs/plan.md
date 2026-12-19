@@ -201,12 +201,21 @@ Proposed next steps, in order. Keep the local CLI as the fallback. This trial le
 
 ### Adaptive traversal pilot
 
-After one-hop parity, evaluate [adaptive link traversal](design.md#adaptive-link-traversal) in task search only. Keep exact reads, starting selection and frozen evaluations unchanged. Use the same local search interface for CLI and MCP. Compare a forced one-hop baseline with automatic expansion and an explicit three-hop ceiling on the same pinned inputs.
+After one-hop parity, evaluate standard [adaptive link traversal](design.md#adaptive-link-traversal) in task search only. Keep exact reads, starting selection and frozen evaluations unchanged. Use the same local search interface for CLI and MCP. Compare a forced one-hop baseline with automatic expansion and an explicit three-hop ceiling on the same pinned inputs.
 
 - **Depth.** A fully answered question stops at one hop. With a missing subject term, the first REF can reach the second through the map at hop two. Use a disposable fourth note to verify that only an explicit request reaches hop three. Reject larger requests.
 - **Bounds and access.** Check the return cycle, duplicate paths and a disposable branch exceeding 20 notes. Verify a denied map cannot act as a bridge and a restricted target beyond the exploration cap still protects referring headers. No hidden IDs or existence hints may appear.
-- **Complex change.** Use one disposable example requiring a policy, caller, implementation and regression test. Check that missing facts are reported even when all sources are nearby. Separately place one supporting note at depth four and confirm it stays out of reach. In the manual review, distinguish depth, candidate cap, code selection, hit count and byte limits. Consider a larger opt-in budget only if repeated gaps point to that limit.
+- **Complex change.** Use one disposable example requiring a policy, caller, implementation and regression test. Check that missing facts are reported even when all sources are nearby. Separately place one supporting note at depth four and confirm it stays out of reach. In the manual review, distinguish depth, candidate cap, code selection, hit count and byte limits. Use these gaps to decide whether to run the optional comparison below.
 - **Value.** Record whether deeper evidence closes a gap without losing required facts. Count explored notes separately from returned hits and bytes. Verify CLI and MCP citations manually against Git. Keep one shared limit of three hits and 8,192 source bytes. Retain the one-hop baseline if deeper traversal adds no useful evidence.
+
+#### Extended mode comparison
+
+Only if complex tasks repeatedly lack required evidence, evaluate the [extended limits](design.md#adaptive-link-traversal) separately. Freeze the question, required facts, approved paths, Git pin and selector. Compare the standard result with two controlled changes on the same complex example.
+
+1. Expand exploration to 50 notes, up to three hops automatically and five by explicit request. Keep three hits and 8,192 bytes. Use the depth-four fixture to confirm the extra evidence is reachable only on request.
+2. Use the same explored candidates and ranking, allowing up to eight hits and 32,768 bytes. Record which additional facts survive selection, irrelevant hits and actual bytes. Flag evidence excluded by code selection separately.
+
+Repeat access and cycle checks at the extended limits. Reject depth six and confirm the next ordinary request retains its defaults. Manually verify every returned citation against Git. Keep the standard defaults even if the trial helps. Consider adoption separately only if the extra evidence justifies the context cost without losing qualifications or weakening access controls.
 
 ## Areas and delivery order
 
