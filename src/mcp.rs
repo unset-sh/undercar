@@ -60,7 +60,8 @@ impl Server {
         self.query(Some(input.id), None).await
     }
 
-    /// Return the approved code spans cited by a current note ID.
+    /// Use a current note ID to inspect its cited code in the approved file at the annotation commit.
+    /// Prefer this over another search when verifying a note’s implementation.
     #[tool(annotations(read_only_hint = true))]
     async fn refs_from(
         &self,
@@ -69,7 +70,8 @@ impl Server {
         self.references(Query::From(input.id)).await
     }
 
-    /// Find current notes overlapping inclusive one-based lines in the approved code file.
+    /// Find current notes overlapping inclusive one-based lines in the approved file at the annotation commit.
+    /// To inspect the code behind a relevant note, pass its ID to refs_from.
     #[tool(annotations(read_only_hint = true))]
     async fn refs_at(
         &self,
