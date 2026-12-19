@@ -145,8 +145,11 @@ fn patch(path: &str, before: Option<&str>, after: &str) -> Result<String> {
     let out = Command::new("git")
         .current_dir(tmp.path())
         .args([
+            "-c",
+            "core.autocrlf=false",
             "diff",
             "--no-index",
+            "--unified=3",
             "--no-prefix",
             "--no-color",
             "--no-ext-diff",
