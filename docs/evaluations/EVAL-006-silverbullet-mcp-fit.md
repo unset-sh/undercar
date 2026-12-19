@@ -1,15 +1,15 @@
 ---
 id: EVAL-006
 kind: evaluation
-title: SilverBullet MCP setup results and transport preflight
+title: SilverBullet MCP setup results and authentication retry
 status: proposed
 scope: unset-sh/undercar
 related: [EVAL-005, DSG-001]
 ---
 
-# SilverBullet MCP setup results and transport preflight
+# SilverBullet MCP setup results and authentication retry
 
-**Current outcome: the follow-up stopped at host-to-container transport, before authentication; MCP compatibility remains unverified.** Both attempts below are setup evidence, not note-operation results.
+**Current outcome: host transport passed for one synthetic fixture on the standard bridge; OAuth and authenticated MCP remain unverified.** Earlier incomplete attempts remain recorded below. This is not a retrieval-quality or working-RAG acceptance result.
 
 ## Initial setup attempt
 
@@ -45,33 +45,39 @@ The requested binding did not establish a usable host endpoint in this exact Doc
 
 Before deletion, native Git verified HEAD `e8f2d7e9f43738020d6a2e32a660937abaffe4c7`, one commit and clean status. Initial `alpha.md` bytes matched expected content; `beta.md` was absent. Removed both containers/network, identified trial processes, credentials, browser state, Git/index data, temporary packages/runtime/cache and Inspector state. Separate checks found no trial containers/network or listeners on 16300, 16274, 16275, 16278 or 19222. Shared images and sanitized evidence were retained. No complete outbound-network or host browser-metadata audit; no persistent services. The deleted fixture cannot now be re-verified.
 
-## Proposed disposable topology and transport gate
+## Standard-bridge transport result
 
-**Candidate, not adopted or executed:** one dedicated standard user-defined Docker bridge (not `--internal`), with the pinned SilverBullet container published explicitly as `127.0.0.1:16300:3000`. Inspector and the consent browser would run on the host using that same origin, with Inspector bound to `127.0.0.1:16274` and owned temporary state. Use fresh names/available ports if occupied, consistently across discovery/redirect configuration; do not stop unrelated services. Retain one synthetic Git-backed note, separate local writer and setup-only administrator, bounded containers and no model/runtime/shell/remote-sync/update features.
+Ran after [PR #38](https://github.com/unset-sh/undercar/pull/38) merged as `9fb5e784b419e94821878eb762f614c8eb8d334b`, with explicit user acceptance of outbound-network capability for the test. Three short attempts used the same topology on December 19, 2026, 01:17:54–01:18:27 UTC, within the original 10-minute budget. Harness preparation preceded runtime. The first stopped on a transient post-restart connection reset; readiness handling was corrected to retry that condition within a bounded loop. The second reached the endpoints but stopped at an unsupported assertion that the login response contained product branding. Verification was corrected to use pinned-container identity and actual port mapping. These were harness corrections, not application patches. The first two attempts were cleaned up and remain incomplete; their final Git verification was not reached.
 
-This is supported Docker plumbing, not a custom relay or application adapter. [Docker bridge documentation](https://docs.docker.com/engine/network/drivers/bridge/) describes port publishing and default outbound masquerading; [port publishing documentation](https://docs.docker.com/engine/network/port-publishing/) describes explicit loopback bindings and an older-than-28.0.0 caveat. Record the actual Docker Desktop/Engine versions; do not change global networking, enable direct routing, use host networking or bind all host interfaces.
+**Final fixture pass:** Docker Engine 29.10.1 and Docker Desktop CLI plugin 4.102.0 (not an independently verified Desktop application build). Reused the pinned SilverBullet 3.0.1 image above. The running image ID matched the pinned image. A dedicated standard user-defined bridge reported `Internal=false`; requested and active publishing both showed only `127.0.0.1:64316 -> 3000/tcp`.
 
-**Isolation tradeoff:** a standard bridge allows outbound traffic by default. Loopback publishing limits inbound exposure; it does not block egress. This candidate therefore relaxes the earlier network-enforced egress restriction, and requires explicit acceptance before execution. Synthetic data and disabled optional features reduce exposure but do not prove no outbound traffic. Do not silently apply the change or describe it as equivalent isolation. If network-enforced egress denial remains required, leave this candidate unrun and choose a separately reviewed topology; do not improvise firewall rules, relays or a new VM in the trial.
+| Check | Observed result |
+| --- | --- |
+| Unauthenticated host GET `/.mcp` | 405, `Allow: POST`; expected route reachable. |
+| Unauthenticated host GET `/notes/.auth` | 200; not evidence of login or consent. |
+| Probe isolation | Fresh client without setup cookies, proxy use or redirect following; no credentials sent in transport probes. |
+| Native Git | HEAD `96ce9a637003f36a84d2495376148735373931c5`, one initial commit, clean status, exact expected note bytes and matching native `git show`. |
+| Cleanup | All three attempts removed trial containers/networks and owned data; independent checks found no listeners on 64242, 64270 or 64316. Shared images retained. |
 
-After that choice and separate execution authorization, run a **10-minute transport-only gate**, including setup and three minutes reserved for cleanup:
+No Inspector/browser, OAuth, MCP tools, note API operations or extra note commit ran. Setup APIs provisioned a separate non-admin writer only. Runtime API, semantic search, shell, remote sync and update checks stayed off. No application patches, model calls or persistent services. The deleted final fixture cannot now be re-verified; retained results document the independent Git checks performed before cleanup.
 
-1. Start only the pinned disposable server and provision the fixture/account through supported APIs. Record initial native Git commit/path/expected bytes. Keep authentication enabled. No Inspector/browser installation or OAuth attempt is needed for this gate.
-2. Inspect both requested bindings and actual published endpoints. From the host, make a bounded unauthenticated request to the intended origin and MCP route; capture connection status and sanitized response headers. A method/auth rejection such as 405/401 can prove transport reachability, but not authentication success. Distinguish the expected server response from a proxy or unrelated listener. Do not access note endpoints, follow external redirects, send login credentials or call tools.
-3. Verify actual host binding is loopback-only, Git HEAD/status and note bytes remain unchanged, then remove trial processes, containers, network, credentials and fixture data. Check no owned listener remains. Stop if transport still fails or the budget expires; no alternate topology in the same run.
+The standard bridge resolves host reachability for this fixture, not the precise cause of prior internal-network behavior. As explicitly accepted, **outbound traffic is possible**; loopback publishing limits inbound access, not egress. No full outbound trace or broad network-access audit was collected. This is not equivalent to the original internal network's egress restriction. [Docker bridge](https://docs.docker.com/engine/network/drivers/bridge/) and [port publishing](https://docs.docker.com/engine/network/port-publishing/) documentation describe the underlying supported configuration.
 
-Pass requires a reachable expected server response, verified loopback publishing, unchanged Git fixture and cleanup. It proves neither Inspector compatibility nor callback/token exchange. Review the evidence before separately resuming the authentication scope below; do not chain OAuth or note operations into this gate. Stage 0 remains partial and manual Git verification remains the pilot boundary.
+## Proposed authentication retry on the proven topology
 
-## Previously attempted authentication scope (pending transport)
+Scope only; no new execution authorized here. **One 15-minute attempt**, including acquisition/setup and three minutes reserved for cleanup. Reuse the accepted disposable standard bridge and explicit loopback publishing, the same SilverBullet/Inspector 2.20.0 pins, checksum-verified compatible Node, one local non-admin writer, one space and one committed synthetic note. Inspector and the consent browser run on the host with temporary state. The accepted outbound-network tradeoff persists for this test topology; it does not authorize a persistent deployment or extra external services.
 
-A separate **15-minute maximum**, including acquisition/setup and three minutes reserved for cleanup. One attempt with one pinned Inspector web session, one disposable SilverBullet server/space, one non-admin local writer and one committed synthetic note. No note read/search/write suite, engine extraction or model. This isolates the connection uncertainty instead of repeating EVAL-005. Execution requires separate authorization.
+1. Record the fixture's initial Git commit, status and expected bytes. Provision through supported APIs, enabling only native MCP. Confirm actual loopback mapping and host reachability as a brief readiness check, including bounded handling of startup resets; do not repeat the transport evaluation or require product branding in a response. If a port is occupied, select an available loopback port and use one consistent server origin in connection/discovery/redirect configuration; do not stop unrelated services or alter global Docker settings.
+2. Start pinned Inspector with the supported ad-hoc server URL, without `--catalog`, API authentication enabled, explicitly temporary configuration and memory-only secrets. Use a fresh disposable browser profile. Runtime API, semantic search, shell, remote sync and update checks remain off; no normal client configuration, host keychain, model or vendor account.
+3. Activate Inspector's supported connection **switch**, then use its OAuth flow to sign in as the writer and consent only to the fixture space. Capture the reached stage and sanitized errors: discovery, login, consent, callback/token exchange or initialization. Never retain codes, passwords or tokens in the report. No direct token-store edits, admin substitution, custom OAuth, auth removal, patches or adapters.
+4. Require authenticated MCP initialization and tool discovery; call only `help` if needed to confirm the selected space and runtime-disabled state. No note read/search/write calls, model invocation or cross-client test. A loaded UI, reachable port or HTTP 200 alone is not a pass. Verify unchanged Git HEAD/status and exact note bytes independently.
+5. Revoke the disposable connection where supported, then remove all trial processes, containers/network/listeners, credentials, fixture/index data, browser profile and Inspector/runtime/package state. Confirm cleanup. Stop by minute 12 to reserve cleanup time, or earlier if supported authentication cannot proceed. Do not expand the run into another topology or the deferred note suite.
 
-1. Reuse the server and Inspector pins from this record and a compatible pinned Node runtime. Record checksums before use. Use the supported ad-hoc server launch without `--catalog`, explicit temporary configuration paths and memory-only secret storage. Check the pinned documented connection action before launching; do not spend the run building another automation framework. Include package acquisition and browser readiness in the time limit.
-2. Record the note's commit/path/expected bytes with native Git. Provision through supported APIs; enable only native MCP. Use loopback-only listeners and disposable browser state, with Inspector authentication on. Keep all model/runtime/shell/sync features off. If isolation or supported browser automation cannot be established, stop rather than changing a normal browser profile or exposing the service.
-3. Use Inspector's supported Connect/OAuth flow, sign in as the writer and consent to this space only. Record where it stops: UI action, discovery, login, consent, callback/token exchange or MCP initialization. Capture sanitized status/error evidence without tokens, passwords or authorization codes. No direct token-store edits, borrowed admin session, custom OAuth implementation or authentication removal.
-4. If connected, initialize and list tools; call only `help` if needed to confirm this space and runtime-disabled state. A loaded web page or HTTP 200 alone is not success. Do not run the deferred note operations. Check that Git HEAD/status and note bytes remain unchanged.
-5. Revoke the disposable connection where supported, stop/remove trial processes, containers, network, listeners and all owned configuration/credentials/browser/fixture data. Verify cleanup. Report the exact reached stage and limits, even if connection never completes.
+Pass requires supported writer consent, authenticated initialization/discovery, unchanged fixture and cleanup. It is not note-operation correctness, RAG quality, revocation assurance, broad permission isolation or actual Codex/Claude/Cursor compatibility. Failure means record the exact boundary and make a design decision, not automatically schedule another nearly identical trial. The previous authentication scope is preserved in [PR #37's merged record](https://github.com/unset-sh/undercar/blob/1a3f9f9940530d4bc1011913a1f580fd675de13d/docs/evaluations/EVAL-006-silverbullet-mcp-fit.md).
 
-Pass means supported writer consent, authenticated initialization/discovery, unchanged Git fixture and cleanup within budget. This does not establish MCP note correctness, revocation semantics, broad authorization isolation or any coding client's compatibility. Stop for patches, adapters, model calls/downloads, privilege widening, unsupported auth, external service dependency or the deadline. A preflight pass only supports deciding whether to resume the already-scoped read/write cases under fresh authorization.
+## Focus on a working RAG
+
+The next useful outcome after connection is one bounded end-to-end retrieval task on representative Git-backed notes: retrieve relevant text, preserve current versus superseded/draft status, and provide file/commit citations that match native Git. Define the expected answer and a no-support case; do not equate search readiness, connectivity or embeddings with answer quality. Scope that task after the authentication result rather than adding more infrastructure evaluations. Model-assisted generation, embeddings, client rollout and services remain separately authorized work. No engine is adopted by these fixtures. Native search/manual Git verification stay the pilot, Stage 0 stays partial, and the earlier no-retrieval failure and uncommitted-indexing limitation remain unresolved.
 
 ## Reuse and authentication alternatives
 
