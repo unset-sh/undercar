@@ -96,7 +96,7 @@ fn main() -> Result<()> {
         .arg(arg!(--commit <SHA> "Full local Git commit").required(true))
         .arg(
             arg!(--path <FILE> "Approved Markdown path, repeat per file")
-                .required(true)
+                .required_unless_present("preview-ref")
                 .action(ArgAction::Append),
         )
         .arg(
@@ -108,6 +108,20 @@ fn main() -> Result<()> {
                 .requires("note-mode")
                 .action(ArgAction::Append)
                 .value_parser(["proposed", "historical", "superseded"]),
+        )
+        .arg(
+            arg!(--"preview-ref" <TARGET> "Preview new or edit REF-ID from stdin")
+                .groups(["code-mode", "ref-input"])
+                .requires_all(["notes-dir", "code", "code-commit"])
+                .conflicts_with_all(["path", "QUESTION", "note-mode", "include-status"]),
+        )
+        .arg(
+            arg!(--"notes-dir" <DIR> "Approved flat collection of structured notes")
+                .requires("preview-ref"),
+        )
+        .arg(
+            arg!(--lines <RANGE> "Inclusive START-END citation for a new REF")
+                .requires("preview-ref"),
         )
         .arg(arg!(--structured "Rank eligible notes and return the best note and its direct links"))
         .arg(arg!(--unified "Rank headerless Markdown and eligible structured notes together"))
@@ -138,8 +152,11 @@ fn main() -> Result<()> {
         )
         .group(clap::ArgGroup::new("note-mode").args(["note", "structured", "unified", "task"]))
         .arg(
-            arg!([QUESTION] ... "One or more quoted questions")
-                .required_unless_present_any(["note", "refs"]),
+            arg!([QUESTION] ... "One or more quoted questions").required_unless_present_any([
+                "note",
+                "refs",
+                "preview-ref",
+            ]),
         );
     #[cfg(feature = "mcp")]
     let command = command
@@ -163,6 +180,12 @@ fn main() -> Result<()> {
     #[cfg(feature = "mcp")]
     if args.get_flag("mcp") {
         return mcp::serve(args);
+    }
+
+    if let Some(target) = args.get_one::<String>("preview-ref") {
+        let input = std::io::read_to_string(std::io::stdin())?;
+        print!("{}", notes::refs::preview::diff(&args, target, &input)?);
+        return Ok(());
     }
 
     if args.contains_id("refs") {

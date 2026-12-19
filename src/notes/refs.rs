@@ -1,3 +1,4 @@
+pub mod preview;
 use super::{Evidence, Note, visible};
 use crate::{Result, is_id, read_blob, valid_commit};
 use clap::ArgMatches;
@@ -26,6 +27,23 @@ fn bounds([start, end]: [usize; 2], count: usize) -> Result<[usize; 2]> {
     Ok([start, end])
 }
 
+// yaml_len stops before the closing delimiter. Keep its line in the original header.
+fn split_note<'a>(note: &'a Note) -> Result<(&'a str, &'a str)> {
+    let start = note.text[note.yaml_len..]
+        .find('\n')
+        .map_or(note.text.len(), |i| note.yaml_len + i + 1);
+    let (header, body) = note.text.split_at(start);
+    if body.trim().is_empty() {
+        return Err("missing note body".into());
+    }
+    Ok((header, body))
+}
+
+fn parse_range(raw: &str) -> Result<[usize; 2]> {
+    let (a, b) = raw.split_once('-').ok_or("expected START-END")?;
+    Ok([a.parse()?, b.parse()?])
+}
+
 pub enum Query {
     From(String),
     At([usize; 2]),
@@ -41,8 +59,7 @@ pub fn cli(args: &ArgMatches) -> Result<Value> {
         Query::From(id.clone())
     } else {
         let raw = args.get_one::<String>("refs-at").unwrap();
-        let (a, b) = raw.split_once('-').ok_or("expected START-END")?;
-        Query::At([a.parse()?, b.parse()?])
+        Query::At(parse_range(raw)?)
     };
     lookup(args, path, query)
 }
@@ -95,13 +112,7 @@ pub fn lookup(args: &ArgMatches, path: &str, query: Query) -> Result<Value> {
             continue;
         }
 
-        // The YAML slice ends just before the closing delimiter. Skip its line.
-        let body = note.text[note.yaml_len..]
-            .split_once('\n')
-            .map_or("", |(_, body)| body);
-        if body.trim().is_empty() {
-            return Err("missing note body".into());
-        }
+        let (_, body) = split_note(note)?;
         let header_end = yaml.lines().count() + 1;
         if at.is_some() {
             let start = header_end + 1;

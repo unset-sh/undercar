@@ -84,6 +84,27 @@ The JSON field `note` cites the returned body or the header declaring the code s
 
 Only visible current notes and exact repository, revision and path matches qualify. Include related notes for visibility checks. The lookup follows one code reference hop and never expands related notes. These CLI modes share an 8,192-byte source limit per request, excluding line endings. They skip whole hits that cannot fit and set `incomplete`. Ordinary search and note reads keep their three-hit cap.
 
+### Preview a single REF note
+
+Use retrieval first to identify the owner. Resolve ambiguous matches before choosing `new` or a specific REF ID. Preview reads Markdown from stdin and prints a unified diff for review. It leaves the worktree and Git unchanged. Errors produce no patch.
+
+For a new note, provide a `# Title`, a body and one approved code range. This [TEST-009](docs/notes/TEST-009-single-note-authoring.md) example uses the same revision for notes and code.
+
+```sh
+pin=b4f47188de01d8a74d99f9d2a443fe09a3a924aa
+cargo run --locked --offline -- --repo unset-sh/undercar --commit "$pin" \
+  --notes-dir docs/notes --preview-ref new \
+  --code src/main.rs --code-commit "$pin" --lines 27-40 <<'EOF'
+# How does Undercar keep Git object reads local?
+
+The Git helper disables lazy fetching and replacement objects [S1].
+EOF
+```
+
+For an edit, use `--preview-ref REF-001`, omit `--lines` and supply the **entire replacement body** after the YAML delimiter, including the heading. Keep the notes pin above and use `--code src/main.rs --code-commit 55c94e27d72300284ac708f77f64c910f7f69903` for this note. The original path and header stay byte-for-byte intact. Only current or proposed REFs with all code citations in one approved file at one commit qualify.
+
+Approve the entire flat directory before use. Preview checks direct `.md` files at the notes commit for duplicate IDs and derives the next REF number there. Include linked notes required for visibility. IDs are provisional. Check other directories, local changes and newer revisions for conflicts before applying a patch. Review tags, links, readership and decisions manually. Verify claims against the exact Git lines.
+
 ### Use local MCP over stdio
 
 Build with the optional `mcp` feature. Have the client launch the binary in the checkout with a reviewed commit and explicit paths. For example, the [TEST-003](docs/notes/TEST-003-local-mcp.md) fixture uses the following commands.
