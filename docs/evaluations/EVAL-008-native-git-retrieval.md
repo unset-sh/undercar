@@ -69,10 +69,20 @@ The install lock protects each revision, preventing cooperating installers from 
 
 The scoring criteria required both cleanup cases. The question asked what can happen if installation is interrupted, without explicitly asking for a comparison. This single run cannot establish why the answer omitted normal cleanup or whether the extra passages affected it.
 
-## Proposed question comparison
+## Question-only comparison
 
-For one later generation check, change only the question.
+**The revised answer covered both cleanup cases but overstated the need for manual removal.** After [PR #49](https://github.com/unset-sh/undercar/pull/49), one fresh on-device session received this question in place of the original.
 
 > What does the install lock protect, and how does cleanup differ between a normal installation failure and a killed installer process?
 
-Keep the three saved lines in order, the original instruction and the same on-device model setting. Use one fresh session without the assessment or earlier answers. Save the first answer and check the lock, both cleanup cases and citation support manually against Git. Holding retrieval fixed isolates the wording change from ranking changes. This comparison would test one question, with no change to shared guidance.
+The runner, instruction and three passages in order matched the [offline RAG run](#end-to-end-offline-rag-result) byte for byte. Both sessions used Apple Foundation Models `SystemLanguageModel.default` on macOS 27.2. The exact model builds could not be compared. The first response was saved before assessment. There was no fresh retrieval, prior answer in context, tool use, retry or external service.
+
+```text
+The install lock protects each revision, preventing cooperating installers from publishing the same revision concurrently (232d4f08ec2a4eeafec57627f67df5b9bf20974c:docs/local-installation.md:23). In a normal installation failure, cleanup only removes the attempt's staging directory and lock; a killed installer process may leave a lock/staging directory, which must be inspected and manually removed if no installer is active (232d4f08ec2a4eeafec57627f67df5b9bf20974c:docs/local-installation.md:23).
+```
+
+- **Coverage.** Both answers explained the lock and possible leftovers after a killed process. The revised answer added the missing distinction that a normal failure cleans up only that attempt’s staging directory and lock.
+- **Citation accuracy.** Manual `git show` checks confirmed all three input lines. Both citations correctly locate the [installation guide, line 23](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/local-installation.md#L23).
+- **Claim support.** The second citation supports the cleanup distinction. The guide says to inspect the leftovers and confirm no installer is active before removing them. The answer turns that precaution into a requirement to remove them whenever no installer is active.
+
+One comparison with fixed passages cannot show that wording caused the change or how the revised question would rank results. No shared guidance changed.
