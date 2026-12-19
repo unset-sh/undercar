@@ -205,3 +205,36 @@ Seven skips and seven early stops overlap in cause. **All 14** first missing pas
 - **D06:** The other four cases were Granite and hybrid on both wordings. Their first passage identified proposal status. The [three required passages](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/DSG-001-minimal-rust-notes-index.md#L1-L35) total 3,621 bytes. On the original, Granite spent 598 bytes on lines 80–82. After three selections, 2,639 bytes remained for the 2,762-byte scope passage.
 
 This explains how order and whole-passage limits interacted. It does not establish why the models ranked those passages first or prove another selector would find the right set. The saved report retained selected ranges and material ranks, not complete score lists. No new inference was needed for this audit.
+
+## Manual evidence span audit
+
+**Shorter excerpts can preserve the required facts, but earlier choices still matter.** We used the expected answers to choose complete paragraphs, list items or front matter by hand from the [paired comparison](#paired-paraphrase-results). We checked each inclusive range against Git at `232d4f08ec2a4eeafec57627f67df5b9bf20974c`. No new retrieval or inference ran.
+
+| Case | Whole evidence passages (bytes) | Excerpts (bytes) | Verbatim Git ranges |
+| --- | ---: | ---: | --- |
+| D02 | 3,557 | 628 | [plan.md 219](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/plan.md#L219-L219) |
+| D04 | 3,165 | 741 | [local-installation.md 15](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/local-installation.md#L15-L15), [local-installation.md 21](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/local-installation.md#L21-L21) |
+| D06 | 3,621 | 905 | [DSG-001-minimal-rust-notes-index.md 1–8](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/DSG-001-minimal-rust-notes-index.md#L1-L8), [DSG-001-minimal-rust-notes-index.md 12](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/DSG-001-minimal-rust-notes-index.md#L12-L12), [DSG-001-minimal-rust-notes-index.md 16–18](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/DSG-001-minimal-rust-notes-index.md#L16-L18) |
+| D09 | 2,881 | 870 | [design.md 630](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/design.md#L630-L630) |
+| D15 | 2,921 | 751 | [design.md 1040](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/design.md#L1040-L1040) |
+
+D02 keeps both deadlines and the separate backup policy. D04 keeps the revision, manifest hash and consumer rollback limits. D06 preserves proposal status, the open engine decision and the CLI boundary. D09 retains the one-hop and non-disclosure rules. D15 explains why the pilot budget gives no monthly cap.
+
+Of the 15 incomplete outputs, rewritten D02 under BM25 lacked the deadline in its top 20. Extraction cannot recover missing text. For the remaining 14, we kept the indicated whole passages and filled the remaining slots by hand with any missing evidence. We could skip intervening candidates. Each response allowed three ranges and 4,096 UTF-8 source bytes excluding line endings and citations.
+
+| Choices kept fixed | Fits across methods | BM25 only |
+| --- | ---: | ---: |
+| All selections before the first missing required rank | 3/14 | 2/6 |
+| Only the first selection | 12/14 | 4/6 |
+| Only the first selection, allowing one contiguous D06 excerpt | 14/14 | 6/6 |
+
+In both BM25 D06 failures, the first selection plus three excerpts needed four slots despite totaling only 3,599 bytes. Taking [lines 1–18](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/DSG-001-minimal-rust-notes-index.md#L1-L18) across three adjacent retrieved passages kept every intervening line and used two slots including the first selection (3,904 bytes). All 14 known evidence sets already fit as whole passages if we could discard the first selection. These counts measure feasibility with known answers, not automatic coverage.
+
+## Proposed automatic extraction test
+
+Can BM25 identify useful excerpts without seeing the answers? After separate approval, allow **30 minutes** for one disposable offline comparison on the 15 development originals. This is a selection test within frozen candidates. Leave the paraphrases, held-out cases and repository CLI untouched. No model calls, services or integration.
+
+1. **Reproduce the control.** Use the [20 frozen candidates per question](EVAL-010-candidates.json) at the [original Git pin](#observed-results). Stop unless greedy BM25 matches the [selection audit](#selection-audit), 28 passages, 54,862 source bytes and 13/15 coverage.
+2. **Try one extractor.** Keep each question’s candidate pool fixed. Use the existing Markdown parser with table and YAML front matter support on the pinned files. Within each candidate, extract complete top-level blocks, splitting lists only between top-level items with nested content intact. Keep front matter, tables and fenced code whole. Attach leading headings to the next block within the same candidate, including intervening blank lines. Skip standalone headings. Use only verbatim source with original line offsets. Skip incomplete blocks.
+3. **Select without hints.** In one temporary Tantivy index per question, score the blocks with the CLI’s BM25 analyzer and query logic using only the question text. Sort matching blocks by descending score, then parent rank and start line. Scan once, skipping blocks that do not fit. Return up to three blocks within the same 4,096-byte budget. Each block counts separately. Defer merging and expansion to isolate extraction. No expected answers, case IDs, handpicked ranges or tuning during selection.
+4. **Judge after selection.** Manually verify each citation and every required qualification against pinned Git. Credit equivalent evidence and require D15 to explain the gap. Report per-case gains, losses, passage counts and bytes. Consider further evaluation only if D04 or D06 becomes complete without losing a covered case or introducing citation errors. Keep BM25 and the current selector as the default.
