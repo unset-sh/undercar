@@ -39,4 +39,18 @@ The install lock protects each revision from being published concurrently by coo
 
 Manual `git show` verification confirmed the cited commit, guide path and line 23. The response correctly described the same-revision lock, possible leftovers after a killed process and the check before manual removal. It cited the supporting guide and omitted the test title from its citation.
 
-The answer omitted that normal failures clean up the attempt’s staging directory and lock. The guide included this distinction, so the retrieved evidence was sufficient even though the answer was incomplete. Automatic query selection and end-to-end RAG remain untested.
+The answer omitted that normal failures clean up the attempt’s staging directory and lock. The guide included this distinction, so the retrieved evidence was sufficient even though the answer was incomplete. This generation run used the two fixed-phrase matches.
+
+## Question-based retrieval result
+
+**The first hit covered both parts of the question. The other two added no supporting evidence.** After [PR #47](https://github.com/unset-sh/undercar/pull/47), the search reused only the question from the [retrieval input](#retrieval-input) and revision `232d4f08ec2a4eeafec57627f67df5b9bf20974c`. No phrase, path filter or answer key was supplied.
+
+The question yielded eight distinct words of at least four letters — `what`, `does`, `install`, `lock`, `protect`, `happen`, `installation` and `interrupted`. Case-insensitive whole-word Git search found 234 matching text lines. Lines were ranked by the number of distinct terms in their content, keeping Git order for ties. The first three were saved unchanged before review.
+
+| Rank | Source | Matching terms | Evidence |
+| --- | --- | --- | --- |
+| 1 | [Installation guide, line 23](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/local-installation.md#L23) | install, lock, installation | Explains how the lock prevents concurrent publication of the same revision, normal cleanup and possible leftovers after forced termination. |
+| 2 | [README, line 7](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/README.md#L7) | does, installation | General setup information. The second term occurs in a link target. |
+| 3 | [Design, line 13](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/design.md#L13) | does, install | Describes the scope of a proposal. |
+
+Manual `git show` checks confirmed all three citations. The two unnecessary lines added 775 bytes of text alongside the 668-byte guide passage, excluding citation prefixes and line breaks. This known question demonstrates sufficient evidence without a hand-picked phrase. It cannot establish a general ranking cutoff. The run stopped before generation. No model calls or services were used.
