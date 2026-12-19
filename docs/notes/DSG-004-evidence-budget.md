@@ -11,7 +11,9 @@ tags: [retrieval]
 
 Check repository scope, revision, access, status and disclosure rules before ranking or crossing each target. Withhold any note whose transitive visibility cannot be established, including maps whose headers reveal hidden targets. Never truncate visibility checks at a search limit or give hints about denied records.
 
-| Task search | Automatic hops | Requested hops | Notes explored | Hits | Source bytes |
+Return evidence that adds a relevant fact or qualification. Stop when the task is supported, the eligible evidence runs out or the byte budget prevents further useful additions. [TEST-006](TEST-006-linked-evidence.md) evaluates this without a fixed hit count. The hit caps below are controls for the [traversal comparison](TEST-002-extended-mode.md) only.
+
+| Task search | Automatic hops | Requested hops | Notes explored | Trial hit cap | Source bytes |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Standard | 2 | 3 | 20 | 3 | 8,192 |
 | Extended trial | 3 | 5 | 50 | 8 | 32,768 |
