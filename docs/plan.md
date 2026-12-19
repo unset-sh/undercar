@@ -97,7 +97,11 @@ The local CLI built one in-memory Tantivy index from the four pinned paths. Only
 
 **Retain BM25 after the [paired paraphrase comparison](evaluations/EVAL-010-retrieval-comparison.md#paired-paraphrase-results).** All three methods covered 3/5 originals. Granite and hybrid covered 3/5 rewrites against BM25’s 0/5, but both lost original D02. Neither passed the no-regression criterion.
 
-The [selection audit](evaluations/EVAL-010-retrieval-comparison.md#why-evidence-was-dropped) traced 14 of 15 incomplete results to final selection. In ten, the first passage alone prevented the known complete set from fitting. Raising the passage count alone would not recover these cases. If revisiting selection, first check whether a smaller verbatim evidence span preserves the required qualifications and Git citations. Keep the existing budget, manual verification and held-out separation. No selector change or further model evaluation is authorized.
+The [selection audit](evaluations/EVAL-010-retrieval-comparison.md#why-evidence-was-dropped) traced 14 of 15 incomplete results to final selection. In ten, the first passage alone prevented the known complete set from fitting. Raising the passage count alone would not recover these cases.
+
+The [manual span audit](evaluations/EVAL-010-retrieval-comparison.md#manual-evidence-span-audit) found that shorter evidence fit in 3/14 failures with all earlier selections fixed and 12/14 with only the first fixed. A contiguous D06 range brought the latter to 14/14. These were handpicked excerpts. Automatic extraction remains untested.
+
+**Next proposed step** is one [30-minute offline extraction test](evaluations/EVAL-010-retrieval-comparison.md#proposed-automatic-extraction-test) on D01–D15. Compare the current greedy selector with BM25 over complete Markdown blocks inside the same frozen top 20. Keep three ranges, 4,096 source bytes, manual Git verification and held-out separation. Separate approval is required. No model calls, services or integration.
 
 For future comparisons, track required facts, useful and empty hits, source and total response bytes, build and query time separately. Keep citation quality distinct from generation as in [ALCE](https://aclanthology.org/2023.emnlp-main.398/). Local results do not complete Stage 0, replace client checks or authorize service milestones.
 
