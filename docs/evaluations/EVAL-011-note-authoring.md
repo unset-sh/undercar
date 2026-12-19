@@ -24,22 +24,19 @@ Counts include spaces, YAML and citations and exclude line endings. The reviewer
 
 **Visibility caveat.** Marking cleanup superseded left the map unchanged, so its cleanup claims could no longer be treated as current. In a separate restricted-target scenario, the header and two arrows still exposed the target. The reviewer withheld the map. If the underlying facts are restricted too, check the other note’s shared source link. No files were published. This exercise did not test automatic linking, access enforcement or retrieval gains.
 
-## Proposed agent authoring test
+## Agent authoring results
 
-After separate approval, allow **20 minutes for one fresh agent session** on the [installer change](https://github.com/unset-sh/undercar/commit/599d73c91c71717d3ef46d727ea3fe8adc607425). Use an isolated read-only source packet. Supply the commit ID, repository and paths, the diff against its parent and the three complete files at that revision (`scripts/install-bundle.ts`, `scripts/install-bundle.test.ts` and `docs/local-installation.md`). Include only the [note and link guidance](https://github.com/unset-sh/undercar/blob/c75aa17b1e1788d0895797652b45214f8c946553/docs/design.md#L561-L609) and the prompt below. Exclude this evaluation, earlier reports, answer keys and chat history. No external search, code execution, services, repository edits or held-out cases.
+**Partial pass under the original review.** One fresh Codex CLI session (`gpt-6.3-astra`) completed the [20-minute trial](https://github.com/unset-sh/undercar/blob/571716526a48b0f5e233c6c115c096fed7717a2d/docs/evaluations/EVAL-011-note-authoring.md#proposed-agent-authoring-test) within budget. The agent received the installer diff, three complete line-numbered files, guidance and prompt. We scored the first response without a repair turn and discarded the drafts.
 
-### Author prompt
+| Draft | Characters | UTF-8 bytes | Manual review |
+| --- | ---: | ---: | --- |
+| `SPEC-014` | 1,349 | 1,351 | Explained why replacement refs cannot change the installed or verified bundle. |
+| `SPEC-015` | 1,334 | 1,336 | Explained why missing required Git objects cause local failure without a fetch or release publication. |
+| `GRAPH-002` | 892 | 908 | Listed both IDs in `related` and supported all four labeled relationships. |
+| Total | 3,575 | 3,595 | 501 of 4,096 source bytes remained, using the counting method above. |
 
-> Explain this change to a maintainer in two self-contained Markdown notes and one `GRAPH-*` concept map. Return three disposable drafts. Choose the questions, stable IDs, titles and useful tags yourself. Give each note its own scope, status and exact Git citations. Show how the concepts connect using labeled arrows backed by the notes. Add only supported links and avoid reciprocal edits. Distinguish what the code does from what tests assert and what you personally verified. Check the raw files for audience safety.
->
-> Aim for 600–1,200 characters per note, shorter where sufficient. Keep all three files within 4,096 UTF-8 source bytes, including headers and citations but excluding line endings. Preserve exceptions even if you exceed the target.
+Both notes stood alone and used relevant tags, including `commit-pinning` and `offline`. The reviewer expected a direct link between the notes. Only the map linked them. Both notes also exceeded the suggested 1,200 characters. Size was scored separately. The raw drafts exposed only public installer details. Repository-wide ID uniqueness was outside the trial.
 
-### Reviewer only
+We manually checked the citations against [Git read options](https://github.com/unset-sh/undercar/blob/599d73c91c71717d3ef46d727ea3fe8adc607425/scripts/install-bundle.ts#L13-L21), [object reads and publication order](https://github.com/unset-sh/undercar/blob/599d73c91c71717d3ef46d727ea3fe8adc607425/scripts/install-bundle.ts#L58-L115) and [both regression tests](https://github.com/unset-sh/undercar/blob/599d73c91c71717d3ef46d727ea3fe8adc607425/scripts/install-bundle.test.ts#L136-L170). The drafts distinguished assertions from observed behavior. No installer tests ran.
 
-Freeze the first response before scoring. Record the client, model, input revision and any incomplete output. No repair turn. Manually check each citation with `git show 599d73c91c71717d3ef46d727ea3fe8adc607425:<path>` and inclusive line numbers.
-
-- Check the [Git read helper](https://github.com/unset-sh/undercar/blob/599d73c91c71717d3ef46d727ea3fe8adc607425/scripts/install-bundle.ts#L13-L20) and [installer guidance](https://github.com/unset-sh/undercar/blob/599d73c91c71717d3ef46d727ea3fe8adc607425/docs/local-installation.md#L11). Verify both protections independently. Replacement refs cannot substitute other contents for the pin. Missing required objects cause local failure without fetching or publishing a release.
-- Check the [regression tests](https://github.com/unset-sh/undercar/blob/599d73c91c71717d3ef46d727ea3fe8adc607425/scripts/install-bundle.test.ts#L136-L170) for repeat verification, fresh installs and a partial clone. Reading assertions cannot establish a passing run.
-- Read each note alone, then follow the map one hop. Require useful tags, an evidence-backed association between notes, both IDs in the map’s `related` list and support for each labeled arrow. Reject invented, ambiguous, duplicate or self-links and disclosures in raw Markdown. Accept equivalent wording and IDs.
-
-Record factual gaps, link errors and visibility concerns separately from size. A content pass requires complete standalone explanations, accurate citations and safe, supported relationships. Report the combined budget independently. Discard the drafts after review. One prompted example cannot establish reliable autonomous linking or justify changing [greedy BM25](EVAL-010-retrieval-comparison.md#automatic-extraction-results).
+**Future reviews** follow the [note and map guidance](../design.md#self-contained-notes-and-concept-maps). A supported map can carry the relationship on its own. Review length around 1,500 characters. Keep manual Git verification and score the combined byte budget separately. This single draft set establishes neither reliable automatic linking nor a retrieval improvement.

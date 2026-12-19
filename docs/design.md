@@ -562,7 +562,9 @@ Acceptance, authority, task completion, verification results, applicable scope a
 
 **Write the smallest note that still answers one question.** Keep a conclusion with the conditions that make it true. Split when two conclusions can change or be superseded independently. Update an existing owner first. A section with a stable anchor is enough unless the topic needs its own identity or review history.
 
-Use the existing header for the chosen kind. Give the note a searchable title and open with the subject, answer, scope and any decisive exception. Preserve the distinction between proposed, accepted, implemented and verified. Add just enough rationale and a precise source for someone to check the answer. Link related decisions instead of retelling them. Read the note alone before review. If a missing heading or neighbor changes its meaning, restore that context. There is no fixed word count.
+Use the existing header for the chosen kind. Give the note a searchable title and open with the subject, answer, scope and any decisive exception. Preserve the distinction between proposed, accepted, implemented and verified. Add just enough rationale and a precise source for someone to check the answer. Link related decisions instead of retelling them. Read the note alone before review. If a missing heading or neighbor changes its meaning, restore that context.
+
+Around 1,500 characters per note, including spaces, YAML and citations but excluding line endings, check whether two answers can stand alone. This is a soft threshold. Keep necessary conditions, exceptions and citations intact.
 
 **Example notes on revocation.** Both proposals remain unverified.
 
@@ -590,7 +592,9 @@ flowchart LR
     B -->|excludes under SPEC-013| C[Backups]
 ```
 
-The map helps readers find evidence. The supporting notes own the rules, exceptions and status. Use the existing [explicit links](#explicit-record-links) for navigation. The diagram labels explain the concepts and are never parsed as permissions or a second link index. Review affected maps when a source changes or is superseded. A stale or missing reference cannot support a claim.
+A map can connect notes without a direct link between them when its `related` list names both notes and its labeled arrows explain the connection with supporting IDs. Shared tags alone are insufficient. Add a direct link only when it helps someone reading the note independently.
+
+The supporting notes own the rules, exceptions and status. Use the existing [explicit links](#explicit-record-links) for navigation. The diagram labels explain the concepts and are never parsed as permissions or a second link index. Review affected maps when a source changes or is superseded. A stale or missing reference cannot support a claim.
 
 **Before committing a map**, check that everyone who can read the repository may see every ID, tag, link, label and relationship in the raw Markdown. Omit sensitive connections or keep the map in a suitably restricted repository. Retrieval filters cannot hide Git history.
 
