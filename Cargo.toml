@@ -1,0 +1,11 @@
+[package]
+name = "undercar"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+clap = "=4.6.10"
+pulldown-cmark = { version = "=0.13.6", default-features = false }
+tantivy = { version = "=0.27.0", default-features = false }
+serde_json = "=1.0.157"
