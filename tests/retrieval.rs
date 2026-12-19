@@ -559,6 +559,11 @@ fn refs_fixture() -> (tempfile::TempDir, String, String) {
         &note("005", "1,1", "secret")
             .replace("repository: unset-sh/undercar", "repository: other/repo"),
     );
+    put(
+        "outside.md",
+        &note("013", "1,1", "Other project")
+            .replace("scope: unset-sh/undercar", "scope: other/repo"),
+    );
     put("invalid.md", &note("006", "1,4", "secret"));
     put("limit.md", &note("007", "1,1", &"é".repeat(4096)));
     put("overflow.md", &note("008", "1,1", &"é".repeat(4097)));
@@ -1019,4 +1024,86 @@ fn preview_preserves_crlf_with_autocrlf() {
     );
     let draft = std::fs::read(dir.path().join("notes/REF-002-restore.md")).unwrap();
     assert!(draft.ends_with(input.as_bytes()));
+}
+
+#[test]
+fn draft_options_only_add_the_requested_fields() {
+    let (dir, notes, code) = preview_fixture(None);
+    let root = dir.path();
+    let input = "# Restore\n\nOne idea [S1].\n";
+    let draft = |options: &[&str]| {
+        let mut args = vec!["new", "--lines", "1-2"];
+        args.extend_from_slice(options);
+        let out = preview(&mut cli(), &dir, &notes, &code, &args, input);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        std::fs::write(root.join("draft.patch"), out.stdout).unwrap();
+        fixture_git(root, &["apply", "draft.patch"]);
+        let file = root.join("notes/REF-002-restore.md");
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::remove_file(file).unwrap();
+        let (header, body) = text.split_once("\n---\n").unwrap();
+        assert_eq!(body, format!("\n{input}"));
+        serde_saphyr::from_str::<Value>(header).unwrap()
+    };
+    let baseline = draft(&[]);
+    assert!(baseline.get("tags").is_none() && baseline.get("related").is_none());
+    let mut tagged = baseline.clone();
+    tagged["tags"] = serde_json::json!(["code-search"]);
+    assert_eq!(draft(&["--tag", "code-search"]), tagged);
+    let mut linked = baseline;
+    linked["related"] = serde_json::json!(["REF-001"]);
+    assert_eq!(draft(&["--related", "REF-001"]), linked);
+    linked["tags"] = tagged["tags"].clone();
+    assert_eq!(
+        draft(&["--tag", "code-search", "--related", "REF-001"]),
+        linked
+    );
+    let tag = "one, two: \"quoted\"";
+    assert_eq!(draft(&["--tag", tag])["tags"], serde_json::json!([tag]));
+}
+
+#[test]
+fn draft_options_reject_repeats_invisible_links_and_edits() {
+    let (dir, notes, code) = preview_fixture(Some(("hidden.md", "hidden.md")));
+    for args in [
+        &["new", "--lines", "1-2", "--tag", "a", "--tag", "b"][..],
+        &[
+            "new",
+            "--lines",
+            "1-2",
+            "--related",
+            "REF-001",
+            "--related",
+            "REF-001",
+        ],
+        &["new", "--lines", "1-2", "--tag", "  "],
+        &["new", "--lines", "1-2", "--related", "REF-003"],
+        &["new", "--lines", "1-2", "--related", "REF-004"],
+        &["new", "--lines", "1-2", "--related", "REF-999"],
+        &["REF-001", "--tag", "code-search"],
+        &["REF-001", "--related", "REF-001"],
+    ] {
+        let out = preview(&mut cli(), &dir, &notes, &code, args, "# Restore\nBody\n");
+        assert!(!out.status.success() && out.stdout.is_empty(), "{args:?}");
+    }
+}
+
+#[test]
+fn draft_links_require_visible_neighbors_and_matching_scope() {
+    for (file, id) in [("blocked.md", "REF-004"), ("outside.md", "REF-013")] {
+        let (dir, notes, code) = preview_fixture(Some(("target.md", file)));
+        let out = preview(
+            &mut cli(),
+            &dir,
+            &notes,
+            &code,
+            &["new", "--lines", "1-2", "--related", id],
+            "# Restore\nBody\n",
+        );
+        assert!(!out.status.success() && out.stdout.is_empty(), "{id}");
+    }
 }
