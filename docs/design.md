@@ -1194,6 +1194,14 @@ Undercar is a shared context entry point plus small native client adapters, not 
 
 Use approved disposable public-code fixtures to compare Serena plus native search against the same setup plus Graphify: find an existing helper, trace callers/imports, locate an established assertion pattern, and assess a refactor's affected sites. Record correctness, missing/dynamic relationships, startup/update cost, context volume and maintenance overhead. No shared whole-code ingestion or deployment follows from this evaluation. Adopt only if the extra map changes task outcomes enough to justify it.
 
+#### Automatic code context
+
+Once configured and authorized, the client routes code questions without asking the user to name a tool. Keep this local to the active worktree. Skip code tools for documentation-only requests and isolated generation evaluations.
+
+1. For a definition, reference or relevant `code_refs` lookup, resolve the authorized checkout and use Serena automatically in read-only mode. Recheck the worktree and revision on context switches. Never guess between checkouts. Fall back to scoped native search if Serena is unavailable or cannot resolve the symbol.
+2. For a cross-file impact question, also query the matching `STRUCT-*` view automatically when Graphify is enabled. Use [automatic graph freshness](#automatic-graph-freshness) to maintain it independently of the request. A missing or stale graph must not delay the local answer. If local changes could add or remove callers, skip graph results even when the target file is unchanged.
+3. Verify candidate relationships against the checkout and cite committed facts from Git. Label uncommitted observations separately. Return only relevant, deduplicated locations and limitations within the task budget. Tool routing grants no permission to edit files, install dependencies, publish code or modify note links.
+
 #### Automatic graph freshness
 
 `STRUCT-*` identifies a rebuildable view of code relationships for an approved repository and ref. Keep generated graph data outside Git. Authors maintain conceptual `GRAPH-*` notes separately. Resolve [`code_refs`](#code-references-at-an-exact-revision) against the referenced code repository, which can differ from the note repository. Record source locations and distinguish observed edges from inferred or proposed ones. Verify claims manually against Git, the authority for committed code. Edges cannot create reviewed note links or expand access.
