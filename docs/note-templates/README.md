@@ -2,6 +2,8 @@
 
 Proposed authoring reference for Undercar. Keep existing ADR, OpenSpec and repository formats. If a source already answers the question, link it or update it in place. For a new note, choose one [category](../design.md#document-categories-and-repository-routing), read this header and open only its linked template. Templates are examples for authors and stay out of the project note index.
 
+Keep associated CSV files beside the Markdown record. Use its ID plus a role, such as `EVAL-015-questions.csv` and `EVAL-015-results.csv`. Link them from the record, which owns the method, conclusions and limitations. Read the files only when the task needs the data and access is approved.
+
 ## Shared header
 
 Use a stable repository-local ID, the category's exact kind, a searchable title, document status and applicable scope. Name the file `PREFIX-123-short-topic.md` where the repository uses this convention. Example placeholders must be replaced or omitted before review.

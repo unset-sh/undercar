@@ -174,11 +174,7 @@ Use the local CLI during normal development. Group a few distinct tasks in one r
 
 Keep BM25, 4,096-byte Markdown grouping, up to three hits and one hop. Allow 8,192 UTF-8 source bytes per response, including YAML and excluding line endings and JSON overhead. Use only approved current sources. Verify citations manually against Git after answering. Flag unsupported claims, missing qualifications and extra reads separately. Preserve the frozen comparisons and held-out set. Stage 0 remains partial.
 
-**Run the batch.** Edit [development questions](evaluations/development.csv) and keep IDs stable for unchanged tasks. From the repository root run `python3 scripts/evaluate-development.py` with the locked Rust dependencies cached locally. The [runner](../scripts/evaluate-development.py) sends only the questions to ordinary BM25 over four approved files at a pinned Git revision. It regenerates [results](evaluations/development-results.csv) with hit counts, source bytes and ranked ranges. Expected ranges are for review only.
-
-**Review the evidence.** Compare each returned range with `git show <source_commit>:<path> | cat -n`. Judge whether it supports the task, including qualifications. Keep conclusions in Markdown alongside the reviewed batch. A path match alone cannot establish support.
-
-**First offline batch.** All nine returned passages matched Git. Both budgets retrieved the recovery precaution for DEV-001 (confirm the installer has stopped before removing its leftovers), the disclosure risk for DEV-002 (a header could reveal a withheld ID), and the regression checks for DEV-003 (reproduce the failure and verify the final candidate). Only DEV-002 changed its third passage, raising the total from 3,555 to 4,712 bytes without adding necessary evidence. End-to-end task outcomes remain untested.
+Run [EVAL-015](evaluations/EVAL-015-development-retrieval.md) with `python3 scripts/evaluate-development.py`. Keep question IDs stable for unchanged tasks. Review the generated ranges against Git and record conclusions in the evaluation. The first batch found sufficient evidence at both budgets. End-to-end task outcomes remain untested.
 
 ## Areas and delivery order
 

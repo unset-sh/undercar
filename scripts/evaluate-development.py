@@ -16,7 +16,7 @@ paths = [
     "guidance/references/integration.md",
 ]
 
-with (directory / "development.csv").open(encoding="utf-8", newline="") as source:
+with (directory / "EVAL-015-questions.csv").open(encoding="utf-8", newline="") as source:
     cases = list(csv.DictReader(source, strict=True))
 if not cases or len({c["id"] for c in cases}) != len(cases):
     raise ValueError("Expected a nonempty development batch with unique IDs")
@@ -27,7 +27,8 @@ for path in paths:
     command.extend(["--path", path])
 questions = []
 for case in cases:
-    if not case["id"].strip() or not case["question"].strip() or None in case:
+    case["question"] = (case["question"] or "").strip()
+    if not case["id"].strip() or not case["question"] or None in case:
         raise ValueError("Expected an ID and a properly quoted question")
     questions.append(case["question"])
 
@@ -46,7 +47,7 @@ for case, result in zip(cases, responses):
     ranges = " ".join(f"{h['path']}:{h['start']}-{h['end']}" for h in hits)
     rows.append([case["id"], commit, len(hits), result["source_bytes"], ranges])
 
-with (directory / "development-results.csv").open("w", encoding="utf-8", newline="") as out:
+with (directory / "EVAL-015-results.csv").open("w", encoding="utf-8", newline="") as out:
     writer = csv.writer(out, lineterminator="\n")
     writer.writerow(["id", "source_commit", "hits", "source_bytes", "returned_ranges"])
     writer.writerows(rows)
