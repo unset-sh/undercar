@@ -13,7 +13,7 @@ sources:
 
 # Structured retrieval to a cited answer
 
-**Retrieval and prompt assembly passed all three offline cases.** Answer completeness and citation behavior remain untested. We used the [merged workflow](../plan.md#answer-from-structured-retrieval) [S1] with one hop, three whole notes and 4,096 UTF-8 source bytes including YAML, excluding line endings and JSON overhead. No generation, services or held-out access.
+**The offline walkthrough and the later hosted Codex check each passed all three selected cases.** We used the [merged workflow](../plan.md#answer-from-structured-retrieval) [S1] with one hop, three whole notes and 4,096 UTF-8 source bytes including YAML, excluding line endings and JSON overhead. The offline walkthrough ended before generation. Neither phase used held-out cases or an Undercar service.
 
 ## Offline walkthrough
 
@@ -31,17 +31,25 @@ An extra boundary check used a 4,097-byte winning note. It returned zero hits wi
 
 Manual Git review confirmed the three returned ranges across the main cases matched their fixture files at lines 1–16. We checked the claims against the [installer pin](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/local-installation.md#L15) and [rollback procedure](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/local-installation.md#L21). Fixture commits were local and disposable. The repository label denotes the source scope. Those commits are unavailable on GitHub.
 
-## Proposed generation check
+## Hosted generation results
 
-After separate approval, allow 15 minutes for three fresh, tool-free sessions with one approved client, model and settings. Reconstruct and verify all three inputs before any call. Stop on a mismatch or unavailable isolation. Give each session only the unchanged 353-byte prompt [S1], two LF bytes and its unedited CLI JSON line including the final LF. No other context, retries, extra retrieval, services or held-out cases. Save the first answers and reported settings before review.
+**Three first responses passed given the supplied evidence.** We followed the [frozen protocol](https://github.com/unset-sh/undercar/blob/71af6d24e1dfe5944c0e74059f95f7ced3a1fb57/docs/evaluations/EVAL-014-structured-answer-handoff.md#proposed-generation-check). Three fresh, ephemeral Codex CLI `0.179.0-alpha.5.1` sessions reported OpenAI `gpt-6.3-astra` with medium reasoning. All input hashes matched before generation. Each session received the unchanged 353-byte prompt [S1], two LF bytes and one unedited JSON line including its final LF. The logs showed no tool use or retries.
+
+| Retrieval | Answer given the hits | Manually verified citations |
+| --- | --- | --- |
+| Complete | Kept the revision and manifest SHA-256 together and explained how a future consumer can reselect the previous revision and path. | 2/2, one per note |
+| Partial | Identified both pin fields and explicitly said the rollback procedure was absent. | 2/2, RUN-001 cited twice |
+| No match | Reported insufficient evidence without inferring a decision. | None needed or supplied |
+
+We checked all four citation occurrences against the returned hits and `git show <fixture-commit>:<path>` at lines 1–16. The partial note named RUN-002 on line 7 without supplying its procedure. We scored answers and citation support separately from retrieval coverage.
+
+These selected cases establish a manual handoff only. They do not show that the agent can invoke retrieval itself, that it relied on `incomplete`, or that the results generalize. The empty over-budget case was checked offline only.
 
 | Case | Input bytes | SHA-256 of complete input |
 | --- | ---: | --- |
 | Complete | 2,048 | `d9693081e56162fad65b0431559128f0421be90041360956552a0937150cc920` |
 | Partial | 1,291 | `c965c12336ef574af673f6d55f8de5266c005b4ea1507b73cf50628e1e7ff00a` |
 | No match | 545 | `7741b52dada13851369c47a74a8ce90bc258038f7dcc398a803eff0a3d179238` |
-
-Apply the three acceptance cases in [S1]. Score retrieval, completeness given the hits and citation support separately. Require both citations and the future-consumer qualification for complete, the pin citation and an explicit gap for partial, and abstention without citations for no match. Reject unsupported additions. Manually check every `repository@commit:path:start-end` against its returned hit and `git show <fixture-commit>:<path>` before removing the fixture. Never use reviewer knowledge to fill gaps.
 
 <details>
 <summary>Reconstruct the two local Git snapshots</summary>
