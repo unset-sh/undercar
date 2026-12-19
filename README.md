@@ -27,6 +27,8 @@ Each output line is JSON for one question. Hits contain verbatim text, a path an
 
 A standalone file path or note ID selects passages in source order. Questions mentioning an ID or path use Tantivy BM25. In this mode only simple top-level `id` and `status` fields in a closed opening front matter block are supported. Unclosed blocks supply neither field. Treat results as candidates requiring review. An empty hits array indicates no matches. The CLI groups Markdown blocks up to 4,096 bytes. Larger indivisible blocks can stand alone up to the response limit. Blocks exceeding it are reported on stderr. The limit is three passages and 8,192 source bytes excluding line endings and JSON metadata.
 
+To rerun the [development question batch](docs/plan.md#development-task-batches) offline and refresh its CSV results, run `python3 scripts/evaluate-development.py` after the initial build. Verify the evidence manually against Git.
+
 For local checks run `cargo fmt --all -- --check`, `cargo test --locked` and `cargo clippy --locked --all-targets -- -D warnings`.
 
 ### Look up a structured note
