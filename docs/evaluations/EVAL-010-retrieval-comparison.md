@@ -230,11 +230,39 @@ Of the 15 incomplete outputs, rewritten D02 under BM25 lacked the deadline in it
 
 In both BM25 D06 failures, the first selection plus three excerpts needed four slots despite totaling only 3,599 bytes. Taking [lines 1–18](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/DSG-001-minimal-rust-notes-index.md#L1-L18) across three adjacent retrieved passages kept every intervening line and used two slots including the first selection (3,904 bytes). All 14 known evidence sets already fit as whole passages if we could discard the first selection. These counts measure feasibility with known answers, not automatic coverage.
 
-## Proposed automatic extraction test
+## Automatic extraction results
 
-Can BM25 identify useful excerpts without seeing the answers? After separate approval, allow **30 minutes** for one disposable offline comparison on the 15 development originals. This is a selection test within frozen candidates. Leave the paraphrases, held-out cases and repository CLI untouched. No model calls, services or integration.
+**Keep greedy BM25.** Block extraction saved 31,972 source bytes (58.3%) but lost D01, D03, D05 and D10. Neither method completed D04 or D06. The extractor failed the [frozen acceptance criterion](https://github.com/unset-sh/undercar/blob/d2c9f4d2f75b0744b2ab4ea33a138134fbe44dcc/docs/evaluations/EVAL-010-retrieval-comparison.md#proposed-automatic-extraction-test).
 
-1. **Reproduce the control.** Use the [20 frozen candidates per question](EVAL-010-candidates.json) at the [original Git pin](#observed-results). Stop unless greedy BM25 matches the [selection audit](#selection-audit), 28 passages, 54,862 source bytes and 13/15 coverage.
-2. **Try one extractor.** Keep each question’s candidate pool fixed. Use the existing Markdown parser with table and YAML front matter support on the pinned files. Within each candidate, extract complete top-level blocks, splitting lists only between top-level items with nested content intact. Keep front matter, tables and fenced code whole. Attach leading headings to the next block within the same candidate, including intervening blank lines. Skip standalone headings. Use only verbatim source with original line offsets. Skip incomplete blocks.
-3. **Select without hints.** In one temporary Tantivy index per question, score the blocks with the CLI’s BM25 analyzer and query logic using only the question text. Sort matching blocks by descending score, then parent rank and start line. Scan once, skipping blocks that do not fit. Return up to three blocks within the same 4,096-byte budget. Each block counts separately. Defer merging and expansion to isolate extraction. No expected answers, case IDs, handpicked ranges or tuning during selection.
-4. **Judge after selection.** Manually verify each citation and every required qualification against pinned Git. Credit equivalent evidence and require D15 to explain the gap. Report per-case gains, losses, passage counts and bytes. Consider further evaluation only if D04 or D06 becomes complete without losing a covered case or introducing citation errors. Keep BM25 and the current selector as the default.
+| Selection | Complete evidence | Ranges | Source bytes |
+| --- | ---: | ---: | ---: |
+| Greedy BM25 | 13/15 | 28 | 54,862 |
+| Block BM25 | 9/15 | 45 | 22,890 |
+
+We reproduced the [control ranks](#selection-audit) on D01–D15. Both methods used the same [20 candidates per question](EVAL-010-candidates.json), three ranges and 4,096 UTF-8 source bytes excluding line endings and citations. No paraphrases, held-out questions, models or services were used.
+
+The disposable harness parsed the four pinned files once with pulldown-cmark 0.13.6. It kept top-level list items with nested content, front matter, tables and fences intact and attached leading headings to the following block within a candidate. No incomplete blocks or orphan headings were skipped. Each pool had its own in-memory Tantivy 0.27.0 index over verbatim blocks. The CLI’s BM25 query logic used only the question, with ties by parent rank then start line. We greedily selected matching blocks without merging, expansion, answer hints or tuning.
+
+Manual Git review confirmed the missing stopping and recording criteria (D01), installation restrictions (D03), lock recovery steps (D05) and connected-mode trigger (D10). D06 retrieved [proposal status](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/DSG-001-minimal-rust-notes-index.md#L1-L8) without [the scope and exclusions](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/DSG-001-minimal-rust-notes-index.md#L12-L18). D15 retained the distinction between a pilot budget and an unspecified monthly cap.
+
+All 45 blocks matched Git and stayed inside their parents. Each entry below gives the one-based frozen candidate rank followed by `@` and the inclusive source lines at `232d4f08ec2a4eeafec57627f67df5b9bf20974c`.
+
+| Case | Selected blocks in order | Bytes |
+| --- | --- | ---: |
+| D01 | 2@236, 9@227, 10@328 | 1682 |
+| D02 | 1@219, 3@1170, 19@848 | 2101 |
+| D03 | 1@31, 4@471, 2@1–3 | 1539 |
+| D04 | 16@988, 11@72, 6@44 | 1133 |
+| D05 | 1@31, 4@182, 12@51 | 1810 |
+| D06 | 4@43, 3@1–8, 1@70 | 811 |
+| D07 | 1@560–562, 1@564–571, 2@1123 | 973 |
+| D08 | 1@626, 3@688, 2@607 | 1820 |
+| D09 | 1@630, 10@895, 13@414–422 | 2185 |
+| D10 | 1@895, 4@1115, 3@328 | 1804 |
+| D11 | 2@893, 1@957–959, 14@199 | 1499 |
+| D12 | 1@1044, 1@1042, 9@613 | 1551 |
+| D13 | 1@1046, 2@249, 10@1123 | 1166 |
+| D14 | 1@218, 2@678, 4@176 | 1370 |
+| D15 | 4@1260, 1@1040, 2@52 | 1446 |
+
+One local debug run parsed in 6.57 ms and indexed 1,783 block instances across pools, including repeats. Median temporary build time was 26.42 ms per pool and median search plus selection took 0.456 ms, excluding Git and judging. Source bytes do not measure total tokens. Block size, heading context and scoring statistics changed together. The trial did not test [self-contained notes or concept maps](../design.md#self-contained-notes-and-concept-maps).
