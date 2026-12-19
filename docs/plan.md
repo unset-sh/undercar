@@ -398,6 +398,16 @@ These evaluations are outside milestones 1–2 and do not block core packaging o
 - Activate a knowledge reviewer only after evidence-based proposals outperform deterministic/manual maintenance at an acceptable error/cost level. Use a separate scoped identity, configurable local/hosted model, bounded queue and explicit inference budget. Test stale proposals, self-trigger loops, denied sources and failure recovery. Canonical record changes still follow review; no autonomous acceptance, deletion or permission changes.
 - Package only selected integrations in the minimal tool catalog. Report native/local tool requirements honestly; Undercar access alone does not install or enable them. Preserve normal code navigation and text retrieval when optional components are unavailable.
 
+### Code-aware retrieval for development tasks
+
+**Separate optional evaluation.** Keep code, tool output and extra lookups out of the [three-case baseline](#next-local-step--retrieval-to-answer). Use one approved disposable public checkout to answer a concrete question such as “Which callers and tests depend on this helper?”
+
+1. **Connect notes and code.** From a note, resolve its [`code_refs`](design.md#code-references-at-an-exact-revision) by repository, full commit, path and inclusive lines. From code, look for authorized notes citing that file and overlapping range at the same revision. Use a symbol as a search hint. A shared reference suggests a connection and grants no access.
+2. **Verify against Git.** Manually inspect the pinned range with `git show <commit>:<path>`. Git is authoritative for committed behavior. Use Serena to locate the current definition, callers and tests, with native search as fallback. Check the source before citing it. If the checkout differs, report drift and cite each revision separately. Keep uncommitted changes local and flag stale notes for review.
+3. **Compare optional [Graphify](design.md#graphify-evaluation-and-freshness).** Repeat the same task with a revision-matched local code graph. Treat suggested callers, imports and affected files as leads. Verify each retained claim in Git. Skip missing or stale graphs and keep the Serena and native search path usable.
+
+Compare verified sites found, missed or unsupported claims and context bytes under the same budget. Keep Graphify only if it improves the result enough to justify its cost. Graph edges cannot create approved note links automatically or bypass one-hop limits. No shared code ingestion, automatic note edits or tool activation is authorized.
+
 ## Current plan validation
 
 Self-review checked the design against all five milestones. Local guidance comes first, followed by corpus and connection; a reproducible database and baseline precede embeddings; local reports support comparisons; telemetry exports have separate gates; managed distribution may follow the proven text core without milestone 3; live deployment stays separate. Retention, source freshness, credential separation, compatibility, real-task outcomes, and budget recovery have explicit tests. The design links supporting and contrary research; no paper is treated as proof that this exact stack improves work. The 30-day superseded-index retention and 24-hour active-service purge are proposed implementation defaults for review, not claims of running behavior.
