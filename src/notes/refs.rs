@@ -26,25 +26,41 @@ fn bounds([start, end]: [usize; 2], count: usize) -> Result<[usize; 2]> {
     Ok([start, end])
 }
 
-pub fn lookup(args: &ArgMatches) -> Result<Value> {
+pub enum Query {
+    From(String),
+    At([usize; 2]),
+}
+
+pub fn cli(args: &ArgMatches) -> Result<Value> {
+    let mut paths = args.get_many::<String>("code").unwrap();
+    let path = paths.next().unwrap();
+    if paths.next().is_some() {
+        return Err("expected one code path".into());
+    }
+    let query = if let Some(id) = args.get_one::<String>("refs-from") {
+        Query::From(id.clone())
+    } else {
+        let raw = args.get_one::<String>("refs-at").unwrap();
+        let (a, b) = raw.split_once('-').ok_or("expected START-END")?;
+        Query::At([a.parse()?, b.parse()?])
+    };
+    lookup(args, path, query)
+}
+
+pub fn lookup(args: &ArgMatches, path: &str, query: Query) -> Result<Value> {
     let repo = args.get_one::<String>("repo").unwrap();
     let commit = args.get_one::<String>("commit").unwrap();
     let pin = args.get_one::<String>("code-commit").unwrap();
-    let mut paths = args.get_many::<String>("code").unwrap();
-    let path = paths.next().unwrap();
-    let from = args.get_one::<String>("refs-from");
-    if paths.next().is_some() || !valid_commit(pin) || from.is_some_and(|id| !is_id(id)) {
-        return Err("invalid code scope".into());
+    if !valid_commit(pin) {
+        return Err("invalid code pin".into());
     }
-
     // Only the caller selects Git inputs. Headers can narrow this scope, never extend it.
     let code = read_blob(pin, path, true)?;
     let lines: Vec<_> = code.split_inclusive('\n').collect();
-    let at = if let Some(raw) = args.get_one::<String>("refs-at") {
-        let (a, b) = raw.split_once('-').ok_or("expected START-END")?;
-        Some(bounds([a.parse()?, b.parse()?], lines.len())?)
-    } else {
-        None
+    let (from, at) = match &query {
+        Query::From(id) if is_id(id) => (Some(id), None),
+        Query::From(_) => return Err("invalid note ID".into()),
+        Query::At(range) => (None, Some(bounds(*range, lines.len())?)),
     };
     let mut notes = BTreeMap::new();
     for file in args

@@ -112,9 +112,18 @@ fn main() -> Result<()> {
         .arg(arg!(--structured "Rank eligible notes and return the best note and its direct links"))
         .arg(arg!(--unified "Rank headerless Markdown and eligible structured notes together"))
         .arg(arg!(--task "Prefer complementary development evidence").group("code-mode"))
-        .arg(arg!(--"refs-from" <ID> "Read code spans cited by one note").group("code-mode"))
-        .arg(arg!(--"refs-at" <RANGE> "Find notes overlapping START-END").group("code-mode"))
-        .arg(arg!(--"code-commit" <SHA> "Full local commit for code references").requires("refs"))
+        .arg(
+            arg!(--"refs-from" <ID> "Read code spans cited by one note")
+                .groups(["code-mode", "ref-input"]),
+        )
+        .arg(
+            arg!(--"refs-at" <RANGE> "Find notes overlapping START-END")
+                .groups(["code-mode", "ref-input"]),
+        )
+        .arg(
+            arg!(--"code-commit" <SHA> "Full local commit for code references")
+                .requires("ref-input"),
+        )
         .group(
             clap::ArgGroup::new("refs")
                 .args(["refs-from", "refs-at"])
@@ -139,6 +148,11 @@ fn main() -> Result<()> {
                 .group("code-mode")
                 .conflicts_with_all(["QUESTION", "note-mode", "include-status"]),
         )
+        .arg(
+            arg!(--"refs-code" <FILE> "Approve one file for MCP references only")
+                .group("ref-input")
+                .requires_all(["mcp", "code-commit"]),
+        )
         .mut_arg("QUESTION", |q| q.required_unless_present("mcp"));
     let args = command.get_matches();
     let commit = args.get_one::<String>("commit").unwrap();
@@ -152,7 +166,7 @@ fn main() -> Result<()> {
     }
 
     if args.contains_id("refs") {
-        let row = notes::refs::lookup(&args).map_err(|_| "invalid code reference input")?;
+        let row = notes::refs::cli(&args).map_err(|_| "invalid code reference input")?;
         println!("{row}");
         return Ok(());
     }
