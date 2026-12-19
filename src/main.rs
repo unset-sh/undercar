@@ -1,3 +1,5 @@
+#[cfg(feature = "mcp")]
+mod mcp;
 mod notes;
 mod passages;
 mod task;
@@ -82,7 +84,7 @@ fn is_id(id: &str) -> bool {
 }
 
 fn main() -> Result<()> {
-    let args = Command::new("undercar")
+    let command = Command::new("undercar")
         .about("Search explicitly selected Markdown at a local Git commit")
         .arg(arg!(--repo <NAME> "Repository label for citations").required(true))
         .arg(arg!(--commit <SHA> "Full local Git commit").required(true))
@@ -103,17 +105,24 @@ fn main() -> Result<()> {
         )
         .arg(arg!(--structured "Rank eligible notes and return the best note and its direct links"))
         .arg(arg!(--unified "Rank headerless Markdown and eligible structured notes together"))
-        .arg(arg!(--task "Prefer complementary development evidence"))
+        .arg(arg!(--task "Prefer complementary development evidence").group("task-mode"))
         .arg(
             arg!(--code <FILE> "Approved code path for task search, repeat per file")
-                .requires("task")
+                .requires("task-mode")
                 .conflicts_with_all(["unified", "structured", "note"])
                 .action(ArgAction::Append),
         )
         .group(clap::ArgGroup::new("note-mode").args(["note", "structured", "unified", "task"]))
-        .arg(arg!([QUESTION] ... "One or more quoted questions").required_unless_present("note"))
-        .get_matches();
-    let repo = args.get_one::<String>("repo").unwrap();
+        .arg(arg!([QUESTION] ... "One or more quoted questions").required_unless_present("note"));
+    #[cfg(feature = "mcp")]
+    let command = command
+        .arg(
+            arg!(--mcp "Serve read-only task search and note lookup on stdio")
+                .group("task-mode")
+                .conflicts_with_all(["QUESTION", "note-mode", "include-status"]),
+        )
+        .mut_arg("QUESTION", |q| q.required_unless_present("mcp"));
+    let args = command.get_matches();
     let commit = args.get_one::<String>("commit").unwrap();
     if commit.len() != 40
         || !commit.bytes().all(|c| c.is_ascii_hexdigit())
@@ -122,11 +131,36 @@ fn main() -> Result<()> {
         return Err("expected a full 40-digit commit ID".into());
     }
 
+    #[cfg(feature = "mcp")]
+    if args.get_flag("mcp") {
+        return mcp::serve(args);
+    }
+
+    retrieve(
+        &args,
+        args.get_one::<String>("note").map(String::as_str),
+        args.get_many::<String>("QUESTION")
+            .into_iter()
+            .flatten()
+            .map(String::as_str),
+        |row| println!("{row}"),
+    )
+}
+
+// A CLI batch can reuse the index. Each MCP request asks for one result.
+fn retrieve<'a>(
+    args: &clap::ArgMatches,
+    note_id: Option<&str>,
+    questions: impl Iterator<Item = &'a str>,
+    mut emit: impl FnMut(serde_json::Value),
+) -> Result<()> {
+    let repo = args.get_one::<String>("repo").unwrap();
+    let commit = args.get_one::<String>("commit").unwrap();
     let paths = args
         .get_many::<String>("path")
         .unwrap()
         .collect::<BTreeSet<_>>();
-    let task_mode = args.get_flag("task");
+    let task_mode = args.contains_id("task-mode");
     let unified = args.get_flag("unified") || task_mode;
     let structured = args.get_flag("structured");
     let ordinary = !structured && !unified;
@@ -150,8 +184,10 @@ fn main() -> Result<()> {
                 .map(str::trim_end)
                 != Some("---")
         {
-            passages.extend(passages::for_ranking(path, &source));
-        } else if structured || unified || args.contains_id("note") {
+            if note_id.is_none() {
+                passages.extend(passages::for_ranking(path, &source));
+            }
+        } else if structured || unified || note_id.is_some() {
             let note = notes::Note::parse(path, source)?;
             if records.insert(note.header.id.clone(), note).is_some() {
                 return Err("duplicate note ID".into());
@@ -162,8 +198,8 @@ fn main() -> Result<()> {
             notes.insert(path.as_str(), front_matter.to_owned());
         }
     }
-    if let Some(id) = args.get_one::<String>("note") {
-        println!("{}", notes::lookup(&records, repo, commit, id, &statuses));
+    if let Some(id) = note_id {
+        emit(notes::lookup(&records, repo, commit, id, &statuses));
         return Ok(());
     }
     for (id, note) in &records {
@@ -193,7 +229,7 @@ fn main() -> Result<()> {
         .collect::<BTreeSet<_>>();
     let mut code = Vec::new();
     let mut loaded = false;
-    for original in args.get_many::<String>("QUESTION").unwrap() {
+    for original in questions {
         let question = original.trim();
         if question.is_empty() {
             return Err("empty question".into());
@@ -283,7 +319,7 @@ fn main() -> Result<()> {
             if unified {
                 evidence.label_sources();
             }
-            println!("{}", evidence.response(repo, commit, original));
+            emit(evidence.response(repo, commit, original));
             continue;
         }
         let mut remaining = BUDGET;
@@ -302,10 +338,9 @@ fn main() -> Result<()> {
                 break;
             }
         }
-        println!(
-            "{}",
+        emit(
             json!({"repository":repo, "commit":commit, "question":question,
-            "source_bytes":BUDGET-remaining,"hits":hits})
+            "source_bytes":BUDGET-remaining,"hits":hits}),
         );
     }
     Ok(())

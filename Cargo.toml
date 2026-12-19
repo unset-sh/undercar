@@ -4,7 +4,12 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[features]
+mcp = ["dep:rmcp", "dep:tokio"]
+
 [dependencies]
+rmcp = { version = "=3.16.0", optional = true, default-features = false, features = ["base64", "macros", "server", "transport-io"] }
+tokio = { version = "=1.54.2", optional = true, features = ["rt"] }
 clap = "=4.6.10"
 pulldown-cmark = { version = "=0.13.6", default-features = false }
 tantivy = { version = "=0.27.0", default-features = false }
