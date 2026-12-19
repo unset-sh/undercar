@@ -66,4 +66,4 @@ The omitted checklist concerns a separate evaluation. This known example establi
 
 ## Follow-up
 
-The revocation question moves to the [future evaluation dataset](../plan.md#known-cases-for-the-future-dataset). No separate comparison was run. The simplification result remains specific to this question.
+The [evaluation dataset](../../evaluations/datasets/public-context.json) includes simplification and revocation as development cases D01 and D02. No separate comparison was run. The simplification result remains specific to this question.

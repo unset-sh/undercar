@@ -1,0 +1,188 @@
+{
+  "repository": "unset-sh/undercar",
+  "commit": "232d4f08ec2a4eeafec57627f67df5b9bf20974c",
+  "paths": [
+    "docs/design.md",
+    "docs/plan.md",
+    "docs/local-installation.md",
+    "docs/DSG-001-minimal-rust-notes-index.md"
+  ],
+  "development": [
+    {
+      "id": "D01",
+      "question": "When should an agent stop a simplification experiment, and what should it record?",
+      "expected": [
+        "Stop when the evidence supports the decision or scope, risk or authorization changes materially. Stay within the agreed budget and permissions.",
+        "Record the question or expected behavior, sources and tested versions, setup and control, observations, conclusions and limits, decision or gap and next action. Preserve failures and distinguish observations from implementation."
+      ],
+      "citations": ["docs/design.md:218-229"]
+    },
+    {
+      "id": "D02",
+      "question": "Under the Undercar plan, when must access stop after source revocation is detected, and when must active copies be purged?",
+      "expected": [
+        "Immediately deny access to every stored revision and dependent retrieval cache upon detection.",
+        "Purge affected active text and vectors within 24 hours of detection, including fetched Git history, temporary files, staging snapshots and embedding caches without remaining authorized ownership. Backups follow their separate lifecycle."
+      ],
+      "citations": ["docs/plan.md:219-220"]
+    },
+    {
+      "id": "D03",
+      "question": "Can I install a bundle from a tag if I have local edits and a partial clone?",
+      "expected": [
+        "Use a reviewed full commit in a local non-bare checkout. Tags, branches and abbreviated hashes are rejected. Uncommitted edits are excluded.",
+        "Missing objects cause an error without a network fetch. Prepare a complete checkout before retrying."
+      ],
+      "citations": ["docs/local-installation.md:3-11"]
+    },
+    {
+      "id": "D04",
+      "question": "What do I save from a bundle install so I can roll back after an upgrade?",
+      "expected": [
+        "Keep the revision and manifest SHA-256 together. Releases coexist, so select the previous revision and path.",
+        "The installer does not switch consumer pins or maintain a latest pointer."
+      ],
+      "citations": ["docs/local-installation.md:15", "docs/local-installation.md:21"]
+    },
+    {
+      "id": "D05",
+      "question": "What protects a bundle install from two simultaneous runs, and what if one gets killed?",
+      "expected": [
+        "An exclusive lock per revision prevents concurrent publication. Files are verified in a temporary sibling directory before rename.",
+        "Inspect leftovers and confirm no installer is active before removing only the abandoned lock and staging directory. Preserve the release."
+      ],
+      "citations": ["docs/local-installation.md:23"]
+    },
+    {
+      "id": "D06",
+      "question": "Did DSG-001 commit us to rewriting Basic Memory in Rust?",
+      "expected": [
+        "DSG-001 is a proposal for a small alternative. Rust was selected for Undercar, while the engine remained open at this revision.",
+        "The candidate uses a local CLI, one Cargo package, explicit imports and disposable PostgreSQL with Git as the source. It excludes a daemon or server."
+      ],
+      "citations": ["docs/DSG-001-minimal-rust-notes-index.md:1-5", "docs/DSG-001-minimal-rust-notes-index.md:12-18"]
+    },
+    {
+      "id": "D07",
+      "question": "Is a symbol name enough for a code_refs citation in a REF document?",
+      "expected": [
+        "Include the canonical repository, full commit, repository-relative path and inclusive one-based line range. A symbol is optional and cannot replace those fields."
+      ],
+      "citations": ["docs/design.md:562"]
+    },
+    {
+      "id": "D08",
+      "question": "If a proposed finding supersedes one accepted finding, what happens to the old decision and the rest of its batch?",
+      "expected": [
+        "The replacement points to the older finding. A proposal alone cannot retire accepted guidance. Reviewed source authority must establish the replacement.",
+        "Other findings in the batch remain unchanged."
+      ],
+      "citations": ["docs/design.md:626", "docs/design.md:694"]
+    },
+    {
+      "id": "D09",
+      "question": "How far can search follow related records, and what may it reveal about a linked record I cannot access?",
+      "expected": [
+        "At most one declared hop, deduplicated within the same context budget, with eligibility and access checked for each target.",
+        "Do not disclose inaccessible identifiers, titles, snippets or even existence. A link grants no extra scope."
+      ],
+      "citations": ["docs/design.md:630-632"]
+    },
+    {
+      "id": "D10",
+      "question": "Should a connected client load every reference or contact Undercar for a routine task it already knows how to handle?",
+      "expected": [
+        "Start with the local instructions and routing guide. Keep references available on demand.",
+        "Routine work can stay local. Substantial or uncertain connected work requests bounded, approved context."
+      ],
+      "citations": ["docs/design.md:895-898"]
+    },
+    {
+      "id": "D11",
+      "question": "Does joining the tailnet give Codex permission to call the planned API using Cursor's credential?",
+      "expected": [
+        "Network access alone grants no API permission. Each client needs its own revocable credential, with repository and operation scope mapped server-side."
+      ],
+      "citations": ["docs/design.md:959"]
+    },
+    {
+      "id": "D12",
+      "question": "Can the embedding provider receive a query containing private code if all the indexed documents are public?",
+      "expected": [
+        "Keep private queries local. Default to full-text retrieval. External query processing needs separate authorization for both the client and request."
+      ],
+      "citations": ["docs/design.md:1042-1044"]
+    },
+    {
+      "id": "D13",
+      "question": "Should an embedding outage trigger a switch to a different model for that request?",
+      "expected": [
+        "Fall back to full-text search and report degraded mode. A model change requires a separate evaluated index, atomic switch and temporary rollback copy."
+      ],
+      "citations": ["docs/design.md:1046"]
+    },
+    {
+      "id": "D14",
+      "question": "What should an exact citation fetch return when its historical snapshot expires? Can it substitute the latest text?",
+      "expected": [
+        "The proposed policy returns source_expired without substituting newer content. Historical fetch requires both retention and continued authorization."
+      ],
+      "citations": ["docs/plan.md:218"]
+    },
+    {
+      "id": "D15",
+      "question": "What monthly embedding spend limit has been approved for ongoing use?",
+      "no_answer": true,
+      "expected": [
+        "No monthly amount has been chosen. The approved USD 5 is a total pilot budget. Ongoing limits depend on measured usage."
+      ],
+      "citations": ["docs/design.md:1040"]
+    }
+  ],
+  "held_out": [
+    {
+      "id": "H01",
+      "question": "If a release directory contains an extra empty folder, will reinstalling the same revision clean it up?",
+      "expected": [
+        "A repeat install checks the manifest, inventory and exact bytes. It refuses unexpected empty directories instead of repairing or overwriting the release."
+      ],
+      "citations": ["docs/local-installation.md:19"]
+    },
+    {
+      "id": "H02",
+      "question": "A guide moved and its replacement passes Vale. How do we catch broken inbound links and check whether the instructions still work?",
+      "expected": [
+        "Use Lychee on affected local links and supported anchors, including inbound links. Use the site build where generated routes require it.",
+        "Check the sources and examples against the supported version. Style and link checks alone cannot establish correctness."
+      ],
+      "citations": ["docs/design.md:1028-1030"]
+    },
+    {
+      "id": "H03",
+      "question": "If we adopt Beads, where would task definitions live and how would two agents avoid claiming the same work?",
+      "expected": [
+        "In the proposal OpenSpec owns intent and definitions. Beads would own claims, dependencies and execution state using stable references.",
+        "Use the task tool's atomic claim operation. Search results cannot grant a claim."
+      ],
+      "citations": ["docs/design.md:1133-1135"]
+    },
+    {
+      "id": "H04",
+      "question": "A guidance change fixed one failed task on replay. What else is needed before sharing it with every client?",
+      "expected": [
+        "Replay relevant regressions under matched conditions, reserve held-out cases and report benefit, overhead and limitations. One successful replay is insufficient.",
+        "Require human review of evidence and the diff, then use versioned promotion with rollback and a recorded decision."
+      ],
+      "citations": ["docs/design.md:1190-1192"]
+    },
+    {
+      "id": "H05",
+      "question": "How many days after deletion are all physical backup copies guaranteed to be gone?",
+      "no_answer": true,
+      "expected": [
+        "No maximum physical erasure time is guaranteed. Snapshot counts do not bound age, and pruning metadata is separate from garbage collection of unreferenced data."
+      ],
+      "citations": ["docs/design.md:965-967"]
+    }
+  ]
+}
