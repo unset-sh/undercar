@@ -1230,7 +1230,7 @@ For a document-only answer, keep the [single lookup](../guidance/references/retr
 
 Select evidence **before** giving it to the agent. Share three hits and 8,192 UTF-8 source bytes across documents, notes and code, with one hop for note links. Keep distinct, cited ranges that add necessary facts. Reserve room for required tests or code when selecting passages. Never silently add a second full response or broaden access. Stop when the decision is supported or report what is missing. Verify claims manually against the pinned Git ranges in a separate review.
 
-For example, DEV-010 asks which tests cover the byte limit. Start with “Where?” and “What could break?” Two test ranges showing their names, inputs and assertions can answer it. A general explanation of the limit cannot. No new record type or service is needed.
+In evaluations, route from the question text alone within the approved source scope. Keep task IDs, labels, expected ranges and prior results out of routing and evidence selection. Use them only for scoring and diagnosis after selection is complete.
 
 ### Context management
 

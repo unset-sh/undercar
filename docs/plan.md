@@ -176,11 +176,15 @@ Keep BM25, 4,096-byte Markdown grouping, up to three hits and one hop. Allow 8,1
 
 Run [EVAL-015](evaluations/EVAL-015-development-retrieval.md) with `python3 scripts/evaluate-development.py`. Keep question IDs stable for unchanged tasks. Review the generated ranges against Git and record conclusions in the evaluation. The first batch found sufficient evidence at both budgets. End-to-end task outcomes remain untested.
 
-[EVAL-016](evaluations/EVAL-016-development-retrieval.md) exercised [unified retrieval](../README.md#search-documents-and-notes-together) across project docs, guidance and an eligible note. Five of ten tasks had complete evidence. Two missed indexed material and three required code or tests outside the document scope. Keep the current limits. For the next batch, evaluate an explicitly approved [code lookup](#code-aware-retrieval-for-development-tasks) for those three gaps separately from ranking improvements. Manual Git verification remains required.
+[EVAL-016](evaluations/EVAL-016-development-retrieval.md) exercised [unified retrieval](../README.md#search-documents-and-notes-together) across project docs, guidance and an eligible note. Five of ten tasks had complete evidence. Two missed indexed material and three required code or tests outside the document scope.
 
-**Proposed next batch.** Compare [task-oriented context assembly](design.md#task-oriented-context-assembly) with the frozen EVAL-016 results on the same ten development questions and revision. Keep expected ranges out of selection. For DEV-005, DEV-008 and DEV-010, allow separately approved native code search. For DEV-007 and DEV-011, test whether selecting complementary document evidence recovers the missed facts. Keep the five complete cases as regression checks.
+**Proposed next batch.** Compare [task-oriented context assembly](design.md#task-oriented-context-assembly) on all ten EVAL-016 development questions at the original Git revision. Route from question text alone. Keep the same limits per task in each condition (three hits, 8,192 UTF-8 source bytes and one hop for note links).
 
-Review the batch together. Record the decision each task can support, missing or unsupported claims, verified ranges and bytes in the existing CSV and Markdown format. A useful improvement recovers missing evidence without losing previously supported decisions or exceeding access, hit, byte or hop limits. Keep manual Git verification, held-out cases and the original results separate. This evaluates evidence sufficiency only.
+1. **Baseline.** Reuse the frozen EVAL-016 results unchanged.
+2. **Document selection.** Use task-oriented selection over the same six approved Markdown files. Compare with the baseline to measure selection changes.
+3. **Code access.** Keep the same selection method and add only separately approved [native code search](#code-aware-retrieval-for-development-tasks). Make the same code scope available for every question. Compare with step 2 to measure the effect of access.
+
+After selection, use task IDs, expected evidence and prior outcomes to score and diagnose all three conditions together. Verify claims manually against pinned Git ranges. Record supported decisions, gaps, unsupported claims, ranges and bytes in separate results using the existing CSV and Markdown format. Check for regressions on the five previously complete cases. This measures evidence sufficiency only. Leave held-out cases untouched.
 
 ## Areas and delivery order
 
