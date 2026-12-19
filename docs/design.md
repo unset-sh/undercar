@@ -515,7 +515,7 @@ Resume/handoff preserves only the goal and authorized scope, checkout/revision a
 
 Use stable, repository-scoped IDs for maintained engineering documents when a durable reference helps. These are lightweight categories of existing Markdown artifacts, not mandatory documents for every task or separate storage schemas. Keep established ADR/OpenSpec formats and repository-owned paths; do not rename existing files merely to adopt a prefix.
 
-For a new note, load the [shared header](note-templates/README.md#shared-header) and only the template linked from its kind. Templates are proposed documentation, outside the installed guidance bundle.
+For a new authored note, load the [shared header](note-templates/README.md#shared-header) and only the template linked from its kind. Templates are proposed documentation, outside the installed guidance bundle.
 
 | Prefix | Kind | Purpose |
 | --- | --- | --- |
@@ -538,6 +538,7 @@ For a new note, load the [shared header](note-templates/README.md#shared-header)
 | `FND-*` | [finding](note-templates/FND.md) | Optional actionable finding with separate decision, implementation and verification states |
 | `HND-*` | [handoff](note-templates/HND.md) | Optional unfinished-work context: revision/diff, blockers and next authorized action |
 | `GRAPH-*` | [concept-map](note-templates/GRAPH.md) | Optional map of named concepts and their relationships, with links to supporting notes |
+| `STRUCT-*` | [structural graph](#automatic-graph-freshness) | Optional derived view of imports, callers and dependencies at one Git snapshot. No authored note or template. |
 
 Create an optional note only when one subject needs an independent reference or review history. If an existing source already answers the question, link it directly.
 
@@ -1193,9 +1194,15 @@ Undercar is a shared context entry point plus small native client adapters, not 
 
 Use approved disposable public-code fixtures to compare Serena plus native search against the same setup plus Graphify: find an existing helper, trace callers/imports, locate an established assertion pattern, and assess a refactor's affected sites. Record correctness, missing/dynamic relationships, startup/update cost, context volume and maintenance overhead. No shared whole-code ingestion or deployment follows from this evaluation. Adopt only if the extra map changes task outcomes enough to justify it.
 
-Graph artifacts are disposable indexes identified by repository, ref, commit and extractor/configuration version. Dirty worktree results stay local and explicitly labeled; do not union incompatible branches. Preserve edge origin: parser-observed, parser-inferred and model-proposed relationships have different evidential strength. Do not create a Markdown record for every symbol or edge. A model is optional for interpretation, not required to refresh a code-only structural map.
+#### Automatic graph freshness
 
-Future refresh starts with polling/manual requests and bounded jobs in the existing indexing process. A later authenticated webhook only enqueues work; fetch and verify the approved upstream revision before processing. Deduplicate and coalesce events, handle deletions/renames/branch switches, retry with limits, and publish complete revision-matched results atomically. Never run repository scripts to build context. Until refresh succeeds, show the previous revision as stale; do not call it live. Keep graph generation separate from knowledge review, and do not add a broker or permanent graph service without measured need.
+`STRUCT-*` identifies a rebuildable view of code relationships for an approved repository and ref. Keep generated graph data outside Git. Authors maintain conceptual `GRAPH-*` notes separately. Resolve [`code_refs`](#code-references-at-an-exact-revision) against the referenced code repository, which can differ from the note repository. Record source locations and distinguish observed edges from inferred or proposed ones. Verify claims manually against Git, the authority for committed code. Edges cannot create reviewed note links or expand access.
+
+If a local extractor is adopted, schedule bounded refresh jobs within the planned indexing workflow. Graphify stays optional. No model, broker or separate graph service is required.
+
+1. **Detect changes.** Poll approved refs automatically and allow manual refresh. A later authenticated webhook can request a check. Resolve the ref in Git and key snapshots by repository, ref, full commit and extractor/configuration version. Rebuild on key changes, accounting for additions, renames, deletions and branch switches. Coalesce duplicate requests and never run repository scripts.
+2. **Publish safely.** Build separately and validate completeness. Recheck authorization and the current key before atomically publishing. Discard an obsolete build if the ref advanced. Retry failures within limits. Keep automatic graph refresh separate from knowledge review. Keep dirty worktree findings local and labeled separately.
+3. **Check every read.** Recheck scope and access, then compare the graph key with the requested snapshot. For current queries resolve the approved tip again. If freshness is unknown, the graph is missing or mismatched, or local edits affect the target, skip graph results and use Serena or native search within authorized scope. Never serve an older graph as current. Historical queries require explicit authorization and an exact revision match.
 
 Scoped Git history is another optional source adapter: bounded path/symbol/revision queries into approved history, with citations and access checks. Current-file approval does not automatically approve deleted historical content. Avoid embedding the entire Git history; native Git lookup remains the fallback.
 
