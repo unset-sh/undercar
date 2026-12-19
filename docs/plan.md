@@ -95,7 +95,9 @@ The local CLI built one in-memory Tantivy index from the four pinned paths. Only
 
 **Keep greedy BM25.** [Distinct-term selection](evaluations/EVAL-010-retrieval-comparison.md#complementary-evidence-results) covered 7/15 against 13/15 with the same BM25 candidates. Manual Git review credited equivalent evidence for D08. Neither method recovered D04 or D06.
 
-**Next proposed step** is a [30-minute offline paraphrase comparison](evaluations/EVAL-010-retrieval-comparison.md#proposed-paraphrase-comparison) on five development questions and five fixed rewrites. Search the full pinned corpus independently with BM25 and one local embedding model, then compare their fused ranks under the same output budget. Keep manual Git verification and the five held-out cases untouched. Model use requires separate approval. No services or integration.
+**Retain BM25 after the [paired paraphrase comparison](evaluations/EVAL-010-retrieval-comparison.md#paired-paraphrase-results).** All three methods covered 3/5 originals. Granite and hybrid covered 3/5 rewrites against BM25’s 0/5, but both lost original D02. Neither passed the no-regression criterion.
+
+The [selection audit](evaluations/EVAL-010-retrieval-comparison.md#why-evidence-was-dropped) traced 14 of 15 incomplete results to final selection. In ten, the first passage alone prevented the known complete set from fitting. Raising the passage count alone would not recover these cases. If revisiting selection, first check whether a smaller verbatim evidence span preserves the required qualifications and Git citations. Keep the existing budget, manual verification and held-out separation. No selector change or further model evaluation is authorized.
 
 For future comparisons, track required facts, useful and empty hits, source and total response bytes, build and query time separately. Keep citation quality distinct from generation as in [ALCE](https://aclanthology.org/2023.emnlp-main.398/). Local results do not complete Stage 0, replace client checks or authorize service milestones.
 
