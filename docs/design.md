@@ -1214,6 +1214,24 @@ If a local extractor is adopted, schedule bounded refresh jobs within the planne
 
 Scoped Git history is another optional source adapter: bounded path/symbol/revision queries into approved history, with citations and access checks. Current-file approval does not automatically approve deleted historical content. Avoid embedding the entire Git history; native Git lookup remains the fallback.
 
+### Task-oriented context assembly
+
+**Proposal for local development tasks.** Start with the decision the developer needs to make and what would count as success. Use the [existing router](#small-workflow-router) to select only questions whose answers could change the next action. Reuse evidence across questions. Routine edits may need no retrieval.
+
+| Question | What would help decide? | First source to check |
+| --- | --- | --- |
+| What? | Current behavior, intended outcome and the difference between them | Specification and observed behavior at the pin |
+| Why? | Constraint or trade-off that should survive the change | Reviewed decision or evaluation, with its limits |
+| How? | Existing pattern, helper or procedure to reuse | Local guide and a comparable implementation |
+| Where? | Definition, caller or edit site | Approved symbol search or a verified code reference |
+| What could break? | Invariant, dependent behavior or regression to test | Callers, boundary tests and failure cases |
+
+For a document-only answer, keep the [single lookup](../guidance/references/retrieval.md) and report gaps. For a development task, choose the most direct approved source first. Use unified search for written context and scoped native Git search for implementation facts. Follow a remaining gap only if it affects the decision. An unknown rationale stays unknown. Report conflicts between intended and observed behavior.
+
+Select evidence **before** giving it to the agent. Share three hits and 8,192 UTF-8 source bytes across documents, notes and code, with one hop for note links. Keep distinct, cited ranges that add necessary facts. Reserve room for required tests or code when selecting passages. Never silently add a second full response or broaden access. Stop when the decision is supported or report what is missing. Verify claims manually against the pinned Git ranges in a separate review.
+
+In evaluations, route from the question text alone within the approved source scope. Keep task IDs, labels, expected ranges and prior results out of routing and evidence selection. Use them only for scoring and diagnosis after selection is complete.
+
 ### Context management
 
 After [routing](#automatic-code-context), select the smallest set of authorized passages and tool results that supports the task. Reserve space for required evidence, citations, exceptions and errors first. Share one task budget across tools and follow-ups. If decisive evidence cannot fit, report the gap. Git remains authoritative for committed code. Keep the frozen retrieval-to-answer baseline unchanged.
