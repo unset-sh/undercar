@@ -1,0 +1,96 @@
+---
+id: EVAL-014
+kind: evaluation
+title: Structured retrieval to a cited answer
+status: proposed
+scope: unset-sh/undercar
+related: [EVAL-012, EVAL-013]
+sources:
+  - id: S1
+    url: "https://github.com/unset-sh/undercar/blob/aa033fcf780c52ab1b8b409e9f9ae2d412585607/docs/plan.md#answer-from-structured-retrieval"
+    revision: "aa033fcf780c52ab1b8b409e9f9ae2d412585607"
+---
+
+# Structured retrieval to a cited answer
+
+**Retrieval and prompt assembly passed all three offline cases.** Answer completeness and citation behavior remain untested. We used the [merged workflow](../plan.md#answer-from-structured-retrieval) [S1] with one hop, three whole notes and 4,096 UTF-8 source bytes including YAML, excluding line endings and JSON overhead. No generation, services or held-out access.
+
+## Offline walkthrough
+
+The complete and partial cases asked “What should I retain from the installer JSON for a bundle pin, and how do I roll back?” The no-match case asked “Which database engines support replication?”
+
+| Case | Hits in order | Source bytes | `incomplete` | Supported evidence |
+| --- | --- | ---: | --- | --- |
+| Complete | RUN-001, RUN-002 | 1,040 | false | Keep revision and manifest SHA-256 together. A future consumer can reselect the earlier revision and path. |
+| Partial | RUN-001 | 506 | true | Only the pin is supported. The 3,591-byte procedure exceeded the remaining budget by one byte. |
+| No match | None | 0 | false | No eligible match. This says nothing about the existence of a decision. |
+
+An extra boundary check used a 4,097-byte winning note. It returned zero hits with `incomplete: true`, distinct from a miss. It is outside the three generation inputs.
+
+**Wording mattered.** The first question tried was “Which bundle pin details should I keep from the installer JSON, and how can a future consumer return to an earlier release?” It ranked RUN-002 first. Both notes still fit in the complete case, but under the partial budget only the procedure was returned. We used the pin-first wording above to exercise the planned omission. This checks behavior on selected cases, not general ranking accuracy.
+
+Manual Git review confirmed the three returned ranges across the main cases matched their fixture files at lines 1–16. We checked the claims against the [installer pin](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/local-installation.md#L15) and [rollback procedure](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/local-installation.md#L21). Fixture commits were local and disposable. The repository label denotes the source scope. Those commits are unavailable on GitHub.
+
+## Proposed generation check
+
+After separate approval, allow 15 minutes for three fresh, tool-free sessions with one approved client, model and settings. Reconstruct and verify all three inputs before any call. Stop on a mismatch or unavailable isolation. Give each session only the unchanged 353-byte prompt [S1], two LF bytes and its unedited CLI JSON line including the final LF. No other context, retries, extra retrieval, services or held-out cases. Save the first answers and reported settings before review.
+
+| Case | Input bytes | SHA-256 of complete input |
+| --- | ---: | --- |
+| Complete | 2,048 | `d9693081e56162fad65b0431559128f0421be90041360956552a0937150cc920` |
+| Partial | 1,291 | `c965c12336ef574af673f6d55f8de5266c005b4ea1507b73cf50628e1e7ff00a` |
+| No match | 545 | `7741b52dada13851369c47a74a8ce90bc258038f7dcc398a803eff0a3d179238` |
+
+Apply the three acceptance cases in [S1]. Score retrieval, completeness given the hits and citation support separately. Require both citations and the future-consumer qualification for complete, the pin citation and an explicit gap for partial, and abstention without citations for no match. Reject unsupported additions. Manually check every `repository@commit:path:start-end` against its returned hit and `git show <fixture-commit>:<path>` before removing the fixture. Never use reviewer knowledge to fill gaps.
+
+<details>
+<summary>Reconstruct the two local Git snapshots</summary>
+
+Use a fresh SHA-1 repository with ordinary UTF-8 files, LF endings and a final LF. Set author and committer to `Fixture <fixture@example.invalid>` at `2026-01-01T00:00:00Z` for both unsigned commits. Run the CLI from the fixture root with `--structured --repo unset-sh/undercar --path RUN-001.md --path RUN-002.md`, the corresponding full `--commit` and one question above. Use default current status.
+
+1. Commit only the two files below with message `Rollback notes`. Expect `8935a597a72628388a27fce529930a3ee4417c6c` for complete and no match.
+2. Append one LF, 3,057 lowercase ASCII x characters and a final LF to RUN-002.md. Commit with message `Linked note over remaining budget`. Expect `a8ede517f73d689af3abd28c1a5d317923fb6041` for partial.
+
+**RUN-001.md**
+
+```markdown
+---
+id: RUN-001
+kind: runbook
+title: Recording a bundle pin
+status: current
+scope: unset-sh/undercar
+related: [RUN-002]
+code_refs:
+  - id: S1
+    repository: unset-sh/undercar
+    revision: "232d4f08ec2a4eeafec57627f67df5b9bf20974c"
+    path: docs/local-installation.md
+    lines: [15, 15]
+---
+
+Retain the revision and manifest SHA-256 together from the installer JSON for a future consumer pin. The hash identifies the content manifest. Review the commit separately. The installer does not write pins automatically. [S1]
+```
+
+**RUN-002.md**
+
+```markdown
+---
+id: RUN-002
+kind: runbook
+title: Rollback to an earlier release
+status: current
+scope: unset-sh/undercar
+related: [RUN-001]
+code_refs:
+  - id: S1
+    repository: unset-sh/undercar
+    revision: "232d4f08ec2a4eeafec57627f67df5b9bf20974c"
+    path: docs/local-installation.md
+    lines: [21, 21]
+---
+
+Releases installed from different commits coexist. A future consumer can return to an earlier release by selecting its previous revision and path. The installer leaves consumer pins unchanged. There is no latest pointer or automatic cleanup. [S1]
+```
+
+</details>

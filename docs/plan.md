@@ -137,7 +137,9 @@ The [local structured search](../README.md#search-structured-notes-by-question) 
 
 ### Answer from structured retrieval
 
-**Proposed local workflow.** The CLI retrieves evidence. The existing coding agent writes the answer. Generation needs separate approval. Stage 0 remains partial.
+**Local progress.** The [offline walkthrough](evaluations/EVAL-014-structured-answer-handoff.md#offline-walkthrough) verified retrieval and prompt assembly for complete, partial and no-match inputs. An oversized starting note also produced a distinguishable empty result. Question wording affected which evidence survived the budget. Stage 0 remains partial.
+
+**Proposed next step.** After separate approval, run the [three-case generation check](evaluations/EVAL-014-structured-answer-handoff.md#proposed-generation-check) with one fresh session per verified input, no retries and manual Git review. Answer quality and citation support remain untested for this workflow.
 
 1. Confirm the agent may receive the selected Git snapshot’s content. Use one successful `--structured` JSON response for the original question. Stop on a CLI error or malformed response. Keep one hop, at most three whole notes and 4,096 UTF-8 source bytes including YAML, excluding line endings and JSON overhead.
 2. Give the agent only the [EVAL-012 prompt](https://github.com/unset-sh/undercar/blob/f7e9c1a5d9157f1d8cf9e3d8ede8ed5ce188309b/docs/plan.md#minimal-generation-prompt) without the Markdown quote marker, two LF bytes and the unedited JSON line including its final LF. Preserve `question`, hit order, status, citations and `incomplete`. No extra lookups, tools, prior answers or reviewer notes.
