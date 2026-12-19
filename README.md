@@ -82,7 +82,7 @@ cargo run --locked --offline -- --repo unset-sh/undercar \
 
 The JSON field `note` cites the returned body or the header declaring the code span at `commit`. Each `code_ranges` pair cites matching lines in `code_path` at `code_commit`. All ranges are one-based and inclusive. Verify the repository label, permissions and cited text manually against Git.
 
-Only visible current notes and exact repository, revision and path matches qualify. Include related notes for visibility checks. The lookup follows one code reference hop and never expands related notes. These CLI modes share an 8,192-byte source limit per request, excluding line endings. They skip whole hits that cannot fit and set `incomplete`. Ordinary search and MCP keep their three-hit cap.
+Only visible current notes and exact repository, revision and path matches qualify. Include related notes for visibility checks. The lookup follows one code reference hop and never expands related notes. These CLI modes share an 8,192-byte source limit per request, excluding line endings. They skip whole hits that cannot fit and set `incomplete`. Ordinary search and note reads keep their three-hit cap.
 
 ### Use local MCP over stdio
 
@@ -100,7 +100,23 @@ target/debug/undercar --mcp --repo unset-sh/undercar \
 
 `search(question)` runs task search. `read(id)` looks up a current note and its direct links. Each returns CLI JSON as structured output with up to three hits, 8,192 source bytes and one hop. Clients cannot change the scope or include other statuses. Verify citations against Git and check `incomplete` before answering.
 
-The process exits when the client closes stdin. To reproduce the offline comparison after building, run `python3 scripts/check-mcp.py` from the repository root with the fixture commit available locally.
+By default only these two tools are available. To enable [code references](docs/notes/TEST-008-mcp-code-refs.md), launch with structured note paths and both `--refs-code FILE` and `--code-commit SHA`. This approves one file for annotations. Search independently requires `--code` to read code at the note commit.
+
+```sh
+target/debug/undercar --mcp --repo unset-sh/undercar \
+  --commit 978eaabc54196d975757da15f97b1c5de2a2c0ed \
+  --path docs/notes/GRAPH-002-code-search.md \
+  --path docs/notes/REF-001-code-eligibility.md \
+  --path docs/notes/REF-002-code-loading.md \
+  --refs-code src/main.rs --code-commit 55c94e27d72300284ac708f77f64c910f7f69903
+```
+
+- `refs_from(id)` returns the code spans cited by a visible current note.
+- `refs_at(start, end)` returns each overlapping note body once with all matching ranges. Lines are one-based and inclusive.
+
+Both use the [CLI citation format and limits](#follow-code-references-in-either-direction) with one hop, 8,192 source bytes and no fixed hit count. A different code commit cannot move a citation to new lines. Verify both pins manually against Git.
+
+The process exits when the client closes stdin. Run `python3 scripts/check-mcp.py` after building with the fixture commits available locally to reproduce both offline comparisons.
 
 ### Look up a structured note
 

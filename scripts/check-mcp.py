@@ -1,7 +1,8 @@
-"""Run TEST-003 against a local MCP-enabled Undercar binary (repository root)."""
+"""Run TEST-003 and TEST-008 against a local MCP-enabled Undercar binary (repository root)."""
 
 import asyncio
 import json
+from itertools import count
 import subprocess
 import sys
 
@@ -10,7 +11,10 @@ if not __debug__:
 
 BINARY = sys.argv[1] if len(sys.argv) > 1 else "target/debug/undercar"
 PIN = "1ec0ce4861c6dbd825f2558d4824324f1c5d29be"
-BASE = [BINARY, "--repo", "unset-sh/undercar", "--commit", PIN]
+NOTE_PIN = "978eaabc54196d975757da15f97b1c5de2a2c0ed"
+CODE_PIN = "55c94e27d72300284ac708f77f64c910f7f69903"
+BASE = [BINARY, "--repo", "unset-sh/undercar", "--commit"]
+REF_CALLS = {"refs_from": {"id": "REF-001"}, "refs_at": {"start": 52, "end": 266}}
 NOTES = ["docs/notes/GRAPH-002-code-search.md", "docs/notes/REF-001-code-eligibility.md",
          "docs/notes/REF-002-code-loading.md"]
 EXTRA = ["--path", "README.md", "--code", "src/main.rs"]
@@ -20,7 +24,7 @@ QUESTION = "Where does read_blob reject a missing path?"
 def verify(result, cli, expected, size, incomplete):
     payload = result["structuredContent"]
     assert not result.get("isError")
-    assert payload == json.loads(subprocess.check_output(BASE + cli))
+    assert payload == json.loads(subprocess.check_output(BASE + [PIN] + cli))
     assert payload["repository"] == "unset-sh/undercar" and payload["commit"] == PIN
     assert payload["question"] == cli[-1] and payload["incomplete"] is incomplete
     assert [(h["path"], h["start"], h["end"]) for h in payload["hits"]] == expected
@@ -36,10 +40,38 @@ def verify(result, cli, expected, size, incomplete):
     print(cli[-1], len(expected), size, incomplete)
 
 
-async def session(restricted):
+async def check_refs(call, base, code_pin):
+    # No --code approval for search, even though annotations use src/main.rs.
+    search = (await call("search", {"question": QUESTION}))["result"]["structuredContent"]
+    assert search == json.loads(subprocess.check_output(base + ["--task", QUESTION]))
+    assert search["hits"] and all(h["source_type"] == "note" for h in search["hits"])
+    cli = base + ["--code", "src/main.rs", "--code-commit", code_pin]
+    for name, args in REF_CALLS.items():
+        if code_pin == NOTE_PIN and name == "refs_from":
+            continue
+        query = ["--refs-from", "REF-001"] if name == "refs_from" else ["--refs-at", "52-266"]
+        result = (await call(name, args))["result"]
+        payload = result["structuredContent"]
+        assert not result.get("isError") and not payload["incomplete"]
+        assert payload == json.loads(subprocess.check_output(cli + query))
+        assert payload["commit"] == NOTE_PIN and payload["code_commit"] == code_pin
+        matches = [(h["id"], h["code_ranges"]) for h in payload["hits"]]
+        if code_pin == NOTE_PIN:
+            assert matches == [] and payload["source_bytes"] == 0
+        elif name == "refs_from":
+            assert matches == [("REF-001", [[40, 64]])] and payload["source_bytes"] == 962
+        else:
+            assert matches == [("REF-001", [[40, 64]]), ("REF-002", [[52, 55], [259, 266]])]
+            assert payload["source_bytes"] == 1303
+        print(name, code_pin[:7], matches, payload["source_bytes"])
+
+
+async def session(restricted=False, code_pin=None):
     paths = [v for p in (NOTES[:-1] if restricted else NOTES) for v in ("--path", p)]
+    base = BASE + [NOTE_PIN if code_pin else PIN] + paths
+    flags = ["--refs-code", "src/main.rs", "--code-commit", code_pin] if code_pin else EXTRA
     proc = await asyncio.create_subprocess_exec(
-        *BASE, "--mcp", *paths, *EXTRA, stdin=asyncio.subprocess.PIPE,
+        *base, "--mcp", *flags, stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
 
     async def send(method, params, request_id=None):
@@ -56,8 +88,10 @@ async def session(restricted):
         assert reply["jsonrpc"] == "2.0" and reply["id"] == request_id
         return reply
 
-    async def call(name, args, number):
-        return await send("tools/call", {"name": name, "arguments": args}, number)
+    ids = count(3)
+
+    async def call(name, args):
+        return await send("tools/call", {"name": name, "arguments": args}, next(ids))
 
     try:
         info = await send("initialize", {"protocolVersion": "2025-11-25", "capabilities": {},
@@ -65,23 +99,33 @@ async def session(restricted):
         assert info["result"]["protocolVersion"] == "2025-11-25"
         await send("notifications/initialized", {})
         tools = (await send("tools/list", {}, 2))["result"]["tools"]
-        assert sorted(t["name"] for t in tools) == ["read", "search"]
+        calls = {"read": {"id": "GRAPH-002"}, "search": {"question": QUESTION}}
+        if code_pin:
+            calls.update(REF_CALLS)
+        assert sorted(t["name"] for t in tools) == sorted(calls)
         assert all(t["annotations"]["readOnlyHint"] for t in tools)
-        if not restricted:
-            reply = await call("search", {"question": QUESTION}, 3)
-            verify(reply["result"], paths + EXTRA + ["--task", QUESTION],
-                   [("src/main.rs", 40, 66), (NOTES[2], 1, 30), ("README.md", 34, 50)], 3589, True)
-        reply = await call("read", {"id": "GRAPH-002"}, 4)
-        expected = [(NOTES[0], 1, 18), (NOTES[1], 1, 30), (NOTES[2], 1, 30)]
-        verify(reply["result"], paths + ["--note", "GRAPH-002"], [] if restricted else expected,
-               0 if restricted else 3021, restricted)
-        if restricted:
-            assert "REF-002" not in json.dumps(reply)
-        n = 4
+        if code_pin:
+            await check_refs(call, base, code_pin)
+            for start, end in [(0, 1), (52, 51)]:
+                reply = await call("refs_at", {"start": start, "end": end})
+                assert reply["error"]["message"] == "Retrieval failed"
+        else:
+            for name, args in REF_CALLS.items():
+                reply = await call(name, args)
+                assert "error" in reply
+            if not restricted:
+                reply = await call("search", {"question": QUESTION})
+                verify(reply["result"], paths + EXTRA + ["--task", QUESTION],
+                       [("src/main.rs", 40, 66), (NOTES[2], 1, 30), ("README.md", 34, 50)], 3589, True)
+            reply = await call("read", {"id": "GRAPH-002"})
+            expected = [(NOTES[0], 1, 18), (NOTES[1], 1, 30), (NOTES[2], 1, 30)]
+            verify(reply["result"], paths + ["--note", "GRAPH-002"], [] if restricted else expected,
+                   0 if restricted else 3021, restricted)
+            if restricted:
+                assert "REF-002" not in json.dumps(reply)
         for key in ["path", "revision", "status"]:
-            for name, args in [("read", {"id": "GRAPH-002"}), ("search", {"question": QUESTION})]:
-                n += 1
-                reply = await call(name, {**args, key: "override"}, n)
+            for name, args in calls.items():
+                reply = await call(name, {**args, key: "override"})
                 assert "error" in reply or reply["result"].get("isError")
         proc.stdin.close()
         assert await proc.stdout.read() == b""
@@ -93,10 +137,13 @@ async def session(restricted):
             await proc.wait()
 
 
-for flags in (["--include-status", "proposed"], ["--task"], ["--note", "GRAPH-002"], [QUESTION]):
-    rejected = subprocess.run(BASE + ["--path", NOTES[0], "--mcp"] + flags,
+for flags in (["--include-status", "proposed"], ["--task"], ["--note", "GRAPH-002"], [QUESTION],
+              ["--refs-code", "src/main.rs"], ["--code-commit", CODE_PIN]):
+    rejected = subprocess.run(BASE + [PIN, "--path", NOTES[0], "--mcp"] + flags,
                               input=b"", capture_output=True, timeout=5)
     assert rejected.returncode == 2 and not rejected.stdout
 
 for restricted in (False, True):
     asyncio.run(asyncio.wait_for(session(restricted), timeout=15))
+for pin in (CODE_PIN, NOTE_PIN):
+    asyncio.run(asyncio.wait_for(session(code_pin=pin), timeout=15))
