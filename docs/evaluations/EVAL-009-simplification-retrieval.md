@@ -40,12 +40,23 @@ Manual `git show` checks confirmed all three lines. The third says to stop when 
 
 Manual `git show` and byte checks confirmed all ten lines. The top three contained 1,526 source bytes excluding citation prefixes and line breaks. The first 698 bytes supplied no direct answer. Rank 2 connected the simplification experiment to the stopping conditions at rank 3. Stop once evidence supports the decision or scope, risk or authorization changes materially. Rank 2 also identified the question, existing evidence, experiment, observation, decision or gap and next action.
 
-**Laya deferred.** Even the top ten lacked the setup and control details specified by the [Investigation skill](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/skills/investigation/SKILL.md#L20) and [design](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/design.md#L224). Those references served only as manual checks. Reranking cannot recover absent text. No Laya scoring ran and its quality remains unknown.
+**Laya deferred.** Even the top ten lacked the setup and control details specified by the [Investigation skill](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/skills/investigation/SKILL.md#L20) and [design](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/design.md#L224). Those references served only as manual checks. Reranking cannot recover absent text. If revisited, evaluate Laya as a second-stage relevance scorer over retrieved passages using labeled Undercar questions. Intent classification is a separate task. No Laya scoring ran and its quality on this corpus remains unknown.
 
-## Proposed Markdown section test
+## Markdown section retrieval result
 
-Can nearby Markdown supply the missing record details at a reasonable context cost? Run one offline comparison using only the three weighted hits above, in order, at the same commit. The nearby guidance is already known, so this checks a retrieval method on one example.
+**Both parts had sufficient evidence for this question.** The [test defined in PR #52](https://github.com/unset-sh/undercar/blob/7a49313473984fe6898ba84b5fcbab26c4b4e8d5/docs/evaluations/EVAL-009-simplification-retrieval.md#proposed-markdown-section-test) kept the three weighted hits and pinned revision unchanged. Hits in the same section shared one expansion, from the heading up to the next heading of any level. An expansion that exceeded the combined 4,096-byte budget fell back to the original hit lines.
 
-1. Start with the three original lines. For each hit, locate the nearest preceding Markdown heading and include it through the line before the next heading of any level or end of file. Ignore heading-like text in fenced code. Group hits by file and section, keeping their earliest rank.
-2. For this test only, replace each group’s lines with its complete section if the resulting combined source text fits 4,096 bytes, excluding citation prefixes and line breaks. Otherwise retain the original hit lines and flag the fallback. Count each source line once. No truncation, replacement hits or reranking.
-3. Save the unedited passages with commit, path and line ranges before scoring. Verify every range manually with `git show`. Compare stopping guidance and record contents separately against the weighted top three. Check for setup and control details, preserved stopping conditions, total bytes and unrelated context. Record gaps and stop without tuning, generation or model scoring.
+| Weighted ranks | Saved passage | Source bytes |
+| --- | --- | ---: |
+| 1 | The 13,298-byte planning section exceeded the budget. Only [plan line 227](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/plan.md#L227) remained. | 698 |
+| 2 and 3 | Design lines 220 and 226 expanded once to the [Investigation section, lines 218–229](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/design.md#L218-L229). | 2,275 |
+
+Manual `git show` and byte checks verified both saved ranges. The context grew from 1,526 to 2,973 source bytes, an increase of 1,447 excluding citation prefixes and line breaks. Line 226 preserved the stopping conditions. Line 224 supplied the missing setup and control details alongside expected behavior, sources and versions, observations, conclusions and limits, decision and next action. The planning checklist and the example caveat on design line 228 added no direct answer.
+
+The nearby guidance was known in advance. This result establishes evidence coverage for one example only. Laya remains deferred. No reranking, generation or services were used.
+
+## Proposed context reduction test
+
+Does the complete section still support both answers without the fallback line? Make one offline comparison against the saved 2,973-byte result. Keep the question, revision and expanded section unchanged. Omit only the fallback line, with no replacement or further trimming.
+
+Save the resulting passage and its citation before scoring. Verify the retained range manually with `git show`. Check stopping conditions and record contents separately, including setup, control and any lost qualifications. Report source bytes saved using the same counting method. Count a reduction as useful only if both answers remain fully supported. Stop after this comparison. A single known example cannot justify dropping fallback lines generally.
