@@ -105,7 +105,7 @@ The [manual span audit](evaluations/EVAL-010-retrieval-comparison.md#manual-evid
 
 **[Manual note walkthrough](evaluations/EVAL-011-note-authoring.md#manual-walkthrough-results) passed on one example.** Two revocation notes and a concept map used 2,184 of 4,096 source bytes. Manual review caught a restricted target in both the header and diagram. Automatic linking and visibility enforcement remain untested.
 
-**Next proposed step** is a [20-minute agent authoring test](evaluations/EVAL-011-note-authoring.md#proposed-agent-authoring-test) on a pinned installer change. Review the first draft of two notes and a concept map against Git, scoring content and links separately from size. It requires separate approval. No implementation, model calls or services are authorized here.
+**[Agent authoring](evaluations/EVAL-011-note-authoring.md#agent-authoring-results) was a partial pass.** Two accurate installer notes and their map used 3,595 of 4,096 source bytes. The map carried the relationship without a direct note link. Future reviews accept [supported map links](design.md#self-contained-notes-and-concept-maps) and use 1,500 characters per note as a soft review threshold. Keep manual Git verification, the one-hop retrieval limit and greedy BM25 unchanged. Stage 0 remains partial.
 
 For future comparisons, track required facts, useful and empty hits, source and total response bytes, build and query time separately. Keep citation quality distinct from generation as in [ALCE](https://aclanthology.org/2023.emnlp-main.398/). Local results do not complete Stage 0, replace client checks or authorize service milestones.
 
