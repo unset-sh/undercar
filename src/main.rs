@@ -91,10 +91,12 @@ fn main() -> Result<()> {
         )
         .arg(
             arg!(--"include-status" <STATUS> "Also admit this note status")
-                .requires("note")
+                .requires("note-mode")
                 .action(ArgAction::Append)
                 .value_parser(["proposed", "historical", "superseded"]),
         )
+        .arg(arg!(--structured "Rank eligible notes and return the best note and its direct links"))
+        .group(clap::ArgGroup::new("note-mode").args(["note", "structured"]))
         .arg(arg!([QUESTION] ... "One or more quoted questions").required_unless_present("note"))
         .get_matches();
     let repo = args.get_one::<String>("repo").unwrap();
@@ -110,30 +112,39 @@ fn main() -> Result<()> {
         .get_many::<String>("path")
         .unwrap()
         .collect::<BTreeSet<_>>();
-    if let Some(id) = args.get_one::<String>("note") {
-        let statuses = args
-            .get_many::<String>("include-status")
-            .into_iter()
-            .flatten()
-            .map(String::as_str)
-            .collect::<Vec<_>>();
-        let mut records = BTreeMap::new();
-        for path in paths {
-            let note = notes::Note::parse(path, read_blob(commit, path)?)?;
-            if records.insert(note.header.id.clone(), note).is_some() {
-                return Err("duplicate note ID".into());
-            }
-        }
-        println!("{}", notes::lookup(&records, repo, commit, id, &statuses));
-        return Ok(());
-    }
+    let structured = args.get_flag("structured");
+    let statuses = args
+        .get_many::<String>("include-status")
+        .into_iter()
+        .flatten()
+        .map(String::as_str)
+        .collect::<Vec<_>>();
+    let mut records = BTreeMap::new();
+    let mut ids_by_path = BTreeMap::new();
     let mut notes = BTreeMap::new();
     let mut passages = Vec::new();
     for path in paths {
         let source = read_blob(commit, path)?;
-        let (chunks, front_matter) = passages::split(path, &source);
-        passages.extend(chunks);
-        notes.insert(path.as_str(), front_matter.to_owned());
+        if structured || args.contains_id("note") {
+            let note = notes::Note::parse(path, source)?;
+            if records.insert(note.header.id.clone(), note).is_some() {
+                return Err("duplicate note ID".into());
+            }
+        } else {
+            let (chunks, front_matter) = passages::split(path, &source);
+            passages.extend(chunks);
+            notes.insert(path.as_str(), front_matter.to_owned());
+        }
+    }
+    if let Some(id) = args.get_one::<String>("note") {
+        println!("{}", notes::lookup(&records, repo, commit, id, &statuses));
+        return Ok(());
+    }
+    for (id, note) in &records {
+        if notes::visible(&records, repo, id, &statuses) {
+            ids_by_path.insert(note.path, id);
+            passages.extend(passages::split(note.path, &note.text).0);
+        }
     }
     let mut schema = Schema::builder();
     let body = schema.add_text_field("body", TEXT);
@@ -149,8 +160,8 @@ fn main() -> Result<()> {
     let searcher = index.reader()?.searcher();
     let mut analyzer = index.tokenizer_for_field(body)?;
 
-    for question in args.get_many::<String>("QUESTION").unwrap() {
-        let question = question.trim();
+    for original in args.get_many::<String>("QUESTION").unwrap() {
+        let question = original.trim();
         if question.is_empty() {
             return Err("empty question".into());
         }
@@ -171,12 +182,15 @@ fn main() -> Result<()> {
         );
         let mut ranked: Vec<(f32, &Passage)> = Vec::new();
         // A literal path or record identifier selects that note in source order.
-        let exact = (!question.contains(char::is_whitespace) && question.ends_with(".md"))
-            || is_id(question);
-        for p in &passages {
-            let id = header(&notes[p.path.as_str()], "id: ");
-            if p.path == question || id == Some(question) {
-                ranked.push((1.0, p));
+        let exact = !structured
+            && ((!question.contains(char::is_whitespace) && question.ends_with(".md"))
+                || is_id(question));
+        if !structured {
+            for p in &passages {
+                let id = header(&notes[p.path.as_str()], "id: ");
+                if p.path == question || id == Some(question) {
+                    ranked.push((1.0, p));
+                }
             }
         }
         if !exact && ranked.is_empty() && !terms.is_empty() && !passages.is_empty() {
@@ -196,6 +210,23 @@ fn main() -> Result<()> {
                 b.total_cmp(a)
                     .then_with(|| (&x.path, x.start).cmp(&(&y.path, y.start)))
             });
+        }
+        if structured {
+            let mut row = match ranked.first() {
+                Some((_, p)) => notes::lookup(
+                    &records,
+                    repo,
+                    commit,
+                    ids_by_path[p.path.as_str()],
+                    &statuses,
+                ),
+                None => {
+                    json!({"repository":repo,"commit":commit,"source_bytes":0,"hits":[],"incomplete":false})
+                }
+            };
+            row["question"] = json!(original);
+            println!("{row}");
+            continue;
         }
         let mut remaining = BUDGET;
         let mut hits = Vec::new();

@@ -45,3 +45,15 @@ Only exact repository scope and `current` status qualify by default. Repeat `--i
 Before returning raw headers, the CLI checks visibility along declared `related` links, including links beyond the first hop. A missing or ineligible target anywhere along those links withholds the entire result so a referring header cannot reveal a withheld ID. Only direct links contribute hits. An unavailable or oversized starting note returns no hits. Check `incomplete` for omissions.
 
 The caller must verify freshness and approve the entire raw content of every path for the reader, including prose, tags and citations. The local CLI checks declared links within this snapshot. It cannot detect sensitive text or remote revocations. It never fetches sources or code references.
+
+### Search structured notes by question
+
+With the same approved files, use `--structured` when you know the question but not the ID.
+
+```sh
+undercar --repo unset-sh/undercar --commit "$(git rev-parse HEAD)" \
+  --path a.md --path b.md --path map.md --structured --include-status proposed \
+  "How does rollback work?"
+```
+
+The CLI checks visibility before indexing, ranks eligible passages with BM25 and uses the best match’s parsed note ID for whole-note lookup. The JSON preserves the original question. Only the winning note and its direct links share the three-hit, 4,096-byte budget. An empty result with `incomplete: false` means no eligible passage matched. If the winning note exceeds the budget, the result is empty with `incomplete: true`. The CLI never substitutes a lower-ranked note. Verify the cited Git lines manually.

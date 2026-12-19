@@ -50,8 +50,8 @@ fn valid_kind(id: &str, kind: &str) -> bool {
 
 pub struct Note<'a> {
     pub header: Header,
-    path: &'a str,
-    text: String,
+    pub path: &'a str,
+    pub text: String,
 }
 
 impl<'a> Note<'a> {
@@ -95,13 +95,7 @@ impl<'a> Note<'a> {
     }
 }
 
-pub fn lookup(
-    notes: &BTreeMap<String, Note>,
-    repo: &str,
-    commit: &str,
-    id: &str,
-    statuses: &[&str],
-) -> Value {
+pub fn visible(notes: &BTreeMap<String, Note>, repo: &str, id: &str, statuses: &[&str]) -> bool {
     // A raw header names its targets. Check visibility before emitting any text,
     // including cycles and references beyond the one-hop output boundary.
     let mut pending = vec![id];
@@ -114,10 +108,23 @@ pub fn lookup(
             n.header.scope == repo
                 && (n.header.status == "current" || statuses.contains(&n.header.status.as_str()))
         }) else {
-            return json!({"repository":repo,"commit":commit,"question":id,
-                "source_bytes":0,"hits":[],"incomplete":true});
+            return false;
         };
         pending.extend(note.header.related.iter().map(String::as_str));
+    }
+    true
+}
+
+pub fn lookup(
+    notes: &BTreeMap<String, Note>,
+    repo: &str,
+    commit: &str,
+    id: &str,
+    statuses: &[&str],
+) -> Value {
+    if !visible(notes, repo, id, statuses) {
+        return json!({"repository":repo,"commit":commit,"question":id,
+            "source_bytes":0,"hits":[],"incomplete":true});
     }
     let mut hits = Vec::new();
     let mut seen = BTreeSet::new();
