@@ -3,8 +3,15 @@ name = "undercar"
 version = "0.1.0"
 edition = "2024"
 publish = false
+default-run = "undercar"
+
+[[bin]]
+name = "undercar-evidence"
+path = "src/evidence/main.rs"
+required-features = ["evidence"]
 
 [features]
+evidence = ["dep:prost", "dep:rusqlite", "dep:uuid"]
 mcp = ["dep:rmcp", "dep:tokio"]
 
 [dependencies]
@@ -17,3 +24,6 @@ serde_json = "=1.0.157"
 serde = { version = "=1.0.230", features = ["derive"] }
 serde-saphyr = { version = "=3.1.0", default-features = false, features = ["deserialize"] }
 tempfile = "=3.27.0"
+prost = { version = "=0.14.6", optional = true }
+rusqlite = { version = "=0.43.0", optional = true, features = ["bundled"] }
+uuid = { version = "=1.29.3", optional = true, features = ["v7"] }

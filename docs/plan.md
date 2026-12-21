@@ -16,6 +16,8 @@ Imported from [agent-kit PR #63](https://github.com/unset-sh/agent-kit/pull/63),
 
 ## Current progress
 
+- **Local evidence pilot.** [DSG-011](notes/DSG-011-local-evidence.md) adds an optional SQLite store for machine-generated Protobuf records alongside Git notes and existing retrieval. [EVAL-030](evaluations/EVAL-030-local-evidence.md) covers one Clippy warning. Next, check a second repository before expanding the registry or adding a shared index.
+
 - **Merged:** [PR #1](https://github.com/unset-sh/undercar/pull/1), merge `76eac53d2af9b9fcb24db70d0bab1dc957a86f31`: local contract/router, pinned Ponytail with provenance, Investigation and Resume/handoff, and thin entrypoints.
 - **Preliminary evidence:** [local Codex trials](evaluations/local-guidance-trials.md) covered a routine edit, a small plan and a bounded investigation. The routine routing rerun passed. These synthetic trials do not prove automatic client discovery or the research-first workflow.
 - **Research completed:** [Basic Memory research-to-plan trial](evaluations/basic-memory-research.md) supports evaluating reuse and identifies a supported search-only indexing path and proposes derived copies for source preservation. The [SQLite CLI trial](evaluations/basic-memory-fit-test.md) and corrected [Codex stdio trial](evaluations/basic-memory-stdio.md) passed within their narrow scopes. Shared-runtime fit remains unverified.
