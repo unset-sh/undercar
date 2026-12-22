@@ -39,5 +39,5 @@ related: [UN-04-01-01-040-002, UN-00-04-00-220-001]
 ## Tradeoffs
 
 - The clients start a program named `undercar`, so it has to be on the PATH of everyone who uses the repository.
-- Claude Code asks once before it uses the server. Codex reads the project's settings only if the project is trusted, and runs the hooks after a person approves them with `/hooks`. The hooks were tried in Claude Code. Codex was not tried.
+- Claude Code asks once before it uses the server. Codex reads the project's settings only if the project is trusted, and runs the hooks after a person approves them with `/hooks`. The hooks were tried in both. Without that approval, Codex skips them.
 - Undercar's own repository has the instructions but not the client settings, because its rules leave those to a person.
