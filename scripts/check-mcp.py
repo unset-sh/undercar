@@ -5,6 +5,7 @@ Covers UN-04-01-01-310-001 and UN-01-03-01-310-002 on the notes committed at HEA
 
 import asyncio
 import json
+import re
 from itertools import count
 import subprocess
 import sys
@@ -14,11 +15,24 @@ if not __debug__:
 
 BINARY = sys.argv[1] if len(sys.argv) > 1 else "target/debug/undercar"
 PIN = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-CODE_PIN = "55c94e27d72300284ac708f77f64c910f7f69903"
 BASE = [BINARY, "--repo", "unset-sh/undercar", "--commit"]
-REF_CALLS = {"refs_from": {"id": "UN-02-03-01-030-001"}, "refs_at": {"start": 52, "end": 266}}
 NOTES = ["undercar/02-retrieval/UN-02-03-01-020-001-code-search.md", "undercar/02-retrieval/UN-02-03-01-030-001-code-eligibility.md",
          "undercar/02-retrieval/UN-02-03-01-030-002-code-loading.md"]
+
+
+def cited(path):
+    """The code citations in a note's header, as (commit, file, start, end)."""
+    header = open(path).read().split("---\n")[1]
+    found = re.findall(r'revision: "(\w+)"\n +path: (\S+)\n +lines: \[(\d+), (\d+)\]', header)
+    return [(commit, file, int(start), int(end)) for commit, file, start, end in found]
+
+
+# The expected ranges come from the notes, so an updated citation needs no change here.
+CODE_PIN, CODE_FILE, START, END = cited(NOTES[1])[0]
+RANGES = {n.split("/")[-1][:19]: r for n in NOTES
+          if (r := [[a, b] for commit, file, a, b in cited(n) if (commit, file) == (CODE_PIN, CODE_FILE)])}
+SPAN = subprocess.check_output(["git", "show", f"{CODE_PIN}:{CODE_FILE}"], text=True).split("\n")[START - 1:END]
+REF_CALLS = {"refs_from": {"id": "UN-02-03-01-030-001"}, "refs_at": {"start": START, "end": END}}
 EXTRA = ["--path", "README.md", "--code", "src/main.rs"]
 QUESTION = "Where does read_blob reject a missing path?"
 
@@ -52,11 +66,11 @@ async def check_refs(call, base, code_pin, search_flags):
         print("Combined approvals: search and read match CLI at", PIN[:7])
     else:
         assert search["hits"] and all(h["source_type"] == "note" for h in search["hits"])
-    cli = base + ["--code", "src/main.rs", "--code-commit", code_pin]
+    cli = base + ["--code", CODE_FILE, "--code-commit", code_pin]
     for name, args in REF_CALLS.items():
         if code_pin == PIN and name == "refs_from":
             continue
-        query = ["--refs-from", "UN-02-03-01-030-001"] if name == "refs_from" else ["--refs-at", "52-266"]
+        query = ["--refs-from", "UN-02-03-01-030-001"] if name == "refs_from" else ["--refs-at", f"{START}-{END}"]
         result = (await call(name, args))["result"]
         payload = result["structuredContent"]
         assert not result.get("isError") and not payload["incomplete"]
@@ -66,16 +80,17 @@ async def check_refs(call, base, code_pin, search_flags):
         if code_pin == PIN:
             assert matches == [] and payload["source_bytes"] == 0
         elif name == "refs_from":
-            assert matches == [("UN-02-03-01-030-001", [[40, 64]])] and payload["source_bytes"] == 962
+            assert matches == [("UN-02-03-01-030-001", [[START, END]])]
+            assert payload["source_bytes"] == sum(len(line.encode()) for line in SPAN)
         else:
-            assert matches == [("UN-02-03-01-030-001", [[40, 64]]), ("UN-02-03-01-030-002", [[52, 55], [259, 266]])]
+            assert matches == sorted(RANGES.items())
         print(name, code_pin[:7], matches, payload["source_bytes"])
 
 
 async def session(restricted=False, code_pin=None, combined=False):
     paths = [v for p in (NOTES[:-1] if restricted else NOTES) for v in ("--path", p)]
     base = BASE + [PIN] + paths
-    flags = ["--refs-code", "src/main.rs", "--code-commit", code_pin] if code_pin else EXTRA
+    flags = ["--refs-code", CODE_FILE, "--code-commit", code_pin] if code_pin else EXTRA
     search_flags = ["--code", "src/main.rs"] if combined else []
     proc = await asyncio.create_subprocess_exec(
         *base, "--mcp", *flags, *search_flags, stdin=asyncio.subprocess.PIPE,
@@ -145,7 +160,7 @@ async def session(restricted=False, code_pin=None, combined=False):
 
 
 for flags in (["--include-status", "proposed"], ["--task"], ["--note", "UN-02-03-01-020-001"], [QUESTION],
-              ["--refs-code", "src/main.rs"], ["--code-commit", CODE_PIN]):
+              ["--refs-code", CODE_FILE], ["--code-commit", CODE_PIN]):
     rejected = subprocess.run(BASE + [PIN, "--path", NOTES[0], "--mcp"] + flags,
                               input=b"", capture_output=True, timeout=5)
     assert rejected.returncode == 2 and not rejected.stdout

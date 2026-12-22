@@ -85,12 +85,12 @@ cargo run --locked --offline -- --repo unset-sh/undercar \
   --path undercar/02-retrieval/UN-02-03-01-020-001-code-search.md \
   --path undercar/02-retrieval/UN-02-03-01-030-001-code-eligibility.md \
   --path undercar/02-retrieval/UN-02-03-01-030-002-code-loading.md \
-  --code-commit 55c94e27d72300284ac708f77f64c910f7f69903 \
-  --code src/main.rs --refs-at 52-55
+  --code-commit 4dba147eedc59431905e892733faa046d8339215 \
+  --code src/lib.rs --refs-at 32-35
 ```
 
 - `--refs-at START-END` returns each overlapping note body once without YAML. Both references match here. Choose the notes that support your question.
-- Replace `--refs-at 52-55` with `--refs-from UN-02-03-01-030-001` to read the cited code at lines 40–64.
+- Replace `--refs-at 32-35` with `--refs-from UN-02-03-01-030-001` to read the cited code at lines 20–44.
 
 The JSON field `note` cites the returned body or the header declaring the code span at `commit`. Each `code_ranges` pair cites matching lines in `code_path` at `code_commit`. All ranges are one-based and inclusive. Verify the repository label, permissions and cited text manually against Git.
 
@@ -137,7 +137,7 @@ target/debug/undercar --mcp --repo unset-sh/undercar \
   --path undercar/02-retrieval/UN-02-03-01-020-001-code-search.md \
   --path undercar/02-retrieval/UN-02-03-01-030-001-code-eligibility.md \
   --path undercar/02-retrieval/UN-02-03-01-030-002-code-loading.md \
-  --refs-code src/main.rs --code-commit 55c94e27d72300284ac708f77f64c910f7f69903
+  --refs-code src/lib.rs --code-commit 4dba147eedc59431905e892733faa046d8339215
 ```
 
 - `refs_from(id)` returns the code spans cited by a visible current note.
