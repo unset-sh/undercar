@@ -1,6 +1,10 @@
 pub mod checkout;
 pub mod codes;
 pub mod header;
+pub mod links;
+pub mod report;
+pub mod snapshot;
+pub mod symbols;
 
 use std::process::Command as Git;
 pub const BUDGET: usize = 8192;

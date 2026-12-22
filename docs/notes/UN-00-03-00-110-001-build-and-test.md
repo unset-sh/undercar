@@ -26,6 +26,7 @@ cargo test --locked --all-features
 ```
 
 - `tests/repository.rs` checks this repository's own notes against [the naming standard](UN-00-01-00-230-001-naming-standard.md). It reports duplicate codes, dead links and an old `docs/CODES.md`.
+- `cargo run -- check --since origin/main` lists citations that your change made out of date. After the merge, `cargo run -- repin` updates the ones whose text only moved. Before the merge they would point to a commit that a squash removes from `main`.
 - After a change to `.undercar.toml` or to the types, run `cargo run -- codes --write`.
 - After a change to the MCP server, build with `--features mcp` and run `python3 scripts/check-mcp.py`.
 - After a change to the installer, run `bun test scripts/install-bundle.test.ts`.

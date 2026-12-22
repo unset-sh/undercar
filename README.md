@@ -10,6 +10,18 @@ The [design](docs/design.md) and [implementation plan](docs/plan.md) describe th
 
 Ponytail is vendored at a fixed revision with its MIT notice; see [provenance](vendor/ponytail/PROVENANCE.md). A repository-wide licence has not yet been selected. Third-party files retain their own licence.
 
+## See what a file is linked to
+
+From any folder of a Git repository, with no setup:
+
+```sh
+cargo run --locked -- links src/task.rs            # or PATH:START-END, PATH#function, a note's code
+cargo run --locked -- check --since origin/main    # broken links and outdated citations
+cargo run --locked -- repin                        # follow cited text that only moved
+```
+
+`links` shows what cites a file and what it cites, with uncommitted files included. A citation pinned to a commit is labeled exact, moved, changed, gone or unverified. [This note](docs/notes/UN-03-02-01-040-002-local-link-index.md) explains the labels. `check` exits with 1 only for broken names and links. `repin` edits notes and never commits. It leaves tests, results and old notes alone unless you name the file. Add `--at COMMIT` to `links` or `check` to read a commit instead of the checkout.
+
 ## Search a local Git snapshot
 
 From the repository root, use Git with `--no-lazy-fetch` support and the pinned Rust toolchain. The first build needs the locked crates. Search itself uses only local objects.

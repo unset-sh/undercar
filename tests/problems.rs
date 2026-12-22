@@ -1,7 +1,7 @@
 //! Each rule that stops a merge must notice when it is broken.
 //! This file holds one test because it changes the process's directory.
 use std::{fs, process::Command};
-use undercar::checkout::Checkout;
+use undercar::{checkout::Checkout, links::Index, report, snapshot::Snapshot};
 
 const ID: &str = "01a28b06-1b78-7707-8f3c-74f5967f2faa";
 
@@ -11,6 +11,10 @@ fn every_broken_rule_is_reported() {
     std::env::set_current_dir(dir.path()).unwrap();
     let init = Command::new("git").args(["init", "-q"]).status().unwrap();
     assert!(init.success());
+    let first =
+        "-c user.name=F -c user.email=f@example.invalid commit --no-gpg-sign -q --allow-empty -m x";
+    let first = Command::new("git").args(first.split(' ')).status().unwrap();
+    assert!(first.success());
     fs::write(".undercar.toml", "name = \"org/repo\"\nproduct = \"AB\"\n").unwrap();
     fs::create_dir("docs").unwrap();
     let note = |id: &str, code: &str, extra: &str| {
@@ -26,7 +30,10 @@ fn every_broken_rule_is_reported() {
         "[a](docs/CODES.md#x) [b](space%20here.md)\n",
     )
     .unwrap();
-    let problems = || Checkout::open().unwrap().problems();
+    let problems = || {
+        let files = Snapshot::worktree().unwrap();
+        report::problems(&files, &Index::build(&files))
+    };
     assert_eq!(problems().len(), 2, "the missing list and the link to it");
     Checkout::open().unwrap().write_codes().unwrap();
     assert_eq!(problems(), Vec::<String>::new());

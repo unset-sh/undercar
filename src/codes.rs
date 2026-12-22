@@ -153,6 +153,13 @@ impl Code {
         })
     }
 
+    /// The code a file is named after, for `UN-01-02-01-040-001-topic.md` and its data files.
+    pub fn of_file(path: &str) -> Option<Self> {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        let first = find(name).next().filter(|(at, _)| *at == 0);
+        first.map(|(_, code)| code)
+    }
+
     pub fn series(&self) -> String {
         format!("{}-{}-{}", self.product, self.component, self.kind)
     }

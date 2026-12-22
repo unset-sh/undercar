@@ -16,9 +16,14 @@ use tantivy::{
     schema::{IndexRecordOption, STORED, Schema, TEXT, Value},
     tokenizer::TokenStream,
 };
-use undercar::{BUDGET, Result, checkout::Checkout, read_blob, valid_commit};
+use undercar::{
+    BUDGET, Result, checkout::Checkout, read_blob, report, snapshot::Snapshot, valid_commit,
+};
 
 const MAX_HITS: usize = 3;
+
+/// Commands that work on the whole checkout. Searching keeps its own flags.
+const COMMANDS: [&str; 6] = ["new", "move", "codes", "links", "check", "repin"];
 
 // Only the simple scalar fields used by the pinned notes are supported.
 fn header<'a>(front_matter: &'a str, key: &str) -> Option<&'a str> {
@@ -33,8 +38,7 @@ fn is_id(id: &str) -> bool {
     undercar::codes::Code::parse(id).is_some()
 }
 
-/// Commands that edit notes in this checkout. Searching keeps its own flags.
-fn edit_command() -> Command {
+fn checkout_command() -> Command {
     Command::new("undercar")
         .subcommand_required(true)
         .subcommand(
@@ -45,7 +49,8 @@ fn edit_command() -> Command {
                 .arg(arg!(<TITLE> "The question or claim the note answers"))
                 .arg(arg!(--related <CODE> "Code of a related note").action(ArgAction::Append))
                 .arg(
-                    arg!(--cite <LINES> "PATH:START-END, pinned to HEAD").action(ArgAction::Append),
+                    arg!(--cite <LINES> "PATH:START-END, pinned to a commit with that text")
+                        .action(ArgAction::Append),
                 ),
         )
         .subcommand(
@@ -60,11 +65,31 @@ fn edit_command() -> Command {
                 .about("Print the list of components and types")
                 .arg(arg!(--write "Write docs/CODES.md instead")),
         )
+        .subcommand(
+            Command::new("links")
+                .about("Show what cites a file, lines, function or note, and what it cites")
+                .arg(arg!(<TARGET> "PATH, PATH:START-END, PATH#function or a note's code"))
+                .arg(arg!(--at <COMMIT> "Read that commit instead of the checkout")),
+        )
+        .subcommand(
+            Command::new("check")
+                .about("Find broken names and links, and citations whose text has changed")
+                .arg(arg!(--since <COMMIT> "Report only what is new since that commit"))
+                .arg(arg!(--at <COMMIT> "Read that commit instead of the checkout")),
+        )
+        .subcommand(
+            Command::new("repin")
+                .about("Update citations in notes whose text has only moved")
+                .arg(arg!([PATH] ... "Only these files, even if they record results")),
+        )
 }
 
-fn edit(args: &clap::ArgMatches) -> Result<()> {
-    let checkout = Checkout::open()?;
+fn run(args: &clap::ArgMatches) -> Result<()> {
     let (name, args) = args.subcommand().unwrap();
+    if matches!(name, "links" | "check" | "repin") {
+        return trace(name, args);
+    }
+    let checkout = Checkout::open()?;
     let text = |key: &str| args.get_one::<String>(key).map(String::as_str);
     let list = |key: &str| -> Vec<&str> {
         let values = args.get_many::<String>(key).into_iter().flatten();
@@ -88,16 +113,44 @@ fn edit(args: &clap::ArgMatches) -> Result<()> {
     Ok(())
 }
 
+fn trace(name: &str, args: &clap::ArgMatches) -> Result<()> {
+    if name == "repin" {
+        let paths = args.get_many::<String>("PATH").into_iter().flatten();
+        let paths: Vec<_> = paths.map(String::as_str).collect();
+        print!("{}", report::repin(&Snapshot::worktree()?, &paths)?);
+        return Ok(());
+    }
+    let files = match args.get_one::<String>("at") {
+        Some(commit) => Snapshot::at(commit)?,
+        None => Snapshot::worktree()?,
+    };
+    if name == "links" {
+        let target = args.get_one::<String>("TARGET").unwrap();
+        print!("{}", report::links(&files, target)?);
+        return Ok(());
+    }
+    let since = args.get_one::<String>("since");
+    let since = since.map(|commit| Snapshot::at(commit)).transpose()?;
+    let result = report::check(&files, since.as_ref());
+    print!("{}", result.text);
+    if result.failed {
+        std::process::exit(1);
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     if std::env::args()
         .nth(1)
-        .is_some_and(|a| ["new", "move", "codes"].contains(&a.as_str()))
+        .is_some_and(|a| COMMANDS.contains(&a.as_str()))
     {
-        return edit(&edit_command().get_matches());
+        return run(&checkout_command().get_matches());
     }
     let command = Command::new("undercar")
         .about("Search explicitly selected Markdown at a local Git commit")
-        .after_help("To edit notes in this checkout: undercar new, undercar move, undercar codes")
+        .after_help(
+            "For this checkout: undercar links, check, repin, new, move and codes. Each has --help",
+        )
         .arg(arg!(--repo <NAME> "Repository label for citations").required(true))
         .arg(arg!(--commit <SHA> "Full local Git commit").required(true))
         .arg(

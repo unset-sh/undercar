@@ -2,19 +2,19 @@
 id: 01a29f17-2198-75bc-a0b0-0626dc9db31b
 ata: UN-03-02-01-040-001
 title: How should ingestion connect notes and files?
-status: proposed
 scope: unset-sh/undercar
 tags: [navigation, ingestion]
-related: [UN-02-04-01-040-002, UN-02-04-01-320-002]
+status: current
+related: [UN-03-02-01-040-002, UN-02-04-01-040-002]
 ---
 
 # How should ingestion connect notes and files?
 
-Declare a connection once. At ingestion, resolve approved targets at the Git snapshot and index each directed link for lookup from either end. Deduplicate repeated links while preserving each origin, label and citation. Rebuild both directions together when sources change. Leave missing or ambiguous targets unresolved. Never edit neighboring notes.
+Write a link once, in the file that makes the claim. `undercar links` reads every file, finds each link and answers from both ends. No file lists what points to it, and nothing edits a neighbor.
 
-- Keep every supported `related` target and optional label. [UN-02-03-01-020-001](UN-02-03-01-020-001-code-search.md) links two Markdown notes. Each can belong to multiple maps. Discover incoming maps without connecting all members to one another.
-- Index Markdown links as references. [UN-02-04-01-320-002](../evaluations/UN-02-04-01-320-002-navigation.md) links its questions and results CSVs. Use ID plus role for associated files, including DOT diagrams and XML reports. Other notes may cite the same file. A filename alone cannot prove ownership.
-- Preserve [supersedes](../design.md#explicit-record-links) and show “superseded by” for a reviewed replacement. Keep proposals distinct and reject cycles. Leave sibling findings alone.
-- Index [shared passages](../note-templates/README.md#automatic-shared-source-discovery) as suggestions only.
+- **What counts as a link:** `related` and `code_refs` in a note's header, pinned web addresses in `sources`, Markdown links, note codes in running text, and places such as `src/main.rs:40-64` in a CSV cell.
+- **What doesn't:** codes inside fenced examples, links inside a web address, and two files that merely have similar names. Two notes that a third one links to are not linked to each other.
+- **Where it leads:** each link keeps its own line and where it was written (header, text or cell). Repeats of one link on one line count once. Repeats on other lines share a row in the answer.
+- **How far to trust it:** a link pinned to a commit gets [a label](UN-03-02-01-040-002-local-link-index.md) that says whether the cited text is still there.
 
-Recheck access, status and freshness for both endpoints and evidence before revealing even a backlink count. Backlinks never grant access, expand raw-header dependencies or add output hops.
+Every file of the repository may be read, so there is no list of approved paths here. [The older permission design](UN-02-04-01-040-002-permitted-dependencies.md) still governs search. Shared passages and "superseded by" links are not built.

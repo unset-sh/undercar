@@ -1,0 +1,660 @@
+//! What agents read: the answers of `links` and `check`, and the edits of `repin`.
+use crate::{
+    Result,
+    checkout::CODES,
+    codes::Code,
+    header::Header,
+    links::{
+        Index, Lines, Link, Origin, Pin, Pinned, Reference, Source, Target, Trust, extract,
+        parse_lines,
+    },
+    snapshot::Snapshot,
+    symbols::symbols,
+};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Write,
+};
+
+/// Files that `links` lists for one direction before it only counts them.
+const MAX_FILES: usize = 50;
+/// A file with more links than this is a hub. It says little about any one target.
+const HUB: usize = 20;
+
+fn place(path: &str, lines: Option<Lines>) -> String {
+    match lines {
+        Some((a, b)) if a == b => format!("{path}:{a}"),
+        Some((a, b)) => format!("{path}:{a}-{b}"),
+        None => path.to_owned(),
+    }
+}
+
+fn overlap(a: Lines, b: Lines) -> bool {
+    a.0 <= b.1 && b.0 <= a.1
+}
+
+fn count(n: usize, one: &str) -> String {
+    format!("{n} {one}{}", if n == 1 { "" } else { "s" })
+}
+
+/// The last line of an answer, so that an agent knows whether it has seen everything.
+fn omission(what: &[String]) -> String {
+    match what.is_empty() {
+        true => "omitted: none".to_owned(),
+        false => format!("omitted: {}", what.join("; ")),
+    }
+}
+
+/// The code, status and title of a note, or the path of any other file.
+fn describe(files: &Snapshot, path: &str) -> String {
+    let header = files.text(path).and_then(|t| Header::parse(t).ok());
+    match header {
+        Some((h, _)) => format!("{} [{}] {}\n    {path}", h.ata, h.status, h.title),
+        None => path.to_owned(),
+    }
+}
+
+/// What an agent asked about.
+struct Address {
+    path: String,
+    lines: Option<Lines>,
+    /// How the lines were found, such as `function read_blob`.
+    name: Option<String>,
+}
+
+fn address(files: &Snapshot, index: &Index, raw: &str) -> Result<Address> {
+    let whole = |path: &str| Address {
+        path: path.to_owned(),
+        lines: None,
+        name: None,
+    };
+    if Code::parse(raw).is_some() {
+        return match index.notes.get(raw).map(Vec::as_slice) {
+            Some([path]) => Ok(whole(path)),
+            Some(paths) => Err(format!("{raw} names two notes: {}", paths.join(", ")).into()),
+            None => Err(format!("no note has the code {raw}").into()),
+        };
+    }
+    let raw = raw.strip_prefix("./").unwrap_or(raw);
+    if files.files.contains_key(raw) {
+        return Ok(whole(raw));
+    }
+    if let Some((path, name)) = raw.rsplit_once('#')
+        && let Some(text) = files.text(path)
+    {
+        let Some(found) = symbols(path, text) else {
+            return Err(format!("cannot find functions in {path}. Use {path}:START-END").into());
+        };
+        let found: Vec<_> = found?.into_iter().filter(|s| s.name == name).collect();
+        return match &found[..] {
+            [only] => Ok(Address {
+                path: path.to_owned(),
+                lines: Some(only.lines),
+                name: Some(format!("{} {name}", only.kind)),
+            }),
+            [] => Err(format!("{path} defines no {name:?}").into()),
+            many => {
+                let list = many.iter().map(|s| place(path, Some(s.lines)));
+                let list: Vec<_> = list.collect();
+                Err(format!(
+                    "{path} defines {name:?} more than once: {}",
+                    list.join(", ")
+                )
+                .into())
+            }
+        };
+    }
+    if let Some((path, lines)) = parse_lines(raw)
+        && let Some(file) = files.files.get(path)
+    {
+        let long = file.text.as_deref().map(|t| t.lines().count());
+        if long.is_ok_and(|n| lines.1 > n) {
+            return Err(format!("{path} has no line {}", lines.1).into());
+        }
+        return Ok(Address {
+            path: path.to_owned(),
+            lines: Some(lines),
+            name: None,
+        });
+    }
+    let path = raw.split(['#', ':']).next().unwrap_or(raw);
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let near = files
+        .files
+        .keys()
+        .filter(|p| p.rsplit('/').next() == Some(name));
+    let near: Vec<_> = near.take(5).map(String::as_str).collect();
+    let hint = match near.is_empty() {
+        true => "Use a path, PATH:START-END, PATH#function or a note's code".to_owned(),
+        false => format!("Did you mean {}?", near.join(", ")),
+    };
+    Err(format!("no file {path:?} in {}. {hint}", files.name).into())
+}
+
+fn cited(link: &Link) -> String {
+    let Some(pin) = &link.pin else {
+        return match link.lines {
+            Some(_) => format!("names {}", place(&link.to, link.lines)),
+            None => String::new(),
+        };
+    };
+    let then = place(&pin.path, pin.lines);
+    let now = match link.trust {
+        Trust::Moved => format!(", now {}", place(&link.to, link.lines)),
+        _ => String::new(),
+    };
+    format!(
+        "cites {then} at {}{now}",
+        pin.commit.get(..7).unwrap_or(&pin.commit)
+    )
+}
+
+/// Lists links grouped by the file at the other end. Returns how many files were left out.
+fn list(
+    files: &Snapshot,
+    index: &Index,
+    links: &[&Link],
+    end: impl Fn(&Link) -> &String,
+    out: &mut String,
+) -> usize {
+    let mut groups: BTreeMap<&String, Vec<&Link>> = BTreeMap::new();
+    for link in links {
+        groups.entry(end(link)).or_default().push(link);
+    }
+    let mut groups: Vec<_> = groups.into_iter().collect();
+    groups.sort_by_cached_key(|(path, links)| {
+        let first = links.iter().map(|l| l.origin).min();
+        let note = files.text(path).is_some_and(|t| Header::parse(t).is_ok());
+        (
+            index.from(path).count() > HUB,
+            first,
+            !note,
+            path.to_string(),
+        )
+    });
+    for (path, links) in groups.iter().take(MAX_FILES) {
+        let _ = writeln!(out, "  {}", describe(files, path));
+        // Links that differ only by line share a row.
+        let mut rows: Vec<(String, Vec<String>)> = Vec::new();
+        for link in links {
+            let mut words = vec![link.origin.to_string()];
+            if link.trust != Trust::Unpinned {
+                words.push(link.trust.to_string());
+            }
+            let cited = cited(link);
+            if !cited.is_empty() {
+                words.push(cited);
+            }
+            let (words, line) = (words.join(", "), link.line.to_string());
+            match rows.iter_mut().find(|(w, _)| *w == words) {
+                Some((_, lines)) if lines.contains(&line) => {}
+                Some((_, lines)) => lines.push(line),
+                None => rows.push((words, vec![line])),
+            }
+        }
+        for (words, lines) in rows {
+            let s = if lines.len() == 1 { "" } else { "s" };
+            let _ = writeln!(out, "      line{s} {}, {words}", lines.join(" "));
+        }
+    }
+    groups.len().saturating_sub(MAX_FILES)
+}
+
+/// Answers what points to a file, lines, function or note, and where it points itself.
+pub fn links(files: &Snapshot, raw: &str) -> Result<String> {
+    let index = Index::build(files);
+    let target = address(files, &index, raw)?;
+    let (path, lines) = (&target.path, target.lines);
+    // Changed text has no place any more, so compare with the lines it was cited at.
+    let at = |l: &Link| l.lines.or(l.pin.as_ref().and_then(|p| p.lines));
+    let (into, other): (Vec<_>, Vec<_>) = index.to(path).partition(|l| match (lines, at(l)) {
+        (None, _) => true,
+        (Some(want), Some(have)) => overlap(want, have),
+        (Some(_), None) => false,
+    });
+    let (out_of, rest): (Vec<_>, Vec<_>) = index
+        .from(path)
+        .partition(|l| lines.is_none_or(|want| overlap(want, (l.line, l.line))));
+    let mut out = format!("{}\nlinks for {}", files.headline(), place(path, lines));
+    if let Some(name) = target.name {
+        let _ = write!(out, " ({name})");
+    }
+    let mut omitted = Vec::new();
+    let _ = writeln!(out, "\n\nIN ({})", into.len());
+    let more = list(files, &index, &into, |l| &l.from, &mut out);
+    if more > 0 {
+        omitted.push(count(more, "more file") + " with links to this");
+    }
+    let _ = writeln!(out, "OUT ({})", out_of.len());
+    let more = list(files, &index, &out_of, |l| &l.to, &mut out);
+    if more > 0 {
+        omitted.push(count(more, "more file") + " this links to");
+    }
+    let elsewhere = other.len() + rest.len();
+    if elsewhere > 0 {
+        let what = count(elsewhere, "link");
+        omitted.push(format!(
+            "{what} for the rest of the file, see undercar links {path}"
+        ));
+    }
+    if let Some(Err(why)) = files.files.get(path).map(|f| f.text.as_ref()) {
+        omitted.push(format!(
+            "links out of this file, because it was not read: {why}"
+        ));
+    }
+    if index.unreadable.iter().any(|p| p == path) {
+        omitted.push("links in its header, which is not valid YAML".into());
+    }
+    let _ = writeln!(out, "{}", omission(&omitted));
+    Ok(out)
+}
+
+/// Everything that must stop a merge: broken identity, wrong names and links to nothing.
+pub fn problems(files: &Snapshot, index: &Index) -> Vec<String> {
+    let mut out = Vec::new();
+    let missing = index.links.iter().filter(|l| l.trust == Trust::Missing);
+    // Other repositories may use `related` for names of their own.
+    let named = files.config.is_some();
+    for l in missing.filter(|l| named || l.origin != Origin::Header) {
+        out.push(match l.origin {
+            Origin::Header => format!("{}: related {} does not exist", l.from, l.to),
+            _ => format!("{}: link to {} leads nowhere", l.from, l.to),
+        });
+    }
+    for path in &index.unreadable {
+        out.push(format!(
+            "{path}: the header is not valid, so its links are unknown"
+        ));
+    }
+    let Some(config) = &files.config else {
+        // Without a naming list there are no names to check.
+        return out;
+    };
+    let (mut ids, mut names) = (BTreeMap::new(), BTreeMap::new());
+    for (path, text) in files.texts().filter(|(p, _)| p.ends_with(".md")) {
+        let named = Code::of_file(path);
+        let declared = text.strip_prefix("---\n").is_some_and(|rest| {
+            let mut header = rest.lines().take_while(|l| *l != "---");
+            header.any(|l| l.starts_with("ata:"))
+        });
+        if !declared && named.is_none() {
+            continue;
+        }
+        let h = match Header::parse(text) {
+            Ok((header, _)) => header,
+            Err(e) => {
+                out.push(format!("{path}: {e}"));
+                continue;
+            }
+        };
+        if let Some(first) = ids.insert(h.id, path) {
+            out.push(format!("{path}: same id as {first}"));
+        }
+        if let Some(first) = names.insert(h.ata.clone(), path) {
+            out.push(format!("{path}: same code as {first}"));
+        }
+        let code = Code::parse(&h.ata);
+        if named != code {
+            out.push(format!(
+                "{path}: the file name does not start with {}",
+                h.ata
+            ));
+        }
+        let Some(code) = code else { continue };
+        if code.product != config.product {
+            let own = &config.product;
+            out.push(format!("{path}: this repository's codes start with {own}"));
+        }
+        let components = h.also.iter().chain([&code.component]);
+        for c in components.filter(|c| !config.components.contains_key(*c)) {
+            out.push(format!("{path}: component {c} is not in .undercar.toml"));
+        }
+    }
+    if files.text(CODES) != Some(&config.list()) {
+        out.push(format!("{CODES}: out of date, run undercar codes --write"));
+    }
+    out
+}
+
+#[derive(PartialEq)]
+enum Role {
+    /// Should describe things as they are now.
+    Note,
+    /// A test, a result or an old note. It records what was true once.
+    Record,
+    /// A page without a note header, which does not say what it is.
+    Page,
+}
+
+fn role(files: &Snapshot, path: &str) -> Role {
+    let Some(Ok((h, _))) = files.text(path).map(Header::parse) else {
+        return Role::Page;
+    };
+    let result = Code::parse(&h.ata).is_some_and(|c| c.kind.starts_with('3'));
+    match result || matches!(h.status.as_str(), "historical" | "superseded") {
+        true => Role::Record,
+        false => Role::Note,
+    }
+}
+
+/// References to code or text whose lines are no longer where they were cited.
+fn stale(index: &Index) -> impl Iterator<Item = (&Link, &Pin)> {
+    let cites = |l| Some((l, Link::pin(l)?));
+    index.links.iter().filter_map(cites).filter(|(l, pin)| {
+        pin.lines.is_some() && matches!(l.trust, Trust::Moved | Trust::Changed | Trust::Gone)
+    })
+}
+
+impl Link {
+    fn pin(&self) -> Option<&Pin> {
+        self.pin.as_ref()
+    }
+}
+
+pub struct Check {
+    pub text: String,
+    /// Whether something was found that must stop a merge.
+    pub failed: bool,
+}
+
+/// Reports what is wrong now. With `since`, only what was not already wrong there.
+pub fn check(files: &Snapshot, since: Option<&Snapshot>) -> Check {
+    let index = Index::build(files);
+    let mut stop = problems(files, &index);
+    let mut known = BTreeSet::new();
+    let (mut before, mut records) = (0, 0);
+    let old = since.map(|then| (then, Index::build(then)));
+    if let Some((then, old)) = &old {
+        let was: BTreeSet<_> = problems(then, old).into_iter().collect();
+        let all = stop.len();
+        stop.retain(|p| !was.contains(p));
+        before += all - stop.len();
+        known = stale(old)
+            .map(|(l, pin)| (&l.from, pin, l.trust, &l.to, l.lines))
+            .collect();
+    }
+    let mut text = files.headline();
+    if let Some(then) = since {
+        let _ = write!(
+            text,
+            "\nonly what is new since {}",
+            &then.commit.to_string()[..7]
+        );
+    }
+    text += "\n";
+    if !stop.is_empty() {
+        let _ = writeln!(text, "\nMUST BE FIXED ({})", stop.len());
+        for problem in &stop {
+            let _ = writeln!(text, "  {problem}");
+        }
+    }
+    for (trust, advice) in [
+        (
+            Trust::Changed,
+            "Read the note and the code. Then update the note.",
+        ),
+        (
+            Trust::Gone,
+            "The cited file is gone. Update the note, or mark it historical.",
+        ),
+        (
+            Trust::Moved,
+            "The text is identical. undercar repin updates notes, and other files if you name them.",
+        ),
+    ] {
+        let found: Vec<_> = stale(&index).filter(|(l, _)| l.trust == trust).collect();
+        let new =
+            |(l, pin): &&(&Link, &Pin)| !known.contains(&(&l.from, *pin, l.trust, &l.to, l.lines));
+        let new: Vec<_> = found.iter().filter(new).collect();
+        before += found.len() - new.len();
+        let (kept, new): (Vec<_>, Vec<_>) = new
+            .into_iter()
+            .partition(|(l, _)| role(files, &l.from) == Role::Record);
+        records += kept.len();
+        if new.is_empty() {
+            continue;
+        }
+        let label = trust.to_string().to_uppercase();
+        let _ = writeln!(text, "\n{label} ({}). {advice}", new.len());
+        let mut last = "";
+        for (link, _) in new {
+            if last != link.from {
+                let _ = writeln!(text, "  {}", describe(files, &link.from));
+                last = &link.from;
+            }
+            let _ = writeln!(text, "      line {}, {}", link.line, cited(link));
+        }
+    }
+    let of = |trust| {
+        let pins = index.links.iter().filter(|l| l.pin.is_some());
+        pins.filter(|l| l.trust == trust).count()
+    };
+    let _ = writeln!(
+        text,
+        "\nchecked {}. {} are pinned to a commit, and {} of those lead to a repository or commit that is not here. {} in text name no note.",
+        count(index.links.len(), "link"),
+        index.links.iter().filter(|l| l.pin.is_some()).count(),
+        of(Trust::Unverified),
+        count(index.unknown_codes, "code"),
+    );
+    let mut omitted = Vec::new();
+    if before > 0 {
+        omitted.push(count(before, "problem") + " that existed before");
+    }
+    if records > 0 {
+        let what = count(records, "outdated citation");
+        omitted.push(format!(
+            "{what} in tests, results and old notes, which record the past"
+        ));
+    }
+    let _ = writeln!(text, "{}", omission(&omitted));
+    Check {
+        text,
+        failed: !stop.is_empty(),
+    }
+}
+
+/// Replaces `from` where it stands alone, so that `a.rs:4` leaves `a.rs:40` and `x/a.rs:4` as is.
+fn swap(text: &str, from: &str, to: &str) -> String {
+    let (mut out, mut end) = (String::new(), 0);
+    for (at, _) in text.match_indices(from) {
+        let after = text[at + from.len()..].chars();
+        let mut after = after.skip_while(|c| matches!(c, '-' | '–'));
+        let range = text[at + from.len()..].starts_with(['-', '–']);
+        let digit = after
+            .next()
+            .is_some_and(|c| c.is_ascii_digit() || (range && c == 'L'));
+        let inside = text[..at]
+            .ends_with(|c: char| c.is_alphanumeric() || matches!(c, '/' | '.' | '-' | '_'));
+        if at >= end && !digit && !inside {
+            out += &text[end..at];
+            out += to;
+            end = at + from.len();
+        }
+    }
+    out + &text[end..]
+}
+
+/// The YAML list item that holds a line, as a byte range.
+fn item(text: &str, line: usize) -> std::ops::Range<usize> {
+    let mut starts = vec![0];
+    starts.extend(text.match_indices('\n').map(|(i, _)| i + 1));
+    let at = |n: usize| starts.get(n).copied().unwrap_or(text.len());
+    let row = |n: usize| text[at(n)..].lines().next().unwrap_or_default();
+    let begins = |n: usize| row(n).trim_start().starts_with("- ");
+    let mut first = line - 1;
+    while first > 0 && !begins(first) {
+        first -= 1;
+    }
+    let mut last = line;
+    while last < starts.len() && !begins(last) && row(last).starts_with([' ', '\t']) {
+        last += 1;
+    }
+    at(first)..at(last)
+}
+
+/// Points one citation at the new place, with every copy of it in the text. Returns the edit
+/// and how many citations it changed. `None` if the header has an unknown layout.
+fn rewrite(text: &str, link: &Link, pin: &Pin, commit: &str) -> Option<(String, usize)> {
+    let (old, new) = (pin.lines?, link.lines?);
+    let fragment = |(a, b): Lines| match a == b {
+        true => vec![format!("L{a}"), format!("L{a}-L{b}")],
+        false => vec![format!("L{a}-L{b}"), format!("L{a}-{b}")],
+    };
+    let url = |commit: &str, path: &str, lines: &str| {
+        format!(
+            "https://github.com/{}/blob/{commit}/{path}#{lines}",
+            pin.repo
+        )
+    };
+    let to = url(commit, &link.to.replace(' ', "%20"), &fragment(new)[0]);
+    let mut out = text.to_owned();
+    // The header is edited one entry at a time, because its fields belong together.
+    let header_end = |text: &str| match text.starts_with("---\n") {
+        true => text.find("\n---\n").map_or(0, |i| i + 5),
+        false => 0,
+    };
+    let body_start = header_end(text);
+    let old_path = pin.path.replace(' ', "%20");
+    let mut forms = vec![fragment(old)[0].clone(), fragment(old)[1].clone()];
+    forms.sort_by_key(|f| std::cmp::Reverse(f.len()));
+    if link.origin == Origin::Header {
+        let span = item(text, link.line);
+        let part = &text[span.clone()];
+        let mut edited = part.to_owned();
+        for form in &forms {
+            edited = swap(&edited, &url(&pin.commit, &old_path, form), &to);
+        }
+        if edited == part {
+            // `code_refs` spells the same facts in separate fields.
+            edited = part.replacen(
+                &format!("path: {}", pin.path),
+                &format!("path: {}", link.to),
+                1,
+            );
+            let range = |(a, b): Lines, gap: &str| format!("[{a},{gap}{b}]");
+            edited = edited.replacen(&range(old, " "), &range(new, " "), 1);
+            edited = edited.replacen(&range(old, ""), &range(new, ""), 1);
+        }
+        edited = edited.replace(&pin.commit, commit);
+        out.replace_range(span, &edited);
+    } else {
+        for form in &forms {
+            let body = swap(&out[body_start..], &url(&pin.commit, &old_path, form), &to);
+            out.replace_range(body_start.., &body);
+        }
+    }
+    // Read the result back. An edit that touched any other citation must not be written.
+    let cites = |text: &str| -> Vec<Target> {
+        let (found, _) = extract(&link.from, text);
+        let pins = found.into_iter().map(|r| r.target);
+        pins.filter(|t| matches!(t, Target::Pin(_))).collect()
+    };
+    let new_pin = Target::Pin(Pin {
+        commit: commit.to_owned(),
+        path: link.to.clone(),
+        lines: link.lines,
+        ..pin.clone()
+    });
+    let old_pin = Target::Pin(pin.clone());
+    let (was, is) = (cites(text), cites(&out));
+    let mut pairs = was.iter().zip(&is);
+    let safe = pairs.all(|(a, b)| a == b || (*a == old_pin && *b == new_pin));
+    if !safe || was.len() != is.len() || was == is {
+        return None;
+    }
+    // Another citation of the same place, at another commit, may own words in the text.
+    let shared =
+        |t: &Target| matches!(t, Target::Pin(p) if p.path == pin.path && p.lines == pin.lines);
+    let changed = was.iter().zip(&is).filter(|(a, b)| a != b).count();
+    let shared = is.iter().any(shared);
+    // Link texts and sentences often repeat the place.
+    for dash in ["-", "–"] {
+        let spot = |path: &str, (a, b): Lines| match a == b {
+            true => format!("{path}:{a}"),
+            false => format!("{path}:{a}{dash}{b}"),
+        };
+        let (was, now) = (spot(&pin.path, old), spot(&link.to, new));
+        let start = header_end(&out);
+        let body = match shared {
+            false => swap(&out[start..], &was, &now),
+            // The words of these links are theirs in any case.
+            true => out[start..].replace(&format!("[{was}]({to})"), &format!("[{now}]({to})")),
+        };
+        out.replace_range(start.., &body);
+    }
+    Some((out, changed))
+}
+
+/// Updates citations whose text only moved. `paths` limits it to files the agent chose.
+pub fn repin(files: &Snapshot, paths: &[&str]) -> Result<String> {
+    if let Some(gone) = paths.iter().find(|p| files.text(p).is_none()) {
+        return Err(format!("no readable file {gone:?}").into());
+    }
+    let index = Index::build(files);
+    let mut out = format!("{}\n", files.headline());
+    let mut edits: BTreeMap<&str, String> = BTreeMap::new();
+    let (mut done, mut records) = (0, BTreeMap::new());
+    for (link, pin) in stale(&index).filter(|(l, _)| l.trust == Trust::Moved) {
+        let from = link.from.as_str();
+        let chosen = paths.contains(&from);
+        if !paths.is_empty() && !chosen {
+            continue;
+        }
+        if !chosen && role(files, from) != Role::Note {
+            *records.entry(from).or_insert(0) += 1;
+            continue;
+        }
+        let (Some(old), Some(new)) = (pin.lines, link.lines) else {
+            continue;
+        };
+        let Pinned::Text(then) = files.pinned(&pin.commit, &pin.path) else {
+            continue;
+        };
+        let want: Vec<_> = then
+            .lines()
+            .skip(old.0 - 1)
+            .take(old.1 + 1 - old.0)
+            .collect();
+        let what = format!("{from}:{} {}", link.line, cited(link));
+        let Some(commit) = files.commit_with(&link.to, new, &want) else {
+            let _ = writeln!(out, "left     {what}. That place is not committed yet");
+            continue;
+        };
+        let text = match edits.get(from) {
+            Some(text) => text.as_str(),
+            None => files.text(from).unwrap_or_default(),
+        };
+        // Two links to one place are both updated by the first edit.
+        let Some((edited, changed)) = rewrite(text, link, pin, &commit) else {
+            let (rest, _) = extract(from, text);
+            let same =
+                |r: &Reference| r.origin == link.origin && r.target == Target::Pin(pin.clone());
+            if rest.iter().any(same) {
+                let _ = writeln!(out, "left     {what}. Update it by hand");
+            }
+            continue;
+        };
+        done += changed;
+        let _ = writeln!(out, "updated  {what}, pinned at {}", &commit[..7]);
+        edits.insert(from, edited);
+    }
+    for (path, text) in &edits {
+        std::fs::write(files.root().join(path), text)?;
+    }
+    if !records.is_empty() {
+        let n: usize = records.values().sum();
+        let _ = writeln!(
+            out,
+            "left     {} in {} that record results or have no note header. Name a file to update it anyway",
+            count(n, "citation"),
+            count(records.len(), "file"),
+        );
+    }
+    let _ = writeln!(
+        out,
+        "{} updated. Review them with git diff",
+        count(done, "citation")
+    );
+    Ok(out)
+}
