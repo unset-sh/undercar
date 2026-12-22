@@ -21,7 +21,7 @@ const MAX_FILES: usize = 50;
 /// A file with more links than this is a hub. It says little about any one target.
 const HUB: usize = 20;
 /// Bytes of a note's first paragraph that an answer shows.
-const LEAD: usize = 240;
+pub(crate) const LEAD: usize = 240;
 
 pub(crate) fn place(path: &str, lines: Option<Lines>) -> String {
     match lines {
@@ -59,7 +59,7 @@ fn text_of<'a>(files: &'a Snapshot, path: &str) -> Option<&'a str> {
 }
 
 /// The first sentences of a note, which should answer its title. Links and styles are left out.
-pub(crate) fn lead(note: &str) -> Option<String> {
+pub(crate) fn lead(note: &str, max: usize) -> Option<String> {
     let (_, header) = Header::parse(note).ok()?;
     let body = note[header..].strip_prefix("---").unwrap_or_default();
     let mut text = String::new();
@@ -73,8 +73,8 @@ pub(crate) fn lead(note: &str) -> Option<String> {
             _ => {}
         }
     }
-    if text.len() > LEAD {
-        let cut = text.floor_char_boundary(LEAD);
+    if text.len() > max {
+        let cut = text.floor_char_boundary(max);
         text.truncate(cut);
         // A short first sentence often needs the next one, so end at the last that fits.
         match text.rfind(". ") {
@@ -239,7 +239,10 @@ fn list(
     });
     for (path, links) in groups.iter().take(MAX_FILES) {
         let _ = writeln!(out, "  {}", describe(files, path));
-        if let Some(lead) = text_of(files, path).filter(|_| leads).and_then(lead) {
+        if let Some(lead) = text_of(files, path)
+            .filter(|_| leads)
+            .and_then(|t| lead(t, LEAD))
+        {
             let _ = writeln!(out, "    {lead}");
         }
         // Links that differ only by line share a row.

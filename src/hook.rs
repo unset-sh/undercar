@@ -6,7 +6,7 @@ use crate::{
     connect::home,
     header::Header,
     links::{Index, Source, Trust},
-    report::{self, Role, count, lead, role},
+    report::{self, LEAD, Role, count, lead, role},
     snapshot::{self, Snapshot},
 };
 use serde_json::{Value, json};
@@ -17,7 +17,8 @@ use std::{
     hash::{DefaultHasher, Hash, Hasher},
     io::Write as _,
     path::{Path, PathBuf},
-    time::Duration,
+    process::Command,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 /// Notes shown for one file. `links` lists all of them.
@@ -26,6 +27,13 @@ const NOTES: usize = 3;
 const FILES: usize = 3;
 /// Files of sessions that ended are deleted after this time.
 const KEEP: Duration = Duration::from_secs(14 * 24 * 60 * 60);
+
+/// Handoffs older than this are more likely forgotten than useful.
+const HANDOFF_DAYS: u64 = 30;
+/// Commits that are searched for files that change together.
+const HISTORY: &str = "--max-count=1000";
+/// A larger commit is a rename or a clean-up, and says nothing about which files belong together.
+const TOGETHER: usize = 15;
 
 fn hash(value: impl Hash) -> String {
     let mut hasher = DefaultHasher::new();
@@ -127,7 +135,7 @@ fn about(files: &Snapshot, index: &Index, path: &str) -> Option<String> {
         let text = files.text(from)?;
         let (h, _) = Header::parse(text).ok()?;
         let _ = write!(out, "- {} [{}] {}", h.ata, h.status, h.title);
-        if let Some(lead) = lead(text) {
+        if let Some(lead) = lead(text, LEAD) {
             let _ = write!(out, " {lead}");
         }
         let old = links
@@ -145,6 +153,106 @@ fn about(files: &Snapshot, index: &Index, path: &str) -> Option<String> {
         let _ = writeln!(out, "{more} more: undercar links {path}");
     }
     Some(out)
+}
+
+/// The newest unfinished handoffs, which an agent wrote for the next one.
+fn handoffs(files: &Snapshot) -> Option<String> {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
+    let mut found = Vec::new();
+    for (path, text) in files.texts() {
+        let handoff = Code::of_file(path).is_some_and(|c| c.kind == "140");
+        let Some((h, _)) = handoff.then(|| Header::parse(text).ok()).flatten() else {
+            continue;
+        };
+        let open = matches!(h.status.as_str(), "current" | "proposed");
+        // The id holds the time at which the note was created.
+        let made = h.id.get_timestamp().map_or(0, |t| t.to_unix().0);
+        let days = now.saturating_sub(made) / (24 * 60 * 60);
+        if open && days <= HANDOFF_DAYS {
+            found.push((made, days, path, text, h));
+        }
+    }
+    found.sort_by_key(|f| std::cmp::Reverse(f.0));
+    if found.is_empty() {
+        return None;
+    }
+    let mut out = "Unfinished work that an earlier agent handed over:\n".to_owned();
+    for (_, days, path, text, h) in found.iter().take(2) {
+        let age = match days {
+            0 => "today".to_owned(),
+            n => count(usize::try_from(*n).ok()?, "day") + " ago",
+        };
+        let lead = lead(text, 2 * LEAD).unwrap_or_default();
+        let _ = writeln!(out, "- {} {} {lead} ({path}, {age})", h.ata, h.title);
+    }
+    if found.len() > 2 {
+        let _ = writeln!(out, "{} more in the notes of type 140", found.len() - 2);
+    }
+    Some(out)
+}
+
+/// Files whose text is not what it was when the session began, and that still exist.
+fn changed(files: &Snapshot, root: &Path, session: &Session) -> Option<BTreeSet<String>> {
+    let began = session
+        .lines
+        .iter()
+        .find_map(|l| l.strip_prefix("commit "))?;
+    let old = Snapshot::at_in(root, began).ok()?;
+    let new = files
+        .files
+        .keys()
+        .filter(|p| files.text(p) != old.text(p) && !session.lines.contains(&version(files, p)));
+    Some(new.cloned().collect())
+}
+
+/// Files that nearly always changed together with one that this session changed, but did not
+/// change now. It only looks at history, so it says what happened and not what to do.
+fn left_out(files: &Snapshot, root: &Path, changed: &BTreeSet<String>) -> Vec<(String, String)> {
+    if changed.is_empty() || changed.len() > TOGETHER {
+        return Vec::new();
+    }
+    let log = Command::new("git")
+        .args(["--no-lazy-fetch", "-C"])
+        .arg(root)
+        .args(["log", HISTORY, "--no-merges", "--name-only", "-z", "-M"])
+        // Without R, a file that only moved does not count as changed.
+        .args(["--diff-filter=AMD", "--relative", "--format=%x01"])
+        .output();
+    let Ok(log) = log.map(|l| String::from_utf8_lossy(&l.stdout).into_owned()) else {
+        return Vec::new();
+    };
+    let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut pairs: BTreeMap<(&str, &str), usize> = BTreeMap::new();
+    for commit in log.split('\u{1}') {
+        let names = commit.split(['\0', '\n']).filter(|n| !n.is_empty());
+        let names: BTreeSet<_> = names.collect();
+        if names.len() > TOGETHER {
+            continue;
+        }
+        for one in names.iter().filter(|n| changed.contains(**n)) {
+            *seen.entry(one).or_default() += 1;
+            for other in names.iter().filter(|n| !changed.contains(**n)) {
+                *pairs.entry((other, one)).or_default() += 1;
+            }
+        }
+    }
+    let mut best: BTreeMap<&str, (usize, usize, &str)> = BTreeMap::new();
+    for ((other, one), both) in pairs {
+        let all = seen[one];
+        // Fewer cases than five are chance. Below 80% most of the warnings would be wrong.
+        if both < 5 || both * 5 < all * 4 || !files.exists(other) {
+            continue;
+        }
+        let old = best.get(other).copied().unwrap_or((0, 1, ""));
+        if both * old.1 > old.0 * all {
+            best.insert(other, (both, all, one));
+        }
+    }
+    let words = |(other, (both, all, one)): (&str, (usize, usize, &str))| {
+        let what = format!("{other} changed in {both} of the {all} commits that changed {one}");
+        (format!("known {}", hash(("together", other))), what)
+    };
+    best.into_iter().map(words).collect()
 }
 
 /// What is wrong now: a key that stays the same while lines move, the file, and the words.
@@ -191,16 +299,18 @@ fn before(input: &Value, cwd: &Path, root: &Path, session: &Session) -> Result<O
     let index = Index::build(&files);
     let mut lines: Vec<_> = paths.iter().map(|p| seen(p)).collect();
     if first {
-        lines.push("began".into());
+        lines.push(format!("commit {}", files.commit));
+        // Files that were already edited when the session began.
+        let edited = files.files.iter().filter(|(_, f)| f.uncommitted);
+        lines.extend(edited.map(|(p, _)| version(&files, p)));
         lines.extend(wrong(&files, &index).into_iter().map(|(key, ..)| key));
         let citing: BTreeSet<_> = index.links.iter().map(|l| l.from.as_str()).collect();
         lines.extend(citing.into_iter().map(|p| version(&files, p)));
     }
     session.add(lines)?;
-    let text: String = paths
-        .iter()
-        .filter_map(|p| about(&files, &index, p))
-        .collect();
+    let start = if first { handoffs(&files) } else { None };
+    let notes = paths.iter().filter_map(|p| about(&files, &index, p));
+    let text: String = start.into_iter().chain(notes).collect();
     Ok((!text.is_empty()).then_some(text))
 }
 
@@ -217,10 +327,17 @@ fn after(root: &Path, session: &Session) -> Result<Option<String>> {
         let same = |n: &String| session.lines.contains(&version(&files, n));
         !session.lines.contains(key) && note.as_ref().is_none_or(same)
     });
-    if new.is_empty() {
+    let changed = changed(&files, root, session).unwrap_or_default();
+    let mut together = left_out(&files, root, &changed);
+    together.retain(|(key, _)| !session.lines.contains(key));
+    if new.is_empty() && together.is_empty() {
         return Ok(None);
     }
-    session.add(new.iter().map(|(key, ..)| key.clone()))?;
+    let keys = new
+        .iter()
+        .map(|(key, ..)| key)
+        .chain(together.iter().map(|(key, _)| key));
+    session.add(keys.cloned())?;
     let (notes, broken): (Vec<_>, Vec<_>) =
         new.into_iter().partition(|(_, note, _)| note.is_some());
     let mut out = String::new();
@@ -247,6 +364,12 @@ fn after(root: &Path, session: &Session) -> Result<Option<String>> {
         }
         if by_note.len() > 10 {
             let _ = writeln!(out, "{} more: undercar check", by_note.len() - 10);
+        }
+    }
+    if !together.is_empty() {
+        out += "Files that did not change in this session, but usually do:\n";
+        for (_, words) in together.iter().take(3) {
+            let _ = writeln!(out, "- {words}");
         }
     }
     Ok(Some(out))

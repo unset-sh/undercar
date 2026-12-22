@@ -215,3 +215,63 @@ fn an_edited_note_and_an_old_problem_are_left_alone() {
     repo.write("README.md", "[x](nowhere.md)\n");
     assert!(repo.stop().contains("link to nowhere.md leads nowhere"));
 }
+
+#[test]
+fn files_that_belong_together_are_named_at_the_end() {
+    let repo = Repo::new();
+    let commit = |n: usize, paths: &[&str]| {
+        for path in paths {
+            repo.write(path, &format!("fn v{n}() {{}}\n"));
+        }
+        repo.git(&["add", "src", "tests"]);
+        repo.git(&["commit", "--quiet", "-m", "x"]);
+    };
+    for n in 0..5 {
+        commit(n, &["src/valve.rs", "tests/valve.rs", "src/gone.rs"]);
+    }
+    commit(5, &["src/valve.rs", "src/other.rs", "tests/valve.rs"]);
+    // A large commit says nothing about any two of its files.
+    let many: Vec<_> = (0..20).map(|n| format!("src/many{n}.rs")).collect();
+    let mut many: Vec<_> = many.iter().map(String::as_str).collect();
+    many.push("src/valve.rs");
+    commit(6, &many);
+    repo.git(&["rm", "--quiet", "src/gone.rs"]);
+    repo.git(&["commit", "--quiet", "-m", "x"]);
+
+    repo.tool(json!({ "command": "true" }));
+    assert_eq!(repo.stop(), "", "nothing changed");
+    repo.write("src/valve.rs", "fn new() {}\n");
+    let text = repo.stop();
+    assert!(
+        text.ends_with("usually do:\n- tests/valve.rs changed in 6 of the 7 commits that changed src/valve.rs\n"),
+        "{text}"
+    );
+    assert_eq!(repo.stop(), "");
+
+    // Changing both, also in a commit, is complete.
+    fs::remove_dir_all(repo.0.path().join(".git/home")).unwrap();
+    repo.tool(json!({ "command": "true" }));
+    commit(8, &["src/valve.rs", "tests/valve.rs"]);
+    assert_eq!(repo.stop(), "");
+}
+
+#[test]
+fn an_open_handoff_comes_with_the_first_call() {
+    let repo = Repo::new();
+    let note = |n: u8, id: String, status: &str| {
+        let code = format!("WA-00-00-00-140-00{n}");
+        repo.write(
+            &format!("undercar/{code}-x.md"),
+            &format!("---\nid: {id}\nata: {code}\ntitle: What is left of job {n}?\nscope: org/water\nstatus: {status}\n---\n\n# What?\n\nThe seal is done. The valve is next.\n"),
+        );
+    };
+    note(1, uuid::Uuid::now_v7().to_string(), "proposed");
+    note(2, uuid::Uuid::now_v7().to_string(), "historical");
+    note(3, format!("{ID}3"), "current");
+    let text = repo.tool(json!({ "relative_path": "src/pump.rs" }));
+    assert!(
+        text.starts_with("Unfinished work that an earlier agent handed over:\n- WA-00-00-00-140-001 What is left of job 1? The seal is done. The valve is next. (undercar/WA-00-00-00-140-001-x.md, today)\n1 Undercar note"),
+        "{text}"
+    );
+    assert_eq!(repo.tool(json!({ "command": "true" })), "");
+}
