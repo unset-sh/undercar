@@ -1,0 +1,7 @@
+case,manual_extra_paths,distinct_headers,proposed_extra_manual_paths,trace_only
+N3,1,3,0,GRAPH-002 needed for REF-001 visibility but would enter ranking
+N4,0,3,0,REF-002 overlaps the approved code range
+N5,1,2,0,DSG-011 to EVAL-030 and stop at already visited DSG-011
+N6,1,2,0,EVAL-030 to DSG-011 and stop at already visited EVAL-030
+N7,3,5,0,EVAL-022 then EVAL-021 then EVAL-019 would enter ranking
+N8,4,5,0,EVAL-023 direct and EVAL-022 EVAL-021 EVAL-019 for visibility only
