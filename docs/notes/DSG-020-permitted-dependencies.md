@@ -5,7 +5,7 @@ title: Which linked notes may navigation resolve?
 status: proposed
 scope: unset-sh/undercar
 tags: [navigation, access]
-related: [TEST-015]
+related: [TEST-015, DSG-021]
 sources:
   - id: S1
     revision: "8ddc5d04cae819e20d69ea103a15aa1667664d0c"
@@ -20,4 +20,4 @@ Resolve each `related` ID using only approved headers at the same repository and
 
 On missing, ambiguous, denied or stale dependencies, withhold the affected root and its chain. Keep independent eligible roots. Reveal no hidden names, paths, counts or denial reasons. Never open an unapproved file or infer permission from a link. Code requires separate exact approval.
 
-Keep validation-only notes out of ranking and output. Preserve existing direct links, ordering and budgets. Compare with [manual preparation](TEST-015-navigation-cost.md) before changing the CLI.
+Follow only declared outgoing associations for header checks. Exclude [derived links](DSG-021-relationship-discovery.md) and validation-only notes from ranking and output. Preserve existing direct links, ordering and budgets. Compare with [manual preparation](TEST-015-navigation-cost.md) before changing the CLI.

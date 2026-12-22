@@ -5,7 +5,7 @@ title: Which starting clues reduce navigation work?
 status: proposed
 scope: unset-sh/undercar
 tags: [retrieval, navigation]
-related: [GRAPH-002]
+related: [GRAPH-002, EVAL-031]
 ---
 
 # Which starting clues reduce navigation work?

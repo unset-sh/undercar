@@ -17,7 +17,7 @@ sources:
 
 # Which starting clue saved context?
 
-All six [responses](EVAL-031-results.csv) supported the required facts in [TEST-014](../notes/TEST-014-navigation.md). Search and ID lookup each returned 3,021 source bytes total. Known ranges returned 1,303 (56.9% less) by omitting headers and the N1 map. With GRAPH-002 omitted, the separate REF-001 read returned zero hits and flagged incomplete.
+Across [two questions](EVAL-031-questions.csv), all six [results](EVAL-031-results.csv) supported the required facts in [TEST-014](../notes/TEST-014-navigation.md). Search and ID lookup each returned 3,021 source bytes total. Known ranges returned 1,303 (56.9% less) by omitting headers and the N1 map. With GRAPH-002 omitted, the separate REF-001 read returned zero hits and flagged incomplete.
 
 Manual Git checks matched [eligibility](../notes/REF-001-code-eligibility.md) lines 24–28 and [loading](../notes/REF-002-code-loading.md) lines 28–30 [S1] to src/main.rs lines 40–64 and 259–266 and src/task.rs lines 34–47 [S2].
 
