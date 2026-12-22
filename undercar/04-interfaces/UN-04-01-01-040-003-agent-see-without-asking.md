@@ -48,13 +48,13 @@ What it has said is kept outside the repository, under `sessions` in Undercar's 
 | --- | --- | --- |
 | Reading a file | `Read`, `Bash` or Serena | `Bash` or Serena. It has no tool of its own for reading |
 | Changing a file | `Edit`, `Write`, `Bash` or Serena | `apply_patch`, `Bash` or Serena |
-| Before the hooks run | The folder has to be trusted | A person approves each hook once with `/hooks` |
+| Before the hooks run | The folder has to be trusted. Version 2.1.356 also ignored them with `claude -p` in a folder nobody had trusted, although its documentation says otherwise | A person approves each hook once with `/hooks` |
 
 This comes from [the documentation of Claude Code](https://code.claude.com/docs/en/hooks) and [the source of Codex](https://github.com/openai/codex/tree/acf9ff2/codex-rs/hooks), read on 22 December 2026.
 
 ## Tradeoffs
 
-- The tests send the JSON that both clients document. No real client has run the hook yet, so whether agents use what it shows is unknown.
+- Claude Code 2.1.356 ran both hooks and passed their text on, with a scripted stand-in for the model. Codex has not been tried. Its tests only send the JSON that its source defines.
 - The first tool call of a session takes about 0.4 seconds in a debug build here, and a call that names no new file 0.03 seconds. With 13,000 files the first one takes about 2 seconds.
 - A note appears only for a file that it names. A rule for many files has to link to each of them.
 - After a client shortens a long conversation, the notes are not shown again.
