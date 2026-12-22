@@ -18,7 +18,7 @@ Imported from [agent-kit PR #63](https://github.com/unset-sh/agent-kit/pull/63),
 
 - **Local evidence pilot.** [DSG-011](notes/DSG-011-local-evidence.md) adds an optional SQLite store for machine-generated Protobuf records alongside Git notes and existing retrieval. [EVAL-030](evaluations/EVAL-030-local-evidence.md) covers one Clippy warning. Next, check a second repository before expanding the registry or adding a shared index.
 
-- **Navigation.** [EVAL-031](evaluations/EVAL-031-navigation.md) supports starting from an already known code range for annotations. Use direct lookup for known IDs and task search for open questions. Count discovery work in future comparisons.
+- **Navigation.** [EVAL-031](evaluations/EVAL-031-navigation.md) supports starting from an already known code range for annotations. Use direct lookup for known IDs and task search for open questions. Next, [TEST-015](notes/TEST-015-navigation-cost.md) compares manual discovery with [permitted dependency resolution](notes/DSG-020-permitted-dependencies.md). Start with an offline walkthrough and [score the full path](evaluations/EVAL-032-navigation.md) before implementation.
 
 - **Merged:** [PR #1](https://github.com/unset-sh/undercar/pull/1), merge `76eac53d2af9b9fcb24db70d0bab1dc957a86f31`: local contract/router, pinned Ponytail with provenance, Investigation and Resume/handoff, and thin entrypoints.
 - **Preliminary evidence:** [local Codex trials](evaluations/local-guidance-trials.md) covered a routine edit, a small plan and a bounded investigation. The routine routing rerun passed. These synthetic trials do not prove automatic client discovery or the research-first workflow.
