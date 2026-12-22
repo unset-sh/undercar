@@ -5,7 +5,6 @@ title: Which linked notes may navigation resolve?
 status: proposed
 scope: unset-sh/undercar
 tags: [navigation, access]
-related: [TEST-015, DSG-021]
 sources:
   - id: S1
     revision: "8ddc5d04cae819e20d69ea103a15aa1667664d0c"
