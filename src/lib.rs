@@ -1,3 +1,7 @@
+pub mod checkout;
+pub mod codes;
+pub mod header;
+
 use std::process::Command as Git;
 pub const BUDGET: usize = 8192;
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;

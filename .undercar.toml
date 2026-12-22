@@ -1,0 +1,23 @@
+# Undercar's names. Run `undercar codes --write` after a change here.
+# System 00 is common to every repository and built into the program.
+name = "unset-sh/undercar"
+product = "UN"
+notes = "docs/notes"
+
+[components]
+01-01-01 = { name = "Note format", holds = "the header, IDs, statuses and parsing of a note" }
+01-02-01 = { name = "Writing notes", holds = "creating, editing, moving and re-pinning notes" }
+01-03-01 = { name = "Code references", holds = "how a note cites code, and how code leads back to it" }
+02-00-00 = { name = "Retrieval in general", holds = "comparisons and limits that cover several search methods" }
+02-02-01 = { name = "Text ranking", holds = "how words are matched and scored" }
+02-02-02 = { name = "Semantic ranking", holds = "embeddings and similarity" }
+02-03-01 = { name = "Code search", holds = "choosing and returning source files" }
+02-04-01 = { name = "Following links", holds = "moving from one note to the next, and its limits" }
+02-05-01 = { name = "Answers from evidence", holds = "turning retrieved text into a cited answer" }
+03-01-01 = { name = "Files and index", holds = "reading Git, storing and refreshing the index" }
+03-02-01 = { name = "Link discovery", holds = "finding references in files" }
+03-03-01 = { name = "Tool reports", holds = "importing findings from Clippy and other tools" }
+03-04-01 = { name = "Code map", holds = "finding definitions and calls in source files" }
+04-01-01 = { name = "MCP", holds = "the server and how clients use it" }
+04-02-01 = { name = "Command line", holds = "commands and their output" }
+05-01-01 = { name = "Question sets and scoring", holds = "how evaluations are built and marked" }

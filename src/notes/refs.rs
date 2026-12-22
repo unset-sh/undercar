@@ -1,4 +1,3 @@
-pub mod preview;
 use super::{Evidence, Note, visible};
 use crate::{Result, is_id, read_blob, valid_commit};
 use clap::ArgMatches;
@@ -86,7 +85,7 @@ pub fn lookup(args: &ArgMatches, path: &str, query: Query) -> Result<Value> {
         .collect::<BTreeSet<_>>()
     {
         let note = Note::parse(file, read_blob(commit, file, false)?)?;
-        if notes.insert(note.header.id.clone(), note).is_some() {
+        if notes.insert(note.header.ata.clone(), note).is_some() {
             return Err("duplicate note ID".into());
         }
     }

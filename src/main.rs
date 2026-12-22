@@ -16,7 +16,7 @@ use tantivy::{
     schema::{IndexRecordOption, STORED, Schema, TEXT, Value},
     tokenizer::TokenStream,
 };
-use undercar::{BUDGET, Result, git, read_blob, valid_commit};
+use undercar::{BUDGET, Result, checkout::Checkout, read_blob, valid_commit};
 
 const MAX_HITS: usize = 3;
 
@@ -30,22 +30,79 @@ fn header<'a>(front_matter: &'a str, key: &str) -> Option<&'a str> {
 }
 
 fn is_id(id: &str) -> bool {
-    id.split_once('-').is_some_and(|(kind, number)| {
-        !kind.is_empty()
-            && kind.bytes().all(|c| c.is_ascii_uppercase())
-            && !number.is_empty()
-            && number.bytes().all(|c| c.is_ascii_digit())
-    })
+    undercar::codes::Code::parse(id).is_some()
+}
+
+/// Commands that edit notes in this checkout. Searching keeps its own flags.
+fn edit_command() -> Command {
+    Command::new("undercar")
+        .subcommand_required(true)
+        .subcommand(
+            Command::new("new")
+                .about("Create a proposed note and print its code and path")
+                .arg(arg!(<COMPONENT> "Component from docs/CODES.md, such as 01-02-01"))
+                .arg(arg!(<TYPE> "Type number or name, such as 040 or design"))
+                .arg(arg!(<TITLE> "The question or claim the note answers"))
+                .arg(arg!(--related <CODE> "Code of a related note").action(ArgAction::Append))
+                .arg(
+                    arg!(--cite <LINES> "PATH:START-END, pinned to HEAD").action(ArgAction::Append),
+                ),
+        )
+        .subcommand(
+            Command::new("move")
+                .about("Give a note a new code and update every mention of the old one")
+                .arg(arg!(<CODE> "Current code"))
+                .arg(arg!(<COMPONENT> "New component"))
+                .arg(arg!([TYPE] "New type, if it changes")),
+        )
+        .subcommand(
+            Command::new("codes")
+                .about("Print the list of components and types")
+                .arg(arg!(--write "Write docs/CODES.md instead")),
+        )
+}
+
+fn edit(args: &clap::ArgMatches) -> Result<()> {
+    let checkout = Checkout::open()?;
+    let (name, args) = args.subcommand().unwrap();
+    let text = |key: &str| args.get_one::<String>(key).map(String::as_str);
+    let list = |key: &str| -> Vec<&str> {
+        let values = args.get_many::<String>(key).into_iter().flatten();
+        values.map(String::as_str).collect()
+    };
+    let must = |key: &str| text(key).unwrap();
+    match name {
+        "new" => {
+            let (component, kind, title) = (must("COMPONENT"), must("TYPE"), must("TITLE"));
+            let (code, path) =
+                checkout.create(component, kind, title, &list("related"), &list("cite"))?;
+            println!("{code} {path}");
+        }
+        "move" => print!(
+            "{}",
+            checkout.relocate(must("CODE"), must("COMPONENT"), text("TYPE"))?
+        ),
+        _ if args.get_flag("write") => checkout.write_codes()?,
+        _ => print!("{}", checkout.config.list()),
+    }
+    Ok(())
 }
 
 fn main() -> Result<()> {
+    if std::env::args()
+        .nth(1)
+        .is_some_and(|a| ["new", "move", "codes"].contains(&a.as_str()))
+    {
+        return edit(&edit_command().get_matches());
+    }
     let command = Command::new("undercar")
         .about("Search explicitly selected Markdown at a local Git commit")
+        .after_help("To edit notes in this checkout: undercar new, undercar move, undercar codes")
         .arg(arg!(--repo <NAME> "Repository label for citations").required(true))
         .arg(arg!(--commit <SHA> "Full local Git commit").required(true))
         .arg(
             arg!(--path <FILE> "Approved Markdown path, repeat per file")
-                .required_unless_present("preview-ref")
+                .required(true)
                 .action(ArgAction::Append),
         )
         .arg(
@@ -58,22 +115,6 @@ fn main() -> Result<()> {
                 .action(ArgAction::Append)
                 .value_parser(["proposed", "historical", "superseded"]),
         )
-        .arg(
-            arg!(--"preview-ref" <TARGET> "Preview new or edit REF-ID from stdin")
-                .groups(["code-mode", "ref-input"])
-                .requires_all(["notes-dir", "code", "code-commit"])
-                .conflicts_with_all(["path", "QUESTION", "note-mode", "include-status"]),
-        )
-        .arg(
-            arg!(--"notes-dir" <DIR> "Approved flat collection of structured notes")
-                .requires("preview-ref"),
-        )
-        .arg(
-            arg!(--lines <RANGE> "Inclusive START-END citation for a new REF")
-                .requires("preview-ref"),
-        )
-        .arg(arg!(--tag <TAG> "One approved tag for a new REF").requires("preview-ref"))
-        .arg(arg!(--related <ID> "One visible current note for a new REF").requires("preview-ref"))
         .arg(arg!(--structured "Rank eligible notes and return the best note and its direct links"))
         .arg(arg!(--unified "Rank headerless Markdown and eligible structured notes together"))
         .arg(arg!(--task "Prefer complementary development evidence").group("code-mode"))
@@ -103,11 +144,8 @@ fn main() -> Result<()> {
         )
         .group(clap::ArgGroup::new("note-mode").args(["note", "structured", "unified", "task"]))
         .arg(
-            arg!([QUESTION] ... "One or more quoted questions").required_unless_present_any([
-                "note",
-                "refs",
-                "preview-ref",
-            ]),
+            arg!([QUESTION] ... "One or more quoted questions")
+                .required_unless_present_any(["note", "refs"]),
         );
     #[cfg(feature = "mcp")]
     let command = command
@@ -131,12 +169,6 @@ fn main() -> Result<()> {
     #[cfg(feature = "mcp")]
     if args.get_flag("mcp") {
         return mcp::serve(args);
-    }
-
-    if let Some(target) = args.get_one::<String>("preview-ref") {
-        let input = std::io::read_to_string(std::io::stdin())?;
-        print!("{}", notes::refs::preview::diff(&args, target, &input)?);
-        return Ok(());
     }
 
     if args.contains_id("refs") {
@@ -198,7 +230,7 @@ fn retrieve<'a>(
             }
         } else if structured || unified || note_id.is_some() {
             let note = notes::Note::parse(path, source)?;
-            if records.insert(note.header.id.clone(), note).is_some() {
+            if records.insert(note.header.ata.clone(), note).is_some() {
                 return Err("duplicate note ID".into());
             }
         } else {
@@ -265,7 +297,7 @@ fn retrieve<'a>(
                 || is_id(question));
         if ordinary {
             for p in &passages {
-                let id = header(&notes[p.path.as_str()], "id: ");
+                let id = header(&notes[p.path.as_str()], "ata: ");
                 if p.path == question || id == Some(question) {
                     ranked.push((1.0, p));
                 }
@@ -296,7 +328,7 @@ fn retrieve<'a>(
                 task.complement(&mut ranked, |path| {
                     ids_by_path.get(path).is_some_and(|id| {
                         matches!(
-                            records[*id].header.kind.as_str(),
+                            records[*id].header.kind(),
                             "evaluation" | "architecture-decision" | "design-decision" | "research"
                         )
                     })
@@ -340,7 +372,7 @@ fn retrieve<'a>(
             let note = &notes[p.path.as_str()];
             hits.push(
                 json!({"path":p.path, "start":p.start, "end":p.end, "text":p.text,
-                "id":header(note,"id: "), "status":header(note,"status: ")}),
+                "id":header(note,"ata: "), "status":header(note,"status: ")}),
             );
             remaining -= p.bytes;
             if hits.len() == MAX_HITS {
@@ -357,11 +389,14 @@ fn retrieve<'a>(
 
 #[test]
 fn unclosed_front_matter_cannot_supply_metadata() {
-    let source = "---\nid: DSG-555\nstatus: accepted\n# Body\n";
+    let source = "---\nata: UN-00-00-00-040-555\nstatus: accepted\n# Body\n";
     let (_, metadata) = passages::split("note.md", source);
-    assert_eq!(header(metadata, "id: "), None);
+    assert_eq!(header(metadata, "ata: "), None);
     assert_eq!(header(metadata, "status: "), None);
-    let (_, metadata) = passages::split("note.md", "---\nid: DSG-001\n---\nstatus: accepted\n");
-    assert_eq!(header(metadata, "id: "), Some("DSG-001"));
+    let (_, metadata) = passages::split(
+        "note.md",
+        "---\nata: UN-00-00-00-040-001\n---\nstatus: accepted\n",
+    );
+    assert_eq!(header(metadata, "ata: "), Some("UN-00-00-00-040-001"));
     assert_eq!(header(metadata, "status: "), None);
 }
