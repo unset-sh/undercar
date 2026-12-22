@@ -19,6 +19,7 @@ const CONFIG: &str = ".undercar.toml";
 const SAVED: &str = "saved-undercar.toml";
 const START: &str = "<!-- undercar:start -->\n";
 const END: &str = "<!-- undercar:end -->\n";
+const CLAUDE: &str = "@AGENTS.md\n";
 const AGENTS: &str = include_str!("templates/agents.txt");
 
 /// Entries for the clients that read settings from the repository, and the file each uses.
@@ -79,6 +80,11 @@ impl Plan {
         }
     }
 
+    /// Whether there is nothing to write.
+    pub fn is_empty(&self) -> bool {
+        self.changes.is_empty()
+    }
+
     /// What would change, line by line.
     pub fn preview(&self) -> String {
         let mut out = String::new();
@@ -116,7 +122,8 @@ impl Plan {
 
     fn end(&self, mut out: String) -> String {
         for line in &self.says {
-            let _ = writeln!(out, "\n{line}");
+            let gap = if out.is_empty() { "" } else { "\n" };
+            let _ = writeln!(out, "{gap}{line}");
         }
         out
     }
@@ -163,6 +170,10 @@ fn part(text: &str) -> Option<(usize, usize)> {
 
 fn marked(body: &str) -> String {
     format!("{START}{body}{END}")
+}
+
+fn agents_part(config: &Config) -> String {
+    marked(&AGENTS.replace("{notes}", &config.notes))
 }
 
 fn mine(files: &Snapshot) -> Option<(&str, &str)> {
@@ -241,7 +252,7 @@ pub fn init(
     if !text.is_empty() {
         text = text.trim_end().to_owned() + "\n\n";
     }
-    text += &marked(&AGENTS.replace("{notes}", &config.notes));
+    text += &agents_part(&config);
     plan.set("AGENTS.md", agents, Some(text));
 
     let claude = plan.read("CLAUDE.md")?;
@@ -250,7 +261,7 @@ pub fn init(
     };
     let one_file = there("CLAUDE.md") && there("AGENTS.md") && same("CLAUDE.md", "AGENTS.md");
     if !one_file && !claude.as_ref().is_some_and(|t| t.contains("@AGENTS.md")) {
-        let mut text = marked("@AGENTS.md\n");
+        let mut text = marked(CLAUDE);
         if let Some(old) = &claude {
             text = format!("{text}\n{old}");
         }
@@ -286,8 +297,7 @@ pub fn init(
         plan.says
             .push("Codex reads .codex/config.toml only in a project you trust.".into());
     }
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    if !std::env::split_paths(&path).any(|p| p.join("undercar").is_file()) {
+    if !on_path() {
         plan.says.push(
             "The clients start a program named undercar, and none is on your PATH. Install it with cargo install --locked --path FOLDER, from Undercar's own repository.".into(),
         );
@@ -298,6 +308,11 @@ pub fn init(
         ));
     }
     Ok(plan)
+}
+
+fn on_path() -> bool {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path).any(|p| p.join("undercar").is_file())
 }
 
 /// Adds an entry without touching the rest of the file. `None` if that is not possible.
@@ -331,6 +346,129 @@ fn cut(text: &str, entry: &str) -> Option<String> {
     };
     let (before, after) = text.split_once(entry)?;
     Some(format!("{before}{after}"))
+}
+
+/// Plans what brings an existing setup up to this version of Undercar.
+pub fn upgrade(files: &Snapshot) -> Result<Plan> {
+    let config = files.config.as_ref();
+    let config = config.ok_or("Undercar is not set up here. Run undercar init")?;
+    let mut plan = Plan::new(files.root());
+    let parts = [
+        ("AGENTS.md", agents_part(config)),
+        ("CLAUDE.md", marked(CLAUDE)),
+    ];
+    for (path, new) in parts {
+        // A section that a person took out stays out.
+        if let Some(old) = plan.read(path)?
+            && let Some((start, end)) = part(&old)
+        {
+            let text = format!("{}{new}{}", &old[..start], &old[end..]);
+            plan.set(path, Some(old), Some(text));
+        }
+    }
+    let codes = config.codes_path();
+    let old = plan.read(&codes)?;
+    plan.set(&codes, old, Some(config.list()));
+    if plan.changes.is_empty() {
+        plan.says.push("This setup is already up to date.".into());
+    }
+    Ok(plan)
+}
+
+/// Says whether Undercar works here, and what to do about each part that does not.
+/// It has to answer in a broken setup too, so no part stops the others.
+pub fn status(root: &Path) -> String {
+    let plan = Plan::new(root);
+    let mut out = format!(
+        "undercar {} in {}\n",
+        env!("CARGO_PKG_VERSION"),
+        root.display()
+    );
+    let mut say = |good: bool, what: &str| {
+        let _ = writeln!(out, "  {} {what}", if good { "ok     " } else { "missing" });
+    };
+    let config = match plan.read(CONFIG) {
+        Ok(Some(raw)) => match Config::parse(&raw) {
+            Ok(config) => {
+                say(
+                    true,
+                    &format!("settings in {CONFIG}, codes start with {}", config.product),
+                );
+                Some(config)
+            }
+            Err(e) => {
+                say(false, &format!("readable settings: {e}"));
+                None
+            }
+        },
+        Ok(None) => {
+            say(
+                false,
+                "settings. Run undercar init. search, read, links and check work without",
+            );
+            None
+        }
+        Err(e) => {
+            say(false, &format!("readable settings: {e}"));
+            None
+        }
+    };
+    if let Some(config) = &config {
+        let old = "run undercar upgrade";
+        let codes = config.codes_path();
+        let list = plan.read(&codes).ok().flatten();
+        match list.is_some_and(|t| t == config.list()) {
+            true => say(true, &format!("list of topics in {codes}")),
+            false => say(false, &format!("current list of topics in {codes}, {old}")),
+        }
+        let agents = plan.read("AGENTS.md").ok().flatten().unwrap_or_default();
+        match part(&agents).map(|(a, b)| agents[a..b] == agents_part(config)) {
+            Some(true) => say(true, "instructions in AGENTS.md"),
+            Some(false) => say(false, &format!("current instructions in AGENTS.md, {old}")),
+            None => say(
+                false,
+                "instructions in AGENTS.md. undercar remove, then init, adds them",
+            ),
+        }
+        let claude = plan.read("CLAUDE.md").ok().flatten();
+        let loads = claude.is_some_and(|t| t.contains("@AGENTS.md") || part(&t).is_some());
+        match loads {
+            true => say(true, "CLAUDE.md loads them"),
+            false => say(false, "line in CLAUDE.md that loads AGENTS.md"),
+        }
+    }
+    match cfg!(feature = "mcp") {
+        true => say(true, "MCP server in this program"),
+        false => say(
+            false,
+            "MCP server in this program. It was built without the mcp feature",
+        ),
+    }
+    let json = plan.read(JSON.0).ok().flatten();
+    let json = json.and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+    let json = json.is_some_and(|v| v["mcpServers"].get("undercar").is_some());
+    say(json, &format!("entry for Claude Code in {}", JSON.0));
+    let toml = plan.read(TOML.0).ok().flatten();
+    let toml = toml.and_then(|t| t.parse::<toml_edit::DocumentMut>().ok());
+    let toml = toml.is_some_and(|d| {
+        let servers = d.get("mcp_servers");
+        servers.and_then(|s| s.get("undercar")).is_some()
+    });
+    say(toml, &format!("entry for Codex in {}", TOML.0));
+    match on_path() {
+        true => say(
+            true,
+            "undercar is on the PATH, where the clients look for it",
+        ),
+        false => say(false, "undercar on the PATH, where the clients look for it"),
+    }
+    // `new`, `move` and the older search need an option of newer versions.
+    match crate::git(&["--version"]) {
+        Ok(_) => say(true, "a Git that is new enough"),
+        Err(_) => say(false, "a Git that knows --no-lazy-fetch, such as 2.51"),
+    }
+    out += "\nThere is no index to refresh. Every call reads the files as they are.\n";
+    out
 }
 
 /// Plans what takes Undercar out. The notes stay unless `notes` is set.

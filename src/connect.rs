@@ -316,8 +316,7 @@ pub fn list(here: &mut Snapshot) -> Result<String> {
         out += &format!("{name} is in {}\n", path.display());
     }
     if out.is_empty() {
-        out = "nothing is connected. Run undercar connect with a folder or github.com/OWNER/NAME\n"
-            .to_owned();
+        out = "no other repository is connected. undercar connect adds one\n".to_owned();
     }
     Ok(out)
 }

@@ -172,17 +172,14 @@ fn a_worktree_shares_connections_and_a_namesake_does_not() {
     let w = World::new();
     w.good("app", &["connect", "../server/org/lib"]);
     w.git("app", &["worktree", "add", "--quiet", "../second"]);
-    assert!(
-        w.good("second", &["connections"])
-            .contains("connected: org/lib")
-    );
+    assert!(w.good("second", &["status"]).contains("connected: org/lib"));
 
     // Any repository can write a name into its own config.
     w.repository("other", "org/app");
     w.commit("other");
     assert!(
-        w.good("other", &["connections"])
-            .starts_with("nothing is connected")
+        w.good("other", &["status"])
+            .contains("no other repository is connected")
     );
 }
 
@@ -199,13 +196,13 @@ fn a_config_can_suggest_but_not_connect() {
         "{out}"
     );
     w.good("app", &["connect", "../server/org/lib"]);
-    assert!(!w.good("app", &["connections"]).contains(suggestion));
+    assert!(!w.good("app", &["status"]).contains(suggestion));
 
     w.write(
         "app/.undercar.toml",
         &config.replace("org/lib", "x; rm -rf"),
     );
-    let (good, out) = w.run("app", &["connections"]);
+    let (good, out) = w.run("app", &["check"]);
     assert!(!good && out.contains("related needs names"), "{out}");
 }
 
@@ -236,7 +233,7 @@ fn sync_changes_no_branch_and_no_file() {
     assert!(before == everything(&w.path("clone")));
     let head = w.git("server/org/lib", &["rev-parse", "HEAD"]);
     assert_eq!(w.git("clone", &["rev-parse", "origin/main"]), head);
-    let out = w.good("app", &["connections"]);
+    let out = w.good("app", &["status"]);
     let main = format!("its main branch on the server @ {}", &head[..7]);
     assert!(out.contains(&main), "{out}");
     assert!(out.contains("synced less than a minute ago"), "{out}");
@@ -280,8 +277,8 @@ fn a_failed_connect_leaves_nothing_behind() {
     assert!(!w.run("app", &["connect", "org/lib"]).0);
     assert!(!w.run("app", &["connect", "."]).0);
     assert!(
-        w.good("app", &["connections"])
-            .starts_with("nothing is connected")
+        w.good("app", &["status"])
+            .contains("no other repository is connected")
     );
 }
 
@@ -296,7 +293,7 @@ fn a_removed_repository_is_not_replaced_by_the_one_around_it() {
     w.commit("outer");
     w.good("app", &["connect", "../outer/inner"]);
     fs::remove_dir_all(w.path("outer/inner/.git")).unwrap();
-    let out = w.good("app", &["connections"]);
+    let out = w.good("app", &["status"]);
     assert!(
         out.contains("connected, but not readable: org/inner"),
         "{out}"

@@ -6,6 +6,7 @@ mod task;
 use clap::{ArgAction, Command, arg};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 use tantivy::{
     Index, TantivyDocument, Term,
     collector::TopDocs,
@@ -15,14 +16,21 @@ use tantivy::{
     tokenizer::TokenStream,
 };
 use undercar::{
-    BUDGET, Result, checkout::Checkout, connect, find, passages, passages::Passage, read_blob,
-    report, setup, snapshot::Snapshot, valid_commit,
+    BUDGET, Result,
+    checkout::Checkout,
+    connect, find, passages,
+    passages::Passage,
+    read_blob, report, setup,
+    snapshot::{self, Snapshot},
+    valid_commit,
 };
 
 const MAX_HITS: usize = 3;
 
 /// Commands that work on the whole checkout. Searching keeps its own flags.
-const COMMANDS: [&str; 18] = [
+const COMMANDS: [&str; 19] = [
+    "status",
+    "upgrade",
     "init",
     "remove",
     "archive",
@@ -39,7 +47,6 @@ const COMMANDS: [&str; 18] = [
     "repin",
     "connect",
     "disconnect",
-    "connections",
     "sync",
 ];
 
@@ -154,11 +161,16 @@ fn checkout_command() -> Command {
         .subcommand(
             Command::new("disconnect")
                 .about("Stop agents in this repository from reading another one")
-                .arg(arg!(<NAME> "OWNER/NAME, as undercar connections lists it")),
+                .arg(arg!(<NAME> "OWNER/NAME, as undercar status lists it")),
         )
         .subcommand(
-            Command::new("connections")
-                .about("List connected repositories and how old each copy is"),
+            Command::new("status")
+                .about("Show whether Undercar works here, and which repositories are connected"),
+        )
+        .subcommand(
+            Command::new("upgrade")
+                .about("Show what brings the setup up to this version, and with --write do it")
+                .arg(arg!(--write "Make the changes")),
         )
         .subcommand(
             Command::new("sync")
@@ -185,13 +197,12 @@ fn run(args: &clap::ArgMatches) -> Result<()> {
     ) {
         return trace(name, args);
     }
-    if matches!(name, "connect" | "disconnect" | "connections" | "sync") {
-        let mut here = Snapshot::worktree()?;
+    if matches!(name, "connect" | "disconnect" | "sync") {
+        let here = Snapshot::worktree()?;
         let word = |key: &str| args.get_one::<String>(key).unwrap().as_str();
         let text = match name {
             "connect" => connect::connect(&here, word("REPOSITORY"))?,
             "disconnect" => connect::disconnect(&here, word("NAME"))?,
-            "connections" => connect::list(&mut here)?,
             _ => {
                 let (text, good) = connect::sync(&here)?;
                 print!("{text}");
@@ -201,7 +212,16 @@ fn run(args: &clap::ArgMatches) -> Result<()> {
         print!("{text}");
         return Ok(());
     }
-    if matches!(name, "init" | "remove") {
+    if name == "status" {
+        print!("{}", setup::status(&snapshot::root(Path::new("."))?));
+        // A broken config stops this part, and the first part has said why.
+        match Snapshot::worktree().and_then(|mut here| connect::list(&mut here)) {
+            Ok(text) => print!("\n{text}"),
+            Err(e) => println!("\nconnected repositories cannot be listed: {e}"),
+        }
+        return Ok(());
+    }
+    if matches!(name, "init" | "remove" | "upgrade") {
         let files = Snapshot::worktree()?;
         let plan = if name == "init" {
             let clients = args.get_many::<String>("client").into_iter().flatten();
@@ -209,10 +229,13 @@ fn run(args: &clap::ArgMatches) -> Result<()> {
             let product = args.get_one::<String>("product").map(String::as_str);
             let folder = args.get_one::<String>("folder").unwrap();
             setup::init(&files, product, folder.trim_matches('/'), &clients)?
+        } else if name == "upgrade" {
+            setup::upgrade(&files)?
         } else {
             setup::remove(&files, args.get_flag("notes"))?
         };
         match args.get_flag("write") {
+            _ if plan.is_empty() => print!("{}", plan.preview()),
             true => println!(
                 "{}
 Review it with git diff. Nothing is committed",
@@ -298,7 +321,7 @@ fn main() -> Result<()> {
     let command = Command::new("undercar")
         .about("Search explicitly selected Markdown at a local Git commit")
         .after_help(
-            "For this checkout: undercar overview, search, read, links, check, mcp, repin, new, move, archive, restore, codes, init, remove, connect, disconnect, connections and sync. Each has --help",
+            "For this checkout: undercar overview, search, read, links, check, mcp, repin, new, move, archive, restore, codes, init, remove, status, upgrade, connect, disconnect and sync. Each has --help",
         )
         .arg(arg!(--repo <NAME> "Repository label for citations").required(true))
         .arg(arg!(--commit <SHA> "Full local Git commit").required(true))

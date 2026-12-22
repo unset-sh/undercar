@@ -296,3 +296,71 @@ fn an_archived_note_leaves_search_and_comes_back_the_same() {
     assert_eq!(repo.read(&path), before);
     assert!(repo.error(&["restore", &code]).contains("not put away"));
 }
+
+#[test]
+fn upgrade_replaces_only_the_old_section() {
+    let repo = Repo::new(&SETTINGS);
+    assert!(
+        repo.error(&["upgrade", "--write"])
+            .contains("undercar init")
+    );
+    repo.good(&["init", "--write"]);
+    let new = repo.tree();
+    let same = repo.good(&["upgrade", "--write"]);
+    assert_eq!(same, "This setup is already up to date.\n");
+    let agents = repo.read("AGENTS.md");
+    let old = agents.replace("call `overview` once", "call `nothing`");
+    repo.write("AGENTS.md", &old);
+    repo.write("undercar/CODES.md", "old\n");
+    let status = repo.good(&["status"]);
+    assert!(
+        status.contains("missing current instructions in AGENTS.md"),
+        "{status}"
+    );
+    assert!(
+        status.contains("missing current list of topics"),
+        "{status}"
+    );
+    let out = repo.good(&["upgrade"]);
+    assert!(
+        out.contains("  - - **At the start,** call `nothing`."),
+        "{out}"
+    );
+    assert_eq!(repo.read("AGENTS.md"), old);
+    repo.good(&["upgrade", "--write"]);
+    assert!(new == repo.tree());
+
+    // A person took the section out, so it stays out.
+    repo.write("AGENTS.md", SETTINGS[0].1);
+    repo.good(&["upgrade", "--write"]);
+    assert_eq!(repo.read("AGENTS.md"), SETTINGS[0].1);
+}
+
+#[test]
+fn status_answers_in_every_state() {
+    let repo = Repo::new(&[]);
+    let before = repo.tree();
+    let out = repo.good(&["status"]);
+    assert!(out.contains("missing settings. Run undercar init"), "{out}");
+    assert!(out.contains("no other repository is connected"), "{out}");
+    assert!(before == repo.tree());
+    repo.good(&["init", "--write"]);
+    let out = repo.good(&["status"]);
+    for part in [
+        "settings in",
+        "list of topics",
+        "instructions in",
+        "CLAUDE.md loads",
+        "entry for Claude",
+        "entry for Codex",
+    ] {
+        assert!(out.contains(&format!("ok      {part}")), "{part}: {out}");
+    }
+    repo.write(".undercar.toml", "product = 1\n");
+    let out = repo.good(&["status"]);
+    assert!(
+        out.contains("missing readable settings: .undercar.toml needs product"),
+        "{out}"
+    );
+    assert!(out.contains("cannot be listed"), "{out}");
+}

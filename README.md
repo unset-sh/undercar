@@ -16,6 +16,8 @@ Ponytail is vendored at a fixed revision with its MIT notice; see [provenance](v
 cargo install --locked --path .    # once, from this repository
 undercar init                      # in your repository: shows what it would change
 undercar init --write              # makes the changes, and commits nothing
+undercar status                    # whether everything works
+undercar upgrade                   # shows what a new version of Undercar would update
 undercar remove                    # shows what takes it out again. The notes stay
 ```
 
@@ -54,7 +56,7 @@ Undercar reads only this repository until a person connects another one:
 ```sh
 undercar connect ../agent-kit                    # a clone you already have
 undercar connect github.com/unset-sh/agent-kit   # or a copy that Undercar keeps
-undercar connections                             # what is connected, and how old it is
+undercar status                                  # what is connected, and how old it is
 undercar sync                                    # fetch all of them
 ```
 

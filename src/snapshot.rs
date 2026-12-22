@@ -63,6 +63,14 @@ fn read(bytes: &[u8]) -> std::result::Result<Rc<str>, &'static str> {
     Ok(text.into())
 }
 
+/// The top folder of the checkout, also when its config cannot be read.
+pub fn root(folder: &Path) -> Result<PathBuf> {
+    let repo = open(folder)?;
+    let root = repo.workdir();
+    let root = root.ok_or("expected a checkout, not a bare repository")?;
+    Ok(std::fs::canonicalize(root)?)
+}
+
 /// A new file that Git does not ignore yet can still hold a secret.
 fn looks_secret(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();

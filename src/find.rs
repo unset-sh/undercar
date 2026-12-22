@@ -432,7 +432,7 @@ pub fn search(files: &Snapshot, question: &str, filter: &Filter) -> Result<Strin
     let places: Vec<&Snapshot> = everywhere.filter(|f| wanted(&f.name)).collect();
     if places.is_empty() {
         let name = filter.repository.unwrap_or_default();
-        return Err(format!("{name} is not connected. undercar connections lists them").into());
+        return Err(format!("{name} is not connected. undercar status lists them").into());
     }
     let mut found = Vec::new();
     for place in &places {

@@ -29,6 +29,10 @@ related: [UN-04-01-01-040-002, UN-00-04-00-220-001]
 - **The notes stay**, with `.undercar.toml` beside them as `saved-undercar.toml`. A later `init` puts it back, so codes and topics continue.
 - **`remove --notes` deletes them too**, unless one has changes that are not committed. Other files in the folder stay.
 
+`undercar status` says for each part whether it is in place, and what to do if not. It also lists the connected repositories with their age. It answers in a broken setup too, so it is the first thing to run when something fails.
+
+`undercar upgrade` brings a setup up to the installed version. It replaces the marked section of `AGENTS.md` and `CLAUDE.md` and the list of topics, and nothing else. It also replaces edits inside that section, so put your own rules outside it. A section that was taken out stays out.
+
 `undercar archive CODE --reason TEXT` retires one note. It becomes `historical` and keeps its file, code and links. Search leaves it out and says so. `undercar restore CODE` gives it back its earlier status.
 
 ## Tradeoffs
