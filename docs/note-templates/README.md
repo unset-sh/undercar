@@ -54,7 +54,7 @@ Use a plain association when a label adds little. Choose at most one label per t
 
 ## Automatic shared-source discovery
 
-In a future index, derive candidate connections from eligible header citations at lookup time. Match the same canonical document or repository and file path across notes, independent of local IDs. Normalize equivalent Git permalinks and structured code references to that identity. Preserve revision and passage separately.
+During [proposed ingestion](../notes/DSG-021-relationship-discovery.md), index eligible header citations for candidate discovery. Recheck permissions and freshness at lookup. Match the same canonical document or repository and file path across notes, independent of local IDs. Normalize equivalent Git permalinks and structured code references to that identity. Preserve revision and passage separately.
 
 - Same file, same pinned revision and overlapping lines give a precise shared passage. Different lines at that revision share a document only.
 - Different revisions or unversioned pages give a weaker lead. Show the revisions or access dates for review. A common domain, project, tag or source ID alone gives no match.

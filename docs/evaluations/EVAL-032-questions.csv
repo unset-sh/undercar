@@ -1,0 +1,7 @@
+case,route,start,question,required,git_evidence
+N3,task,REF-001|REF-002,Can a TSX symlink be used as an approved code file?,Only rs py ts and regular pinned files qualify,REF-001:24-28
+N4,refs-at,src/main.rs:259-266,Why can a renamed path break a location query after the guide succeeded?,First location or test cue loads all approved paths and a missing entry fails before ranking,REF-002:28-30
+N5,note,DSG-011,What should a correction preserve if the component changes and later changes back?,Preserve UUID and history and allocate a fresh destination sequence both times,DSG-011:17-19
+N6,note,EVAL-030,Can we claim the preview test covers the reported unwrap?,The test exercises preview and does not establish warning coverage,EVAL-030:17-19
+N7,task,EVAL-023|EVAL-024,Should task search return six hits to recover missing evidence?,Six tasks had unchanged grades at 65.3% more source bytes and do not establish an optimal cap,EVAL-023:26-33
+N8,note,EVAL-024,Can we promise automatic token savings from linked notes?,Manual filtering saved 60.4% of source bytes across two tasks and automatic token savings remain untested,EVAL-024:26-33
