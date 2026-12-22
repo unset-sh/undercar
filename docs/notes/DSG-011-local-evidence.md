@@ -2,7 +2,7 @@
 id: DSG-011
 kind: design
 title: How does one diagnostic become context?
-status: proposed
+status: current
 scope: unset-sh/undercar
 tags: [evidence, retrieval]
 related: [EVAL-030]
@@ -10,12 +10,12 @@ related: [EVAL-030]
 
 # How does one diagnostic become context?
 
-The optional [local CLI](../../README.md#inspect-one-clippy-warning) accepts a trusted Cargo JSON stream. The [Clippy adapter](../../src/evidence/clippy.rs) checks one primary warning against a Git line. Only a successful build with an unambiguous match qualifies. Keep source text, raw messages and logs out of SQLite.
+The [local CLI](../../README.md#inspect-one-clippy-warning) checks one primary warning against pinned Git after a successful Cargo stream. Keep raw diagnostics and source text out of SQLite.
 
-The [Protobuf schema](../../src/evidence/record.rs) assigns a UUIDv7 to a finding and each embedded target. Follow one hop to the source, declared component and declared test. Resolve the test name from Git at read time. All three links inherit the finding's scope, pin and verification time. Review relevance manually.
+The [v1 envelope](../../proto/undercar/knowledge/v1/record.proto) stores a scoped Diagnostic. Its Git evidence lists the source and declared test, in order. Navigation UUIDs identify the source, declared component and declared test in that order. Recheck the test symbol against Git at read time. Only the source location is verified.
 
-The pilot reserves information code 232 for diagnostic investigation. The caller supplies the product and three component levels. Sequence numbers run from 001 to 999 per product and database. The wider classification registry remains open.
+Use a fresh store marked `undercar.knowledge.v1`. Reject incompatible stores. Within this single-rule pilot, project, repository, commit and location identify a match. Replays reuse it. Supply the expected revision with `--supersede` for corrections. Preserve the UUID and prior revisions.
 
-Within this single-rule pilot, project, repository, commit and source location identify a match. Replays reuse the record. Correct metadata with `--supersede REV` after review. SQLite appends a revision under the same UUID and keeps history. A new pin needs fresh evidence. Never carry line numbers across commits.
+Code 420 records a warning. Allocate from 001 per product, system, subsystem, component and purpose. Continue past 999. Reclassification takes the next destination number, even on return. Other corrections retain the address. New pins require fresh evidence.
 
 See [EVAL-030](../evaluations/EVAL-030-local-evidence.md) for limits.

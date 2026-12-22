@@ -185,9 +185,13 @@ git archive "$pin" Cargo.toml Cargo.lock rust-toolchain.toml src tests/retrieval
 args=(--db "$tmp/evidence.db" --project UN --repo unset-sh/undercar
       --commit "$pin" --at src/notes/refs/preview.rs:11)
 (cd "$tmp" && cargo clippy --locked --offline --message-format=json -- -W clippy::unwrap_used) |
-  target/debug/undercar-evidence ingest "${args[@]}" --component 02-02-01 \
+  target/debug/undercar-evidence ingest "${args[@]}" --component 01-01-01 \
     --test tests/retrieval.rs:889 --clippy "$(cargo clippy -V | cut -d' ' -f2)"
 target/debug/undercar-evidence context "${args[@]}"
 ```
+
+Use a fresh database path. The optional feature builds the [v1 schema](proto/undercar/knowledge/v1/record.proto) with a bundled Protobuf compiler. The CLI refuses older unmarked, unknown or incompatible stores. Keep the previous binary and database together if you need to read old results.
+
+Expect `UN-01-01-01-420-001` for this first observation. The registered components are Atomic Notes (`01-01-01`, including REF preview) and BM25 (`02-02-01`). Choose the affected component. A Clippy observation always carries evidence code `420`.
 
 Check both citations with `git show "$pin:src/notes/refs/preview.rs"` and `git show "$pin:tests/retrieval.rs"`. The [record](docs/notes/DSG-011-local-evidence.md) includes the caller's repository label, paths and declared relationships. Use non-sensitive labels and a trusted database. Keep the directory for another read or discard it after review.
