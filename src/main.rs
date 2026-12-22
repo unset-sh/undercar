@@ -17,13 +17,25 @@ use tantivy::{
     tokenizer::TokenStream,
 };
 use undercar::{
-    BUDGET, Result, checkout::Checkout, read_blob, report, snapshot::Snapshot, valid_commit,
+    BUDGET, Result, checkout::Checkout, connect, read_blob, report, snapshot::Snapshot,
+    valid_commit,
 };
 
 const MAX_HITS: usize = 3;
 
 /// Commands that work on the whole checkout. Searching keeps its own flags.
-const COMMANDS: [&str; 6] = ["new", "move", "codes", "links", "check", "repin"];
+const COMMANDS: [&str; 10] = [
+    "new",
+    "move",
+    "codes",
+    "links",
+    "check",
+    "repin",
+    "connect",
+    "disconnect",
+    "connections",
+    "sync",
+];
 
 // Only the simple scalar fields used by the pinned notes are supported.
 fn header<'a>(front_matter: &'a str, key: &str) -> Option<&'a str> {
@@ -78,6 +90,24 @@ fn checkout_command() -> Command {
                 .arg(arg!(--at <COMMIT> "Read that commit instead of the checkout")),
         )
         .subcommand(
+            Command::new("connect")
+                .about("Let agents in this repository read another one")
+                .arg(arg!(<REPOSITORY> "A folder, or github.com/OWNER/NAME to fetch a copy")),
+        )
+        .subcommand(
+            Command::new("disconnect")
+                .about("Stop agents in this repository from reading another one")
+                .arg(arg!(<NAME> "OWNER/NAME, as undercar connections lists it")),
+        )
+        .subcommand(
+            Command::new("connections")
+                .about("List connected repositories and how old each copy is"),
+        )
+        .subcommand(
+            Command::new("sync")
+                .about("Fetch connected repositories, without touching branches or files"),
+        )
+        .subcommand(
             Command::new("repin")
                 .about("Update citations in notes whose text has only moved")
                 .arg(arg!([PATH] ... "Only these files, even if they record results")),
@@ -88,6 +118,22 @@ fn run(args: &clap::ArgMatches) -> Result<()> {
     let (name, args) = args.subcommand().unwrap();
     if matches!(name, "links" | "check" | "repin") {
         return trace(name, args);
+    }
+    if matches!(name, "connect" | "disconnect" | "connections" | "sync") {
+        let mut here = Snapshot::worktree()?;
+        let word = |key: &str| args.get_one::<String>(key).unwrap().as_str();
+        let text = match name {
+            "connect" => connect::connect(&here, word("REPOSITORY"))?,
+            "disconnect" => connect::disconnect(&here, word("NAME"))?,
+            "connections" => connect::list(&mut here)?,
+            _ => {
+                let (text, good) = connect::sync(&here)?;
+                print!("{text}");
+                std::process::exit(if good { 0 } else { 1 });
+            }
+        };
+        print!("{text}");
+        return Ok(());
     }
     let checkout = Checkout::open()?;
     let text = |key: &str| args.get_one::<String>(key).map(String::as_str);
@@ -117,20 +163,26 @@ fn trace(name: &str, args: &clap::ArgMatches) -> Result<()> {
     if name == "repin" {
         let paths = args.get_many::<String>("PATH").into_iter().flatten();
         let paths: Vec<_> = paths.map(String::as_str).collect();
-        print!("{}", report::repin(&Snapshot::worktree()?, &paths)?);
+        let mut files = Snapshot::worktree()?;
+        connect::attach(&mut files)?;
+        print!("{}", report::repin(&files, &paths)?);
         return Ok(());
     }
-    let files = match args.get_one::<String>("at") {
+    let mut files = match args.get_one::<String>("at") {
         Some(commit) => Snapshot::at(commit)?,
         None => Snapshot::worktree()?,
     };
+    connect::attach(&mut files)?;
     if name == "links" {
         let target = args.get_one::<String>("TARGET").unwrap();
         print!("{}", report::links(&files, target)?);
         return Ok(());
     }
     let since = args.get_one::<String>("since");
-    let since = since.map(|commit| Snapshot::at(commit)).transpose()?;
+    let mut since = since.map(|commit| Snapshot::at(commit)).transpose()?;
+    if let Some(then) = &mut since {
+        then.others.clone_from(&files.others);
+    }
     let result = report::check(&files, since.as_ref());
     print!("{}", result.text);
     if result.failed {
@@ -149,7 +201,7 @@ fn main() -> Result<()> {
     let command = Command::new("undercar")
         .about("Search explicitly selected Markdown at a local Git commit")
         .after_help(
-            "For this checkout: undercar links, check, repin, new, move and codes. Each has --help",
+            "For this checkout: undercar links, check, repin, new, move, codes, connect, disconnect, connections and sync. Each has --help",
         )
         .arg(arg!(--repo <NAME> "Repository label for citations").required(true))
         .arg(arg!(--commit <SHA> "Full local Git commit").required(true))

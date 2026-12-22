@@ -11,7 +11,7 @@ use gix::{
 use std::{
     cell::RefCell,
     collections::{BTreeMap, HashMap},
-    path::Path,
+    path::{Path, PathBuf},
     rc::Rc,
 };
 
@@ -38,13 +38,17 @@ pub struct Snapshot {
     pub withheld: usize,
     /// `None` without `.undercar.toml`. Links work without it, names do not.
     pub config: Option<Config>,
+    /// Connected repositories. Links are followed into them.
+    pub others: Vec<Rc<Snapshot>>,
+    /// What every answer says about connected repositories.
+    pub notices: Vec<String>,
     pinned: RefCell<HashMap<(String, String), Pinned>>,
 }
 
-fn open() -> Result<gix::Repository> {
+fn open(folder: &Path) -> Result<gix::Repository> {
     let open =
         |options: gix::open::Options, _| options.config_overrides(["core.useReplaceRefs=false"]);
-    let repo = gix::ThreadSafeRepository::discover_opts(".", Default::default(), open)?;
+    let repo = gix::ThreadSafeRepository::discover_opts(folder, Default::default(), open)?;
     Ok(repo.to_thread_local())
 }
 
@@ -90,7 +94,11 @@ fn remote_name(repo: &gix::Repository) -> Option<String> {
 impl Snapshot {
     /// The current checkout, with uncommitted and new files.
     pub fn worktree() -> Result<Self> {
-        let repo = open()?;
+        Self::worktree_in(Path::new("."))
+    }
+
+    pub fn worktree_in(folder: &Path) -> Result<Self> {
+        let repo = open(folder)?;
         let root = repo
             .workdir()
             .ok_or("expected a checkout, not a bare repository")?;
@@ -145,7 +153,11 @@ impl Snapshot {
 
     /// The files as they were at a commit, tag or branch.
     pub fn at(revision: &str) -> Result<Self> {
-        let repo = open()?;
+        Self::at_in(Path::new("."), revision)
+    }
+
+    pub fn at_in(folder: &Path, revision: &str) -> Result<Self> {
+        let repo = open(folder)?;
         let commit = repo
             .rev_parse_single(revision)
             .and_then(|id| Ok(id.object()?.peel_to_commit()?.id))
@@ -180,12 +192,36 @@ impl Snapshot {
             uncommitted,
             withheld,
             config,
+            others: Vec::new(),
+            notices: Vec::new(),
             pinned: RefCell::default(),
         })
     }
 
     pub fn root(&self) -> &Path {
         self.repo.workdir().unwrap_or(self.repo.git_dir())
+    }
+
+    /// The folder that holds the history. All worktrees of one clone share it.
+    pub fn git_folder(&self) -> Result<PathBuf> {
+        Ok(std::fs::canonicalize(self.repo.common_dir())?)
+    }
+
+    pub fn has_origin(&self) -> bool {
+        let config = self.repo.config_snapshot();
+        config.string("remote.origin.url").is_some()
+    }
+
+    /// The short commit of the main branch at the last fetch.
+    pub fn main(&self) -> Option<String> {
+        let id = self.main_id()?.to_string();
+        Some(id[..7].to_owned())
+    }
+
+    fn main_id(&self) -> Option<gix::Id<'_>> {
+        let names = ["origin/HEAD", "origin/main", "origin/master"];
+        let mut names = names.iter();
+        names.find_map(|r| self.repo.rev_parse_single(*r).ok())
     }
 
     fn read_pinned(&self, commit: &str, path: &str) -> Option<Pinned> {
@@ -212,11 +248,9 @@ impl Snapshot {
     /// merge, so it comes before `HEAD`. Returns `None` if neither holds the text there.
     pub fn commit_with(&self, path: &str, lines: (usize, usize), text: &[&str]) -> Option<String> {
         let head = self.repo.head_id().ok()?.detach();
-        let main = ["origin/HEAD", "origin/main", "origin/master"];
-        let main = main
-            .iter()
-            .find_map(|r| self.repo.rev_parse_single(*r).ok());
-        let shared = main.and_then(|m| self.repo.merge_base(head, m).ok()?);
+        let shared = self
+            .main_id()
+            .and_then(|m| self.repo.merge_base(head, m).ok()?);
         let commits = shared.map(|id| id.detach()).into_iter().chain([head]);
         commits.map(|id| id.to_string()).find(|id| {
             matches!(self.pinned(id, path), Pinned::Text(t)
@@ -224,8 +258,8 @@ impl Snapshot {
         })
     }
 
-    /// The first line of every answer: which files it is about, and how many were read.
-    pub fn headline(&self) -> String {
+    /// Which version of the files this is.
+    pub fn state(&self) -> String {
         let commit = &self.commit.to_string()[..7];
         let state = match self.uncommitted {
             _ if !self.worktree => "as committed".to_owned(),
@@ -233,12 +267,14 @@ impl Snapshot {
             1 => "1 uncommitted file".to_owned(),
             n => format!("{n} uncommitted files"),
         };
+        format!("{} @ {commit}, {state}", self.name)
+    }
+
+    /// The first lines of every answer: which files it is about, and how many were read.
+    pub fn headline(&self) -> String {
         let read = self.files.values().filter(|f| f.text.is_ok()).count();
         let all = self.files.len();
-        let mut out = format!(
-            "{} @ {commit}, {state}, {read} of {all} files read",
-            self.name
-        );
+        let mut out = format!("{}, {read} of {all} files read", self.state());
         let mut skipped = BTreeMap::new();
         for why in self.files.values().filter_map(|f| f.text.as_ref().err()) {
             *skipped.entry(*why).or_insert(0) += 1;
@@ -253,6 +289,9 @@ impl Snapshot {
                 .collect();
             out += &format!("\nnot read: {}", list.join(", "));
         }
+        for notice in &self.notices {
+            out += &format!("\n{notice}");
+        }
         out
     }
 }
@@ -265,6 +304,10 @@ impl Source for Snapshot {
     fn texts(&self) -> Box<dyn Iterator<Item = (&str, &str)> + '_> {
         let files = self.files.iter();
         Box::new(files.filter_map(|(p, f)| Some((p.as_str(), f.text.as_deref().ok()?))))
+    }
+
+    fn others(&self) -> Vec<&Self> {
+        self.others.iter().map(Rc::as_ref).collect()
     }
 
     fn text(&self, path: &str) -> Option<&str> {

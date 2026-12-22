@@ -4,7 +4,7 @@ use crate::{
     codes::Code,
     header::Header,
     links::{
-        Index, Lines, Link, Origin, Pin, Pinned, Reference, Source, Target, Trust, extract,
+        Index, Lines, Link, Origin, Pin, Pinned, Reference, Source, Target, Trust, abroad, extract,
         parse_lines,
     },
     snapshot::Snapshot,
@@ -44,9 +44,20 @@ fn omission(what: &[String]) -> String {
     }
 }
 
+/// The text of a file here or, written as `owner/name//path`, in a connected repository.
+fn text_of<'a>(files: &'a Snapshot, path: &str) -> Option<&'a str> {
+    match path.split_once("//") {
+        Some((repo, path)) => {
+            let mut all = files.others.iter();
+            all.find(|o| o.name.eq_ignore_ascii_case(repo))?.text(path)
+        }
+        None => files.text(path),
+    }
+}
+
 /// The code, status and title of a note, or the path of any other file.
 fn describe(files: &Snapshot, path: &str) -> String {
-    let header = files.text(path).and_then(|t| Header::parse(t).ok());
+    let header = text_of(files, path).and_then(|t| Header::parse(t).ok());
     match header {
         Some((h, _)) => format!("{} [{}] {}\n    {path}", h.ata, h.status, h.title),
         None => path.to_owned(),
@@ -116,6 +127,9 @@ fn address(files: &Snapshot, index: &Index, raw: &str) -> Result<Address> {
             name: None,
         });
     }
+    if raw.contains("//") {
+        return Err(format!("{raw:?} is in another repository. Run undercar links there").into());
+    }
     let path = raw.split(['#', ':']).next().unwrap_or(raw);
     let name = path.rsplit('/').next().unwrap_or(path);
     let near = files
@@ -137,7 +151,10 @@ fn cited(link: &Link) -> String {
             None => String::new(),
         };
     };
-    let then = place(&pin.path, pin.lines);
+    let then = match link.to.contains("//") {
+        true => place(&abroad(&pin.repo, &pin.path), pin.lines),
+        false => place(&pin.path, pin.lines),
+    };
     let now = match link.trust {
         Trust::Moved => format!(", now {}", place(&link.to, link.lines)),
         _ => String::new(),
@@ -163,7 +180,7 @@ fn list(
     let mut groups: Vec<_> = groups.into_iter().collect();
     groups.sort_by_cached_key(|(path, links)| {
         let first = links.iter().map(|l| l.origin).min();
-        let note = files.text(path).is_some_and(|t| Header::parse(t).is_ok());
+        let note = text_of(files, path).is_some_and(|t| Header::parse(t).is_ok());
         (
             index.from(path).count() > HUB,
             first,
@@ -453,6 +470,18 @@ pub fn check(files: &Snapshot, since: Option<&Snapshot>) -> Check {
             "{what} in tests, results and old notes, which record the past"
         ));
     }
+    let outdated = |l: &&Link| matches!(l.trust, Trust::Moved | Trust::Changed | Trust::Gone);
+    let ours = |l: &Link| l.pin.as_ref().map(|p| p.path.clone());
+    let elsewhere = index.incoming.iter().filter(outdated);
+    let elsewhere: BTreeSet<_> = elsewhere.filter_map(ours).collect();
+    if !elsewhere.is_empty() {
+        let list: Vec<_> = elsewhere.iter().take(5).map(String::as_str).collect();
+        omitted.push(format!(
+            "outdated citations in connected repositories of {}, such as {}",
+            count(elsewhere.len(), "file"),
+            list.join(", ")
+        ));
+    }
     let _ = writeln!(text, "{}", omission(&omitted));
     Check {
         text,
@@ -609,6 +638,14 @@ pub fn repin(files: &Snapshot, paths: &[&str]) -> Result<String> {
         }
         if !chosen && role(files, from) != Role::Note {
             *records.entry(from).or_insert(0) += 1;
+            continue;
+        }
+        if !pin.repo.eq_ignore_ascii_case(&files.name) {
+            let what = format!("{from}:{} {}", link.line, cited(link));
+            let _ = writeln!(
+                out,
+                "left     {what}. Update a link to another repository by hand"
+            );
             continue;
         }
         let (Some(old), Some(new)) = (pin.lines, link.lines) else {

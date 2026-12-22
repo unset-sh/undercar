@@ -22,6 +22,19 @@ cargo run --locked -- repin                        # follow cited text that only
 
 `links` shows what cites a file and what it cites, with uncommitted files included. A citation pinned to a commit is labeled exact, moved, changed, gone or unverified. [This note](undercar/03-collection/UN-03-02-01-040-002-local-link-index.md) explains the labels. `check` exits with 1 only for broken names and links. `repin` edits notes and never commits. It leaves tests, results and old notes alone unless you name the file. Add `--at COMMIT` to `links` or `check` to read a commit instead of the checkout.
 
+### Connect other repositories
+
+Undercar reads only this repository until a person connects another one:
+
+```sh
+undercar connect ../agent-kit                    # a clone you already have
+undercar connect github.com/unset-sh/agent-kit   # or a copy that Undercar keeps
+undercar connections                             # what is connected, and how old it is
+undercar sync                                    # fetch all of them
+```
+
+`links` and `check` then follow citations into them. `sync` never changes a branch or a file. [The design](undercar/03-collection/UN-03-05-01-040-001-agents-read-other-repositories.md) explains the limits.
+
 ## Search a local Git snapshot
 
 From the repository root, use Git with `--no-lazy-fetch` support and the pinned Rust toolchain. The first build needs the locked crates. Search itself uses only local objects.

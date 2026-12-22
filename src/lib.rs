@@ -1,5 +1,6 @@
 pub mod checkout;
 pub mod codes;
+pub mod connect;
 pub mod header;
 pub mod links;
 pub mod report;

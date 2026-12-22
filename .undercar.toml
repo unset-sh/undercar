@@ -26,6 +26,7 @@ notes = "undercar"
 03-02-01 = { name = "Link discovery", holds = "finding references in files" }
 03-03-01 = { name = "Tool reports", holds = "importing findings from Clippy and other tools" }
 03-04-01 = { name = "Code map", holds = "finding definitions and calls in source files" }
+03-05-01 = { name = "Other repositories", holds = "connecting, fetching and labelling repositories besides this one" }
 04-01-01 = { name = "MCP", holds = "the server and how clients use it" }
 04-02-01 = { name = "Command line", holds = "commands and their output" }
 05-01-01 = { name = "Question sets and scoring", holds = "how evaluations are built and marked" }

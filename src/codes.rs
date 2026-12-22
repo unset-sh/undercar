@@ -200,6 +200,8 @@ pub struct Config {
     pub notes: String,
     /// The folder name of each system in it, by number.
     systems: BTreeMap<String, String>,
+    /// Repositories worth connecting. This only suggests, because Git is shared.
+    pub related: Vec<String>,
     pub components: BTreeMap<String, Component>,
 }
 
@@ -288,12 +290,29 @@ impl Config {
             )
             .into());
         }
+        let related = match doc.get("related") {
+            Some(item) => {
+                let names = item.as_array().ok_or("related must be a list of names")?;
+                let names = names.iter().map(|v| v.as_str().map(str::to_owned));
+                let names = names.collect::<Option<Vec<_>>>();
+                let plain =
+                    |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/');
+                names
+                    .filter(|n| {
+                        n.iter()
+                            .all(|n| n.split('/').count() == 2 && n.chars().all(plain))
+                    })
+                    .ok_or("related needs names such as \"owner/repository\"")?
+            }
+            None => Vec::new(),
+        };
         let notes = doc.get("notes").and_then(|v| v.as_str());
         Ok(Self {
             name: text("name")?,
             product,
             notes: notes.unwrap_or("undercar").trim_matches('/').into(),
             systems,
+            related,
             components,
         })
     }

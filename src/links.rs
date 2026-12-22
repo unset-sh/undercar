@@ -31,6 +31,10 @@ pub trait Source {
     /// Whether a file or folder exists, readable or not.
     fn exists(&self, path: &str) -> bool;
     fn pinned(&self, commit: &str, path: &str) -> Pinned;
+    /// Connected repositories, which links may lead into and come from.
+    fn others(&self) -> Vec<&Self> {
+        Vec::new()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -354,6 +358,8 @@ fn header_references(header: Header, text: &str, end: usize, out: &mut Vec<Refer
 pub struct Index {
     /// Sorted by source file and line.
     pub links: Vec<Link>,
+    /// Links to these files from connected repositories.
+    pub incoming: Vec<Link>,
     /// Notes by their code, with earlier codes included.
     pub notes: BTreeMap<String, Vec<String>>,
     /// Markdown files whose header could not be read for links.
@@ -373,8 +379,14 @@ fn places(text: &str, want: &[&str]) -> Vec<Lines> {
 
 type LineIndex<'a> = HashMap<&'a str, Vec<(&'a str, usize)>>;
 
+/// How answers write a file of another repository.
+pub fn abroad(repo: &str, path: &str) -> String {
+    format!("{repo}//{path}")
+}
+
 struct Tracker<'a, S: Source> {
     source: &'a S,
+    others: Vec<Tracker<'a, S>>,
     /// Built once, and only if a cited text has left its file.
     by_line: std::cell::OnceCell<LineIndex<'a>>,
 }
@@ -425,11 +437,12 @@ impl<'a, S: Source> Tracker<'a, S> {
     fn follow(&self, pin: &Pin) -> (Trust, String, Option<Lines>) {
         let stay = |trust| (trust, pin.path.clone(), None);
         if !pin.repo.eq_ignore_ascii_case(self.source.name()) {
-            return (
-                Trust::Unverified,
-                format!("{}//{}", pin.repo, pin.path),
-                None,
-            );
+            let is = |t: &&Tracker<S>| pin.repo.eq_ignore_ascii_case(t.source.name());
+            let (trust, path, lines) = match self.others.iter().find(is) {
+                Some(there) => there.follow(pin),
+                None => stay(Trust::Unverified),
+            };
+            return (trust, abroad(&pin.repo, &path), lines);
         }
         let here = self.source.exists(&pin.path);
         let then = match self.source.pinned(&pin.commit, &pin.path) {
@@ -480,10 +493,41 @@ impl Index {
                 }
             }
         }
+        let others = source.others().into_iter().map(|source| Tracker {
+            source,
+            others: Vec::new(),
+            by_line: Default::default(),
+        });
         let tracker = Tracker {
             source,
+            others: others.collect(),
             by_line: Default::default(),
         };
+        let mut incoming = Vec::new();
+        let ours = source.name().to_ascii_lowercase();
+        for there in source.others() {
+            for (path, text) in there.texts() {
+                // Most files never name this repository, and reading them all is slow.
+                if !text.to_ascii_lowercase().contains(&ours) {
+                    continue;
+                }
+                for r in extract(path, text).0 {
+                    let Target::Pin(pin) = r.target else { continue };
+                    if pin.repo.eq_ignore_ascii_case(source.name()) {
+                        let (trust, to, lines) = tracker.follow(&pin);
+                        incoming.push(Link {
+                            from: abroad(there.name(), path),
+                            line: r.line,
+                            origin: r.origin,
+                            to,
+                            lines,
+                            trust,
+                            pin: Some(pin),
+                        });
+                    }
+                }
+            }
+        }
         let (mut links, mut unreadable, mut unknown_codes) = (BTreeSet::new(), Vec::new(), 0);
         for (path, text) in source.texts() {
             let (references, readable) = extract(path, text);
@@ -539,6 +583,7 @@ impl Index {
         }
         Self {
             links: links.into_iter().collect(),
+            incoming,
             notes,
             unreadable,
             unknown_codes,
@@ -550,6 +595,7 @@ impl Index {
     }
 
     pub fn to(&self, path: &str) -> impl Iterator<Item = &Link> {
-        self.links.iter().filter(move |l| l.to == path)
+        let all = self.links.iter().chain(&self.incoming);
+        all.filter(move |l| l.to == path)
     }
 }
