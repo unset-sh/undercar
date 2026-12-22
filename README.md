@@ -38,7 +38,7 @@ Use `--unified` with explicitly approved Markdown at one reviewed commit. For ex
 ```sh
 cargo run --locked --offline -- --unified --repo unset-sh/undercar \
   --commit "$(git rev-parse HEAD)" \
-  --path README.md --path docs/evaluations/UN-02-00-00-320-005-development-retrieval.md \
+  --path README.md --path undercar/02-retrieval/UN-02-00-00-320-005-development-retrieval.md \
   -- "What did the first development batch establish?"
 ```
 
@@ -46,7 +46,7 @@ Headerless documents must be approved in full. An opening line containing only `
 
 One BM25 ranking mixes document passages with eligible notes. At the first ranked note, try its whole text and direct links in order. Skip other note candidates and continue through matching document passages. Hits carry `source_type` (`document` or `note`). All share three slots and 8,192 source bytes. A skipped hit due to either limit sets `incomplete`. Check support manually even when it is false. Embedded code references remain text and never trigger extra reads.
 
-At `4dba147`, run `python3 scripts/evaluate-development.py EVAL-016` to refresh the [mixed development batch](docs/evaluations/UN-02-00-00-320-006-development-retrieval.md).
+At `4dba147`, run `python3 scripts/evaluate-development.py EVAL-016` to refresh the [mixed development batch](undercar/02-retrieval/UN-02-00-00-320-006-development-retrieval.md).
 
 ### Assemble development context
 
@@ -61,18 +61,18 @@ cargo run --locked --offline -- --task --repo unset-sh/undercar \
 
 The selector preserves the leading BM25 pair and prefers complementary terms for the third candidate. Rationale questions favor matching evaluation, research and decision notes there. Location or test cues enable lexical search of approved Git blobs at the same revision. Up to one code range (two for tests) comes first. Each uses at most 64 lines and may contain part of a function. Check the inclusive lines manually. Code, notes and passages share three hits, 8,192 source bytes and one note hop. No recursive source discovery or execution occurs.
 
-At `4dba147`, run `python3 scripts/evaluate-development.py EVAL-017` for the [three-way comparison](docs/evaluations/UN-02-03-01-320-001-task-context.md). Existing evaluation commands retain their original modes.
+At `4dba147`, run `python3 scripts/evaluate-development.py EVAL-017` for the [three-way comparison](undercar/02-retrieval/UN-02-03-01-320-001-task-context.md). Existing evaluation commands retain their original modes.
 
 ### Follow code references in either direction
 
-From the repository root, approve the notes and one code file at their own full Git commits. This [UN-01-03-01-310-001](docs/notes/UN-01-03-01-310-001-code-annotations.md) example finds notes about the missing-path check.
+From the repository root, approve the notes and one code file at their own full Git commits. This [UN-01-03-01-310-001](undercar/01-notes/UN-01-03-01-310-001-code-annotations.md) example finds notes about the missing-path check.
 
 ```sh
 cargo run --locked --offline -- --repo unset-sh/undercar \
   --commit "$(git rev-parse HEAD)" \
-  --path docs/notes/UN-02-03-01-020-001-code-search.md \
-  --path docs/notes/UN-02-03-01-030-001-code-eligibility.md \
-  --path docs/notes/UN-02-03-01-030-002-code-loading.md \
+  --path undercar/02-retrieval/UN-02-03-01-020-001-code-search.md \
+  --path undercar/02-retrieval/UN-02-03-01-030-001-code-eligibility.md \
+  --path undercar/02-retrieval/UN-02-03-01-030-002-code-loading.md \
   --code-commit 55c94e27d72300284ac708f77f64c910f7f69903 \
   --code src/main.rs --refs-at 52-55
 ```
@@ -86,7 +86,7 @@ Only visible current notes and exact repository, revision and path matches quali
 
 ### Create and move notes
 
-[CODES.md](docs/CODES.md) lists the components and types, and [the naming standard](docs/notes/UN-00-01-00-230-001-naming-standard.md) explains the names. Search first. If a note already answers the question, update it.
+[CODES.md](undercar/CODES.md) lists the components and types, and [the naming standard](undercar/00-common/UN-00-01-00-230-001-naming-standard.md) explains the names. Search first. If a note already answers the question, update it.
 
 ```sh
 undercar new 02-03-01 design "How should code search rank test files?" \
@@ -103,28 +103,28 @@ The commands edit files in the checkout, print what they changed and never commi
 
 ### Use local MCP over stdio
 
-Build with the optional `mcp` feature. Have the client launch the binary in the checkout with a reviewed commit and explicit paths. For example, the [UN-04-01-01-310-001](docs/notes/UN-04-01-01-310-001-local-mcp.md) fixture uses the following commands.
+Build with the optional `mcp` feature. Have the client launch the binary in the checkout with a reviewed commit and explicit paths. For example, the [UN-04-01-01-310-001](undercar/04-interfaces/UN-04-01-01-310-001-local-mcp.md) fixture uses the following commands.
 
 ```sh
 cargo build --locked --features mcp
 target/debug/undercar --mcp --repo unset-sh/undercar \
   --commit "$(git rev-parse HEAD)" \
-  --path docs/notes/UN-02-03-01-020-001-code-search.md \
-  --path docs/notes/UN-02-03-01-030-001-code-eligibility.md \
-  --path docs/notes/UN-02-03-01-030-002-code-loading.md \
+  --path undercar/02-retrieval/UN-02-03-01-020-001-code-search.md \
+  --path undercar/02-retrieval/UN-02-03-01-030-001-code-eligibility.md \
+  --path undercar/02-retrieval/UN-02-03-01-030-002-code-loading.md \
   --path README.md --code src/main.rs
 ```
 
 `search(question)` runs task search. `read(id)` looks up a current note and its direct links. Each returns CLI JSON as structured output with up to three hits, 8,192 source bytes and one hop. Clients cannot change the scope or include other statuses. Verify citations against Git and check `incomplete` before answering.
 
-By default only these two tools are available. To enable [code references](docs/notes/UN-01-03-01-310-002-mcp-code-refs.md), launch with structured note paths and both `--refs-code FILE` and `--code-commit SHA`. This approves one file for annotations. Search independently requires `--code` to read code at the note commit.
+By default only these two tools are available. To enable [code references](undercar/01-notes/UN-01-03-01-310-002-mcp-code-refs.md), launch with structured note paths and both `--refs-code FILE` and `--code-commit SHA`. This approves one file for annotations. Search independently requires `--code` to read code at the note commit.
 
 ```sh
 target/debug/undercar --mcp --repo unset-sh/undercar \
   --commit "$(git rev-parse HEAD)" \
-  --path docs/notes/UN-02-03-01-020-001-code-search.md \
-  --path docs/notes/UN-02-03-01-030-001-code-eligibility.md \
-  --path docs/notes/UN-02-03-01-030-002-code-loading.md \
+  --path undercar/02-retrieval/UN-02-03-01-020-001-code-search.md \
+  --path undercar/02-retrieval/UN-02-03-01-030-001-code-eligibility.md \
+  --path undercar/02-retrieval/UN-02-03-01-030-002-code-loading.md \
   --refs-code src/main.rs --code-commit 55c94e27d72300284ac708f77f64c910f7f69903
 ```
 
@@ -137,7 +137,7 @@ The process exits when the client closes stdin. Run `python3 scripts/check-mcp.p
 
 ### Look up a structured note
 
-Use `--note CODE` instead of a question. For example, in a checkout with three approved [structured notes](docs/note-templates/README.md#shared-header) and a proposed map, run this after reviewing the commit and paths.
+Use `--note CODE` instead of a question. For example, in a checkout with three approved [structured notes](src/templates/README.md#shared-header) and a proposed map, run this after reviewing the commit and paths.
 
 ```sh
 undercar --repo unset-sh/undercar --commit "$(git rev-parse HEAD)" \
@@ -146,7 +146,7 @@ undercar --repo unset-sh/undercar --commit "$(git rev-parse HEAD)" \
 
 The first hit is the complete note. Direct `related` targets follow once each in header order. A linked hit’s `relation` is its declared label or null. Starting at a map can return its members. Starting at a member never traverses through the map. All hits share the same three-hit and 8,192-byte limit, including YAML. Check every returned range against Git.
 
-Only exact repository scope and `current` status qualify by default. Repeat `--include-status` to allow proposed, historical or superseded records. The type comes from the [code](docs/CODES.md). Duplicate codes, invalid required fields and invalid relationship labels fail the lookup.
+Only exact repository scope and `current` status qualify by default. Repeat `--include-status` to allow proposed, historical or superseded records. The type comes from the [code](undercar/CODES.md). Duplicate codes, invalid required fields and invalid relationship labels fail the lookup.
 
 Before returning raw headers, the CLI checks visibility along declared `related` links, including links beyond the first hop. A missing or ineligible target anywhere along those links withholds the entire result so a referring header cannot reveal a withheld ID. Only direct links contribute hits. An unavailable or oversized starting note returns no hits. Check `incomplete` for omissions.
 
@@ -188,4 +188,4 @@ Use a fresh database path. The optional feature builds the [v1 schema](proto/und
 
 Expect `UN-01-01-01-420-001` for this first observation. The registered components are Atomic Notes (`01-01-01`, including REF preview) and BM25 (`02-02-01`). Choose the affected component. A Clippy observation always carries evidence code `420`.
 
-Check both citations with `git show "$pin:src/notes/refs/preview.rs"` and `git show "$pin:tests/retrieval.rs"`. The [record](docs/notes/UN-03-03-01-040-001-local-evidence.md) includes the caller's repository label, paths and declared relationships. Use non-sensitive labels and a trusted database. Keep the directory for another read or discard it after review.
+Check both citations with `git show "$pin:src/notes/refs/preview.rs"` and `git show "$pin:tests/retrieval.rs"`. The [record](undercar/03-collection/UN-03-03-01-040-001-local-evidence.md) includes the caller's repository label, paths and declared relationships. Use non-sensitive labels and a trusted database. Keep the directory for another read or discard it after review.

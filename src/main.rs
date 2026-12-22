@@ -40,7 +40,7 @@ fn edit_command() -> Command {
         .subcommand(
             Command::new("new")
                 .about("Create a proposed note and print its code and path")
-                .arg(arg!(<COMPONENT> "Component from docs/CODES.md, such as 01-02-01"))
+                .arg(arg!(<COMPONENT> "Component from CODES.md, such as 01-02-01"))
                 .arg(arg!(<TYPE> "Type number or name, such as 040 or design"))
                 .arg(arg!(<TITLE> "The question or claim the note answers"))
                 .arg(arg!(--related <CODE> "Code of a related note").action(ArgAction::Append))
@@ -58,7 +58,7 @@ fn edit_command() -> Command {
         .subcommand(
             Command::new("codes")
                 .about("Print the list of components and types")
-                .arg(arg!(--write "Write docs/CODES.md instead")),
+                .arg(arg!(--write "Write CODES.md instead")),
         )
 }
 

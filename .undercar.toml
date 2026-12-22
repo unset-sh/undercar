@@ -2,7 +2,15 @@
 # System 00 is common to every repository and built into the program.
 name = "unset-sh/undercar"
 product = "UN"
-notes = "docs/notes"
+notes = "undercar"
+
+# The folder of each system, so 02 is undercar/02-retrieval. System 00 is 00-common.
+[systems]
+01 = "notes"
+02 = "retrieval"
+03 = "collection"
+04 = "interfaces"
+05 = "evaluation"
 
 [components]
 01-01-01 = { name = "Note format", holds = "the header, IDs, statuses and parsing of a note" }

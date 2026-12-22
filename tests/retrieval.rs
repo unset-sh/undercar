@@ -81,7 +81,7 @@ fn rejects_symbolic_revisions_and_incomplete_corpora_before_output() {
 #[test]
 fn standalone_selectors_and_prose_queries_are_distinct() {
     let commit = git(&["rev-parse", "HEAD"]);
-    let path = "docs/UN-00-06-00-040-001-minimal-rust-notes-index.md";
+    let path = "undercar/00-common/UN-00-06-00-040-001-minimal-rust-notes-index.md";
     let output = cli()
         .args([
             commit.trim(),
@@ -91,7 +91,7 @@ fn standalone_selectors_and_prose_queries_are_distinct() {
             path,
             "UN-00-06-00-040-999",
             "Which dependencies does UN-00-06-00-040-001 compare?",
-            "Which dependencies are in docs/UN-00-06-00-040-001-minimal-rust-notes-index.md",
+            "Which dependencies are in undercar/00-common/UN-00-06-00-040-001-minimal-rust-notes-index.md",
         ])
         .output()
         .unwrap();
