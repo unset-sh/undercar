@@ -9,7 +9,7 @@ related: [UN-00-00-00-120-001, UN-04-01-01-040-002]
 
 # Do agents work better with Undercar than without it?
 
-A plan for 48 sessions. [One run of each task](UN-05-01-01-320-001-did-first-16-agent-sessions.md), 16 sessions in all, was made on 22 December 2026. The full plan needs a person's approval, because it starts other agents.
+A plan for 48 sessions. [One run of each task](UN-05-01-01-320-001-did-first-16-agent-sessions.md), 16 sessions in all, was made on 22 December 2026, and [8 more with the hook](UN-05-01-01-320-002-did-8-agent-sessions-hook.md) on the same day. The full plan needs a person's approval, because it starts other agents.
 
 ## Setup
 

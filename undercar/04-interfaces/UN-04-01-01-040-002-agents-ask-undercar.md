@@ -35,4 +35,4 @@ Hardly at all: [hooks](UN-04-01-01-040-003-agent-see-without-asking.md) bring up
 - Search on the 19 development questions returns every expected range for 11 of them, against 12 for the earlier modes with hand-picked files. [Step 4](../00-common/UN-00-00-00-120-001-build-order.md) replaces the search engine and has to reach 12.
 - Reading everything again takes 0.1 seconds here. With 13,000 files a call takes about 2 seconds and a search 4.
 - Edits in other worktrees are not shown yet.
-- [One small test](../05-evaluation/UN-05-01-01-320-001-did-first-16-agent-sessions.md) did not show that agents do better with the calls. Hooks have not been tested with agents.
+- [One small test](../05-evaluation/UN-05-01-01-320-001-did-first-16-agent-sessions.md) did not show that agents do better with the calls. Neither did [a second one](../05-evaluation/UN-05-01-01-320-002-did-8-agent-sessions-hook.md) with the hook.

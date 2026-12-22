@@ -54,6 +54,7 @@ This comes from [the documentation of Claude Code](https://code.claude.com/docs/
 
 ## Tradeoffs
 
+- [Eight sessions with agents](../05-evaluation/UN-05-01-01-320-002-did-8-agent-sessions-hook.md) did not show that this helps. Notes came up again for each file that they cite, and the only warning at the end was wrong.
 - Claude Code 2.1.356 and Codex 0.179.0 ran both hooks and passed their text on, with a scripted stand-in for the model. `codex exec` skipped hooks that nobody had approved and gave no warning in the output that was checked. The Codex run used `--dangerously-bypass-hook-trust` in a throwaway copy.
 - The first tool call of a session takes about 0.4 seconds in a debug build here, and a call that names no new file 0.03 seconds. With 13,000 files the first one takes about 2 seconds.
 - A note appears only for a file that it names. A rule for many files has to link to each of them.
