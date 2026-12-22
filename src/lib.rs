@@ -1,0 +1,50 @@
+use std::process::Command as Git;
+pub const BUDGET: usize = 8192;
+pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+pub fn git(args: &[&str]) -> Result<String> {
+    let output = Git::new("git")
+        .args([
+            "--no-lazy-fetch",
+            "--no-replace-objects",
+            "--literal-pathspecs",
+        ])
+        .args(args)
+        .output()?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).into_owned().into());
+    }
+    Ok(String::from_utf8(output.stdout)?)
+}
+
+pub fn read_blob(commit: &str, path: &str, code: bool) -> Result<String> {
+    let allowed = if code {
+        matches!(path.rsplit_once('.'), Some((_, "rs" | "py" | "ts")))
+    } else {
+        path.ends_with(".md")
+    };
+    if !allowed
+        || path.chars().any(char::is_control)
+        || path.split('/').any(|s| matches!(s, "" | "." | ".."))
+    {
+        return Err(format!("expected an approved repository-relative file: {path:?}").into());
+    }
+    let entry = git(&["ls-tree", "--full-tree", "-z", commit, "--", path])?;
+    let (meta, name) = entry
+        .split_once('\t')
+        .ok_or_else(|| format!("missing path: {path}"))?;
+    let oid = meta
+        .strip_prefix("100644 blob ")
+        .or_else(|| meta.strip_prefix("100755 blob "))
+        .ok_or_else(|| format!("expected a regular file: {path}"))?;
+    if name.strip_suffix('\0') != Some(path) {
+        return Err(format!("expected a regular file: {path}").into());
+    }
+    git(&["cat-file", "blob", oid])
+}
+
+pub fn valid_commit(commit: &str) -> bool {
+    commit.len() == 40
+        && commit.bytes().all(|c| c.is_ascii_hexdigit())
+        && git(&["cat-file", "-t", commit]).is_ok_and(|kind| kind.trim() == "commit")
+}

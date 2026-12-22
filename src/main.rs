@@ -5,12 +5,9 @@ mod passages;
 mod task;
 
 use clap::{ArgAction, Command, arg};
-use passages::{BUDGET, Passage};
+use passages::Passage;
 use serde_json::json;
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    process::Command as Git,
-};
+use std::collections::{BTreeMap, BTreeSet};
 use tantivy::{
     Index, TantivyDocument, Term,
     collector::TopDocs,
@@ -19,51 +16,9 @@ use tantivy::{
     schema::{IndexRecordOption, STORED, Schema, TEXT, Value},
     tokenizer::TokenStream,
 };
+use undercar::{BUDGET, Result, git, read_blob, valid_commit};
 
 const MAX_HITS: usize = 3;
-
-type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-
-fn git(args: &[&str]) -> Result<String> {
-    let output = Git::new("git")
-        .args([
-            "--no-lazy-fetch",
-            "--no-replace-objects",
-            "--literal-pathspecs",
-        ])
-        .args(args)
-        .output()?;
-    if !output.status.success() {
-        return Err(String::from_utf8_lossy(&output.stderr).into_owned().into());
-    }
-    Ok(String::from_utf8(output.stdout)?)
-}
-
-fn read_blob(commit: &str, path: &str, code: bool) -> Result<String> {
-    let allowed = if code {
-        matches!(path.rsplit_once('.'), Some((_, "rs" | "py" | "ts")))
-    } else {
-        path.ends_with(".md")
-    };
-    if !allowed
-        || path.chars().any(char::is_control)
-        || path.split('/').any(|s| matches!(s, "" | "." | ".."))
-    {
-        return Err(format!("expected an approved repository-relative file: {path:?}").into());
-    }
-    let entry = git(&["ls-tree", "--full-tree", "-z", commit, "--", path])?;
-    let (meta, name) = entry
-        .split_once('\t')
-        .ok_or_else(|| format!("missing path: {path}"))?;
-    let oid = meta
-        .strip_prefix("100644 blob ")
-        .or_else(|| meta.strip_prefix("100755 blob "))
-        .ok_or_else(|| format!("expected a regular file: {path}"))?;
-    if name.strip_suffix('\0') != Some(path) {
-        return Err(format!("expected a regular file: {path}").into());
-    }
-    git(&["cat-file", "blob", oid])
-}
 
 // Only the simple scalar fields used by the pinned notes are supported.
 fn header<'a>(front_matter: &'a str, key: &str) -> Option<&'a str> {
@@ -81,12 +36,6 @@ fn is_id(id: &str) -> bool {
             && !number.is_empty()
             && number.bytes().all(|c| c.is_ascii_digit())
     })
-}
-
-fn valid_commit(commit: &str) -> bool {
-    commit.len() == 40
-        && commit.bytes().all(|c| c.is_ascii_hexdigit())
-        && git(&["cat-file", "-t", commit]).is_ok_and(|kind| kind.trim() == "commit")
 }
 
 fn main() -> Result<()> {

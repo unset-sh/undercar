@@ -171,3 +171,27 @@ undercar --repo unset-sh/undercar --commit "$(git rev-parse HEAD)" \
 The CLI checks visibility before indexing, ranks eligible passages with BM25 and uses the best match’s parsed note ID for whole-note lookup. The JSON preserves the original question. Only the winning note and its direct links share the three-hit, 8,192-byte budget. An empty result with `incomplete: false` means no eligible passage matched. Structured search ranks even indivisible blocks above 8,192 bytes. If the winning note exceeds the budget, the result is empty with `incomplete: true`. The CLI never substitutes a lower-ranked note. Verify the cited Git lines manually.
 
 See the [proposed retrieval-to-answer workflow](docs/plan.md#answer-from-structured-retrieval) for the agent prompt, citation checks and how to handle missing evidence.
+
+## Inspect one Clippy warning
+
+Build the optional importer in Undercar. Run the following example from the repository root with the pinned toolchain and cached crates. Use a private temporary directory outside the checkout. Only run Clippy on trusted sources because Cargo can execute build scripts.
+
+```bash
+set -eo pipefail
+cargo build --locked --offline --features evidence --bin undercar-evidence
+tmp=$(mktemp -d)
+pin=eaebfa40773e8960ff223022414c2eb7bfd50790
+git archive "$pin" Cargo.toml Cargo.lock rust-toolchain.toml src tests/retrieval.rs | tar -x -C "$tmp"
+args=(--db "$tmp/evidence.db" --project UN --repo unset-sh/undercar
+      --commit "$pin" --at src/notes/refs/preview.rs:11)
+(cd "$tmp" && cargo clippy --locked --offline --message-format=json -- -W clippy::unwrap_used) |
+  target/debug/undercar-evidence ingest "${args[@]}" --component 01-01-01 \
+    --test tests/retrieval.rs:889 --clippy "$(cargo clippy -V | cut -d' ' -f2)"
+target/debug/undercar-evidence context "${args[@]}"
+```
+
+Use a fresh database path. The optional feature builds the [v1 schema](proto/undercar/knowledge/v1/record.proto) with a bundled Protobuf compiler. The CLI refuses older unmarked, unknown or incompatible stores, including earlier v1 drafts without ATA reservations. Keep the previous binary and database together if you need to read old results.
+
+Expect `UN-01-01-01-420-001` for this first observation. The registered components are Atomic Notes (`01-01-01`, including REF preview) and BM25 (`02-02-01`). Choose the affected component. A Clippy observation always carries evidence code `420`.
+
+Check both citations with `git show "$pin:src/notes/refs/preview.rs"` and `git show "$pin:tests/retrieval.rs"`. The [record](docs/notes/DSG-011-local-evidence.md) includes the caller's repository label, paths and declared relationships. Use non-sensitive labels and a trusted database. Keep the directory for another read or discard it after review.
