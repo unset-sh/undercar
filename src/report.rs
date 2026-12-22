@@ -10,6 +10,7 @@ use crate::{
     snapshot::Snapshot,
     symbols::symbols,
 };
+use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write,
@@ -19,6 +20,8 @@ use std::{
 const MAX_FILES: usize = 50;
 /// A file with more links than this is a hub. It says little about any one target.
 const HUB: usize = 20;
+/// Bytes of a note's first paragraph that an answer shows.
+const LEAD: usize = 240;
 
 pub(crate) fn place(path: &str, lines: Option<Lines>) -> String {
     match lines {
@@ -53,6 +56,36 @@ fn text_of<'a>(files: &'a Snapshot, path: &str) -> Option<&'a str> {
         }
         None => files.text(path),
     }
+}
+
+/// The first sentences of a note, which should answer its title. Links and styles are left out.
+pub(crate) fn lead(note: &str) -> Option<String> {
+    let (_, header) = Header::parse(note).ok()?;
+    let body = note[header..].strip_prefix("---").unwrap_or_default();
+    let mut text = String::new();
+    let mut inside = false;
+    for event in Parser::new(body) {
+        match event {
+            Event::Start(Tag::Paragraph) => inside = true,
+            Event::End(TagEnd::Paragraph) => break,
+            Event::Text(t) | Event::Code(t) if inside => text += &t,
+            Event::SoftBreak | Event::HardBreak if inside => text.push(' '),
+            _ => {}
+        }
+    }
+    if text.len() > LEAD {
+        let cut = text.floor_char_boundary(LEAD);
+        text.truncate(cut);
+        // A short first sentence often needs the next one, so end at the last that fits.
+        match text.rfind(". ") {
+            Some(end) => text.truncate(end + 1),
+            None => {
+                text.truncate(text.rfind(' ').unwrap_or(cut));
+                text += " …";
+            }
+        }
+    }
+    (!text.is_empty()).then_some(text)
 }
 
 /// The code, status and title of a note, or the path of any other file.
@@ -159,7 +192,7 @@ pub(crate) fn address(files: &Snapshot, index: &Index, raw: &str) -> Result<Addr
     Err(format!("no file {path:?} in {}. {hint}", files.state()).into())
 }
 
-fn cited(link: &Link) -> String {
+pub(crate) fn cited(link: &Link) -> String {
     let Some(pin) = &link.pin else {
         return match link.lines {
             Some(_) => format!("names {}", place(&link.to, link.lines)),
@@ -186,6 +219,7 @@ fn list(
     index: &Index,
     links: &[&Link],
     end: impl Fn(&Link) -> &String,
+    leads: bool,
     out: &mut String,
 ) -> usize {
     let mut groups: BTreeMap<&String, Vec<&Link>> = BTreeMap::new();
@@ -205,6 +239,9 @@ fn list(
     });
     for (path, links) in groups.iter().take(MAX_FILES) {
         let _ = writeln!(out, "  {}", describe(files, path));
+        if let Some(lead) = text_of(files, path).filter(|_| leads).and_then(lead) {
+            let _ = writeln!(out, "    {lead}");
+        }
         // Links that differ only by line share a row.
         let mut rows: Vec<(String, Vec<String>)> = Vec::new();
         for link in links {
@@ -264,18 +301,18 @@ pub fn links(here: &Snapshot, raw: &str) -> Result<String> {
         let ours_in = ours.links.iter().filter(|l| l.to == to);
         let ours_in: Vec<_> = ours_in.filter(wanted).collect();
         let _ = writeln!(out, "IN from {} ({})", here.name, ours_in.len());
-        let more = list(here, &ours, &ours_in, |l| &l.from, &mut out);
+        let more = list(here, &ours, &ours_in, |l| &l.from, true, &mut out);
         if more > 0 {
             omitted.push(count(more, "more file") + " with links to this");
         }
     }
     let _ = writeln!(out, "IN ({})", into.len());
-    let more = list(files, &index, &into, |l| &l.from, &mut out);
+    let more = list(files, &index, &into, |l| &l.from, true, &mut out);
     if more > 0 {
         omitted.push(count(more, "more file") + " with links to this");
     }
     let _ = writeln!(out, "OUT ({})", out_of.len());
-    let more = list(files, &index, &out_of, |l| &l.to, &mut out);
+    let more = list(files, &index, &out_of, |l| &l.to, false, &mut out);
     if more > 0 {
         omitted.push(count(more, "more file") + " this links to");
     }
@@ -373,7 +410,7 @@ pub fn problems(files: &Snapshot, index: &Index) -> Vec<String> {
 }
 
 #[derive(PartialEq)]
-enum Role {
+pub(crate) enum Role {
     /// Should describe things as they are now.
     Note,
     /// A test, a result or an old note. It records what was true once.
@@ -382,7 +419,7 @@ enum Role {
     Page,
 }
 
-fn role(files: &Snapshot, path: &str) -> Role {
+pub(crate) fn role(files: &Snapshot, path: &str) -> Role {
     let Some(Ok((h, _))) = files.text(path).map(Header::parse) else {
         return Role::Page;
     };
@@ -394,7 +431,7 @@ fn role(files: &Snapshot, path: &str) -> Role {
 }
 
 /// References to code or text whose lines are no longer where they were cited.
-fn stale(index: &Index) -> impl Iterator<Item = (&Link, &Pin)> {
+pub(crate) fn stale(index: &Index) -> impl Iterator<Item = (&Link, &Pin)> {
     let cites = |l| Some((l, Link::pin(l)?));
     index.links.iter().filter_map(cites).filter(|(l, pin)| {
         pin.lines.is_some() && matches!(l.trust, Trust::Moved | Trust::Changed | Trust::Gone)

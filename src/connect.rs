@@ -31,7 +31,7 @@ struct Connections {
     places: BTreeMap<PathBuf, Place>,
 }
 
-fn home() -> Result<PathBuf> {
+pub(crate) fn home() -> Result<PathBuf> {
     let set = |key: &str| std::env::var_os(key).filter(|v| !v.is_empty());
     if let Some(own) = set("UNDERCAR_HOME") {
         return Ok(own.into());

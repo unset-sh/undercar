@@ -3,6 +3,7 @@ pub mod codes;
 pub mod connect;
 pub mod find;
 pub mod header;
+pub mod hook;
 pub mod links;
 pub mod passages;
 pub mod report;
@@ -12,8 +13,9 @@ pub mod symbols;
 
 use std::process::Command as Git;
 /// What an agent should remember. The MCP server says it, and `undercar init` writes it.
-pub const HABIT: &str = "Before you change a file, call links on it. Before you finish, call check with since \
-set to the main branch. If a citation says changed or gone, trust the code and not the note.";
+pub const HABIT: &str = "Where Undercar's hooks run, the notes about a file appear when you open it, and you need no \
+call for that. Use search for a question about why or how. Without hooks, call links before you change a file, and \
+check before you finish. If a citation says changed or gone, trust the code and not the note.";
 pub const BUDGET: usize = 8192;
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 

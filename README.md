@@ -37,6 +37,8 @@ undercar check --since origin/main                 # what your change made out o
 
 They need no setup or path list, and they include uncommitted files. [The design](undercar/04-interfaces/UN-04-01-01-040-002-agents-ask-undercar.md) explains what an answer promises.
 
+An agent rarely has to call anything. Hooks that `undercar init` adds show the notes about a file when an agent first opens it, and at the end name the notes that its change made out of date. [This note](undercar/04-interfaces/UN-04-01-01-040-003-agent-see-without-asking.md) says when they stay silent.
+
 ## See what a file is linked to
 
 From any folder of a Git repository, with no setup:

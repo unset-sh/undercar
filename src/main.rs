@@ -18,7 +18,7 @@ use tantivy::{
 use undercar::{
     BUDGET, Result,
     checkout::Checkout,
-    connect, find, passages,
+    connect, find, hook, passages,
     passages::Passage,
     read_blob, report, setup,
     snapshot::{self, Snapshot},
@@ -28,7 +28,8 @@ use undercar::{
 const MAX_HITS: usize = 3;
 
 /// Commands that work on the whole checkout. Searching keeps its own flags.
-const COMMANDS: [&str; 19] = [
+const COMMANDS: [&str; 20] = [
+    "hook",
     "status",
     "upgrade",
     "init",
@@ -151,6 +152,9 @@ fn checkout_command() -> Command {
                 .arg(arg!(<TARGET> "PATH, PATH:START-END, PATH#function, PATH@COMMIT or a note's code")),
         )
         .subcommand(
+            Command::new("hook").about("Answer a hook of an agent's client. Reads its JSON from stdin"),
+        )
+        .subcommand(
             Command::new("mcp").about("Serve overview, search, read, links and check over stdio"),
         )
         .subcommand(
@@ -190,6 +194,12 @@ fn run(args: &clap::ArgMatches) -> Result<()> {
         return mcp::serve();
         #[cfg(not(feature = "mcp"))]
         return Err("this Undercar was built without its mcp feature".into());
+    }
+    if name == "hook" {
+        if let Some(text) = hook::answer(&std::io::read_to_string(std::io::stdin())?)? {
+            println!("{text}");
+        }
+        return Ok(());
     }
     if matches!(
         name,

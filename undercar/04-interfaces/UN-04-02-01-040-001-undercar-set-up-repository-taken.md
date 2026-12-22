@@ -22,6 +22,7 @@ related: [UN-04-01-01-040-002, UN-00-04-00-220-001]
 | `AGENTS.md` | a short section on when to call Undercar |
 | `CLAUDE.md` | a line that loads `AGENTS.md` |
 | `.mcp.json`, `.codex/config.toml` | an entry that starts `undercar mcp`, for Claude Code and Codex |
+| `.claude/settings.json`, `.codex/hooks.json` | [two hooks](../04-interfaces/UN-04-01-01-040-003-agent-see-without-asking.md) that show an agent the notes about a file |
 
 - **It refuses where Undercar is already set up.** It never changes a line that it did not write. If it cannot add an entry safely, it prints the entry instead.
 - **It does not invent topics.** The common ones in system 00 are enough to begin with. An agent proposes others after reading the code, and a person approves them.
@@ -31,12 +32,12 @@ related: [UN-04-01-01-040-002, UN-00-04-00-220-001]
 
 `undercar status` says for each part whether it is in place, and what to do if not. It also lists the connected repositories with their age. It answers in a broken setup too, so it is the first thing to run when something fails.
 
-`undercar upgrade` brings a setup up to the installed version. It replaces the marked section of `AGENTS.md` and `CLAUDE.md` and the list of topics, and nothing else. It also replaces edits inside that section, so put your own rules outside it. A section that was taken out stays out.
+`undercar upgrade` brings a setup up to the installed version. It replaces the marked section of `AGENTS.md` and `CLAUDE.md` and the list of topics, and nothing else. It also replaces edits inside that section, so put your own rules outside it. A section that was taken out stays out. It does not add hooks to a setup without them.
 
 `undercar archive CODE --reason TEXT` retires one note. It becomes `historical` and keeps its file, code and links. Search leaves it out and says so. `undercar restore CODE` gives it back its earlier status.
 
 ## Tradeoffs
 
 - The clients start a program named `undercar`, so it has to be on the PATH of everyone who uses the repository.
-- Claude Code asks once before it uses the server. Codex reads the project's settings only if the project is trusted. Neither was tried with a real client.
+- Claude Code asks once before it uses the server. Codex reads the project's settings only if the project is trusted, and runs the hooks after a person approves them with `/hooks`. Neither was tried with a real client.
 - Undercar's own repository has the instructions but not the client settings, because its rules leave those to a person.

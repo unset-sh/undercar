@@ -32,6 +32,24 @@ const TOML: (&str, &str) = (
     "[mcp_servers.undercar]\ncommand = \"undercar\"\nargs = [\"mcp\"]\n",
 );
 
+/// The hooks file of each client. Both use the same format and the same names.
+const HOOKS: [(&str, &str); 2] = [
+    ("claude", ".claude/settings.json"),
+    ("codex", ".codex/hooks.json"),
+];
+/// Each event, and one line that runs `undercar hook` for it. Someone who has not installed
+/// Undercar gets no errors from these.
+const EVENTS: [(&str, &str); 2] = [
+    (
+        "PreToolUse",
+        "\n      { \"matcher\": \"^(Read|Edit|Write|NotebookEdit|Bash|apply_patch)$|^mcp__serena__\", \"hooks\": [{ \"type\": \"command\", \"command\": \"if command -v undercar >/dev/null; then undercar hook; fi\", \"timeout\": 20 }] }",
+    ),
+    (
+        "Stop",
+        "\n      { \"hooks\": [{ \"type\": \"command\", \"command\": \"if command -v undercar >/dev/null; then undercar hook; fi\", \"timeout\": 20 }] }",
+    ),
+];
+
 struct Change {
     path: String,
     /// `None` when the file does not exist before or after.
@@ -297,6 +315,22 @@ pub fn init(
         plan.says
             .push("Codex reads .codex/config.toml only in a project you trust.".into());
     }
+    for (_, path) in HOOKS.iter().filter(|(client, _)| clients.contains(client)) {
+        let old = plan.read(path)?;
+        if old.as_deref().is_some_and(has_hooks) {
+            continue;
+        }
+        match add_hooks(old.as_deref()) {
+            Some(new) => plan.set(path, old, Some(new)),
+            None => plan
+                .says
+                .push(format!("Add this to {path} by hand:{}", all_hooks())),
+        }
+    }
+    if clients.contains(&"codex") {
+        plan.says
+            .push("Codex runs the hooks after you approve them once with /hooks.".into());
+    }
     if !on_path() {
         plan.says.push(
             "The clients start a program named undercar, and none is on your PATH. Install it with cargo install --locked --path FOLDER, from Undercar's own repository.".into(),
@@ -334,6 +368,72 @@ fn add_json(old: Option<&str>, entry: &str) -> Option<String> {
     let at = at + old[at..].find('{')? + 1;
     let new = format!("{}{entry}{comma}{}", &old[..at], &old[at..]);
     (serde_json::from_str::<serde_json::Value>(&new).ok()? == want).then_some(new)
+}
+
+/// One event with nothing but our line, and a `hooks` object with nothing but our events.
+fn event(name: &str, line: &str) -> String {
+    format!("\n    \"{name}\": [{line}\n    ]")
+}
+
+fn all_hooks() -> String {
+    let events = EVENTS.map(|(name, line)| event(name, line));
+    format!("\n  \"hooks\": {{{}\n  }}", events.join(","))
+}
+
+/// Puts an entry first in the object or list that the keys lead to.
+fn put(text: &str, keys: &[&str], entry: &str) -> Option<String> {
+    let mut at = 0;
+    for key in keys {
+        at += text[at..].find(&format!("\"{key}\""))?;
+    }
+    at += text[at..].find(['{', '['])? + 1;
+    let empty = text[at..].trim_start().starts_with(['}', ']']);
+    let comma = if empty { "" } else { "," };
+    Some(format!("{}{entry}{comma}{}", &text[..at], &text[at..]))
+}
+
+fn has_hooks(text: &str) -> bool {
+    text.contains("undercar hook")
+}
+
+/// Adds our hooks without touching the rest of the file. `None` if that is not possible.
+fn add_hooks(old: Option<&str>) -> Option<String> {
+    let old = old.unwrap_or("{\n}\n");
+    let before: serde_json::Value = serde_json::from_str(old).ok()?;
+    let mut want = before.clone();
+    let hooks = want.as_object_mut()?;
+    let hooks = hooks
+        .entry("hooks")
+        .or_insert_with(|| serde_json::json!({}));
+    let hooks = hooks.as_object_mut()?;
+    let mut new = match before.get("hooks") {
+        Some(_) => old.to_owned(),
+        None => put(old, &[], &all_hooks())?,
+    };
+    for (name, line) in EVENTS {
+        let list = hooks.entry(name).or_insert_with(|| serde_json::json!([]));
+        list.as_array_mut()?
+            .insert(0, serde_json::from_str(line).ok()?);
+        new = match before.get("hooks").map(|h| h.get(name)) {
+            Some(Some(_)) => put(&new, &["hooks", name], line)?,
+            Some(None) => put(&new, &["hooks"], &event(name, line))?,
+            None => new,
+        };
+    }
+    // The text was edited by position, so make sure that it now says what it should.
+    (serde_json::from_str::<serde_json::Value>(&new).ok()? == want).then_some(new)
+}
+
+/// Takes our hooks out. The largest part that is still as `init` wrote it goes first.
+fn cut_hooks(old: &str) -> Option<String> {
+    let mut new = cut(old, &all_hooks()).unwrap_or_else(|| old.to_owned());
+    for (name, line) in EVENTS {
+        for part in [&event(name, line), line] {
+            new = cut(&new, part).unwrap_or(new);
+        }
+    }
+    let good = !has_hooks(&new) && serde_json::from_str::<serde_json::Value>(&new).is_ok();
+    good.then_some(new)
 }
 
 /// Takes out exactly what `init` put in. `None` if it was changed since.
@@ -455,6 +555,18 @@ pub fn status(root: &Path) -> String {
         servers.and_then(|s| s.get("undercar")).is_some()
     });
     say(toml, &format!("entry for Codex in {}", TOML.0));
+    for (client, path) in HOOKS {
+        let has = plan.read(path).ok().flatten();
+        let client = if client == "claude" {
+            "Claude Code"
+        } else {
+            "Codex"
+        };
+        say(
+            has.is_some_and(|t| has_hooks(&t)),
+            &format!("hooks for {client} in {path}"),
+        );
+    }
     match on_path() {
         true => say(
             true,
@@ -503,6 +615,19 @@ pub fn remove(files: &Snapshot, notes: bool) -> Result<Plan> {
                 "Remove undercar from {path} by hand. It was edited."
             )),
             _ => {}
+        }
+    }
+    for (_, path) in HOOKS {
+        let Some(old) = plan.read(path)?.filter(|t| has_hooks(t)) else {
+            continue;
+        };
+        let own = add_hooks(None).as_ref() == Some(&old);
+        match cut_hooks(&old) {
+            _ if own => plan.set(path, Some(old), None),
+            Some(new) => plan.set(path, Some(old), Some(new)),
+            None => plan.says.push(format!(
+                "Remove undercar hook from {path} by hand. It was edited."
+            )),
         }
     }
     let path = TOML.0;
@@ -605,6 +730,35 @@ mod tests {
             ("x/42", None),
         ] {
             assert_eq!(letters(name).as_deref(), want, "{name}");
+        }
+    }
+
+    #[test]
+    fn hooks_go_in_and_out_without_a_trace() {
+        for old in [
+            "{}",
+            "{\n}\n",
+            "{\n  \"model\": \"x\",\n  \"env\": { \"A\": \"b\" }\n}\n",
+            "{\n\t\"hooks\": {\n\t\t\"PreToolUse\": [\n\t\t\t{ \"hooks\": [] }\n\t\t]\n\t}\n}\n",
+            "{\"hooks\": {\"Stop\": [], \"PreToolUse\": [{\"hooks\": []}]}, \"x\": 1}",
+            "{\"hooks\": {\"Notification\": [{\"hooks\": []}]}}",
+        ] {
+            let new = add_hooks(Some(old)).unwrap();
+            let v: serde_json::Value = serde_json::from_str(&new).unwrap();
+            for (name, _) in EVENTS {
+                let ours = v["hooks"][name][0]["hooks"][0]["command"].as_str();
+                assert!(has_hooks(ours.unwrap()), "{new}");
+            }
+            assert_eq!(cut_hooks(&new).as_deref(), Some(old));
+        }
+        for odd in [
+            "",
+            "[]",
+            "{\"hooks\": []}",
+            "{\"hooks\": {\"Stop\": 1}}",
+            "{\"a\": {\"hooks\": {}}, \"hooks\": {}}",
+        ] {
+            assert_eq!(add_hooks(Some(odd)), None, "{odd}");
         }
     }
 

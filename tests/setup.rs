@@ -123,7 +123,7 @@ impl Repo {
     }
 }
 
-const SETTINGS: [(&str, &str); 4] = [
+const SETTINGS: [(&str, &str); 5] = [
     ("AGENTS.md", "# Rules\n\nBe kind.\n"),
     ("CLAUDE.md", "Read AGENTS.md.\n"),
     (
@@ -131,6 +131,10 @@ const SETTINGS: [(&str, &str); 4] = [
         "{\n  \"mcpServers\": {\n    \"other\": { \"command\": \"x\" }\n  }\n}\n",
     ),
     (".codex/config.toml", "# mine\nmodel = \"m\"\n"),
+    (
+        ".claude/settings.json",
+        "{\n  \"hooks\": {\n    \"Stop\": [\n      { \"hooks\": [] }\n    ]\n  }\n}\n",
+    ),
 ];
 
 #[test]
@@ -157,6 +161,13 @@ fn init_and_remove_leave_no_trace() {
             repo.read(".codex/config.toml")
                 .ends_with("args = [\"mcp\"]\n")
         );
+        for path in [".claude/settings.json", ".codex/hooks.json"] {
+            let json: serde_json::Value = serde_json::from_str(&repo.read(path)).unwrap();
+            for event in ["PreToolUse", "Stop"] {
+                let command = json["hooks"][event][0]["hooks"][0]["command"].as_str();
+                assert!(command.unwrap().contains("undercar hook"), "{path}");
+            }
+        }
         for (path, text) in files.iter().filter(|(p, _)| !p.ends_with("json")) {
             assert!(repo.read(path).contains(text.trim()), "{path}");
         }
@@ -238,6 +249,17 @@ fn init_does_not_guess_or_overwrite() {
     ]);
     assert!(repo.read("docs/notes/CODES.md").contains("# Codes"));
     assert!(!repo.tree().contains_key(".mcp.json"));
+
+    assert!(!repo.tree().contains_key(".claude/settings.json"));
+    assert!(repo.read(".codex/hooks.json").contains("undercar hook"));
+
+    let edited = Repo::new(&[]);
+    edited.good(&["init", "--write"]);
+    let hooks = edited.read(".codex/hooks.json").replace("20", "60");
+    edited.write(".codex/hooks.json", &hooks);
+    let out = edited.good(&["remove", "--write"]);
+    assert!(out.contains("from .codex/hooks.json by hand"), "{out}");
+    assert_eq!(edited.read(".codex/hooks.json"), hooks);
 
     let odd = "{\"mcpServers\": {\"undercar\": {\"command\": \"mine\"}}}";
     let repo = Repo::new(&[(".mcp.json", odd)]);
@@ -353,6 +375,8 @@ fn status_answers_in_every_state() {
         "CLAUDE.md loads",
         "entry for Claude",
         "entry for Codex",
+        "hooks for Claude Code",
+        "hooks for Codex",
     ] {
         assert!(out.contains(&format!("ok      {part}")), "{part}: {out}");
     }
