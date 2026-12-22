@@ -41,7 +41,7 @@ This comes from [the documentation of Claude Code](https://code.claude.com/docs/
 
 ## Tradeoffs
 
-- The tests send the JSON that both clients document. No real client has run the hook yet.
+- The tests send the JSON that both clients document. No real client has run the hook yet, so whether agents use what it shows is unknown.
 - The first tool call of a session takes about 0.4 seconds in a debug build here, and a call that names no new file 0.03 seconds. With 13,000 files the first one takes about 2 seconds.
 - After a client shortens a long conversation, the notes are not shown again.
 - Notes in connected repositories are not shown. `links` lists them.

@@ -281,13 +281,11 @@ fn mcp_returns_the_text_of_the_command_line() {
     repo.good(&["codes", "--write"]);
     let target = json!({"target": NOTE});
     let calls = [
-        ("overview", json!({}), vec!["overview"]),
         (
             "search",
             json!({"question": "impeller", "kind": "design"}),
             vec!["search", "impeller", "--kind", "design"],
         ),
-        ("read", target.clone(), vec!["read", NOTE]),
         ("links", target, vec!["links", NOTE]),
         ("check", json!({}), vec!["check"]),
     ];
@@ -297,8 +295,8 @@ fn mcp_returns_the_text_of_the_command_line() {
     };
     requests.extend(calls.iter().map(|(name, args, _)| call(name, args)));
     // An error the agent can act on, and an argument it made up.
-    requests.push(call("read", &json!({"target": "nosuch.rs"})));
-    requests.push(call("read", &json!({"target": NOTE, "path": "/etc"})));
+    requests.push(call("links", &json!({"target": "nosuch.rs"})));
+    requests.push(call("links", &json!({"target": NOTE, "path": "/etc"})));
     let home = repo.0.path().join(".git/home");
     let replies = talk(repo.0.path(), &home, &requests);
 
@@ -307,19 +305,19 @@ fn mcp_returns_the_text_of_the_command_line() {
     let tools = replies[1]["result"]["tools"].as_array().unwrap();
     let mut names: Vec<_> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
     names.sort();
-    assert_eq!(names, ["check", "links", "overview", "read", "search"]);
+    assert_eq!(names, ["check", "links", "search"]);
     assert!(
         tools
             .iter()
             .all(|t| t["annotations"]["readOnlyHint"] == true)
     );
-    for ((name, _, cli), reply) in calls.iter().zip(&replies[2..]) {
+    for ((name, _, cli), reply) in calls.iter().zip(&replies[2..5]) {
         let result = &reply["result"];
         assert_eq!(result["isError"], false, "{name}");
         assert!(result.get("structuredContent").is_none(), "{name}");
         assert_eq!(result["content"][0]["text"], repo.good(cli), "{name}");
     }
-    let error = &replies[7]["result"];
+    let error = &replies[5]["result"];
     assert_eq!(error["isError"], true);
     assert!(
         error["content"][0]["text"]
@@ -327,6 +325,6 @@ fn mcp_returns_the_text_of_the_command_line() {
             .unwrap()
             .contains("no file")
     );
-    let made_up = &replies[8];
+    let made_up = &replies[6];
     assert!(made_up.get("error").is_some() || made_up["result"]["isError"] == true);
 }

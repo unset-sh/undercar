@@ -25,7 +25,7 @@ undercar remove                    # shows what takes it out again. The notes st
 
 ## Ask from an agent
 
-`undercar mcp` serves five read-only calls to a coding agent over MCP. The same calls are commands, and print the same text:
+`undercar mcp` serves `search`, `links` and `check` to a coding agent over MCP. They are also commands and print the same text. `overview` and `read` are commands only:
 
 ```sh
 undercar overview                                  # the topics, and what is out of date

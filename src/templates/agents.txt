@@ -2,7 +2,7 @@
 
 The decisions, designs and test results of this repository are notes in `{notes}/`. Undercar's calls find them. Without its MCP server, run the calls as commands, such as `undercar links PATH`.
 
-- **At the start,** call `overview` once.
+- **For a question about why or how,** call `search`.
 - **When you open a file,** its notes appear by themselves. Read the ones that matter for your change.
 - **When you finish,** you are told which notes your change made out of date. Update those that are no longer true, in the same change.
 - **If the client runs no hooks,** call `links` on a file before you change it, and `check` before you finish.

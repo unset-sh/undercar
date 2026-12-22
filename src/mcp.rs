@@ -1,4 +1,4 @@
-//! The five read-only calls over MCP. Each returns the text that the command line prints.
+//! The three read-only calls over MCP. Each returns the text that the command line prints.
 use rmcp::{
     ServerHandler, ServiceExt,
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
@@ -74,13 +74,7 @@ async fn answer(
 
 #[tool_router]
 impl Server {
-    /// Lists the topics this repository has notes on, and how many notes are out of date. Call it once, at the start.
-    #[tool(annotations(read_only_hint = true, open_world_hint = false))]
-    async fn overview(&self) -> CallToolResult {
-        answer(|files| find::overview(&files)).await
-    }
-
-    /// Finds notes, documents and code about a question. Returns short excerpts. Use read for the full text.
+    /// Finds notes, documents and code about a question. Returns short excerpts with their paths. The command undercar read prints a file of a connected repository.
     #[tool(annotations(read_only_hint = true, open_world_hint = false))]
     async fn search(&self, Parameters(q): Parameters<Question>) -> CallToolResult {
         answer(move |files| {
@@ -93,12 +87,6 @@ impl Server {
             find::search(&files, &q.question, &filter)
         })
         .await
-    }
-
-    /// Returns a note, file, function or lines, with status and whether its citations still hold. PATH@COMMIT returns an old version.
-    #[tool(annotations(read_only_hint = true, open_world_hint = false))]
-    async fn read(&self, Parameters(t): Parameters<Target>) -> CallToolResult {
-        answer(move |files| find::read(&files, &t.target)).await
     }
 
     /// Lists the decisions, tests and notes about a file, lines or function, and what it links to. Call it before you change a file.

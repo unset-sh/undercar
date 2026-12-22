@@ -155,7 +155,7 @@ fn checkout_command() -> Command {
             Command::new("hook").about("Answer a hook of an agent's client. Reads its JSON from stdin"),
         )
         .subcommand(
-            Command::new("mcp").about("Serve overview, search, read, links and check over stdio"),
+            Command::new("mcp").about("Serve search, links and check over stdio"),
         )
         .subcommand(
             Command::new("connect")

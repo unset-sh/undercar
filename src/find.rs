@@ -190,7 +190,9 @@ impl Filter {
         if let Some(component) = &self.component {
             let known = files.config.iter().flat_map(|c| c.components.keys());
             if !known.into_iter().any(|c| within(c, component)) {
-                return Err(format!("no component {component:?}. overview lists them").into());
+                return Err(
+                    format!("no component {component:?}. undercar codes lists them").into(),
+                );
             }
         }
         Ok(Self {
