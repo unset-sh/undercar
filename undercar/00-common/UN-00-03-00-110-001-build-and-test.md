@@ -31,6 +31,10 @@ cargo test --locked --all-features
 - `tests/calls.rs` compares the MCP server with the command line. It runs with the other tests.
 - After a change to the installer, run `bun test scripts/install-bundle.test.ts`.
 
+## In CI
+
+[The workflow](../../.github/workflows/ci.yml) runs these commands, the installer test and `undercar check` on every pull request. Broken names and links fail it. Notes that the change made out of date bring up a warning and are listed in the run's summary. Run the commands yourself first, because that is faster.
+
 ## What the checks don't show
 
-There is no CI, so run them yourself and say in the pull request what you ran. They don't show that a note is right, or that an agent finds what it needs. Evaluations in `undercar/` cover the second question.
+They don't show that a note is right, or that an agent finds what it needs.
