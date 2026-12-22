@@ -10,6 +10,12 @@ use std::collections::BTreeMap;
 pub const STATUSES: [&str; 4] = ["proposed", "current", "historical", "superseded"];
 
 #[derive(Deserialize)]
+pub struct Archived {
+    /// The status before.
+    pub from: String,
+}
+
+#[derive(Deserialize)]
 pub struct Header {
     /// UUIDv7. It never changes, even when the note moves.
     pub id: uuid::Uuid,
@@ -24,6 +30,8 @@ pub struct Header {
     pub title: String,
     pub scope: String,
     pub status: String,
+    /// What `restore` brings back.
+    pub archived: Option<Archived>,
     #[serde(default)]
     pub related: Vec<String>,
     #[serde(default)]

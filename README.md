@@ -4,11 +4,22 @@ Local guidance for coding agents, with shared context and tools planned later.
 
 Start at [AGENTS.md](AGENTS.md). The [working contract](guidance/contract.md) defines shared boundaries; the [router](guidance/router.md) selects Ponytail and on-demand guidance. Only Investigation and Resume/handoff are custom skills.
 
-The guidance bundle works locally without the Rust CLI, services, a database or an MCP endpoint. A [local bundle installer](docs/local-installation.md) can copy pinned guidance into an explicit directory; it does not configure clients or migrate repositories. Claude has a thin [entrypoint](CLAUDE.md); other clients should read AGENTS.md through their supported repository-instruction mechanism. Actual discovery and behavior have not yet been verified across Codex, Claude Code and Cursor. No global client settings are changed.
+The guidance bundle works locally without the Rust CLI, services, a database or an MCP server. A [local bundle installer](docs/local-installation.md) can copy pinned guidance into an explicit directory; it does not configure clients or migrate repositories. Claude has a thin [entrypoint](CLAUDE.md); other clients should read AGENTS.md through their supported repository-instruction mechanism. Actual discovery and behavior have not yet been verified across Codex, Claude Code and Cursor. No global client settings are changed.
 
 The [design](docs/design.md) and [implementation plan](docs/plan.md) describe the next stages and current progress. They were transferred from agent-kit PR #63 with pinned source/evidence links. Local guidance is merged; services and cross-client acceptance remain future work.
 
 Ponytail is vendored at a fixed revision with its MIT notice; see [provenance](vendor/ponytail/PROVENANCE.md). A repository-wide licence has not yet been selected. Third-party files retain their own licence.
+
+## Set up a repository
+
+```sh
+cargo install --locked --path .    # once, from this repository
+undercar init                      # in your repository: shows what it would change
+undercar init --write              # makes the changes, and commits nothing
+undercar remove                    # shows what takes it out again. The notes stay
+```
+
+[This note](undercar/04-interfaces/UN-04-02-01-040-001-undercar-set-up-repository-taken.md) lists what each one changes. `undercar archive CODE` retires a single note without deleting it.
 
 ## Ask from an agent
 

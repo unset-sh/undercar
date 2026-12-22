@@ -1,0 +1,38 @@
+---
+id: 01a29fea-aa0f-7782-8457-9874e2dc0ef4
+ata: UN-04-02-01-040-001
+title: "How is Undercar set up in a repository, and taken out?"
+status: current
+scope: unset-sh/undercar
+related: [UN-04-01-01-040-002, UN-00-04-00-220-001]
+---
+
+# How is Undercar set up in a repository, and taken out?
+
+`undercar init` adds it and `undercar remove` takes it out. Both print every change first and write only with `--write`. Neither commits.
+
+## Approach
+
+`init` makes these changes:
+
+| File | Change |
+| --- | --- |
+| `.undercar.toml` | created, with the repository's name and two letters taken from it |
+| `undercar/CODES.md` | created, the list of topics |
+| `AGENTS.md` | a short section on when to call Undercar |
+| `CLAUDE.md` | a line that loads `AGENTS.md` |
+| `.mcp.json`, `.codex/config.toml` | an entry that starts `undercar mcp`, for Claude Code and Codex |
+
+- **It refuses where Undercar is already set up.** It never changes a line that it did not write. If it cannot add an entry safely, it prints the entry instead.
+- **It does not invent topics.** The common ones in system 00 are enough to begin with. An agent proposes others after reading the code, and a person approves them.
+- **`remove` takes out only what `init` added**, found by markers and exact text. Everything else in those files stays.
+- **The notes stay**, with `.undercar.toml` beside them as `saved-undercar.toml`. A later `init` puts it back, so codes and topics continue.
+- **`remove --notes` deletes them too**, unless one has changes that are not committed. Other files in the folder stay.
+
+`undercar archive CODE --reason TEXT` retires one note. It becomes `historical` and keeps its file, code and links. Search leaves it out and says so. `undercar restore CODE` gives it back its earlier status.
+
+## Tradeoffs
+
+- The clients start a program named `undercar`, so it has to be on the PATH of everyone who uses the repository.
+- Claude Code asks once before it uses the server. Codex reads the project's settings only if the project is trusted. Neither was tried with a real client.
+- Undercar's own repository has the instructions but not the client settings, because its rules leave those to a person.

@@ -16,13 +16,17 @@ use tantivy::{
 };
 use undercar::{
     BUDGET, Result, checkout::Checkout, connect, find, passages, passages::Passage, read_blob,
-    report, snapshot::Snapshot, valid_commit,
+    report, setup, snapshot::Snapshot, valid_commit,
 };
 
 const MAX_HITS: usize = 3;
 
 /// Commands that work on the whole checkout. Searching keeps its own flags.
-const COMMANDS: [&str; 14] = [
+const COMMANDS: [&str; 18] = [
+    "init",
+    "remove",
+    "archive",
+    "restore",
     "overview",
     "search",
     "read",
@@ -73,6 +77,36 @@ fn checkout_command() -> Command {
                 .arg(arg!(<CODE> "Current code"))
                 .arg(arg!(<COMPONENT> "New component"))
                 .arg(arg!([TYPE] "New type, if it changes")),
+        )
+        .subcommand(
+            Command::new("archive")
+                .about("Mark a note historical, so that search leaves it out")
+                .arg(arg!(<CODE> "The note's code"))
+                .arg(arg!(--reason <TEXT> "Why it no longer applies")),
+        )
+        .subcommand(
+            Command::new("restore")
+                .about("Give an archived note its earlier status back")
+                .arg(arg!(<CODE> "The note's code")),
+        )
+        .subcommand(
+            Command::new("init")
+                .about("Show what adds Undercar to this repository, and with --write do it")
+                .arg(arg!(--write "Make the changes"))
+                .arg(arg!(--product <LETTERS> "Two capital letters that start every code"))
+                .arg(arg!(--folder <NAME> "Folder for the notes").default_value("undercar"))
+                .arg(
+                    arg!(--client <NAME> "Only set up this client")
+                        .action(ArgAction::Append)
+                        .value_parser(["claude", "codex"])
+                        .default_values(["claude", "codex"]),
+                ),
+        )
+        .subcommand(
+            Command::new("remove")
+                .about("Show what takes Undercar out of this repository, and with --write do it")
+                .arg(arg!(--write "Make the changes"))
+                .arg(arg!(--notes "Delete the notes too")),
         )
         .subcommand(
             Command::new("codes")
@@ -167,6 +201,31 @@ fn run(args: &clap::ArgMatches) -> Result<()> {
         print!("{text}");
         return Ok(());
     }
+    if matches!(name, "init" | "remove") {
+        let files = Snapshot::worktree()?;
+        let plan = if name == "init" {
+            let clients = args.get_many::<String>("client").into_iter().flatten();
+            let clients: Vec<_> = clients.map(String::as_str).collect();
+            let product = args.get_one::<String>("product").map(String::as_str);
+            let folder = args.get_one::<String>("folder").unwrap();
+            setup::init(&files, product, folder.trim_matches('/'), &clients)?
+        } else {
+            setup::remove(&files, args.get_flag("notes"))?
+        };
+        match args.get_flag("write") {
+            true => println!(
+                "{}
+Review it with git diff. Nothing is committed",
+                plan.apply()?
+            ),
+            false => println!(
+                "{}
+Nothing has changed yet. Add --write to do this",
+                plan.preview()
+            ),
+        }
+        return Ok(());
+    }
     let checkout = Checkout::open()?;
     let text = |key: &str| args.get_one::<String>(key).map(String::as_str);
     let list = |key: &str| -> Vec<&str> {
@@ -185,6 +244,8 @@ fn run(args: &clap::ArgMatches) -> Result<()> {
             "{}",
             checkout.relocate(must("CODE"), must("COMPONENT"), text("TYPE"))?
         ),
+        "archive" => print!("{}", checkout.archive(must("CODE"), text("reason"))?),
+        "restore" => print!("{}", checkout.restore(must("CODE"))?),
         _ if args.get_flag("write") => checkout.write_codes()?,
         _ => print!("{}", checkout.config.list()),
     }
@@ -237,7 +298,7 @@ fn main() -> Result<()> {
     let command = Command::new("undercar")
         .about("Search explicitly selected Markdown at a local Git commit")
         .after_help(
-            "For this checkout: undercar overview, search, read, links, check, mcp, repin, new, move, codes, connect, disconnect, connections and sync. Each has --help",
+            "For this checkout: undercar overview, search, read, links, check, mcp, repin, new, move, archive, restore, codes, init, remove, connect, disconnect, connections and sync. Each has --help",
         )
         .arg(arg!(--repo <NAME> "Repository label for citations").required(true))
         .arg(arg!(--commit <SHA> "Full local Git commit").required(true))

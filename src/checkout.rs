@@ -456,6 +456,66 @@ impl Checkout {
         Ok(report)
     }
 
+    /// Rewrites the status line of a note, and drops an earlier `archived` line.
+    fn set_status(&self, code: &str, lines: impl Fn(&Header) -> Result<String>) -> Result<String> {
+        let notes = self.notes().0;
+        let found: Vec<_> = notes.iter().filter(|n| n.header.ata == code).collect();
+        let note = match found[..] {
+            [note] => note,
+            [] => return Err(format!("no note has the code {code}").into()),
+            _ => return Err(format!("two notes have the code {code}").into()),
+        };
+        let new = lines(&note.header)?;
+        let text = self.read(&note.path).ok_or("cannot read the note")?;
+        let mut open = true;
+        let mut out = String::new();
+        for (i, line) in text.split_inclusive('\n').enumerate() {
+            open &= i == 0 || line.trim_end() != "---";
+            match open {
+                true if line.starts_with("status:") => out += &new,
+                true if line.starts_with("archived:") => {}
+                _ => out += line,
+            }
+        }
+        let (header, _) = Header::parse(&out)?;
+        if !new.starts_with(&format!("status: {}\n", header.status)) {
+            return Err(format!("cannot edit the header of {}", note.path).into());
+        }
+        fs::write(self.root.join(&note.path), out)?;
+        Ok(format!(
+            "{code} is now {}, in {}\n",
+            header.status, note.path
+        ))
+    }
+
+    /// Search leaves a historical note out, and says that it did. Links to it keep working.
+    pub fn archive(&self, code: &str, reason: Option<&str>) -> Result<String> {
+        self.set_status(code, |header| {
+            let from = header.status.as_str();
+            if !matches!(from, "current" | "proposed") {
+                return Err(format!("{code} is already {from}").into());
+            }
+            let reason = match reason {
+                // A JSON string is a quoted YAML scalar, so punctuation is safe.
+                Some(why) => format!(", reason: {}", serde_json::to_string(why.trim())?),
+                None => String::new(),
+            };
+            Ok(format!(
+                "status: historical\narchived: {{from: {from}{reason}}}\n"
+            ))
+        })
+    }
+
+    pub fn restore(&self, code: &str) -> Result<String> {
+        self.set_status(code, |header| match &header.archived {
+            Some(a) if header.status == "historical" => Ok(format!("status: {}\n", a.from)),
+            _ => Err(format!(
+                "{code} was not put away with undercar archive. Change its status by hand"
+            )
+            .into()),
+        })
+    }
+
     pub fn write_codes(&self) -> Result<()> {
         let path = self.root.join(self.config.codes_path());
         fs::create_dir_all(path.parent().ok_or("expected a notes directory")?)?;
