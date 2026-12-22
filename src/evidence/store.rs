@@ -4,16 +4,20 @@ use rusqlite::{
 };
 use std::path::Path;
 use undercar::Result;
+use uuid::Uuid;
 
 const FORMAT: &str = "undercar.knowledge.v1";
-const SCHEMA: [&str; 3] = [
+const SCHEMA: [&str; 4] = [
+    "CREATE TABLE addresses(prefix TEXT, sequence INTEGER, owner BLOB NOT NULL, PRIMARY KEY(prefix,sequence)) WITHOUT ROWID",
     "CREATE TABLE counters(prefix TEXT PRIMARY KEY, last INTEGER NOT NULL CHECK(last BETWEEN 1 AND 4294967295)) WITHOUT ROWID",
     "CREATE TABLE findings(project TEXT, repo TEXT, location TEXT, pin TEXT, revision INTEGER, record BLOB NOT NULL, PRIMARY KEY(project,repo,location,pin,revision)) WITHOUT ROWID",
     "CREATE TABLE metadata(format TEXT PRIMARY KEY) WITHOUT ROWID",
 ];
 
 fn check(db: &Connection) -> Result<()> {
-    let mut query = db.prepare("SELECT sql FROM sqlite_schema ORDER BY name")?;
+    let mut query = db.prepare("SELECT sql FROM sqlite_schema
+        WHERE NOT (type='table' AND name IN ('sqlite_stat1','sqlite_stat2','sqlite_stat3','sqlite_stat4'))
+        ORDER BY name")?;
     let definitions = query
         .query_map([], |r| r.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -65,13 +69,37 @@ pub fn write(path: &Path, save: impl Fn(&Transaction) -> Result<String>) -> Resu
     Ok(result)
 }
 
-pub fn allocate(tx: &Transaction, prefix: &str) -> Result<u32> {
-    Ok(tx.query_row(
-        "INSERT INTO counters VALUES (?1,1)
-        ON CONFLICT(prefix) DO UPDATE SET last=last+1 RETURNING last",
+// Keep committed reservations even after reclassification. The counter may
+// be missing or behind, but the indexed maximum still protects old addresses.
+pub fn allocate(tx: &Transaction, prefix: &str, owner: Uuid) -> Result<u32> {
+    let sequence: u32 = tx.query_row(
+        "INSERT INTO counters VALUES (?1,
+            (SELECT coalesce(max(sequence),0)+1 FROM addresses WHERE prefix=?1))
+         ON CONFLICT(prefix) DO UPDATE SET last=max(last+1,excluded.last) RETURNING last",
         [prefix],
         |row| row.get(0),
-    )?)
+    )?;
+    tx.execute(
+        "INSERT INTO addresses VALUES (?,?,?)",
+        params![prefix, sequence, owner.as_bytes().as_slice()],
+    )?;
+    Ok(sequence)
+}
+
+fn check_owner(db: &Connection, entry: &Entry) -> Result<()> {
+    let owned: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM addresses WHERE prefix=? AND sequence=? AND owner=?)",
+        params![
+            entry.ata.prefix(),
+            entry.ata.sequence,
+            entry.id.as_bytes().as_slice()
+        ],
+        |row| row.get(0),
+    )?;
+    if !owned {
+        return Err("missing or mismatched ATA owner".into());
+    }
+    Ok(())
 }
 
 pub fn latest(db: &Connection, key: &Key) -> Result<Option<Entry>> {
@@ -81,11 +109,16 @@ pub fn latest(db: &Connection, key: &Key) -> Result<Option<Entry>> {
         params![key.project, key.repo, key.at, key.commit],
         |r| Ok((r.get(0)?, r.get(1)?)),
     ).optional()?;
-    row.map(|(rev, bytes)| Entry::decode(key, rev.try_into()?, &bytes))
-        .transpose()
+    row.map(|(rev, bytes)| {
+        let entry = Entry::decode(key, rev.try_into()?, &bytes)?;
+        check_owner(db, &entry)?;
+        Ok(entry)
+    })
+    .transpose()
 }
 
 pub fn append(tx: &Transaction, key: &Key, entry: &Entry) -> Result<String> {
+    check_owner(tx, entry)?;
     let result = entry.package(key)?;
     tx.execute(
         "INSERT INTO findings VALUES (?,?,?,?,?,?)",
@@ -106,7 +139,7 @@ mod tests {
     use super::*;
 
     fn next(tx: &Transaction) -> Result<String> {
-        Ok(allocate(tx, "UN-02-02-01-420")?.to_string())
+        Ok(allocate(tx, "UN-02-02-01-420", Uuid::now_v7())?.to_string())
     }
 
     #[test]
@@ -130,6 +163,33 @@ mod tests {
             assert_eq!(std::fs::read(&path)?, bytes);
             std::fs::remove_file(&path)?;
         }
+        Ok(())
+    }
+
+    #[test]
+    fn missing_or_rewound_counter_cannot_reissue_addresses() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("db");
+        assert_eq!(write(&path, next)?, "1");
+        let db = Connection::open(&path)?;
+        db.execute("DELETE FROM counters", [])?;
+        assert_eq!(write(&path, next)?, "2");
+        db.execute("UPDATE counters SET last=1", [])?;
+        assert_eq!(write(&path, next)?, "3");
+        Ok(())
+    }
+
+    #[test]
+    fn analyze_keeps_the_store_readable_and_writable() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("db");
+        write(&path, next)?;
+        Connection::open(&path)?.execute_batch("ANALYZE")?;
+        reader(&path)?;
+        assert_eq!(write(&path, next)?, "2");
+        Connection::open(&path)?.execute_batch("CREATE TABLE extra(x)")?;
+        assert!(reader(&path).is_err());
+        assert!(write(&path, next).is_err());
         Ok(())
     }
 

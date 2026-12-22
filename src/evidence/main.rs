@@ -56,7 +56,7 @@ fn ingest(a: &ArgMatches, path: &Path, key: &Key) -> Result<String> {
                 return Err("review changes and supply --supersede REV".into());
             }
             if moved {
-                ata.sequence = store::allocate(tx, &ata.prefix())?;
+                ata.sequence = store::allocate(tx, &ata.prefix(), p.id)?;
                 p.ata = ata;
                 p.anchors[1] = Uuid::now_v7();
             }
@@ -70,9 +70,10 @@ fn ingest(a: &ArgMatches, path: &Path, key: &Key) -> Result<String> {
             p.revision += 1;
             p
         } else {
-            ata.sequence = store::allocate(tx, &ata.prefix())?;
+            let id = Uuid::now_v7();
+            ata.sequence = store::allocate(tx, &ata.prefix(), id)?;
             Entry {
-                id: Uuid::now_v7(),
+                id,
                 ata,
                 revision: 1,
                 anchors: std::array::from_fn(|_| Uuid::now_v7()),

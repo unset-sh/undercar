@@ -190,7 +190,7 @@ args=(--db "$tmp/evidence.db" --project UN --repo unset-sh/undercar
 target/debug/undercar-evidence context "${args[@]}"
 ```
 
-Use a fresh database path. The optional feature builds the [v1 schema](proto/undercar/knowledge/v1/record.proto) with a bundled Protobuf compiler. The CLI refuses older unmarked, unknown or incompatible stores. Keep the previous binary and database together if you need to read old results.
+Use a fresh database path. The optional feature builds the [v1 schema](proto/undercar/knowledge/v1/record.proto) with a bundled Protobuf compiler. The CLI refuses older unmarked, unknown or incompatible stores, including earlier v1 drafts without ATA reservations. Keep the previous binary and database together if you need to read old results.
 
 Expect `UN-01-01-01-420-001` for this first observation. The registered components are Atomic Notes (`01-01-01`, including REF preview) and BM25 (`02-02-01`). Choose the affected component. A Clippy observation always carries evidence code `420`.
 

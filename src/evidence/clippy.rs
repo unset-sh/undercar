@@ -1,6 +1,7 @@
 //! Normalize one caller-selected, single-line warning. Never retain diagnostic text.
 use serde_json::Value;
 use std::io::BufRead;
+use syn::visit::Visit;
 use undercar::{Result, read_blob};
 
 pub const RULE: &str = "clippy::unwrap_used";
@@ -14,25 +15,42 @@ pub fn location(at: &str) -> Result<(&str, usize)> {
     Ok((path, line))
 }
 
+// Parse the pinned file without compiling it or expanding macros. A syntax
+// match does not establish that the test is enabled or covers this warning.
+struct TestAt {
+    line: usize,
+    names: Vec<String>,
+}
+
+impl<'ast> Visit<'ast> for TestAt {
+    fn visit_item_fn(&mut self, item: &'ast syn::ItemFn) {
+        let sig = &item.sig;
+        if sig.fn_token.span.start().line == self.line
+            && sig.inputs.is_empty()
+            && item
+                .attrs
+                .iter()
+                .any(|attr| matches!(&attr.meta, syn::Meta::Path(p) if p.is_ident("test")))
+        {
+            self.names.push(sig.ident.to_string());
+        }
+        syn::visit::visit_item_fn(self, item);
+    }
+}
+
 pub fn test_anchor(commit: &str, at: &str) -> Result<String> {
     let (path, line) = location(at)?;
-    let file = read_blob(commit, path, true)?;
-    let mut lines = file.lines().skip(line.saturating_sub(2));
-    if line < 2 || lines.next().map(str::trim) != Some("#[test]") {
-        return Err("expected a function immediately after #[test]".into());
+    let source = read_blob(commit, path, true)?;
+    let file = syn::parse_file(&source).map_err(|_| "cannot parse pinned Rust test file")?;
+    let mut search = TestAt {
+        line,
+        names: Vec::new(),
+    };
+    search.visit_file(&file);
+    match search.names.as_slice() {
+        [name] if name.len() <= 128 => Ok(name.clone()),
+        _ => Err("expected one #[test] function at the specified line".into()),
     }
-    let name = lines
-        .next()
-        .and_then(|s| s.trim_start().strip_prefix("fn "))
-        .and_then(|s| s.split_once("()"))
-        .map(|(name, _)| name)
-        .filter(|s| {
-            !s.is_empty()
-                && s.len() <= 128
-                && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
-        })
-        .ok_or("expected a simple test function")?;
-    Ok(name.into())
 }
 
 pub fn verify(commit: &str, at: &str, input: impl BufRead) -> Result<()> {

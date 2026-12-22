@@ -37,7 +37,7 @@ fn pinned_context_survives_restart_and_rejects_stale_evidence() {
     fs::write(root.join("lib.rs"), line).unwrap();
     fs::write(
         root.join("test.rs"),
-        "#[test]\nfn first() {}\n#[test]\nfn second() {}",
+        "#[test]\nfn first() {}\n#[test]\nfn second() {}\n/*\n#[test]\nfn commented() {}\n*/\nconst TEXT: &str = r#\"\n#[test]\nfn quoted() {}\n\"#;",
     )
     .unwrap();
     git(&["add", "."]);
@@ -119,6 +119,10 @@ fn pinned_context_survives_restart_and_rejects_stale_evidence() {
         &format!("{report}\n{stream}"),
         false,
     );
+    for location in ["test.rs:7", "test.rs:11"] {
+        invalid[3] = location;
+        run("ingest", &pin, &invalid, &stream, false);
+    }
     invalid = flags;
     invalid[1] = "99-99-99";
     run("ingest", &pin, &invalid, &stream, false);
@@ -169,6 +173,11 @@ fn pinned_context_survives_restart_and_rejects_stale_evidence() {
     let moved = run("ingest", &pin, &changed, &stream, true);
     assert_eq!(moved["id"], first["id"]);
     assert_eq!(moved["ata"], "UN-02-02-01-420-001");
+    // Losing the counter must not make the retired first address available again.
+    rusqlite::Connection::open(&db)
+        .unwrap()
+        .execute("DELETE FROM counters", [])
+        .unwrap();
     changed[1] = "01-01-01";
     changed[7] = "3";
     let back = run("ingest", &pin, &changed, &stream, true);
@@ -176,6 +185,21 @@ fn pinned_context_survives_restart_and_rejects_stale_evidence() {
     assert_eq!(back["ata"], "UN-01-01-01-420-002");
     assert_eq!(back, run("context", &pin, &[], "", true));
     let connection = rusqlite::Connection::open(&db).unwrap();
+    connection.execute_batch("ANALYZE").unwrap();
+    assert_eq!(back, run("context", &pin, &[], "", true));
+    connection
+        .execute_batch("BEGIN; UPDATE addresses SET owner=zeroblob(16) WHERE sequence=2; COMMIT;")
+        .unwrap();
+    run("context", &pin, &[], "", false);
+    run("ingest", &pin, &flags, &stream, false);
+    let owner = uuid::Uuid::parse_str(first["id"].as_str().unwrap()).unwrap();
+    connection
+        .execute(
+            "UPDATE addresses SET owner=? WHERE sequence=2",
+            [owner.as_bytes().as_slice()],
+        )
+        .unwrap();
+    assert_eq!(back, run("context", &pin, &[], "", true));
     let bytes: Vec<u8> = connection
         .query_row("SELECT record FROM findings WHERE revision=4", [], |row| {
             row.get(0)

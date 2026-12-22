@@ -1785,6 +1785,7 @@ name = "undercar"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "proc-macro2",
  "prost",
  "prost-build",
  "prost-types",
@@ -1795,6 +1796,7 @@ dependencies = [
  "serde",
  "serde-saphyr",
  "serde_json",
+ "syn 2.0.119",
  "tantivy",
  "tempfile",
  "tokio",
