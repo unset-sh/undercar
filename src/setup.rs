@@ -38,17 +38,11 @@ const HOOKS: [(&str, &str); 2] = [
     ("codex", ".codex/hooks.json"),
 ];
 /// Each event, and one line that runs `undercar hook` for it. Someone who has not installed
-/// Undercar gets no errors from these.
-const EVENTS: [(&str, &str); 2] = [
-    (
-        "PreToolUse",
-        "\n      { \"matcher\": \"^(Read|Edit|Write|NotebookEdit|Bash|apply_patch)$|^mcp__serena__\", \"hooks\": [{ \"type\": \"command\", \"command\": \"if command -v undercar >/dev/null; then undercar hook; fi\", \"timeout\": 20 }] }",
-    ),
-    (
-        "Stop",
-        "\n      { \"hooks\": [{ \"type\": \"command\", \"command\": \"if command -v undercar >/dev/null; then undercar hook; fi\", \"timeout\": 20 }] }",
-    ),
-];
+/// Undercar gets no errors from it.
+const EVENTS: [(&str, &str); 1] = [(
+    "PreToolUse",
+    "\n      { \"matcher\": \"^(Read|Edit|Write|NotebookEdit|Bash|apply_patch)$|^mcp__serena__\", \"hooks\": [{ \"type\": \"command\", \"command\": \"if command -v undercar >/dev/null; then undercar hook; fi\", \"timeout\": 20 }] }",
+)];
 
 struct Change {
     path: String,
@@ -755,7 +749,7 @@ mod tests {
             "",
             "[]",
             "{\"hooks\": []}",
-            "{\"hooks\": {\"Stop\": 1}}",
+            "{\"hooks\": {\"PreToolUse\": 1}}",
             "{\"a\": {\"hooks\": {}}, \"hooks\": {}}",
         ] {
             assert_eq!(add_hooks(Some(odd)), None, "{odd}");

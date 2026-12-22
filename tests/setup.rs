@@ -163,10 +163,8 @@ fn init_and_remove_leave_no_trace() {
         );
         for path in [".claude/settings.json", ".codex/hooks.json"] {
             let json: serde_json::Value = serde_json::from_str(&repo.read(path)).unwrap();
-            for event in ["PreToolUse", "Stop"] {
-                let command = json["hooks"][event][0]["hooks"][0]["command"].as_str();
-                assert!(command.unwrap().contains("undercar hook"), "{path}");
-            }
+            let command = json["hooks"]["PreToolUse"][0]["hooks"][0]["command"].as_str();
+            assert!(command.unwrap().contains("undercar hook"), "{path}");
         }
         for (path, text) in files.iter().filter(|(p, _)| !p.ends_with("json")) {
             assert!(repo.read(path).contains(text.trim()), "{path}");

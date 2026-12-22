@@ -25,7 +25,7 @@ impl Repo {
         repo.write("src/valve.rs", "fn open() {}\n");
         repo.git(&["add", "."]);
         repo.git(&["commit", "--quiet", "-m", "x"]);
-        repo.cite(1, "current", "040");
+        repo.cite(1, "current", "220");
         repo
     }
 
@@ -92,18 +92,10 @@ impl Repo {
             return String::new();
         }
         let v: Value = serde_json::from_slice(&out.stdout).unwrap();
-        let text = match event {
-            "Stop" => {
-                assert_eq!(v["decision"], "block");
-                &v["reason"]
-            }
-            _ => {
-                assert_eq!(v["hookSpecificOutput"]["hookEventName"], event);
-                assert!(v["hookSpecificOutput"].get("permissionDecision").is_none());
-                &v["hookSpecificOutput"]["additionalContext"]
-            }
-        };
-        text.as_str().unwrap().to_owned()
+        let out = &v["hookSpecificOutput"];
+        assert_eq!(out["hookEventName"], event);
+        assert!(out.get("permissionDecision").is_none());
+        out["additionalContext"].as_str().unwrap().to_owned()
     }
 
     fn tool(&self, input: Value) -> String {
@@ -111,10 +103,6 @@ impl Repo {
             "PreToolUse",
             json!({ "tool_name": "x", "tool_input": input }),
         )
-    }
-
-    fn stop(&self) -> String {
-        self.hook("Stop", json!({ "stop_hook_active": false }))
     }
 }
 
@@ -124,7 +112,7 @@ fn a_file_brings_its_notes_once() {
     let file = json!({ "file_path": repo.0.path().join("src/pump.rs") });
     let text = repo.tool(file.clone());
     assert!(
-        text.starts_with("1 Undercar note about src/pump.rs:\n- WA-01-01-01-040-001 [current] Why does the pump start slowly? Five steps protect the seal. More text. (undercar/"),
+        text.starts_with("1 Undercar note about src/pump.rs:\n- WA-01-01-01-220-001 [current] Why does the pump start slowly? Five steps protect the seal. More text. (undercar/"),
         "{text}"
     );
     assert!(
@@ -155,11 +143,10 @@ fn every_way_to_name_a_file_works_and_the_rest_is_silent() {
         json!({ "file_path": "src/valve.rs" }),
         json!({ "file_path": "src/missing.rs" }),
         json!({ "file_path": "/etc/hostname" }),
-        json!({ "file_path": "undercar/WA-01-01-01-040-001-slow.md" }),
+        json!({ "file_path": "undercar/WA-01-01-01-220-001-slow.md" }),
     ] {
         assert_eq!(repo.tool(input.clone()), "", "{input}");
     }
-    assert_eq!(repo.stop(), "");
     let remote =
         json!({ "tool_target_is_remote": true, "tool_input": { "relative_path": "src/pump.rs" } });
     assert_eq!(repo.hook("PreToolUse", remote), "");
@@ -167,92 +154,53 @@ fn every_way_to_name_a_file_works_and_the_rest_is_silent() {
 }
 
 #[test]
-fn only_what_the_session_made_wrong_is_said_at_the_end_and_once() {
+fn only_rules_decisions_and_planned_work_are_shown() {
     let repo = Repo::new();
-    repo.cite(2, "historical", "040");
-    repo.cite(3, "current", "320");
-    assert_eq!(repo.stop(), "", "nothing was opened");
-    repo.tool(json!({ "command": "true" }));
-    // Lines that only move leave the note true.
-    repo.write(
-        "src/pump.rs",
-        "// a\n// pump\nfn start() { run(5) }\n// end\n",
-    );
-    assert_eq!(repo.stop(), "");
-    repo.write("src/pump.rs", "// pump\nfn start() { run(1) }\n// end\n");
-    assert_eq!(repo.hook("Stop", json!({ "stop_hook_active": true })), "");
-    let text = repo.stop();
-    assert!(
-        text.contains("040-001-slow.md: changed cites src/pump.rs:2 at"),
-        "{text}"
-    );
-    assert!(
-        !text.contains("040-002") && !text.contains("320-003"),
-        "{text}"
-    );
-    assert_eq!(
-        repo.stop(),
-        "",
-        "an agent may decide that the note still holds"
-    );
+    for (n, kind) in (2..).zip(["040", "030", "110", "140", "240", "320", "410"]) {
+        repo.cite(n, "current", kind);
+    }
+    fs::remove_file(repo.0.path().join("undercar/WA-01-01-01-220-001-slow.md")).unwrap();
+    let open = json!({ "relative_path": "src/pump.rs" });
+    assert_eq!(repo.tool(open.clone()), "");
+    for kind in ["120", "210", "220", "230", "510", "520"] {
+        let repo = Repo::new();
+        fs::remove_file(repo.0.path().join("undercar/WA-01-01-01-220-001-slow.md")).unwrap();
+        repo.cite(1, "current", kind);
+        assert!(repo.tool(open.clone()).contains(kind), "{kind}");
+    }
+    let repo = Repo::new();
+    repo.cite(1, "superseded", "220");
+    assert_eq!(repo.tool(open), "");
 }
 
 #[test]
-fn an_edited_note_and_an_old_problem_are_left_alone() {
+fn a_note_about_two_files_comes_once() {
     let repo = Repo::new();
-    repo.tool(json!({ "command": "true" }));
-    repo.write("src/pump.rs", "// pump\nfn start() { run(1) }\n");
-    let note = "undercar/WA-01-01-01-040-001-slow.md";
-    let old = fs::read_to_string(repo.0.path().join(note)).unwrap();
-    repo.write(note, &old.replace("Five", "One"));
-    assert_eq!(repo.stop(), "");
+    let note = "undercar/WA-01-01-01-220-001-slow.md";
+    let text = fs::read_to_string(repo.0.path().join(note)).unwrap();
+    repo.write(note, &(text + "\n[The valve](../src/valve.rs) too.\n"));
+    let valve = json!({ "relative_path": "src/valve.rs" });
+    let both = repo.tool(json!({ "command": "cat src/pump.rs src/valve.rs" }));
+    assert_eq!(both.matches("WA-01-01-01-220-001 ").count(), 1, "{both}");
+    assert_eq!(repo.tool(valve.clone()), "");
+    let sub = json!({ "agent_id": "a1", "tool_input": valve });
+    assert!(repo.hook("PreToolUse", sub).contains("about src/valve.rs"));
 
+    // Whoever read the note itself does not need it again.
+    let repo = Repo::new();
+    assert_eq!(repo.tool(json!({ "file_path": note })), "");
+    assert_eq!(repo.tool(json!({ "relative_path": "src/pump.rs" })), "");
+}
+
+#[test]
+fn an_agent_that_is_done_is_left_alone() {
     let repo = Repo::new();
     repo.write("src/pump.rs", "// pump\nfn start() { run(1) }\n");
     let text = repo.tool(json!({ "relative_path": "src/pump.rs" }));
     assert!(text.contains("cites code that has changed since"), "{text}");
-    assert_eq!(repo.stop(), "");
     repo.write("README.md", "[x](nowhere.md)\n");
-    assert!(repo.stop().contains("link to nowhere.md leads nowhere"));
-}
-
-#[test]
-fn files_that_belong_together_are_named_at_the_end() {
-    let repo = Repo::new();
-    let commit = |n: usize, paths: &[&str]| {
-        for path in paths {
-            repo.write(path, &format!("fn v{n}() {{}}\n"));
-        }
-        repo.git(&["add", "src", "tests"]);
-        repo.git(&["commit", "--quiet", "-m", "x"]);
-    };
-    for n in 0..5 {
-        commit(n, &["src/valve.rs", "tests/valve.rs", "src/gone.rs"]);
-    }
-    commit(5, &["src/valve.rs", "src/other.rs", "tests/valve.rs"]);
-    // A large commit says nothing about any two of its files.
-    let many: Vec<_> = (0..20).map(|n| format!("src/many{n}.rs")).collect();
-    let mut many: Vec<_> = many.iter().map(String::as_str).collect();
-    many.push("src/valve.rs");
-    commit(6, &many);
-    repo.git(&["rm", "--quiet", "src/gone.rs"]);
-    repo.git(&["commit", "--quiet", "-m", "x"]);
-
-    repo.tool(json!({ "command": "true" }));
-    assert_eq!(repo.stop(), "", "nothing changed");
-    repo.write("src/valve.rs", "fn new() {}\n");
-    let text = repo.stop();
-    assert!(
-        text.ends_with("usually do:\n- tests/valve.rs changed in 6 of the 7 commits that changed src/valve.rs\n"),
-        "{text}"
-    );
-    assert_eq!(repo.stop(), "");
-
-    // Changing both, also in a commit, is complete.
-    fs::remove_dir_all(repo.0.path().join(".git/home")).unwrap();
-    repo.tool(json!({ "command": "true" }));
-    commit(8, &["src/valve.rs", "tests/valve.rs"]);
-    assert_eq!(repo.stop(), "");
+    let stop = json!({ "stop_hook_active": false });
+    assert_eq!(repo.hook("Stop", stop), "");
 }
 
 #[test]
