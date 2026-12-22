@@ -1,11 +1,9 @@
 #[cfg(feature = "mcp")]
 mod mcp;
 mod notes;
-mod passages;
 mod task;
 
 use clap::{ArgAction, Command, arg};
-use passages::Passage;
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 use tantivy::{
@@ -17,14 +15,18 @@ use tantivy::{
     tokenizer::TokenStream,
 };
 use undercar::{
-    BUDGET, Result, checkout::Checkout, connect, read_blob, report, snapshot::Snapshot,
-    valid_commit,
+    BUDGET, Result, checkout::Checkout, connect, find, passages, passages::Passage, read_blob,
+    report, snapshot::Snapshot, valid_commit,
 };
 
 const MAX_HITS: usize = 3;
 
 /// Commands that work on the whole checkout. Searching keeps its own flags.
-const COMMANDS: [&str; 10] = [
+const COMMANDS: [&str; 14] = [
+    "overview",
+    "search",
+    "read",
+    "mcp",
     "new",
     "move",
     "codes",
@@ -90,6 +92,27 @@ fn checkout_command() -> Command {
                 .arg(arg!(--at <COMMIT> "Read that commit instead of the checkout")),
         )
         .subcommand(
+            Command::new("overview").about("Show the topics with notes and how many are out of date"),
+        )
+        .subcommand(
+            Command::new("search")
+                .about("Find notes, documents and code about a question")
+                .arg(arg!(<QUESTION> "A question or words to look for"))
+                .arg(arg!(--at <COMMIT> "Search the files of a commit instead"))
+                .arg(arg!(--component <CODE> "Only notes of this component, such as 02-03-01 or 02"))
+                .arg(arg!(--kind <KIND> "Only code, document, or a note type such as design"))
+                .arg(arg!(--status <STATUS> "Only notes with this status"))
+                .arg(arg!(--repository <NAME> "Only this repository, as OWNER/NAME")),
+        )
+        .subcommand(
+            Command::new("read")
+                .about("Print a note, file, function or lines, and whether its citations hold")
+                .arg(arg!(<TARGET> "PATH, PATH:START-END, PATH#function, PATH@COMMIT or a note's code")),
+        )
+        .subcommand(
+            Command::new("mcp").about("Serve overview, search, read, links and check over stdio"),
+        )
+        .subcommand(
             Command::new("connect")
                 .about("Let agents in this repository read another one")
                 .arg(arg!(<REPOSITORY> "A folder, or github.com/OWNER/NAME to fetch a copy")),
@@ -116,7 +139,16 @@ fn checkout_command() -> Command {
 
 fn run(args: &clap::ArgMatches) -> Result<()> {
     let (name, args) = args.subcommand().unwrap();
-    if matches!(name, "links" | "check" | "repin") {
+    if name == "mcp" {
+        #[cfg(feature = "mcp")]
+        return mcp::serve();
+        #[cfg(not(feature = "mcp"))]
+        return Err("this Undercar was built without its mcp feature".into());
+    }
+    if matches!(
+        name,
+        "overview" | "search" | "read" | "links" | "check" | "repin"
+    ) {
         return trace(name, args);
     }
     if matches!(name, "connect" | "disconnect" | "connections" | "sync") {
@@ -160,34 +192,38 @@ fn run(args: &clap::ArgMatches) -> Result<()> {
 }
 
 fn trace(name: &str, args: &clap::ArgMatches) -> Result<()> {
-    if name == "repin" {
-        let paths = args.get_many::<String>("PATH").into_iter().flatten();
-        let paths: Vec<_> = paths.map(String::as_str).collect();
-        let mut files = Snapshot::worktree()?;
-        connect::attach(&mut files)?;
-        print!("{}", report::repin(&files, &paths)?);
-        return Ok(());
-    }
-    let mut files = match args.get_one::<String>("at") {
-        Some(commit) => Snapshot::at(commit)?,
+    // Asking clap for an argument that a command does not have is a panic.
+    let text = |key: &str| args.try_get_one::<String>(key).ok().flatten().cloned();
+    let mut files = match text("at") {
+        Some(commit) => Snapshot::at(&commit)?,
         None => Snapshot::worktree()?,
     };
     connect::attach(&mut files)?;
-    if name == "links" {
-        let target = args.get_one::<String>("TARGET").unwrap();
-        print!("{}", report::links(&files, target)?);
-        return Ok(());
-    }
-    let since = args.get_one::<String>("since");
-    let mut since = since.map(|commit| Snapshot::at(commit)).transpose()?;
-    if let Some(then) = &mut since {
-        then.others.clone_from(&files.others);
-    }
-    let result = report::check(&files, since.as_ref());
-    print!("{}", result.text);
-    if result.failed {
-        std::process::exit(1);
-    }
+    let target = text("TARGET").unwrap_or_default();
+    let answer = match name {
+        "overview" => find::overview(&files)?,
+        "read" => find::read(&files, &target)?,
+        "links" => report::links(&files, &target)?,
+        "search" => {
+            let filter = find::Filter {
+                component: text("component"),
+                kind: text("kind"),
+                status: text("status"),
+                repository: text("repository"),
+            };
+            find::search(&files, &text("QUESTION").unwrap_or_default(), &filter)?
+        }
+        "repin" => {
+            let paths = args.get_many::<String>("PATH").into_iter().flatten();
+            report::repin(&files, &paths.map(String::as_str).collect::<Vec<_>>())?
+        }
+        _ => {
+            let result = report::check_since(&files, text("since").as_deref())?;
+            print!("{}", result.text);
+            std::process::exit(i32::from(result.failed));
+        }
+    };
+    print!("{answer}");
     Ok(())
 }
 
@@ -201,7 +237,7 @@ fn main() -> Result<()> {
     let command = Command::new("undercar")
         .about("Search explicitly selected Markdown at a local Git commit")
         .after_help(
-            "For this checkout: undercar links, check, repin, new, move, codes, connect, disconnect, connections and sync. Each has --help",
+            "For this checkout: undercar overview, search, read, links, check, mcp, repin, new, move, codes, connect, disconnect, connections and sync. Each has --help",
         )
         .arg(arg!(--repo <NAME> "Repository label for citations").required(true))
         .arg(arg!(--commit <SHA> "Full local Git commit").required(true))
@@ -252,28 +288,10 @@ fn main() -> Result<()> {
             arg!([QUESTION] ... "One or more quoted questions")
                 .required_unless_present_any(["note", "refs"]),
         );
-    #[cfg(feature = "mcp")]
-    let command = command
-        .arg(
-            arg!(--mcp "Serve read-only task search and note lookup on stdio")
-                .group("code-mode")
-                .conflicts_with_all(["QUESTION", "note-mode", "include-status"]),
-        )
-        .arg(
-            arg!(--"refs-code" <FILE> "Approve one file for MCP references only")
-                .group("ref-input")
-                .requires_all(["mcp", "code-commit"]),
-        )
-        .mut_arg("QUESTION", |q| q.required_unless_present("mcp"));
     let args = command.get_matches();
     let commit = args.get_one::<String>("commit").unwrap();
     if !valid_commit(commit) {
         return Err("expected a full 40-digit commit ID".into());
-    }
-
-    #[cfg(feature = "mcp")]
-    if args.get_flag("mcp") {
-        return mcp::serve(args);
     }
 
     if args.contains_id("refs") {

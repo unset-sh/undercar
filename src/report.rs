@@ -20,7 +20,7 @@ const MAX_FILES: usize = 50;
 /// A file with more links than this is a hub. It says little about any one target.
 const HUB: usize = 20;
 
-fn place(path: &str, lines: Option<Lines>) -> String {
+pub(crate) fn place(path: &str, lines: Option<Lines>) -> String {
     match lines {
         Some((a, b)) if a == b => format!("{path}:{a}"),
         Some((a, b)) => format!("{path}:{a}-{b}"),
@@ -32,12 +32,12 @@ fn overlap(a: Lines, b: Lines) -> bool {
     a.0 <= b.1 && b.0 <= a.1
 }
 
-fn count(n: usize, one: &str) -> String {
+pub(crate) fn count(n: usize, one: &str) -> String {
     format!("{n} {one}{}", if n == 1 { "" } else { "s" })
 }
 
 /// The last line of an answer, so that an agent knows whether it has seen everything.
-fn omission(what: &[String]) -> String {
+pub(crate) fn omission(what: &[String]) -> String {
     match what.is_empty() {
         true => "omitted: none".to_owned(),
         false => format!("omitted: {}", what.join("; ")),
@@ -65,14 +65,32 @@ fn describe(files: &Snapshot, path: &str) -> String {
 }
 
 /// What an agent asked about.
-struct Address {
-    path: String,
-    lines: Option<Lines>,
+pub(crate) struct Address {
+    pub path: String,
+    pub lines: Option<Lines>,
     /// How the lines were found, such as `function read_blob`.
-    name: Option<String>,
+    pub name: Option<String>,
 }
 
-fn address(files: &Snapshot, index: &Index, raw: &str) -> Result<Address> {
+/// The repository an address is in, and the rest of the address.
+pub(crate) fn resolve<'a, 'r>(
+    files: &'a Snapshot,
+    raw: &'r str,
+) -> Result<(&'a Snapshot, &'r str)> {
+    let Some((repo, rest)) = raw.split_once("//") else {
+        return Ok((files, raw));
+    };
+    if repo.eq_ignore_ascii_case(&files.name) {
+        return Ok((files, rest));
+    }
+    let mut all = files.others.iter();
+    match all.find(|o| o.name.eq_ignore_ascii_case(repo)) {
+        Some(there) => Ok((there, rest)),
+        None => Err(format!("{repo} is not connected. A person can run undercar connect").into()),
+    }
+}
+
+pub(crate) fn address(files: &Snapshot, index: &Index, raw: &str) -> Result<Address> {
     let whole = |path: &str| Address {
         path: path.to_owned(),
         lines: None,
@@ -127,9 +145,6 @@ fn address(files: &Snapshot, index: &Index, raw: &str) -> Result<Address> {
             name: None,
         });
     }
-    if raw.contains("//") {
-        return Err(format!("{raw:?} is in another repository. Run undercar links there").into());
-    }
     let path = raw.split(['#', ':']).next().unwrap_or(raw);
     let name = path.rsplit('/').next().unwrap_or(path);
     let near = files
@@ -141,7 +156,7 @@ fn address(files: &Snapshot, index: &Index, raw: &str) -> Result<Address> {
         true => "Use a path, PATH:START-END, PATH#function or a note's code".to_owned(),
         false => format!("Did you mean {}?", near.join(", ")),
     };
-    Err(format!("no file {path:?} in {}. {hint}", files.name).into())
+    Err(format!("no file {path:?} in {}. {hint}", files.state()).into())
 }
 
 fn cited(link: &Link) -> String {
@@ -217,26 +232,44 @@ fn list(
 }
 
 /// Answers what points to a file, lines, function or note, and where it points itself.
-pub fn links(files: &Snapshot, raw: &str) -> Result<String> {
+pub fn links(here: &Snapshot, raw: &str) -> Result<String> {
+    let (files, raw) = resolve(here, raw)?;
     let index = Index::build(files);
     let target = address(files, &index, raw)?;
     let (path, lines) = (&target.path, target.lines);
     // Changed text has no place any more, so compare with the lines it was cited at.
     let at = |l: &Link| l.lines.or(l.pin.as_ref().and_then(|p| p.lines));
-    let (into, other): (Vec<_>, Vec<_>) = index.to(path).partition(|l| match (lines, at(l)) {
+    let wanted = |l: &&Link| match (lines, at(l)) {
         (None, _) => true,
         (Some(want), Some(have)) => overlap(want, have),
         (Some(_), None) => false,
-    });
+    };
+    let (into, other): (Vec<_>, Vec<_>) = index.to(path).partition(wanted);
     let (out_of, rest): (Vec<_>, Vec<_>) = index
         .from(path)
         .partition(|l| lines.is_none_or(|want| overlap(want, (l.line, l.line))));
-    let mut out = format!("{}\nlinks for {}", files.headline(), place(path, lines));
+    let mut out = format!("{}\nlinks for {}", here.headline(), place(path, lines));
+    let away = !std::ptr::eq(here, files);
+    if away {
+        let _ = write!(out, " in {}", files.state());
+    }
     if let Some(name) = target.name {
         let _ = write!(out, " ({name})");
     }
     let mut omitted = Vec::new();
-    let _ = writeln!(out, "\n\nIN ({})", into.len());
+    out += "\n\n";
+    if away {
+        let ours = Index::build(here);
+        let to = abroad(&files.name, path);
+        let ours_in = ours.links.iter().filter(|l| l.to == to);
+        let ours_in: Vec<_> = ours_in.filter(wanted).collect();
+        let _ = writeln!(out, "IN from {} ({})", here.name, ours_in.len());
+        let more = list(here, &ours, &ours_in, |l| &l.from, &mut out);
+        if more > 0 {
+            omitted.push(count(more, "more file") + " with links to this");
+        }
+    }
+    let _ = writeln!(out, "IN ({})", into.len());
     let more = list(files, &index, &into, |l| &l.from, &mut out);
     if more > 0 {
         omitted.push(count(more, "more file") + " with links to this");
@@ -378,6 +411,16 @@ pub struct Check {
     pub text: String,
     /// Whether something was found that must stop a merge.
     pub failed: bool,
+}
+
+/// `check`, with the older version named by a commit or branch.
+pub fn check_since(files: &Snapshot, since: Option<&str>) -> Result<Check> {
+    let old = since.map(|commit| Snapshot::at_in(files.root(), commit));
+    let mut old = old.transpose()?;
+    if let Some(old) = &mut old {
+        old.others.clone_from(&files.others);
+    }
+    Ok(check(files, old.as_ref()))
 }
 
 /// Reports what is wrong now. With `since`, only what was not already wrong there.

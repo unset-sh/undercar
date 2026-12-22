@@ -11,6 +11,7 @@ path = "src/evidence/main.rs"
 required-features = ["evidence"]
 
 [features]
+default = ["mcp"]
 evidence = ["dep:syn", "dep:proc-macro2", "dep:prost", "dep:prost-types", "dep:prost-build", "dep:protoc-bin-vendored", "dep:rusqlite"]
 mcp = ["dep:rmcp", "dep:tokio"]
 

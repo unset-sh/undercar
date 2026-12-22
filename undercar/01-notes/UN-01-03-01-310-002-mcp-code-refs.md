@@ -2,7 +2,7 @@
 id: 01a28dac-d178-77de-a846-380d6a49a5e2
 ata: UN-01-03-01-310-002
 title: Do MCP code references match the pinned CLI results?
-status: proposed
+status: historical
 scope: unset-sh/undercar
 tags: [mcp, code-search]
 related: [UN-01-03-01-040-003]
@@ -19,9 +19,11 @@ sources:
 
 # Do MCP code references match the pinned CLI results?
 
+This tested an earlier server. [`tests/calls.rs`](../../tests/calls.rs) tests the present one.
+
 ## Scenario
 
-After implementation, reuse the [disposable client](../../scripts/check-mcp.py). In [UN-04-01-01-310-001](../04-interfaces/UN-04-01-01-310-001-local-mcp.md), search-only `--code` approval must list only `search` and `read`. Direct calls to both reference tools must fail.
+After implementation, reuse the [disposable client](https://github.com/unset-sh/undercar/blob/72785fbd8d17e11b6d726dcaea4e205e1c8009b1/scripts/check-mcp.py). In [UN-04-01-01-310-001](../04-interfaces/UN-04-01-01-310-001-local-mcp.md), search-only `--code` approval must list only `search` and `read`. Direct calls to both reference tools must fail.
 
 Launch separately with only `--refs-code` or only `--code-commit`. Each must exit unsuccessfully before negotiation with empty stdout.
 

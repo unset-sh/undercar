@@ -7,6 +7,8 @@ use pulldown_cmark::{Event, Options, Parser, Tag};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
+pub const STATUSES: [&str; 4] = ["proposed", "current", "historical", "superseded"];
+
 #[derive(Deserialize)]
 pub struct Header {
     /// UUIDv7. It never changes, even when the note moves.
@@ -64,10 +66,7 @@ impl Header {
         if self.title.trim().is_empty() || self.scope.trim().is_empty() {
             return fail("title and scope must not be empty");
         }
-        if !matches!(
-            self.status.as_str(),
-            "current" | "proposed" | "historical" | "superseded"
-        ) {
+        if !STATUSES.contains(&self.status.as_str()) {
             return fail("status must be proposed, current, historical or superseded");
         }
         if !self

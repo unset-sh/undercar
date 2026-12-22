@@ -10,6 +10,20 @@ The [design](docs/design.md) and [implementation plan](docs/plan.md) describe th
 
 Ponytail is vendored at a fixed revision with its MIT notice; see [provenance](vendor/ponytail/PROVENANCE.md). A repository-wide licence has not yet been selected. Third-party files retain their own licence.
 
+## Ask from an agent
+
+`undercar mcp` serves five read-only calls to a coding agent over MCP. The same calls are commands, and print the same text:
+
+```sh
+undercar overview                                  # the topics, and what is out of date
+undercar search "why is a note left out?"          # notes, documents and code
+undercar read UN-00-04-00-220-001                  # or a path, lines, function or PATH@COMMIT
+undercar links src/find.rs                         # what is known about a file
+undercar check --since origin/main                 # what your change made out of date
+```
+
+They need no setup or path list, and they include uncommitted files. [The design](undercar/04-interfaces/UN-04-01-01-040-002-agents-ask-undercar.md) explains what an answer promises.
+
 ## See what a file is linked to
 
 From any folder of a Git repository, with no setup:
@@ -125,40 +139,6 @@ undercar codes --write
 - `codes` prints the list. Use `--write` after changing `.undercar.toml`.
 
 The commands edit files in the checkout, print what they changed and never commit. Review the result with `git diff`. `cargo test` checks every note against the rules that stop a merge.
-
-### Use local MCP over stdio
-
-Build with the optional `mcp` feature. Have the client launch the binary in the checkout with a reviewed commit and explicit paths. For example, the [UN-04-01-01-310-001](undercar/04-interfaces/UN-04-01-01-310-001-local-mcp.md) fixture uses the following commands.
-
-```sh
-cargo build --locked --features mcp
-target/debug/undercar --mcp --repo unset-sh/undercar \
-  --commit "$(git rev-parse HEAD)" \
-  --path undercar/02-retrieval/UN-02-03-01-020-001-code-search.md \
-  --path undercar/02-retrieval/UN-02-03-01-030-001-code-eligibility.md \
-  --path undercar/02-retrieval/UN-02-03-01-030-002-code-loading.md \
-  --path README.md --code src/main.rs
-```
-
-`search(question)` runs task search. `read(id)` looks up a current note and its direct links. Each returns CLI JSON as structured output with up to three hits, 8,192 source bytes and one hop. Clients cannot change the scope or include other statuses. Verify citations against Git and check `incomplete` before answering.
-
-By default only these two tools are available. To enable [code references](undercar/01-notes/UN-01-03-01-310-002-mcp-code-refs.md), launch with structured note paths and both `--refs-code FILE` and `--code-commit SHA`. This approves one file for annotations. Search independently requires `--code` to read code at the note commit.
-
-```sh
-target/debug/undercar --mcp --repo unset-sh/undercar \
-  --commit "$(git rev-parse HEAD)" \
-  --path undercar/02-retrieval/UN-02-03-01-020-001-code-search.md \
-  --path undercar/02-retrieval/UN-02-03-01-030-001-code-eligibility.md \
-  --path undercar/02-retrieval/UN-02-03-01-030-002-code-loading.md \
-  --refs-code src/lib.rs --code-commit 4dba147eedc59431905e892733faa046d8339215
-```
-
-- `refs_from(id)` returns the code spans cited by a visible current note.
-- `refs_at(start, end)` returns each overlapping note body once with all matching ranges. Lines are one-based and inclusive.
-
-Both use the [CLI citation format and limits](#follow-code-references-in-either-direction) with one hop, 8,192 source bytes and no fixed hit count. A different code commit cannot move a citation to new lines. Verify both pins manually against Git.
-
-The process exits when the client closes stdin. Run `python3 scripts/check-mcp.py` after building and committing to compare it with the CLI and Git at `HEAD`.
 
 ### Look up a structured note
 

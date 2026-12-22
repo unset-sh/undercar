@@ -1,0 +1,38 @@
+---
+id: 01a29fe6-4813-7286-ba3f-cdac48208527
+ata: UN-04-01-01-040-002
+title: "How do agents ask Undercar?"
+status: current
+scope: unset-sh/undercar
+related: [UN-00-04-00-220-001, UN-03-05-01-040-001]
+---
+
+# How do agents ask Undercar?
+
+Five read-only calls, over MCP or as commands with the same names. Both return the same plain text.
+
+| Call | When | Returns |
+| --- | --- | --- |
+| `overview` | a session starts | the topics, how many notes each has, and how many citations are out of date |
+| `search` | there is a question | up to 10 short excerpts from notes, documents and code |
+| `read` | something looks relevant | the full text, its status and whether its citations still hold |
+| `links` | before a file is changed | the notes, decisions and tests about it, and what it links to |
+| `check` | a change is finished | notes that are now out of date, and broken links |
+
+## Approach
+
+- **One server, no settings.** `undercar mcp` serves the repository it is started in. An agent cannot point it anywhere else, except at repositories that [a person connected](../03-collection/UN-03-05-01-040-001-agents-read-other-repositories.md).
+- **Every call reads the files again**, with uncommitted edits. There is no index to refresh.
+- **An answer works as the next question.** Every path, code and `OWNER/NAME//PATH` in an answer can be passed to `read` or `links`.
+- **File text has line numbers in front.** No line of a file can then pass for Undercar's own words, and an agent can cite lines without counting.
+- **The last line says what was left out**, and how to get it. An unknown filter or path is an error with the valid choices, because an empty answer would look like a fact.
+- **Status is a label.** `read` and `links` return every note with its status. Only `search` leaves out historical and superseded notes by default. It counts them, and `status` brings them back.
+- **Search ranks each repository on its own.** Two of every three places go to the repository the agent is in.
+- **MCP answers are text only.** Some clients show the model the text and others the structured field, so filling both risks showing it twice.
+
+## Tradeoffs
+
+- Search on the 19 development questions returns every expected range for 11 of them, against 12 for the earlier modes with hand-picked files. [Step 4](../00-common/UN-00-00-00-120-001-build-order.md) replaces the search engine and has to reach 12.
+- Reading everything again takes 0.1 seconds here. With 13,000 files a call takes about 2 seconds and a search 4.
+- Edits in other worktrees are not shown yet.
+- No agent has used the calls yet. [The comparison in step 3](../00-common/UN-00-00-00-120-001-build-order.md) decides whether they help.

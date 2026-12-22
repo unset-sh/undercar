@@ -2,7 +2,7 @@
 id: 01a28dac-d178-744e-b59a-273a70014ba8
 ata: UN-01-03-01-040-003
 title: How can MCP expose commit-pinned code references?
-status: proposed
+status: superseded
 scope: unset-sh/undercar
 tags: [mcp, code-search]
 related: [UN-01-03-01-040-002, UN-04-01-01-040-001]
@@ -15,6 +15,8 @@ code_refs:
 ---
 
 # How can MCP expose commit-pinned code references?
+
+Replaced by [five calls without path lists](../04-interfaces/UN-04-01-01-040-002-agents-ask-undercar.md).
 
 ## Approach
 

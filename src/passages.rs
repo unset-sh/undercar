@@ -1,6 +1,6 @@
 use pulldown_cmark::{Event, Options, Parser, Tag};
 
-pub use undercar::BUDGET;
+pub use crate::BUDGET;
 // Keep BM25 grouping independent of how much evidence fits in a response.
 const GROUP_BYTES: usize = 4096;
 
