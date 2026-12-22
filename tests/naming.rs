@@ -8,6 +8,10 @@ use std::{
 const CONFIG: &str = r#"name = "org/repo"
 product = "AB"
 
+[systems]
+01 = "search"
+02 = "old"
+
 [components]
 01-01-01 = { name = "Search", holds = "finding things" }
 02-01-01 = { name = "Old", holds = "retired things", status = "retired" }
@@ -76,7 +80,10 @@ fn new_writes_a_valid_note_and_pins_its_citation() {
         dir,
         &["01-01-01", "design", "How does \"it\" work: part 1?"],
     );
-    assert_eq!(first, "docs/notes/AB-01-01-01-040-001-work-part-1.md");
+    assert_eq!(
+        first,
+        "undercar/01-search/AB-01-01-01-040-001-work-part-1.md"
+    );
     let args = ["01-01-01", "040", "Second", "--related"];
     let cite = ["AB-01-01-01-040-001", "--cite", "lib.rs:2-3"];
     let second = new(dir, &args[..3]);
@@ -113,7 +120,7 @@ fn new_refuses_what_it_cannot_stand_behind() {
         let out = run(dir, &[&["new"], args].concat());
         assert!(!out.status.success() && out.stdout.is_empty(), "{args:?}");
     }
-    assert!(!dir.join("docs").exists());
+    assert!(!dir.join("undercar").exists());
 }
 
 #[test]
@@ -144,7 +151,7 @@ fn move_updates_mentions_and_keeps_history() {
     let dir = repo.path();
     let path = new(dir, &["01-01-01", "design", "Topic"]);
     let old = "AB-01-01-01-040-001";
-    let data = format!("docs/notes/{old}-results.csv");
+    let data = format!("undercar/01-search/{old}-results.csv");
     let pinned =
         format!("https://github.com/org/repo/blob/0123456789abcdef/docs/notes/{old}-topic.md");
     fs::write(dir.join(&data), format!("note\n{old}\n")).unwrap();
@@ -156,7 +163,7 @@ fn move_updates_mentions_and_keeps_history() {
     let code = "AB-00-00-00-110-001";
     assert!(report.starts_with(&format!("{old} is now {code}\n")));
     assert!(report.contains("in recorded data"), "{report}");
-    let moved = |s: &str| s.replace(old, code);
+    let moved = |s: &str| s.replace(old, code).replace("01-search", "00-common");
     let expected = format!(
         "[a]({}) {code} [old]({pinned}) {old}1 [d]({})\n",
         moved(&path),
@@ -176,7 +183,7 @@ fn move_updates_mentions_and_keeps_history() {
     // Moving on keeps both earlier codes and never hands the first one out again.
     ok(dir, &["move", code, "01-01-01", "design"]);
     let next = "AB-01-01-01-040-002";
-    let note = fs::read_to_string(dir.join(format!("docs/notes/{next}-topic.md"))).unwrap();
+    let note = fs::read_to_string(dir.join(format!("undercar/01-search/{next}-topic.md"))).unwrap();
     assert!(note.contains(&format!("was: [{old}, {code}]\n")), "{note}");
 }
 
@@ -189,4 +196,61 @@ fn commands_change_no_git_state() {
     ok(dir, &["move", "AB-01-01-01-040-001", "00-00-00"]);
     let after = git(dir, &["rev-parse", "HEAD"]) + &git(dir, &["ls-files", "-s"]);
     assert_eq!(before, after);
+}
+
+#[test]
+fn move_to_another_system_keeps_every_link_working() {
+    let repo = repo();
+    let dir = repo.path();
+    ok(dir, &["codes", "--write"]);
+    let note = new(dir, &["01-01-01", "design", "Topic"]);
+    let near = new(dir, &["01-01-01", "design", "Neighbor"]);
+    let (old, code) = ("AB-01-01-01-040-001", "AB-00-02-00-040-001");
+    let data = note.replace("topic.md", "data.csv");
+    fs::write(dir.join(&data), "1\n").unwrap();
+    fs::write(dir.join("a b.md"), "x\n").unwrap();
+    let file = |path: &str| path.rsplit('/').next().unwrap().to_owned();
+    let add = |path: &str, text: String| {
+        let all = fs::read_to_string(dir.join(path)).unwrap() + &text;
+        fs::write(dir.join(path), all).unwrap();
+    };
+    add(
+        &note,
+        format!(
+            "[n]({}#x) [d]({}) [r](../../a%20b.md) [c]\n\n[c]: ../CODES.md\n",
+            file(&near),
+            file(&data)
+        ),
+    );
+    add(
+        &near,
+        format!("[t]({}) [self]({})\n", file(&note), file(&near)),
+    );
+    fs::write(
+        dir.join("run.sh"),
+        format!("read {note} x/{note} {note}.bak\n"),
+    )
+    .unwrap();
+    commit(dir);
+
+    ok(dir, &["move", old, "00-02-00"]);
+    let moved = format!("undercar/00-common/{code}-topic.md");
+    let text = fs::read_to_string(dir.join(&moved)).unwrap();
+    let want = format!(
+        "[n](../01-search/{}#x) [d]({code}-data.csv) [r](../../a%20b.md) [c]\n\n[c]: ../CODES.md\n",
+        file(&near)
+    );
+    assert!(text.ends_with(&want), "{text}");
+    let text = fs::read_to_string(dir.join(&near)).unwrap();
+    let want = format!(
+        "[t](../00-common/{code}-topic.md) [self]({})\n",
+        file(&near)
+    );
+    assert!(text.ends_with(&want), "{text}");
+    let script = fs::read_to_string(dir.join("run.sh")).unwrap();
+    assert!(script.starts_with(&format!("read {moved} ")), "{script}");
+    assert!(
+        dir.join(format!("undercar/00-common/{code}-data.csv"))
+            .exists()
+    );
 }

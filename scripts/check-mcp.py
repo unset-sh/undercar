@@ -17,8 +17,8 @@ PIN = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
 CODE_PIN = "55c94e27d72300284ac708f77f64c910f7f69903"
 BASE = [BINARY, "--repo", "unset-sh/undercar", "--commit"]
 REF_CALLS = {"refs_from": {"id": "UN-02-03-01-030-001"}, "refs_at": {"start": 52, "end": 266}}
-NOTES = ["docs/notes/UN-02-03-01-020-001-code-search.md", "docs/notes/UN-02-03-01-030-001-code-eligibility.md",
-         "docs/notes/UN-02-03-01-030-002-code-loading.md"]
+NOTES = ["undercar/02-retrieval/UN-02-03-01-020-001-code-search.md", "undercar/02-retrieval/UN-02-03-01-030-001-code-eligibility.md",
+         "undercar/02-retrieval/UN-02-03-01-030-002-code-loading.md"]
 EXTRA = ["--path", "README.md", "--code", "src/main.rs"]
 QUESTION = "Where does read_blob reject a missing path?"
 

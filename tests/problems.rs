@@ -16,18 +16,18 @@ fn every_broken_rule_is_reported() {
     let first = Command::new("git").args(first.split(' ')).status().unwrap();
     assert!(first.success());
     fs::write(".undercar.toml", "name = \"org/repo\"\nproduct = \"AB\"\n").unwrap();
-    fs::create_dir("docs").unwrap();
+    fs::create_dir_all("undercar/00-common").unwrap();
     let note = |id: &str, code: &str, extra: &str| {
         format!(
             "---\nid: {id}\nata: {code}\ntitle: T\nscope: org/repo\nstatus: current\n{extra}---\n"
         )
     };
     let good = "AB-00-00-00-040-001";
-    let path = format!("docs/{good}-a.md");
+    let path = format!("undercar/00-common/{good}-a.md");
     fs::write(&path, note(ID, good, "")).unwrap();
     fs::write(
         "space here.md",
-        "[a](docs/CODES.md#x) [b](space%20here.md)\n",
+        "[a](undercar/CODES.md#x) [b](space%20here.md)\n",
     )
     .unwrap();
     let problems = || {
@@ -40,7 +40,7 @@ fn every_broken_rule_is_reported() {
 
     let id2 = ID.replace("faa", "fab");
     let new = "AB-00-00-00-040-002";
-    let other = format!("docs/{new}-b.md");
+    let other = format!("undercar/00-common/{new}-b.md");
     for (file, text, message) in [
         (&other, note(ID, new, ""), "same id as"),
         (&other, note(&id2, good, ""), "same code as"),
@@ -67,11 +67,16 @@ fn every_broken_rule_is_reported() {
             "leads nowhere",
         ),
         (
-            &"docs/XX-00-00-00-040-001.md".into(),
+            &"undercar/00-common/XX-00-00-00-040-001.md".into(),
             note(&id2, "XX-00-00-00-040-001", ""),
             "start with AB",
         ),
-        (&"docs/CODES.md".into(), "old".into(), "out of date"),
+        (
+            &format!("undercar/{new}-b.md"),
+            note(&id2, new, ""),
+            "belongs in undercar/00-common",
+        ),
+        (&"undercar/CODES.md".into(), "old".into(), "out of date"),
     ] {
         let before = fs::read(file).ok();
         fs::write(file, text).unwrap();

@@ -5,16 +5,16 @@ use crate::{
     codes::{self, Code, Config},
     git,
     header::Header,
+    links::{decode, join},
     snapshot::Snapshot,
 };
+use pulldown_cmark::{Event, Parser, Tag};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     io::Write,
     path::{Path, PathBuf},
 };
-
-pub const CODES: &str = "docs/CODES.md";
 
 pub struct Checkout {
     root: PathBuf,
@@ -76,6 +76,81 @@ fn rename(text: &str, from: &Code, to: &Code) -> (String, usize) {
         count += 1;
     }
     (out + &text[end..], count)
+}
+
+/// The relative link from a folder to a path.
+fn relative(folder: &str, path: &str) -> String {
+    let from: Vec<&str> = folder.split('/').filter(|p| !p.is_empty()).collect();
+    let to: Vec<&str> = path.split('/').collect();
+    let same = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
+    "../".repeat(from.len() - same) + &to[same..].join("/")
+}
+
+fn folder_of(path: &str) -> &str {
+    path.rsplit_once('/').map_or("", |(folder, _)| folder)
+}
+
+/// Replaces `from` where it is a whole path or link target.
+fn swap(text: &str, before: &str, from: &str, to: &str) -> String {
+    let (mut out, mut end) = (String::new(), 0);
+    let find = format!("{before}{from}");
+    for (at, _) in text.match_indices(&find) {
+        let part = |c: char| c.is_alphanumeric() || matches!(c, '/' | '.' | '-' | '_');
+        let mut next = text[at + find.len()..].chars();
+        // A dot can end a sentence. Anything longer is another file.
+        let longer = match next.next() {
+            Some('.') => next.next().is_some_and(char::is_alphanumeric),
+            c => c.is_some_and(part),
+        };
+        let inside = before.is_empty() && text[..at].ends_with(part);
+        if at < end || inside || longer {
+            continue;
+        }
+        out += &text[end..at];
+        out += before;
+        out += to;
+        end = at + find.len();
+    }
+    out + &text[end..]
+}
+
+/// Keeps links working when files change folder. `moved` maps old places to new ones.
+fn relink(text: &str, path: &str, moved: &BTreeMap<String, String>) -> String {
+    let (from, to) = (
+        folder_of(path),
+        moved.get(path).map_or(path, String::as_str),
+    );
+    let to = folder_of(to);
+    let mut out = text.to_owned();
+    if path.ends_with(".md") {
+        let mut targets = BTreeSet::new();
+        for event in Parser::new_ext(text, pulldown_cmark::Options::all()) {
+            if let Event::Start(Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. }) = event {
+                let file = dest_url.split(['#', '?']).next().unwrap_or_default();
+                if !file.is_empty() && !file.contains(':') && !file.starts_with('/') {
+                    targets.insert(file.to_owned());
+                }
+            }
+        }
+        for target in targets {
+            let Some(leads) = join(path, &decode(&target)) else {
+                continue;
+            };
+            let now = moved.get(&leads).unwrap_or(&leads);
+            if (from, now) == (to, &leads) {
+                continue;
+            }
+            let link = relative(to, now).replace('%', "%25").replace(' ', "%20");
+            for before in ["](", "](<", "]: ", "]: <"] {
+                out = swap(&out, before, &target, &link);
+            }
+        }
+    }
+    // Commands and scripts name files from the root.
+    for (old, new) in moved.iter().filter(|(old, new)| old != new) {
+        out = swap(&out, "", old, new);
+    }
+    out
 }
 
 /// A short file name for a title, without the words that say nothing about its subject.
@@ -177,16 +252,23 @@ impl Checkout {
     fn target(&self, component: &str, kind: &str) -> Result<&'static str> {
         match self.config.components.get(component) {
             None => Err(format!(
-                "unknown component {component:?}. Pick one from {CODES}, or add it to .undercar.toml"
+                "unknown component {component:?}. Pick one from {}, or add it to .undercar.toml",
+                self.config.codes_path()
             )
             .into()),
             Some(c) if c.status.as_deref() == Some("retired") => {
                 Err(format!("component {component} is retired").into())
             }
             Some(_) => codes::type_number(kind).ok_or_else(|| {
-                format!("unknown type {kind:?}. Use a number or name from {CODES}").into()
+                let list = self.config.codes_path();
+                format!("unknown type {kind:?}. Use a number or name from {list}").into()
             }),
         }
+    }
+
+    fn folder(&self, component: &str) -> Result<String> {
+        let folder = self.config.folder(component);
+        folder.ok_or_else(|| format!("no folder for component {component}").into())
     }
 
     /// Pins lines to a commit. The checkout must show the same text as `HEAD` there.
@@ -277,7 +359,7 @@ impl Checkout {
             self.config.name,
         );
         Header::parse(&text)?;
-        let path = format!("{}/{code}-{topic}.md", self.config.notes);
+        let path = format!("{}/{code}-{topic}.md", self.folder(component)?);
         let file = self.root.join(&path);
         fs::create_dir_all(file.parent().ok_or("expected a notes directory")?)?;
         fs::File::create_new(file)?.write_all(text.as_bytes())?;
@@ -300,6 +382,23 @@ impl Checkout {
             return Err(format!("{from} is already there").into());
         }
         let new = self.next(component, kind)?;
+        let folder = self.folder(component)?;
+        let mut renames = Vec::new();
+        for path in &self.files {
+            if Code::of_file(path).as_ref() == Some(&old) {
+                let to = format!("{folder}/{new}{}", &name(path)[Code::LEN..]);
+                if self.root.join(&to).exists() {
+                    return Err(format!("{to} already exists").into());
+                }
+                renames.push((path, to));
+            }
+        }
+        // Mentions get the new code first, so links are followed by the new names.
+        let places = renames.iter().map(|(path, to)| {
+            let folder = &path[..path.len() - name(path).len()];
+            (format!("{folder}{}", name(to)), to.clone())
+        });
+        let moved: BTreeMap<String, String> = places.collect();
         let mut report = format!("{old} is now {new}\n");
         // Work everything out before the first write.
         let mut edits: BTreeMap<&str, String> = BTreeMap::new();
@@ -308,6 +407,14 @@ impl Checkout {
                 continue;
             };
             let (mut changed, count) = rename(&text, &old, &new);
+            if !is_data(path) {
+                let mine = renames.iter().find(|(from, _)| *from == path);
+                let mine = mine.map(|(from, to)| {
+                    let folder = &from[..from.len() - name(from).len()];
+                    format!("{folder}{}", name(to))
+                });
+                changed = relink(&changed, mine.as_ref().unwrap_or(path), &moved);
+            }
             if *path == note.path {
                 let was: Vec<_> = note.header.was.iter().map(String::as_str).collect();
                 let was = format!("was: [{}]", [&was[..], &[from]].concat().join(", "));
@@ -327,7 +434,7 @@ impl Checkout {
                 if header.ata != new.to_string() || !header.was.iter().any(|c| c == from) {
                     return Err("could not edit the note's header".into());
                 }
-            } else if count == 0 {
+            } else if changed == text || (is_data(path) && count == 0) {
                 continue;
             } else if is_data(path) {
                 report += &format!("kept     {path}: {count} in recorded data\n");
@@ -336,23 +443,13 @@ impl Checkout {
             report += &format!("updated  {path}: {count}\n");
             edits.insert(path, changed);
         }
-        let mut renames = Vec::new();
-        for path in self
-            .files
-            .iter()
-            .filter(|p| Code::of_file(p).as_ref() == Some(&old))
-        {
-            let dir = &path[..path.len() - name(path).len()];
-            let to = format!("{dir}{new}{}", &name(path)[Code::LEN..]);
-            if self.root.join(&to).exists() {
-                return Err(format!("{to} already exists").into());
-            }
+        for (path, to) in &renames {
             report += &format!("renamed  {path} to {to}\n");
-            renames.push((path, to));
         }
         for (path, text) in edits {
             fs::write(self.root.join(path), text)?;
         }
+        fs::create_dir_all(self.root.join(folder))?;
         for (path, to) in renames {
             fs::rename(self.root.join(path), self.root.join(to))?;
         }
@@ -360,6 +457,8 @@ impl Checkout {
     }
 
     pub fn write_codes(&self) -> Result<()> {
-        Ok(fs::write(self.root.join(CODES), self.config.list())?)
+        let path = self.root.join(self.config.codes_path());
+        fs::create_dir_all(path.parent().ok_or("expected a notes directory")?)?;
+        Ok(fs::write(path, self.config.list())?)
     }
 }

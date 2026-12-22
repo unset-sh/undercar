@@ -2,7 +2,7 @@
 
 Read [the working contract](guidance/contract.md), then use the [local router](guidance/router.md) to load only the relevant guidance. Apply [Ponytail adaptations](guidance/ponytail.md) when using the vendored foundation.
 
-For work on Undercar itself, read [how an agent works here](docs/notes/UN-00-02-00-110-001-how-to-work-here.md). [CODES.md](docs/CODES.md) lists every topic and what belongs in it.
+For work on Undercar itself, read [how an agent works here](undercar/00-common/UN-00-02-00-110-001-how-to-work-here.md). [CODES.md](undercar/CODES.md) lists every topic and what belongs in it.
 
 This repository contains local guidance and a local-only bundle installer. No service, database or endpoint is configured. Do not invent build commands or attempt an Undercar connection. Keep commands and conventions specific to this repository here; keep reusable procedures in guidance and skills.
 

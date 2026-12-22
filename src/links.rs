@@ -144,7 +144,7 @@ struct Web {
 }
 
 /// Percent-decodes a link target. A broken escape stays as written and then fails to resolve.
-fn decode(raw: &str) -> String {
+pub fn decode(raw: &str) -> String {
     let (mut out, bytes, mut i) = (Vec::new(), raw.as_bytes(), 0);
     while i < bytes.len() {
         let hex = raw.get(i + 1..i + 3).filter(|_| bytes[i] == b'%');
@@ -197,7 +197,7 @@ pub fn parse_lines(raw: &str) -> Option<(&str, Lines)> {
 }
 
 /// Joins a relative link to the folder of the file it is in. `None` if it leaves the repository.
-fn join(from: &str, link: &str) -> Option<String> {
+pub fn join(from: &str, link: &str) -> Option<String> {
     let folder = from.rsplit_once('/').map_or("", |(folder, _)| folder);
     let mut parts: Vec<&str> = folder.split('/').filter(|p| !p.is_empty()).collect();
     for part in link.split('/') {

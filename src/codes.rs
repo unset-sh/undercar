@@ -1,5 +1,5 @@
 //! The naming standard in code: note types, common components and the code grammar.
-//! docs/CODES.md is generated from here and `.undercar.toml`.
+//! CODES.md in the notes folder is generated from here and `.undercar.toml`.
 use crate::Result;
 use std::{collections::BTreeMap, fmt};
 
@@ -15,7 +15,7 @@ macro_rules! types {
         &[$(Type {
             number: $number,
             name: $name,
-            template: include_str!(concat!("../docs/note-templates/", $number, "-", $name, ".md")),
+            template: include_str!(concat!("templates/", $number, "-", $name, ".md")),
         }),*]
     };
 }
@@ -196,7 +196,10 @@ pub struct Component {
 pub struct Config {
     pub name: String,
     pub product: String,
+    /// The folder that holds every note, such as `undercar`.
     pub notes: String,
+    /// The folder name of each system in it, by number.
+    systems: BTreeMap<String, String>,
     pub components: BTreeMap<String, Component>,
 }
 
@@ -259,16 +262,55 @@ impl Config {
             };
             components.insert(code.into(), component);
         }
+        let mut systems = BTreeMap::from([("00".to_owned(), "common".to_owned())]);
+        if let Some(item) = doc.get("systems") {
+            let table = item.as_table_like().ok_or("systems must be a table")?;
+            for (number, item) in table.iter() {
+                let name = item.as_str().unwrap_or_default();
+                let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+                if !is_component(&format!("{number}-00-00"))
+                    || number == "00"
+                    || name.is_empty()
+                    || !name.chars().all(plain)
+                {
+                    return Err(format!(
+                        "system {number:?} must look like 01 = \"short-name\", and 00 is built in"
+                    )
+                    .into());
+                }
+                systems.insert(number.into(), name.into());
+            }
+        }
+        if let Some(code) = components.keys().find(|c| !systems.contains_key(&c[..2])) {
+            let system = &code[..2];
+            return Err(format!(
+                "component {code} needs a folder name for its system. Add {system} = \"short-name\" under [systems]"
+            )
+            .into());
+        }
         let notes = doc.get("notes").and_then(|v| v.as_str());
         Ok(Self {
             name: text("name")?,
             product,
-            notes: notes.unwrap_or("docs/notes").trim_matches('/').into(),
+            notes: notes.unwrap_or("undercar").trim_matches('/').into(),
+            systems,
             components,
         })
     }
 
-    /// The short list an agent keeps in context, also committed as docs/CODES.md.
+    /// The folder for notes of a component. Only an unknown system has none.
+    pub fn folder(&self, component: &str) -> Option<String> {
+        let system = component.get(..2)?;
+        let name = self.systems.get(system)?;
+        Some(format!("{}/{system}-{name}", self.notes))
+    }
+
+    /// Where the generated list is.
+    pub fn codes_path(&self) -> String {
+        format!("{}/CODES.md", self.notes)
+    }
+
+    /// The short list an agent keeps in context, also committed as CODES.md in the notes folder.
     pub fn list(&self) -> String {
         let p = &self.product;
         let mut out = format!(
@@ -355,14 +397,17 @@ mod tests {
     fn config_needs_a_sentence_for_every_component() {
         let config = |components: &str| {
             Config::parse(&format!(
-                "name = \"org/repo\"\nproduct = \"AB\"\n[components]\n{components}"
+                "name = \"org/repo\"\nproduct = \"AB\"\n[systems]\n01 = \"shop\"\n[components]\n{components}"
             ))
         };
         let good = config("\"01-02-00\" = { name = \"Pay\", holds = \"cards\" }\n").unwrap();
         assert_eq!(good.components.len(), COMMON.len() + 1);
         assert!(good.list().contains("- 01-02-00 Pay: cards\n"));
+        assert_eq!(good.folder("01-02-00").unwrap(), "undercar/01-shop");
+        assert_eq!(good.folder("00-00-00").unwrap(), "undercar/00-common");
         for bad in [
             "\"01-02-00\" = { name = \"Pay\" }",
+            "\"02-02-00\" = { name = \"Pay\", holds = \"cards\" }",
             "\"1-2\" = { name = \"Pay\", holds = \"cards\" }",
             "\"00-09-00\" = { name = \"Pay\", holds = \"cards\" }",
             "\"01-02-00\" = { name = \"Pay\", holds = \"cards\", status = \"maybe\" }",

@@ -1,7 +1,6 @@
 //! What agents read: the answers of `links` and `check`, and the edits of `repin`.
 use crate::{
     Result,
-    checkout::CODES,
     codes::Code,
     header::Header,
     links::{
@@ -309,9 +308,16 @@ pub fn problems(files: &Snapshot, index: &Index) -> Vec<String> {
         for c in components.filter(|c| !config.components.contains_key(*c)) {
             out.push(format!("{path}: component {c} is not in .undercar.toml"));
         }
+        let here = path.rsplit_once('/').map_or("", |(folder, _)| folder);
+        if let Some(folder) = config.folder(&code.component).filter(|f| f != here) {
+            out.push(format!("{path}: belongs in {folder}"));
+        }
     }
-    if files.text(CODES) != Some(&config.list()) {
-        out.push(format!("{CODES}: out of date, run undercar codes --write"));
+    if files.text(&config.codes_path()) != Some(&config.list()) {
+        out.push(format!(
+            "{}: out of date, run undercar codes --write",
+            config.codes_path()
+        ));
     }
     out
 }
