@@ -37,7 +37,7 @@ undercar check --since origin/main                 # what your change made out o
 
 They need no setup or path list, and they include uncommitted files. [The design](undercar/04-interfaces/UN-04-01-01-040-002-agents-ask-undercar.md) explains what an answer promises.
 
-An agent rarely has to call anything. Hooks that `undercar init` adds show the notes about a file when an agent first opens it, and at the end name the notes that its change made out of date. [This note](undercar/04-interfaces/UN-04-01-01-040-003-agent-see-without-asking.md) says when they stay silent.
+An agent rarely has to call anything. A hook that `undercar init` adds shows the rules, decisions and planned work about a file when an agent first opens it. [This note](undercar/04-interfaces/UN-04-01-01-040-003-agent-see-without-asking.md) says when it stays silent.
 
 ## See what a file is linked to
 
@@ -92,15 +92,15 @@ Use `--unified` with explicitly approved Markdown at one reviewed commit. For ex
 ```sh
 cargo run --locked --offline -- --unified --repo unset-sh/undercar \
   --commit "$(git rev-parse HEAD)" \
-  --path README.md --path undercar/02-retrieval/UN-02-00-00-320-005-development-retrieval.md \
-  -- "What did the first development batch establish?"
+  --path README.md --path undercar/02-retrieval/UN-02-00-00-520-001-search-methods-were-tried-bm25.md \
+  -- "Which search methods were tried, and why does BM25 stay?"
 ```
 
 Headerless documents must be approved in full. An opening line containing only `---` requires a valid structured note. A longer Markdown divider such as `----` is ordinary document content. Invalid headers fail the request. The CLI checks note visibility before ranking. Use `--structured` for a notes-only scope where missing headers must fail.
 
 One BM25 ranking mixes document passages with eligible notes. At the first ranked note, try its whole text and direct links in order. Skip other note candidates and continue through matching document passages. Hits carry `source_type` (`document` or `note`). All share three slots and 8,192 source bytes. A skipped hit due to either limit sets `incomplete`. Check support manually even when it is false. Embedded code references remain text and never trigger extra reads.
 
-At `4dba147`, run `python3 scripts/evaluate-development.py EVAL-016` to refresh the [mixed development batch](undercar/02-retrieval/UN-02-00-00-320-006-development-retrieval.md).
+At `4dba147`, run `python3 scripts/evaluate-development.py EVAL-016` to refresh the [mixed development batch](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/02-retrieval/UN-02-00-00-320-006-development-retrieval.md).
 
 ### Assemble development context
 
@@ -115,11 +115,11 @@ cargo run --locked --offline -- --task --repo unset-sh/undercar \
 
 The selector preserves the leading BM25 pair and prefers complementary terms for the third candidate. Rationale questions favor matching evaluation, research and decision notes there. Location or test cues enable lexical search of approved Git blobs at the same revision. Up to one code range (two for tests) comes first. Each uses at most 64 lines and may contain part of a function. Check the inclusive lines manually. Code, notes and passages share three hits, 8,192 source bytes and one note hop. No recursive source discovery or execution occurs.
 
-At `4dba147`, run `python3 scripts/evaluate-development.py EVAL-017` for the [three-way comparison](undercar/02-retrieval/UN-02-03-01-320-001-task-context.md). Existing evaluation commands retain their original modes.
+At `4dba147`, run `python3 scripts/evaluate-development.py EVAL-017` for the [three-way comparison](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/02-retrieval/UN-02-03-01-320-001-task-context.md). Existing evaluation commands retain their original modes.
 
 ### Follow code references in either direction
 
-From the repository root, approve the notes and one code file at their own full Git commits. This [UN-01-03-01-310-001](undercar/01-notes/UN-01-03-01-310-001-code-annotations.md) example finds notes about the missing-path check.
+From the repository root, approve the notes and one code file at their own full Git commits. This [UN-01-03-01-310-001](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/01-notes/UN-01-03-01-310-001-code-annotations.md) example finds notes about the missing-path check.
 
 ```sh
 cargo run --locked --offline -- --repo unset-sh/undercar \

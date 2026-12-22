@@ -5,9 +5,7 @@ title: How can the Rust CLI preview one note change?
 status: superseded
 scope: unset-sh/undercar
 tags: [authoring]
-related: [UN-01-02-01-040-001, UN-01-02-01-320-002, UN-01-02-01-310-001]
-relations:
-  UN-01-02-01-320-002: informed-by
+related: [UN-01-02-01-040-001]
 ---
 
 # How can the Rust CLI preview one note change?
@@ -23,4 +21,4 @@ Reuse clap, the note parser, Git reads and range checks. Validate the candidate 
 
 ## Acceptance
 
-Replay [UN-01-02-01-310-001](UN-01-02-01-310-001-single-note-authoring.md) in temporary copies. Require no diff on duplicate IDs, occupied destinations, missing, ambiguous or out-of-scope targets, empty bodies or invalid pins and ranges. Verify meaning, audience and citations manually against Git. Defer automatic owner selection, backlink indexing and other categories.
+Replay [UN-01-02-01-310-001](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/01-notes/UN-01-02-01-310-001-single-note-authoring.md) in temporary copies. Require no diff on duplicate IDs, occupied destinations, missing, ambiguous or out-of-scope targets, empty bodies or invalid pins and ranges. Verify meaning, audience and citations manually against Git. Defer automatic owner selection, backlink indexing and other categories.

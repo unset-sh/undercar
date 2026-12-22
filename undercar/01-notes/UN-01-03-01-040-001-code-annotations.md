@@ -5,9 +5,6 @@ title: How can code and its annotations lead to each other?
 status: proposed
 scope: unset-sh/undercar
 tags: [code-search, retrieval]
-related: [UN-02-04-01-320-001]
-relations:
-  UN-02-04-01-320-001: informed-by
 ---
 
 # How can code and its annotations lead to each other?
@@ -23,4 +20,4 @@ Keep one durable explanation in the note that owns it. Use [REF](../../src/templ
 
 Check access to both sides and note visibility before revealing matches. Count the lookup as one hop. Deduplicate by note repository, revision and ID. Return only evidence adding a fact or qualification within [8,192 source bytes](../02-retrieval/UN-02-00-00-040-002-evidence-budget.md), without a fixed hit count. Report gaps without exposing denied records.
 
-Changed revisions, moves and ambiguous symbols need revalidation. Keep local edits separate. Never move an anchor silently. Code governs current behavior. Propose corrections through review. See the [manual walkthrough](UN-01-03-01-310-001-code-annotations.md).
+Changed revisions, moves and ambiguous symbols need revalidation. Keep local edits separate. Never move an anchor silently. Code governs current behavior. Propose corrections through review. See the [manual walkthrough](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/01-notes/UN-01-03-01-310-001-code-annotations.md).

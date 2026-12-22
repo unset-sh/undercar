@@ -9,15 +9,15 @@ related: [UN-00-04-00-220-001, UN-03-05-01-040-001]
 
 # How do agents ask Undercar?
 
-Hardly at all: [hooks](UN-04-01-01-040-003-agent-see-without-asking.md) bring up what matters. For the rest there are three read-only calls over MCP. They are also commands with the same names, and return the same plain text.
+Rarely: [a hook](UN-04-01-01-040-003-agent-see-without-asking.md) brings up the rules, decisions and planned work about a file. For the rest there are three read-only calls over MCP. They are also commands with the same names, and return the same plain text.
 
 | Call | When | Returns |
 | --- | --- | --- |
 | `search` | there is a question | up to 10 short excerpts from notes, documents and code |
-| `links` | before a file is changed, without hooks | the notes, decisions and tests about it, and what it links to |
-| `check` | a change is finished, without hooks | notes that are now out of date, and broken links |
+| `links` | the other notes about a file matter, or the client runs no hook | the notes, decisions and tests about it, and what it links to |
+| `check` | a change is finished | notes that are now out of date, and broken links |
 
-`undercar overview` and `undercar read` are commands only. [The first test](../05-evaluation/UN-05-01-01-320-001-did-first-16-agent-sessions.md) had both over MCP. Every agent called `overview` and none used what it said. None called `read`, because they already have a tool that reads files.
+`undercar overview` and `undercar read` are commands only. [The first test](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/05-evaluation/UN-05-01-01-320-001-did-first-16-agent-sessions.md) had both over MCP. Every agent called `overview` and none used what it said. None called `read`, because they already have a tool that reads files.
 
 ## Approach
 
@@ -35,4 +35,4 @@ Hardly at all: [hooks](UN-04-01-01-040-003-agent-see-without-asking.md) bring up
 - Search on the 19 development questions returns every expected range for 11 of them, against 12 for the earlier modes with hand-picked files. [Step 4](../00-common/UN-00-00-00-120-001-build-order.md) replaces the search engine and has to reach 12.
 - Reading everything again takes 0.1 seconds here. With 13,000 files a call takes about 2 seconds and a search 4.
 - Edits in other worktrees are not shown yet.
-- [One small test](../05-evaluation/UN-05-01-01-320-001-did-first-16-agent-sessions.md) did not show that agents do better with the calls. Neither did [a second one](../05-evaluation/UN-05-01-01-320-002-did-8-agent-sessions-hook.md) with the hook.
+- [One small test](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/05-evaluation/UN-05-01-01-320-001-did-first-16-agent-sessions.md) did not show that agents do better with the calls. Neither did [a second one](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/05-evaluation/UN-05-01-01-320-002-did-8-agent-sessions-hook.md) with the hook.

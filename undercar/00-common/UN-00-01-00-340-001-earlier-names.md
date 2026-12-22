@@ -21,4 +21,4 @@ Undercar doesn't read the list, and the earlier names aren't aliases. Use it to 
 
 Evaluations and test scenarios that name an old commit ran with the earlier names, although their text now shows the codes. To run one again, check out `4dba147` or an earlier commit. Later versions can't read the earlier note headers.
 
-A few earlier names were never real notes. `REF-003` was a draft. `GRAPH-001` and `GRAPH-002` in [the authoring evaluation](../01-notes/UN-01-02-01-320-001-note-authoring.md), and `FND-001` and `FND-003` in [the Basic Memory evaluation](UN-00-06-00-320-003-basic-memory-postgres-fit.md), were test data.
+A few earlier names were never real notes. `REF-003` was a draft. `GRAPH-001` and `GRAPH-002` in [the authoring evaluation](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/01-notes/UN-01-02-01-320-001-note-authoring.md), and `FND-001` and `FND-003` in [the Basic Memory evaluation](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/00-common/UN-00-06-00-320-003-basic-memory-postgres-fit.md), were test data.

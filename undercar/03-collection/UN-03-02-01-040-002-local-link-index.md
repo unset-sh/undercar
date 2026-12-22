@@ -5,7 +5,7 @@ title: What should the first local ingestion pass collect?
 scope: unset-sh/undercar
 tags: [ingestion, navigation]
 status: current
-related: [UN-03-02-01-040-001, UN-03-02-01-310-001]
+related: [UN-03-02-01-040-001]
 ---
 
 # What should the first local ingestion pass collect?

@@ -13,12 +13,11 @@ Validation includes `bun test scripts/install-bundle.test.ts` for installer chan
 <!-- undercar:start -->
 ## Undercar
 
-The decisions, designs and test results of this repository are notes in `undercar/`. Undercar's calls find them. Without its MCP server, run the calls as commands, such as `undercar links PATH`.
+The rules, decisions and designs of this repository are notes in `undercar/`. Undercar's calls find them. Without its MCP server, run the calls as commands, such as `undercar links PATH`.
 
 - **For a question about why or how,** call `search`.
-- **When you open a file,** its notes appear by themselves. Read the ones that matter for your change.
-- **When you finish,** you are told which notes your change made out of date. Update those that are no longer true, in the same change.
-- **If the client runs no hooks,** call `links` on a file before you change it, and `check` before you finish.
+- **When you open a file,** the rules, decisions and planned work about it appear by themselves. For its other notes, or if the client runs no hooks, call `links`.
+- **Before you finish a change,** call `check`. Update the notes that your change made untrue, in the same change.
 - **If you stop before the work is done,** run `undercar new COMPONENT handoff "What is left of ...?"` and say in its first sentences what is done, next and blocked. The next agent sees it at the start. Run `undercar archive CODE` once it is done.
 - **After a decision that others will need,** run `undercar new COMPONENT TYPE "Title as a question"` and write the answer. [CODES.md](undercar/CODES.md) lists the components and types.
 

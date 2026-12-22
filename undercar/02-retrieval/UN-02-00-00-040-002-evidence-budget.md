@@ -11,7 +11,7 @@ tags: [retrieval]
 
 Check repository scope, revision, access, status and disclosure rules before ranking or crossing each target. Withhold any note whose transitive visibility cannot be established, including maps whose headers reveal hidden targets. Never truncate visibility checks at a search limit or give hints about denied records.
 
-Return evidence that adds a relevant fact or qualification. Stop when the task is supported, the eligible evidence runs out or the byte budget prevents further useful additions. [UN-02-04-01-310-003](UN-02-04-01-310-003-linked-evidence.md) evaluates this without a fixed hit count. The hit caps below are controls for the [traversal comparison](UN-02-04-01-310-002-extended-mode.md) only.
+Return evidence that adds a relevant fact or qualification. Stop when the task is supported, the eligible evidence runs out or the byte budget prevents further useful additions. [UN-02-04-01-310-003](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/02-retrieval/UN-02-04-01-310-003-linked-evidence.md) evaluates this without a fixed hit count. The hit caps below are controls for the [traversal comparison](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/02-retrieval/UN-02-04-01-310-002-extended-mode.md) only.
 
 | Task search | Automatic hops | Requested hops | Notes explored | Trial hit cap | Source bytes |
 | --- | ---: | ---: | ---: | ---: | ---: |

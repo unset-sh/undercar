@@ -5,9 +5,6 @@ title: How should the Rust CLI resolve code_refs in both directions?
 status: proposed
 scope: unset-sh/undercar
 tags: [code-search, retrieval]
-related: [UN-01-03-01-320-001]
-relations:
-  UN-01-03-01-320-001: informed-by
 ---
 
 # How should the Rust CLI resolve code_refs in both directions?

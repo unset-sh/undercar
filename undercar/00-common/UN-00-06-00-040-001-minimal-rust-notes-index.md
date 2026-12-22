@@ -4,7 +4,6 @@ ata: UN-00-06-00-040-001
 title: Minimal Rust notes index versus Basic Memory
 status: proposed
 scope: unset-sh/undercar
-related: [UN-00-06-00-320-001, UN-00-06-00-320-002, UN-00-06-00-320-003]
 ---
 
 # Minimal Rust notes index versus Basic Memory
@@ -59,7 +58,7 @@ No embeddings, model provider, semantic reranker or vector search in the minimal
 
 | Responsibility | Reuse Basic Memory | Minimal Rust alternative |
 | --- | --- | --- |
-| Evidence now | Corrected PostgreSQL text-only CLI fixture passed in [UN-00-06-00-320-003](UN-00-06-00-320-003-basic-memory-postgres-fit.md); small corpus only. | No code or runtime evidence. [UN-00-06-00-320-001](UN-00-06-00-320-001-postgres-pgvector.md) proves database primitives only. |
+| Evidence now | Corrected PostgreSQL text-only CLI fixture passed in [UN-00-06-00-320-003](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/00-common/UN-00-06-00-320-003-basic-memory-postgres-fit.md); small corpus only. | No code or runtime evidence. [UN-00-06-00-320-001](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/00-common/UN-00-06-00-320-001-postgres-pgvector.md) proves database primitives only. |
 | Notes and retrieval | Existing parser, indexer, search/read interfaces and native relationships. We map our records through supported interfaces and test their semantics. | We implement and maintain the six responsibilities above, including parser edge cases, filters, deletion and error handling. |
 | Git authority | We own derived copies, approved source selection, provenance mapping and manual verification. Native metadata may change derived files. | We own approved source reads, provenance and verification; a read-only importer can avoid rewriting/exporting an editable note copy. That behavior still needs tests. |
 | Links and identity | Custom metadata retention is tested; authored-ID uniqueness and canonical YAML link interpretation are not automatic guarantees. | Simpler explicit rules are possible, but enforcing them and preserving them across upgrades becomes our responsibility. No inference-based graph. |

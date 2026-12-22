@@ -5,7 +5,6 @@ title: How does one diagnostic become context?
 status: current
 scope: unset-sh/undercar
 tags: [evidence, retrieval]
-related: [UN-03-03-01-320-001]
 ---
 
 # How does one diagnostic become context?
@@ -18,4 +17,4 @@ Use a fresh store marked `undercar.knowledge.v1`. Reject incompatible stores. Wi
 
 Code 420 records a warning. Allocate from 001 per product, system, subsystem, component and purpose. Continue past 999. Reserve each address for its UUID, even after reclassification. Use the highest reservation as a floor if a counter disappears or falls behind. Reclassification takes the next destination number, even on return. Other corrections retain the address. New pins require fresh evidence.
 
-See [UN-03-03-01-320-001](UN-03-03-01-320-001-local-evidence.md) for limits.
+See [UN-03-03-01-320-001](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/03-collection/UN-03-03-01-320-001-local-evidence.md) for limits.
