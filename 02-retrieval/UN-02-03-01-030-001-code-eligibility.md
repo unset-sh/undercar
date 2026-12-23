@@ -13,9 +13,9 @@ sources:
 code_refs:
   - id: S2
     repository: unset-sh/undercar
-    revision: "4f25f34b47784a8179ab94a1a1e8f67161fcfe85"
+    revision: "c7b68d26d14f06bea18112e22d2bf4f35af76d6f"
     path: src/lib.rs
-    lines: [83, 107]
+    lines: [85, 109]
     symbol: read_blob
 ---
 
