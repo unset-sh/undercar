@@ -259,6 +259,36 @@ fn the_summary_lists_what_a_reviewer_should_see() {
 }
 
 #[test]
+fn a_unit_test_is_not_taken_for_one_of_the_same_name() {
+    let module = |marker: &str, holds: bool| {
+        format!(
+            "#[cfg(test)]\nmod tests {{\n    {marker}\n    #[test]\n    fn holds() {{\n        assert!({holds});\n    }}\n}}\n"
+        )
+    };
+    let named = format!("// {RULE}");
+    for (own, other, good) in [(true, false, true), (false, true, false)] {
+        let repo = Repo::new();
+        repo.write(TESTS, "");
+        repo.write("src/valve/mod.rs", &module(&named, own));
+        fs::remove_file(repo.0.path().join("src/valve.rs")).unwrap();
+        repo.write("src/hose.rs", &module("", other));
+        let start = "mod hose;\nmod valve;\npub fn start() -> u8 {\n    5\n}\n";
+        repo.write("src/lib.rs", start);
+        repo.git(&["add", "."]);
+        let (said, page) = repo.summary();
+        assert_eq!(said, good, "{page}");
+        has(
+            &page,
+            &[if good {
+                "tests pass**"
+            } else {
+                "#holds` failed"
+            }],
+        );
+    }
+}
+
+#[test]
 fn a_test_counts_that_only_the_rule_names() {
     let repo = Repo::new();
     let note = fs::read_to_string(repo.0.path().join(NOTE)).unwrap();

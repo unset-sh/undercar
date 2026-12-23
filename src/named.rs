@@ -21,6 +21,8 @@ const GRACE: Duration = Duration::from_secs(5);
 pub struct Test {
     pub path: String,
     pub name: String,
+    /// The Rust modules around it in this file, such as `tests::`.
+    inside: String,
     /// With the comments and attributes above it.
     pub text: String,
 }
@@ -80,9 +82,10 @@ pub fn tests(path: &str, text: &str) -> Vec<Test> {
         let before = lines[..line].iter().rev();
         line - before.take_while(|l| above(l)).count()
     };
-    let test = |name: String, start: usize, end: usize| Test {
+    let test = |name: String, inside: String, start: usize, end: usize| Test {
         path: path.into(),
         name,
+        inside,
         text: lines[up(start)..end.min(lines.len())].join("\n"),
     };
     if !matches!(family(path), "rust" | "python") {
@@ -101,15 +104,26 @@ pub fn tests(path: &str, text: &str) -> Vec<Test> {
                     true => Some(0),
                     false => lines[i + 1..].iter().position(closes).map(|n| n + 1),
                 };
-                test(name, i, i + 1 + end.unwrap_or(0))
+                test(name, String::new(), i, i + 1 + end.unwrap_or(0))
             })
             .collect();
     }
     let found = symbols(path, text).and_then(Result::ok).unwrap_or_default();
-    let found = found
-        .into_iter()
-        .filter(|s| s.kind != "class" && s.kind != "module");
-    let all = found.map(|s| test(s.name, s.lines.0 - 1, s.lines.1));
+    let (modules, found): (Vec<_>, Vec<_>) = found.into_iter().partition(|s| s.kind == "module");
+    let inside = |at: usize| {
+        let mut around: Vec<_> = modules
+            .iter()
+            .filter(|m| m.lines.0 <= at && at <= m.lines.1)
+            .collect();
+        around.sort_by_key(|m| m.lines.0);
+        let names = around.into_iter().map(|m| format!("{}::", m.name));
+        names.collect::<String>()
+    };
+    let found = found.into_iter().filter(|s| s.kind != "class");
+    let all = found.map(|s| {
+        let inside = inside(s.lines.0);
+        test(s.name, inside, s.lines.0 - 1, s.lines.1)
+    });
     let marked = |t: &Test| {
         let mut marks = t.text.lines().map(str::trim).take_while(|l| above(l));
         marks.any(|l| l.starts_with("#[") && (l.contains("test]") || l.contains("test(")))
@@ -119,6 +133,22 @@ pub fn tests(path: &str, text: &str) -> Vec<Test> {
         _ => t.name.starts_with("test"),
     })
     .collect()
+}
+
+/// The module that a file under `src` becomes, such as `pump::valve::`. `None` elsewhere.
+fn module(path: &str) -> Option<String> {
+    let path = path.strip_prefix("src/")?.strip_suffix(".rs")?;
+    // Each program in `src/bin` begins anew.
+    let path = match path.strip_prefix("bin/") {
+        Some(rest) => rest.split_once('/').map_or("", |(_, rest)| rest),
+        None => path,
+    };
+    let mut names: Vec<_> = path.split('/').filter(|n| !n.is_empty()).collect();
+    let root = names.len() == 1 && matches!(names[0], "lib" | "main");
+    if root || names.last() == Some(&"mod") {
+        names.pop();
+    }
+    Some(names.into_iter().map(|n| format!("{n}::")).collect())
 }
 
 /// How often a text says that a test should not count.
@@ -236,12 +266,21 @@ impl Run<'_> {
             }
             return Err(error);
         }
+        // With `#[path]`, a file can become any module.
+        let mut sources = self.files.texts().filter(|(p, _)| p.ends_with(".rs"));
+        let moved = sources.any(|(_, t)| t.lines().any(|l| l.trim_start().starts_with("#[path")));
         Ok(self.answers(which, |test| {
             let path = inside(&test.path);
+            let end = format!("{}{}", test.inside, test.name);
+            let whole = module(&path).filter(|_| !moved);
+            let whole = whole.map(|module| module + &end);
             let mine = lines.iter().filter(|(file, name, _)| {
-                let last = name.rsplit("::").next();
                 // A unit test is named by the program that it became part of.
-                last == Some(&test.name) && (*file == path || !path.starts_with("tests/"))
+                match &whole {
+                    Some(whole) => name == whole,
+                    None if path.starts_with("tests/") => *file == path && *name == end,
+                    None => *name == end || name.ends_with(&format!("::{end}")),
+                }
             });
             mine.map(|(_, name, said)| match *said {
                 "ok" => Said::Passed,
