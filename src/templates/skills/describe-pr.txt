@@ -13,30 +13,31 @@ metadata:
 
 The reader has a minute to decide. Write what the code can't show.
 
-1. **Read the whole change again,** against the branch that it goes into. Describe what is
-   there now, not what you planned or tried. Leave the code alone. If it holds two changes
+1. **Read the whole change again,** against its target branch. Describe what is there
+   now, not what you planned or tried. Leave the code alone. If it holds two changes
    that could be merged apart, tell the person.
 2. **Say in the title only what it brings,** as an instruction of at most 70 characters.
-   Keep the usual prefix, if any. "Keep the draft when the connection drops"
-   says more than "Fix editor".
-3. **Use the repository's template** if it has one, otherwise these five parts in this order.
+   Keep the usual prefix, if any. Like "Keep the draft when the connection drops", not "Fix
+   editor".
+3. **Use the repository's template** if it has one, otherwise these five parts in order.
    Leave out what stays empty:
-   - **Why:** the problem in one or two sentences, in the user's words, with a link to the
-     request.
+   - **Why:** the problem in one or two sentences, in the user's words, linked to the request.
    - **What changed:** a few bullets, first for the user, then for the code. Mark what nobody
      asked for.
-   - **Look here:** what could break, and what deserves attention, such as a changed rule, a removed
-     test, a new dependency, deleted data, or what is hard to undo or others must do first.
-   - **Checked:** what you really ran, and its result. For a bug, the test that fails without the
-     fix. For something visible, a picture of before and after.
-   - **Not certain:** weak points, what nobody has checked, what you left out on purpose, and
-     what changed after the review.
-4. **Fold the rest away,** such as long lists, output and details of the review. A small change
-   needs only a few lines. Draw only what is quicker to read than a sentence.
+   - **Look here:** the few points that need eyes: what could break, a changed rule, a removed
+     test, a new dependency, deleted data, what is hard to undo or others must do first. Link
+     each to its exact lines at the last commit, removed ones in the diff, and say why in
+     everyday words.
+   - **Checked:** what you really ran, with result. For a bug, the test that fails without the
+     fix. If it is visible, a picture before and after.
+   - **Not certain:** weak points, what nobody has checked, what you chose to leave out, and what
+     changed after the review.
+4. **Fold the rest away,** such as output and details of the review. A small change
+   needs few lines. Draw only what is quicker to read than a sentence.
 5. **Check every claim.** Run what you say you ran, on the last commit. Take out secrets,
    private names, names of people and internal addresses.
 6. **Shorten it.** Cut what repeats the code, the story of your work and praise. When the
-   change grows later, rewrite the text instead of adding to it.
+   change grows, rewrite the text.
 
 You are done when someone who doesn't know the task can say why it is needed, what could go
 wrong and what they should look at.
