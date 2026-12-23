@@ -20,7 +20,7 @@ const TASKS: [&str; 14] = [
     "improve",
 ];
 /// What Undercar can show with a skill about the files of the task.
-const CONTEXT: [&str; 7] = [
+const CONTEXT: [&str; 8] = [
     "rules",
     "changes",
     "others",
@@ -28,6 +28,7 @@ const CONTEXT: [&str; 7] = [
     "findings",
     "failures",
     "runbooks",
+    "questions",
 ];
 /// Names that tie a text to one client, model, host or person's setup.
 const FOREIGN: [&str; 14] = [
@@ -89,7 +90,7 @@ fn a_header_uses_only_words_that_undercar_knows() {
         assert!(!TASKS.contains(&file.as_str()), "{file} is a kind of task");
         assert!(head.description.len() <= 120, "{file}: description");
         for field in head.metadata.keys() {
-            let known = ["tasks", "context", "next", "sources"].contains(&field.as_str());
+            let known = ["tasks", "context", "next", "files", "sources"].contains(&field.as_str());
             assert!(known, "{file}: {field}");
         }
         let tasks = list(head, "tasks");

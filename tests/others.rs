@@ -38,6 +38,10 @@ impl World {
             ".undercar.toml",
             "name = \"org/water\"\nproduct = \"WA\"\n",
         );
+        // The guide for code comes with the first code file, and is not what is tested here.
+        fs::create_dir_all(world.at("other").join("undercar/guides")).unwrap();
+        let off = "---\nstatus: archived\n---\n";
+        world.write("other", "undercar/guides/code.md", off);
         git(&world.at("other"), &["checkout", "--quiet", "-B", "main"]);
         world.push("other", "main", "first");
         world.clone_as("me", &[]);

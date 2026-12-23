@@ -233,6 +233,8 @@ pub struct Config {
     pub tags: BTreeMap<String, String>,
     /// Existing tools that agents are told about, and what each uses here.
     pub tools: BTreeMap<String, Vec<String>>,
+    /// The skills that are listed for a kind of task, best first, where this repository chose.
+    pub skills: BTreeMap<String, Vec<String>>,
     /// Whether an agent is told about unfinished work and rules when it gets a task.
     pub task: bool,
     /// Whether an agent sees the notes about a file when it opens it.
@@ -397,6 +399,17 @@ impl Config {
                 tools.insert(name.to_owned(), list);
             }
         }
+        let mut skills = BTreeMap::new();
+        if let Some(item) = doc.get("skills") {
+            let table = item.as_table_like().ok_or("skills must be a table")?;
+            for (kind, item) in table.iter() {
+                let list = item.as_array().map(|a| a.iter().map(|v| v.as_str()));
+                let list = list.and_then(|a| a.map(|v| v.map(str::to_owned)).collect());
+                let list =
+                    list.ok_or_else(|| format!("skills {kind} needs a list of names of skills"))?;
+                skills.insert(kind.to_owned(), list);
+            }
+        }
         let (mut task, mut file_open, mut finish) = (true, true, true);
         if let Some(item) = doc.get("hooks") {
             let table = item.as_table_like().ok_or("hooks must be a table")?;
@@ -472,6 +485,7 @@ impl Config {
             components,
             tags,
             tools,
+            skills,
             task,
             file_open,
             finish,
@@ -485,9 +499,11 @@ impl Config {
 
     /// Whether a note, by its file name, changes only with a person's yes.
     pub fn needs_yes(&self, path: &str) -> bool {
-        // A template shapes every later note of its type, and a guide every task of its kind.
+        // A template shapes every later note of its type, and a guide or skill every task of its
+        // kind. The scripts of a skill also run on the machines of others.
         path.starts_with("templates/")
             || path.starts_with("guides/")
+            || path.starts_with("skills/")
             || Code::of_file(path).is_some_and(|c| self.approve.iter().any(|t| t == c.kind))
     }
 
@@ -525,6 +541,12 @@ impl Config {
         let inside = path.strip_prefix(&self.notes);
         let file = inside.and_then(|p| p.strip_prefix("/guides/")?.strip_suffix(".md"));
         file.is_some_and(|name| !name.is_empty() && !name.contains('/'))
+    }
+
+    /// Whether a file belongs to a skill, or says what a good result is.
+    pub fn is_skill(&self, path: &str) -> bool {
+        let inside = path.strip_prefix(&self.notes);
+        inside.is_some_and(|p| p.starts_with("/skills/"))
     }
 
     /// Where the generated list is.

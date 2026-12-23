@@ -1,0 +1,39 @@
+---
+name: clear-leftovers
+description: Clear away old branches, work folders and build files without losing anyone's work.
+metadata:
+  tasks: release
+  context: others, unfinished
+  sources: >-
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/poteto-mode/playbooks/worktree-cleanup.md
+---
+
+# Clear leftovers
+
+What you delete here has no review and often no way back. So list first, then delete.
+
+1. **Measure where the space or the clutter is,** and begin with the largest.
+2. **Let the tools list it,** such as `git worktree list` and `git branch -vv`. A path from memory
+   or a guess may belong to something else.
+3. **Find out for each what would be lost.** Run `git fetch --prune` first, or a branch that is
+   gone from the server still looks saved.
+   - files: `git -C PATH status --short --ignored` also shows what Git ignores, such as local
+     settings and keys. Look at `git stash list` too.
+   - commits that no server has: `git -C PATH log HEAD --not --remotes --oneline`
+   - use: an open program, a running job, another agent, an open pull request
+4. **"Merged" is easy to misjudge.** If pull requests are squashed, Git calls their branch
+   unmerged although all of it is in. Compare the last commit of the branch with that of the
+   merged pull request. Only if they are the same, `git branch -D` loses nothing.
+5. **Put each in one of three groups:**
+   - clear away: all of it is saved elsewhere, and nobody uses it
+   - ask: work that is saved nowhere, or you can't tell whose it is
+   - leave: in use, or the person wants to keep it
+6. **Show the list** with size and reason. If the person asked you to clean up, the first group
+   may go. For branches on the server and the second group, wait for a yes.
+7. **Delete with the tool that knows it,** such as `git worktree remove`, one after the other,
+   and don't force it. But don't take its silence for safety: it removes ignored files and
+   commits without a branch without a word.
+8. **Look again** at the list and the space.
+
+You are done when the first group is gone, and the person knows how much was freed, what you
+kept and why.

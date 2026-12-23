@@ -1,0 +1,44 @@
+---
+name: review-screen
+description: Look at a page that works, as its user would, and find what confuses, breaks or looks careless.
+metadata:
+  tasks: interface, review
+  context: rules, findings
+  next: match-picture
+  sources: >-
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/design-review/SKILL.md,
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/plan-design-review/SKILL.md,
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/ios-design-review/SKILL.md
+---
+
+# Review a screen
+
+Judge the running page and not its code. Report first, and repair only if that was asked. On a
+live page, stop before a step that sends, buys, deletes or changes something. For those, use a
+test copy.
+
+1. **Open it fresh and write down what you see first.** What is this, what can I do, where would
+   I press? You have this view only once.
+2. **Do the main task to the end,** as a new user, with the mouse, by keyboard only, and in the
+   width of a phone. Note where you stopped to think, went back, or didn't know whether it
+   worked.
+3. **Bring up the other states:** empty, loading, an error, very long text, very many entries,
+   signed out.
+4. **Go through the page by layers:**
+   - order: does the most important thing stand out, and does what belongs together look so?
+   - text: does each button say what happens? Does an error say what to do?
+   - reading: size, line length, contrast
+   - consistency: the same thing looks and is called the same everywhere, also on other pages
+   - touch and focus: targets large enough, focus visible, nothing only on hover
+   - movement and speed: nothing jumps while loading, and nothing moves without a reason
+5. **Measure what can be measured.** Use a tool for contrast, sizes and missing names, and look
+   in the console for errors.
+6. **Compare with the rules of this product,** and not with your taste. If there are none, say
+   that it is an opinion.
+7. **Report the few things that matter,** the worst first: picture, what happens, whom it
+   hinders, and the smallest change. Separate what stops people from what only looks careless.
+8. **If you repair it,** do one thing at a time, and take a picture before and after in the same
+   size.
+
+You are done when you have tried the main task in each way, each finding has a picture or a
+value, and you have said what you couldn't reach.

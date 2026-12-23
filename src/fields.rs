@@ -9,7 +9,7 @@ use serde::de::IgnoredAny;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Types that are about certain files, so that an agent sees them there.
-const PLACED: [&str; 8] = ["030", "120", "220", "230", "410", "520", "530", "540"];
+const PLACED: [&str; 7] = ["030", "120", "220", "230", "410", "520", "530"];
 
 /// The sources that a text cites, such as `1` for `[S1]`. An example in code cites nothing.
 fn cited(body: &str) -> BTreeSet<String> {

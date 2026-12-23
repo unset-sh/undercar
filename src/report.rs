@@ -11,7 +11,7 @@ use crate::{
         Index, Lines, Link, Origin, Pin, Pinned, Reference, Source, Target, Trust, abroad, extract,
         parse_lines,
     },
-    related, reports, rules,
+    related, reports, rules, skills,
     snapshot::Snapshot,
     symbols::symbols,
 };
@@ -554,9 +554,15 @@ pub fn problems(files: &Snapshot, index: &Index) -> Vec<String> {
         let place = matches!(l.origin, Origin::Files | Origin::Checks);
         place && role(files, &l.from) == Role::Record
     };
-    let is_guide = |p: &str| files.config.as_ref().is_some_and(|c| c.is_guide(p));
+    let is_guide = |p: &str| {
+        files
+            .config
+            .as_ref()
+            .is_some_and(|c| c.is_guide(p) || c.is_skill(p))
+    };
     // A guide can wait for files that this repository does not have yet.
-    let waits = |l: &Link| is_guide(&l.from) && l.to.contains(['*', '?', '[']);
+    let waits =
+        |l: &Link| is_guide(&l.from) && (l.to.contains(['*', '?', '[']) || l.to == guides::CODE);
     for l in missing.filter(|l| !past(l) && !waits(l)) {
         out.push(match l.origin {
             Origin::Header => format!("{}: based_on {} does not exist", l.from, l.to),
@@ -569,6 +575,7 @@ pub fn problems(files: &Snapshot, index: &Index) -> Vec<String> {
         });
     }
     out.extend(guides::problems(files));
+    out.extend(skills::problems(files));
     for path in index.unreadable.iter().filter(|p| !is_guide(p)) {
         out.push(format!(
             "{path}: the header is not valid, so its links are unknown"

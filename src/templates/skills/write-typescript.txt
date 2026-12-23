@@ -1,0 +1,45 @@
+---
+name: write-typescript
+description: Write TypeScript in which the compiler finds the mistakes, instead of being talked out of them.
+metadata:
+  tasks: feature
+  context: rules
+  next: review-change
+  sources: >-
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/typescript-best-practices/SKILL.md
+---
+
+# Write TypeScript
+
+What this repository does already goes first: its settings, its linter, its library for checking
+data.
+
+1. **Give each case its own form.** Several optional fields allow combinations that make no sense:
+   ```ts
+   type Upload =
+     | { state: "waiting" }
+     | { state: "running"; percent: number }
+     | { state: "failed"; reason: string };
+   ```
+   Now nobody can read `percent` of a failed upload.
+2. **Let the compiler notice a new case.** End a `switch` over such a type with a branch that
+   assigns the value to `never`. Then each place that forgot it turns red.
+3. **Take data from outside as `unknown`,** and check it once where it comes in: requests, files,
+   storage, `JSON.parse`. Use the checking library of this repository and take the type from
+   its schema, so that both can't differ.
+4. **Avoid `any`, `as` and `!`.** They move the error to the moment when it runs.
+   Narrow with a check instead: the field that names the case, `in`, `typeof`, `instanceof`. If
+   you write a function that returns `x is T`, test everything that it promises. For a constant,
+   `satisfies` checks the form without making its type wider than needed.
+5. **Derive types that belong together** from one source, with `Pick`, `Omit`, `ReturnType` or
+   `typeof`. Copies drift apart.
+6. **Keep apart what looks alike,** if a mix-up would hurt, such as the id of a user and of an
+   order. A marked type, given out only by the function that checks it, does that.
+7. **Name the inputs** with one object, if there are more than two or if two have the same type.
+8. **Wait for each promise,** or say on purpose that you don't. A forgotten one fails where
+   nobody catches it, and that can end the program.
+9. **Don't overdo it.** A plain type that everyone reads is better than a clever one. Make it
+   stricter where it would spare a check or a cast.
+
+You are done when your change adds no error to the type check and the linter that this
+repository uses, and you have silenced neither.

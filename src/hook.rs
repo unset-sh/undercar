@@ -19,6 +19,7 @@ use crate::{
     procedures,
     report::{LEAD, Role, count, labelled, lead, rejected, requirements, role, short},
     share::{EVERY, start},
+    skills,
     snapshot::{self, Snapshot},
     symbols, sync,
 };
@@ -37,7 +38,9 @@ pub(crate) const RULES: [&str; 2] = ["220", "230"];
 /// Said with what a person's correction taught, so that one correction does not become a law.
 const GUIDANCE: &str = "This is guidance from a correction and not a rule. If your situation differs, do otherwise and say why.";
 /// Said with a question that nobody has answered, so that a guess does not become a decision.
-const OPEN: &str = "Only a person can decide this. Ask, or say which answer you assumed.";
+const ASK: &str = "Only a person can decide this. Ask, or say which answer you assumed.";
+/// Open questions shown for one file.
+const OPEN: usize = 2;
 /// Notes shown for one file. `links` lists all of them.
 const NOTES: usize = 3;
 /// Guidance for other situations shown with one piece of guidance.
@@ -85,6 +88,30 @@ fn named(input: &Value, cwd: &Path, root: &Path) -> Vec<String> {
         }
     }
     out
+}
+
+/// The files that a tool call is about to create, as paths from the root.
+fn created(input: &Value, cwd: &Path, root: &Path) -> Vec<String> {
+    let mut words: Vec<&str> = input["file_path"].as_str().into_iter().collect();
+    if let Some(command) = input["command"].as_str()
+        && command.contains("*** Begin Patch")
+    {
+        let file = |l| str::strip_prefix(l, "*** Add File: ");
+        words.extend(command.lines().filter_map(file).map(str::trim));
+    }
+    let path = |word| {
+        let path = cwd.join(word);
+        // Its folders can be new too.
+        let there = path.ancestors().find(|p| p.exists())?;
+        let rest = path.strip_prefix(there).ok()?;
+        if rest.as_os_str().is_empty() {
+            return None;
+        }
+        let path = fs::canonicalize(there).ok()?.join(rest);
+        let path = path.strip_prefix(root).ok()?;
+        Some(path.to_string_lossy().replace('\\', "/"))
+    };
+    words.into_iter().filter_map(path).collect()
 }
 
 /// The path from the root of a file that exists here.
@@ -139,7 +166,7 @@ fn mentioned(prompt: &str, cwd: &Path, files: &Snapshot, root: &Path) -> Vec<Str
 pub(crate) fn binding(files: &Snapshot, path: &str) -> bool {
     let kind = Code::of_file(path).map(|c| c.kind);
     let kind = kind.is_some_and(|k| k == "120" || k.starts_with('5') || RULES.contains(&k));
-    kind && role(files, path) == Role::Note
+    kind && !is_question(path) && role(files, path) == Role::Note
 }
 
 fn is_rule(path: &str) -> bool {
@@ -256,7 +283,7 @@ fn line(files: &Snapshot, path: &str, old: bool) -> Option<String> {
     if is_question(path) {
         let _ = match &answered {
             Some(said) => writeln!(out, "  Answer: {}", short(said, LEAD)),
-            None => writeln!(out, "  {OPEN}"),
+            None => writeln!(out, "  {ASK}"),
         };
     }
     Some(out)
@@ -265,7 +292,7 @@ fn line(files: &Snapshot, path: &str, old: bool) -> Option<String> {
 /// The rules, decisions and planned work about a file, without those that `seen` knows. Returns
 /// a few lines, and the notes in them with whether each is out of date. `None` if there is
 /// nothing to say.
-fn about(
+pub(crate) fn about(
     files: &Snapshot,
     index: &Index,
     path: &str,
@@ -322,7 +349,7 @@ fn told<'a>(rows: impl IntoIterator<Item = &'a Row>, path: &str) -> bool {
 /// One line with the number of findings about a file and the newest that `seen` does not know.
 /// Only its title, because a finding describes what was seen once, and the agent can judge from
 /// that whether to open it.
-fn finding(
+pub(crate) fn finding(
     files: &Snapshot,
     index: &Index,
     path: &str,
@@ -365,6 +392,32 @@ fn finding(
     Some((line, vec![((*note).to_owned(), old)]))
 }
 
+/// The open questions about a file that `seen` does not know. They have a place of their own, or
+/// a file with many rules would hide them.
+pub(crate) fn undecided(
+    files: &Snapshot,
+    index: &Index,
+    path: &str,
+    seen: impl Fn(&str) -> bool,
+) -> Option<(String, Vec<(String, bool)>)> {
+    let from: BTreeSet<_> = index.about(path).map(|l| l.from.as_str()).collect();
+    let open = |p: &&str| is_question(p) && role(files, p) == Role::Note && !seen(p);
+    let all: Vec<_> = from.into_iter().filter(open).collect();
+    let (mut out, mut told) = (String::new(), Vec::new());
+    for note in all.iter().take(OPEN) {
+        out += &line(files, note, false).unwrap_or_default();
+        told.push(((*note).to_owned(), false));
+    }
+    if all.len() > OPEN {
+        let _ = writeln!(
+            out,
+            "{} more: undercar interview",
+            count(all.len() - OPEN, "open question")
+        );
+    }
+    (!out.is_empty()).then_some((out, told))
+}
+
 /// What was tried in these files and taken back, and which of them nothing is known about, so
 /// that nobody has to look.
 fn tried(files: &Snapshot, index: &Index, paths: &[&str]) -> String {
@@ -372,7 +425,7 @@ fn tried(files: &Snapshot, index: &Index, paths: &[&str]) -> String {
     let reverts = history::reverts(files, paths).ok();
     let noted = files.texts().any(|(p, _)| binding(files, p));
     // A finding has a line of its own, and two lines about one file are too many.
-    let known = |note: &str| binding(files, note) || is_finding(files, note);
+    let known = |note: &str| binding(files, note) || is_finding(files, note) || is_question(note);
     let mut out = String::new();
     for path in paths {
         let revert = reverts.as_ref().map(|r| r.get(*path));
@@ -408,7 +461,7 @@ fn no_search(files: &Snapshot, index: &Index) -> Option<String> {
     let notes = notes.filter(|p| binding(files, p));
     let is_task = |p: &str| Code::of_file(p).is_some_and(|c| c.kind == "120");
     let (with, without): (Vec<_>, Vec<_>) = notes
-        .filter(|p| !is_task(p) && !is_question(p))
+        .filter(|p| !is_task(p))
         .partition(|p| index.from(p).any(|l| l.origin == Origin::Files));
     if with.is_empty() {
         return None;
@@ -445,7 +498,7 @@ fn open_requirements(files: &Snapshot, path: &str) -> Option<String> {
 }
 
 /// The newest unfinished handoffs, which an agent wrote for the next one.
-fn handoffs(files: &Snapshot) -> Option<(String, Vec<String>)> {
+pub(crate) fn handoffs(files: &Snapshot) -> Option<(String, Vec<String>)> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
     let mut found = Vec::new();
     for (path, text) in files.texts() {
@@ -575,8 +628,16 @@ fn age(old: bool) -> &'static str {
 fn choice(files: &Snapshot) -> Option<String> {
     let mut all = guides::all(files);
     all.retain(Guide::quiet);
+    let kinds = skills::kinds(files);
+    let skills = match kinds.is_empty() {
+        true => String::new(),
+        false => format!(
+            "For a task of one of these kinds, undercar skill KIND says what a good result is and which skills help: {}\n",
+            kinds.join(", ")
+        ),
+    };
     if all.is_empty() {
-        return None;
+        return Some(skills).filter(|s| !s.is_empty());
     }
     let mut out =
         "Guides for a kind of task. Read the one that fits before you start, with undercar guide NAME:\n"
@@ -587,7 +648,7 @@ fn choice(files: &Snapshot) -> Option<String> {
     if all.len() > CHOICE {
         let _ = writeln!(out, "{} more: undercar guide", all.len() - CHOICE);
     }
-    Some(out)
+    Some(out + &skills)
 }
 
 /// The guides for files that are being opened and for a command, without those that `seen`
@@ -609,7 +670,7 @@ fn guiding(
     }
     let mut out = String::new();
     for (guide, _) in &found {
-        let text = guide.text(files, Some(guides::MAX));
+        let text = guide.brief(files);
         if out.len() + text.len() <= GUIDES {
             out += &text;
         } else {
@@ -651,7 +712,7 @@ fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
     let asked: Vec<_> = notes.iter().take(NOTES).map(|n| n.as_str()).collect();
     for note in notes.into_iter().take(NOTES) {
         let new = !seen.contains(note.as_str()) && !rows.iter().any(|r| r.target == *note);
-        if !new || !binding(&files, note) {
+        if !new || !(binding(&files, note) || is_question(note)) {
             continue;
         }
         text += &line(&files, note, false).unwrap_or_default();
@@ -664,6 +725,7 @@ fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
         let known = |note: &str| seen.contains(note) || rows.iter().any(|r| r.target == note);
         let both = [
             about(&files, &index, path, known),
+            undecided(&files, &index, path, known),
             (!told(log.rows.iter().filter(|r| r.agent.is_empty()), path))
                 .then(|| finding(&files, &index, path, known))
                 .flatten(),
@@ -758,6 +820,11 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
     let paths = named(&input["tool_input"], cwd, &log.here.root);
     let new = paths.iter().filter(|p| !seen.contains(p.as_str()));
     let new: Vec<_> = new.take(FILES).collect();
+    // Nothing is known about a new file yet, but a guide can be for it.
+    let fresh = match changes(tool) {
+        true => created(&input["tool_input"], cwd, &log.here.root),
+        false => Vec::new(),
+    };
     let mut rows = changed_on_disk(log);
     let mut first = log.starts();
     if first {
@@ -789,7 +856,7 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
     // A file beyond the first few does not count as seen, so it can still bring up its notes.
     let counts = |p: &&String| seen.contains(p.as_str()) || new.contains(p);
     rows.extend(paths.iter().filter(counts).map(|p| row(event, p)));
-    if new.is_empty() && guided.is_empty() && !first {
+    if new.is_empty() && fresh.is_empty() && guided.is_empty() && !first {
         return Ok((None, rows));
     }
     let files = Snapshot::worktree_in(&log.here.root)?;
@@ -821,6 +888,7 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
         let known = |note: &str| seen.contains(note) || rows.iter().any(|r| r.file() == Some(note));
         let both = [
             about(&files, &index, path, known),
+            undecided(&files, &index, path, known),
             (!told(mine.iter().copied(), path))
                 .then(|| finding(&files, &index, path, known))
                 .flatten(),
@@ -835,7 +903,8 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
         }
     }
     let known = |p: &str| seen.contains(p) || asked(p);
-    let (words, told) = guiding(&files, &new, command, known);
+    let opened: Vec<_> = new.iter().copied().chain(&fresh).collect();
+    let (words, told) = guiding(&files, &opened, command, known);
     text += &words;
     rows.extend(told.into_iter().map(|(guide, by)| Row {
         detail: by,

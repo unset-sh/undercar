@@ -61,6 +61,7 @@ Some things only a person can decide. An agent that had to guess writes the ques
 undercar interview                               # asks you one question after the other. An agent gets the list
 undercar interview CODE "ANSWER" --by Kim        # keeps what a person said, for an agent that asked them
 undercar interview CODE --later                  # not now: the question rests for 14 days
+undercar interview --all                         # the whole list, not only the first of each part
 ```
 
 The question that most work waits for comes first, with what is known, the options and a suggested answer. You can stop at any time. An answer decides nothing yet: an agent writes it into the note that covers it, or into a new decision, and that needs your yes like any other. The list also names notes that say something is not decided, and decisions whose code or basis has changed.
@@ -74,19 +75,54 @@ undercar guide        # what there is, and where each part comes from
 undercar guide git    # one of them, with everything that is added to it here
 ```
 
-To add something for everyone in a repository, write it in `undercar/guides/git.md` and run `undercar save "Why"`. It keeps its history and needs a person's yes, like a rule. A header is only needed to change more than the text:
+To add something for everyone in a repository, write it in `undercar/guides/git.md` and run `undercar save "Why"`. It keeps its history and needs a person's yes, like a rule. By itself, only what stands above the first `## ` heading appears. A header is only needed to change more than the text:
 
 ```yaml
 ---
 when: you change the database    # needed for a guide with a new name
 commands: [sqlx migrate]         # shows it when one of these runs
-files: ["migrations/**"]         # shows it when one of these is opened
+files: ["migrations/**"]         # shows it when one of these is opened, or [code] for any code
 replaces: true                   # leaves out the general text
 status: archived                 # switches the guide off
 ---
 ```
 
 Lines only for you go in `~/.config/undercar/guides/git.md`. They hold in every repository on your machine and are never shared.
+
+### Skills for kinds of tasks
+
+A skill is a longer instruction for one way of working, such as finding the cause of a bug. An agent names the kind of its task and gets a short list, so it reads only what it needs.
+
+```sh
+undercar skill                              # the kinds of tasks, and every skill
+undercar skill bug                          # what a good result is, and the few skills that help
+undercar skill diagnose-bug src/pump.rs     # one skill, with the rules, changes and failures of this file
+```
+
+A repository keeps its own in `undercar/skills/NAME/SKILL.md`, in the [format](https://agentskills.io/specification) that agents' clients share. The same name as a general skill adds to it. What a good result is can be extended in `undercar/skills/bug.md`. Both need a person's yes, like a rule, and scripts can lie beside a skill. What only Undercar reads stands under `metadata`:
+
+```yaml
+---
+name: try-pump
+description: See a change work on the test pump.
+metadata:
+  tasks: test, bug              # the kinds that list it, the main one first
+  context: rules, failures      # also unfinished, changes, findings, others and runbooks
+  next: describe-change         # skills that often follow
+  files: "pumps/**"             # listed only where such files exist
+  replaces: "true"              # leaves out the general text
+  status: archived              # switches the skill off
+---
+```
+
+To choose the list for a kind yourself, name the skills in `.undercar.toml`, best first:
+
+```toml
+[skills]
+bug = ["try-pump", "diagnose-bug"]
+```
+
+Skills only for you go in `~/.config/undercar/skills/`.
 
 ## See what agents do, and improve it
 

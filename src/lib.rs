@@ -30,6 +30,7 @@ pub mod review;
 pub mod rules;
 pub mod setup;
 pub mod share;
+pub mod skills;
 pub mod snapshot;
 pub mod symbols;
 pub mod sync;

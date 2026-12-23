@@ -158,11 +158,20 @@ fn what_most_work_waits_for_comes_first_and_what_depends_on_it_later() {
 #[test]
 fn questions_that_wait_for_each_other_are_still_asked() {
     let repo = Repo::new();
+    repo.question(3, "Which sound?", "");
+    assert!(
+        repo.run(&["WA-01-01-01-540-003", "--later"])
+            .status
+            .success()
+    );
     repo.question(1, "Which colour?", "WA-01-01-01-540-002");
     repo.question(2, "How fast?", "WA-01-01-01-540-001");
     let list = repo.list();
     assert!(
-        list.contains("1  Which colour?") && list.contains("2  How fast?"),
+        !list.contains("None of these depends")
+            && list.contains("After:     WA-01-01-01-540-002\n")
+            && list.contains("1  Which colour?")
+            && list.contains("2  How fast?"),
         "{list}"
     );
 }
@@ -213,9 +222,11 @@ fn an_agent_has_to_say_who_answered() {
     repo.question(1, "Which colour?", "");
     let run = |args: &[&str]| {
         let mut command = repo.command(env!("CARGO_BIN_EXE_undercar"));
-        command.env("CLAUDE_CODE_SESSION_ID", "s").arg("interview");
+        command.env("CLAUDECODE", "1").arg("interview");
         command.args(args).output().unwrap()
     };
+    let nobody = run(&["WA-01-01-01-540-001", "Red", "--by", " "]);
+    assert!(!nobody.status.success());
     let out = run(&["WA-01-01-01-540-001", "Red"]);
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("--by"));
@@ -268,7 +279,7 @@ fn a_person_is_asked_one_question_after_the_other() {
     repo.question(4, "Which sound?", "");
     let seen = repo.talk("yes\nThe small one\nnever\nstop\n");
     assert!(before(&seen, "1  How fast?", "2  Which motor?"), "{seen}");
-    assert!(seen.contains("3 answers written down"), "{seen}");
+    assert!(seen.contains("Written down for 3 questions"), "{seen}");
     assert!(
         repo.read(1)
             .contains("**Answer:** Yes. Slow, it lasts. (Kim, 20")
@@ -294,4 +305,54 @@ fn a_decision_on_lost_ground_is_named_with_its_condition() {
     let named = "- WA-01-01-01-520-001 Why slow? It rests on WA-01-01-01-330-001, which is archived. Change it when: the seal is gone.";
     let list = repo.list();
     assert!(list.contains(named), "{list}");
+}
+
+#[test]
+fn an_answer_is_shown_as_it_was_said_and_replaces_all_of_the_old_one() {
+    let repo = Repo::new();
+    repo.question(1, "Which list?", "");
+    let old = repo.read(1) + "\n**Answer:** Red, because\nit is visible\n\nThe end.\n";
+    repo.write(&Repo::path("540", 1), &old.replace('\n', "\r\n"));
+    let said = "Use Vec<String>, not <none> or *a* `b` <!-- c";
+    assert!(repo.run(&["WA-01-01-01-540-001", said]).status.success());
+    let list = repo.list();
+    assert!(list.contains(&format!("Answer: {said} (Kim, 20")), "{list}");
+    let text = repo.read(1);
+    assert!(
+        !text.contains("visible") && text.contains("The end."),
+        "{text}"
+    );
+    assert_eq!(text.matches('\n').count(), text.matches("\r\n").count());
+}
+
+#[test]
+fn a_day_to_come_and_a_hint_of_the_template_count_for_nothing() {
+    let repo = Repo::new();
+    repo.question(1, "Which colour?", "");
+    repo.question(2, "How fast?", "");
+    let hint = "\n**Waits for this:**\n\n- <!-- work that cannot go on -->\n";
+    let asked = "\n**Asked:**\n\n* 2999-01-01, not now\n  for a while\n";
+    repo.write(&Repo::path("540", 2), &(repo.read(2) + hint + asked));
+    let list = repo.list();
+    assert!(before(&list, "1  Which colour?", "2  How fast?"), "{list}");
+    assert!(
+        repo.run(&["WA-01-01-01-540-002", "--later"])
+            .status
+            .success()
+    );
+    let text = repo.read(2);
+    assert!(text.contains("  for a while\n* 20"), "{text}");
+    assert!(repo.list().contains("Rests for 14 days"));
+}
+
+#[test]
+fn many_rules_do_not_hide_an_open_question() {
+    let repo = Repo::new();
+    for n in 1..5 {
+        repo.note("220", n, "Is it slow?", "", "It is.");
+    }
+    repo.question(1, "How fast?", "");
+    let said = repo.open();
+    assert!(said.contains("1 more: undercar links"), "{said}");
+    assert!(said.contains("[not decided yet] How fast?"), "{said}");
 }

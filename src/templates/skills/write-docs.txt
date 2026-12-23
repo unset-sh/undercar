@@ -1,0 +1,37 @@
+---
+name: write-docs
+description: Write documentation for a part that has none, so that a reader finds it and can act on it.
+metadata:
+  tasks: docs
+  context: rules, runbooks
+  next: write-plainly
+  sources: >-
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/document-generate/SKILL.md,
+    https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/in-progress/perfect-docs/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/technical-writing/SKILL.md
+---
+
+# Write documentation
+
+1. **Name the reader and the question that brings them.** "What do I type?" wants steps.
+   "What may this field hold?" wants a complete table. "Why isn't it simpler?" wants the
+   story of the decision. "Is this for me, and how do I begin?" wants one small success. Answer
+   one such question on a page. If a second one comes up, give it a page and a link.
+2. **Look at what is there.** Each fact has one place. Extend that page and link to it, instead of
+   telling it again. Two copies will contradict each other one day.
+3. **Take the facts from the code** and from running it, not from memory: names, defaults,
+   limits, errors. If the reason for something isn't recorded, ask or leave it out.
+4. **Start with what most readers need:** what it is, for whom, and the shortest example that
+   works. Special cases come after that.
+5. **Run each example and command** exactly as it stands, from a clean start, and show what comes
+   out. Use made-up names and keys that nobody can mistake for real ones.
+6. **Say what can go wrong** at the step where it happens, with the message and the way out.
+   Something that destroys data has to be said before they press the key.
+7. **Introduce each term before you use it,** and call the same thing the same everywhere.
+8. **Make it easy to find.** Use the words in the title that a reader would search for. Link it
+   from the page where they start, and from the neighbours. Check the links.
+9. **Leave out what goes out of date fast** and is easy to look up, such as a list of all files.
+   If something must be complete, let a script write or check it.
+
+You are done when someone from the group of readers could reach their goal with this page alone,
+each example has run, and one gets to it from the start page.

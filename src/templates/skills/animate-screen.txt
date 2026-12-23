@@ -1,0 +1,38 @@
+---
+name: animate-screen
+description: Use movement so that a change on the screen is easier to follow, and not to decorate it.
+metadata:
+  tasks: interface
+  context: rules
+  next: review-screen
+  sources: >-
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/design-motion/SKILL.md
+---
+
+# Animate a screen
+
+1. **Name what the movement explains:** where something came from or went, what belongs
+   together, that a press was noticed, that something is still running. If it explains nothing,
+   leave it out.
+2. **Think how often someone sees it.** A small movement that is nice once is a delay the
+   hundredth time. What people do all day, or by keyboard, should happen at once.
+3. **Look for what is there already:** times, curves and components of this product. Use them. If
+   there are none, define a few and use them everywhere.
+4. **Keep it short.** Start with about a tenth of a second for an answer to a press, two tenths
+   for something small that opens, and three for something large. Leaving is a little faster than
+   coming. Adjust by looking at it.
+5. **Start fast and end softly** when something comes in, so that it seems to answer at once.
+   Use an even speed only for things that run on, such as progress. Let things start from where
+   they belong, such as a menu from its button.
+6. **Let the person be faster.** They can press, type and go on while it moves. If they change
+   their mind in the middle, it turns round from where it is and doesn't jump.
+7. **Move only what is cheap to draw:** position by transform, and opacity. Changing width,
+   height or margins makes the page calculate anew for each picture. Check it on a slow device.
+8. **Respect the setting for less movement.** Show the end state or a soft fade then. Nothing
+   important may be told only by movement. What moves on its own for longer than five seconds
+   needs a way to stop it.
+9. **Look at it in slow motion,** with the tools of the browser. Jumps, flashes and a wrong
+   order show there. Then use the page for a while at normal speed. Does it annoy you?
+
+You are done when you can say for each movement what it explains, it works with less movement
+switched on, and nobody has to wait for it.

@@ -289,10 +289,15 @@ pub struct Person {
     screen: fs::File,
 }
 
+/// Whether an agent runs this command.
+pub fn agent() -> bool {
+    AGENTS.iter().any(|key| std::env::var_os(key).is_some())
+}
+
 impl Person {
     /// The person, or why there is none to ask.
     pub fn new() -> std::result::Result<Self, &'static str> {
-        if AGENTS.iter().any(|key| std::env::var_os(key).is_some()) {
+        if agent() {
             return Err(
                 "An agent runs this, and only a person can agree to other people's commands",
             );

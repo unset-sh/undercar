@@ -1,0 +1,42 @@
+---
+name: ask-expert
+description: Write questions for someone outside this conversation who knows what you need.
+metadata:
+  tasks: idea
+  context: unfinished
+  next: write-spec
+  sources: >-
+    https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/productivity/to-questionnaire/SKILL.md
+---
+
+# Ask someone who knows
+
+They have little time and weren't here. Good questions bring one good answer instead of five
+messages.
+
+1. **Name what you want to decide with it.** If no decision depends on the answer, don't ask.
+2. **Look first yourself.** Search the notes, the code and public documents. What is left is what
+   only this person can know: how it is really used, what went wrong before, what they are
+   allowed to do.
+3. **Find out from your person** who will get it, what that one knows about the project, and
+   what may be said to someone outside. Leave out names, data and plans that they don't need.
+4. **Begin with a few sentences:** who asks, what it is about, what the answer decides, how long it
+   takes and by when it helps.
+5. **Write few questions,** the most important first, in case they stop halfway. For each:
+   - one matter only. An "and" in it often hides a second one
+   - in their words, not in those of your code
+   - about what happened: "How did you do it the last time?" brings more than "Would you use
+     this?"
+   - without the answer that you hope for
+   - what you suppose today, if a correction is easier for them than an answer from nothing
+6. **Make "I don't know" easy,** and ask who could know. A polite guess does more harm than a gap.
+7. **End with an open one:** what should you have asked?
+8. **Read it as they would.** What would you have to look up first to answer? Explain it or take
+   it out.
+
+Give the text to your person, who sends it. When the answer comes, write down what it decides,
+from whom and when. Keep what they said apart from what you conclude, and check what can be
+checked.
+
+You are done when the text can be sent as it is, and for each question it is clear what changes
+with the answer.

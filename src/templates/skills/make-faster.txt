@@ -1,0 +1,41 @@
+---
+name: make-faster
+description: Make something faster, or improve one number, step by step with a measurement for each change.
+metadata:
+  tasks: speed
+  context: rules, changes, findings
+  next: measure-speed, check-reach
+  sources: >-
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/poteto-mode/playbooks/perf-issue.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/poteto-mode/playbooks/hillclimb.md,
+    https://github.com/karpathy/autoresearch/blob/228791fb499afffb54b46200aca536f79142f117/program.md
+---
+
+# Make it faster
+
+1. **Find a case that shows the complaint,** and measure it. If nothing is slow in your case, look
+   for the difference to theirs, such as more data, and don't start yet.
+2. **Set the goal and the end:** which number, how good is good enough, and after how many tries
+   without progress you stop.
+3. **Fix how you measure, then leave it alone.** One command runs the case several times and
+   gives the middle value, how far it varies, and how many errors there were. A second one runs
+   the tests that must stay green.
+4. **See where the time goes** with a profile or trace. Take the largest part. Guesses from
+   reading are usually wrong.
+5. **Look for work to avoid before you speed work up.** Ask of the largest part: who uses the
+   result? Is the same calculated again, and could one keep it? Does it take everything where
+   ten entries are enough? Must the user wait for it? Only then ask whether it can run beside
+   something else, or in a quicker way.
+6. **One change, one measurement.** Say before what you expect and why. Keep it if the number
+   moves by more than it varies anyway, and the tests are green. Otherwise take back this
+   change completely. Several half helpful changes together can't be judged.
+7. **Write down each try** in one line: idea, before, after, kept or not. It prevents that you or
+   the next one tries it again.
+8. **If you are stuck,** look from another side: read the profile again, combine two that nearly
+   worked, or question the approach instead of polishing it.
+9. **Weigh the price.** A kept result can be out of date, and running at once can mix up the
+   order. A small gain isn't worth code that is hard to read. If the same number stays with
+   less code, take that.
+
+You are done when the goal is reached or the end from step 2 has come, with the first and last
+number, what you kept, and the best idea that is left.

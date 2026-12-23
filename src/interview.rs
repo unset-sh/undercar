@@ -21,7 +21,7 @@ const FULL: usize = 5;
 /// Independent questions that a person may get at once.
 const TOGETHER: usize = 3;
 /// How long a question rests after "not now".
-const REST: i64 = 14;
+const REST: i32 = 14;
 /// Sentences in other notes that are shown as perhaps undecided.
 const DOUBTS: usize = 5;
 /// Decisions named because what they rest on has changed.
@@ -31,13 +31,13 @@ const PART: usize = 400;
 /// How notes say that a person has not decided something.
 const PHRASES: [&str; 8] = [
     "not confirmed",
-    "unconfirmed",
+    "is unconfirmed",
     "not decided",
     "not yet decided",
     "not been decided",
     "nobody has decided",
-    "undecided",
-    "open question",
+    "is undecided",
+    "still undecided",
 ];
 
 struct Question {
@@ -56,22 +56,23 @@ impl Question {
     }
 
     fn rests(&self, today: jiff::civil::Date) -> Option<String> {
-        let (_, asked) = after_label(&self.text, "Asked").unwrap_or_default();
-        let last = asked.into_iter().last()?.1;
+        let last = items(&self.text, "Asked").pop()?;
         let day: jiff::civil::Date = last.get(..10)?.parse().ok()?;
-        (today.since(day).ok()?.get_days() < REST as i32).then_some(last)
+        // A day that is still to come is a slip of the pen.
+        let days = day.until((jiff::Unit::Day, today)).ok()?.get_days();
+        (0..REST).contains(&days).then_some(last)
     }
 
     /// The question with what is known, for a person or an agent that asks one.
     fn show(&self, number: usize) -> String {
         let mut out = format!("{number}  {}  ({})\n", self.header.title, self.code());
-        let options = after_label(&self.text, "Options").unwrap_or_default().1;
-        let options: Vec<_> = options.into_iter().map(|(_, text)| text).collect();
+        let options = items(&self.text, "Options");
         let parts = [
             ("Why", lead(&self.text, PART)),
             ("Known", labelled(&self.text, "Known")),
             ("Options", Some(options.join(" | "))),
             ("Waits", Some(self.waits.join("; "))),
+            ("After", Some(self.after.join(", "))),
             ("Suggested", labelled(&self.text, "Suggested")),
             ("Against", labelled(&self.text, "Against it")),
         ];
@@ -82,6 +83,13 @@ impl Question {
         }
         out
     }
+}
+
+/// The items of a list under a label, without those that only hold a hint of the template.
+fn items(note: &str, label: &str) -> Vec<String> {
+    let (_, items) = after_label(note, label).unwrap_or_default();
+    let texts = items.into_iter().map(|(_, text)| text);
+    texts.filter(|t| !t.is_empty() && t != ":").collect()
 }
 
 pub(crate) fn is_question(path: &str) -> bool {
@@ -106,12 +114,11 @@ fn questions(files: &Snapshot) -> Vec<Question> {
         }
         rest.push((header.code.clone(), header.based_on.clone()));
         if is_question(path) {
-            let waits = after_label(text, "Waits for this").unwrap_or_default().1;
             let question = Question {
                 path: path.to_owned(),
                 text: text.to_owned(),
                 after: Vec::new(),
-                waits: waits.into_iter().map(|(_, text)| text).collect(),
+                waits: items(text, "Waits for this"),
                 header,
             };
             all.insert(question.code().to_owned(), question);
@@ -140,18 +147,25 @@ fn questions(files: &Snapshot) -> Vec<Question> {
     all
 }
 
-/// The questions to ask now. If each waits for another one, nothing would ever be asked, so then
-/// the order gives way.
+/// The questions to ask now: those that wait for no other one. Questions that wait for each other
+/// are asked too, because nothing else would ever free them.
 fn frontier(all: &[Question], today: jiff::civil::Date) -> Vec<&Question> {
     let open = all.iter().filter(|q| answer(&q.text).is_none());
     let open: Vec<_> = open.collect();
-    let free = |q: &&&Question| q.after.is_empty();
-    let first: Vec<_> = match open.iter().any(|q| q.after.is_empty()) {
-        true => open.iter().filter(free).copied().collect(),
-        false => open,
-    };
-    let awake = first.into_iter().filter(|q| q.rests(today).is_none());
-    awake.collect()
+    // What the answers to come will free, step by step. The rest stands in or behind a circle.
+    let mut free = BTreeSet::new();
+    loop {
+        let ready = |q: &&&Question| q.after.iter().all(|c| free.contains(c.as_str()));
+        let new: BTreeSet<_> = open.iter().filter(ready).map(|q| q.code()).collect();
+        if new.len() == free.len() {
+            break;
+        }
+        free = new;
+    }
+    let now = open
+        .into_iter()
+        .filter(|q| q.after.is_empty() || !free.contains(q.code()));
+    now.filter(|q| q.rests(today).is_none()).collect()
 }
 
 /// Sentences in other notes which say that something is not decided. A note that a question names
@@ -230,10 +244,9 @@ fn sentences(body: &str) -> Vec<String> {
                 let _ = write!(text, "\"{t}\"");
             }
             Event::SoftBreak | Event::HardBreak => text.push(' '),
+            Event::End(TagEnd::Heading(_)) => text.clear(),
             Event::Start(Tag::Item)
-            | Event::End(
-                TagEnd::Paragraph | TagEnd::Item | TagEnd::TableCell | TagEnd::Heading(_),
-            ) => {
+            | Event::End(TagEnd::Paragraph | TagEnd::Item | TagEnd::TableCell) => {
                 let all = std::mem::take(&mut text);
                 let all = all.split_inclusive(". ").map(|s| s.trim().to_owned());
                 out.extend(all.filter(|s| !s.is_empty()));
@@ -251,7 +264,8 @@ fn today() -> jiff::civil::Date {
 }
 
 /// The list that `undercar interview` prints.
-pub fn list(files: &Snapshot) -> String {
+pub fn list(files: &Snapshot, whole: bool) -> String {
+    let most = |n: usize| if whole { usize::MAX } else { n };
     let (all, today) = (questions(files), today());
     let now = frontier(&all, today);
     let mut out = match now.len() {
@@ -261,16 +275,16 @@ pub fn list(files: &Snapshot) -> String {
             count(n, "open question")
         ),
     };
-    if now.len() > 1 {
+    if now.len() > 1 && now.iter().all(|q| q.after.is_empty()) {
         let _ = writeln!(
             out,
             "None of these depends on another one, so up to {TOGETHER} can be asked together."
         );
     }
-    for (i, question) in now.iter().take(FULL).enumerate() {
+    for (i, question) in now.iter().take(most(FULL)).enumerate() {
         let _ = write!(out, "\n{}", question.show(i + 1));
     }
-    if now.len() > FULL {
+    if now.len() > most(FULL) {
         out += "\nThen:\n";
         for question in &now[FULL..] {
             let _ = writeln!(out, "- {} {}", question.code(), question.header.title);
@@ -303,17 +317,17 @@ pub fn list(files: &Snapshot) -> String {
         let more = lines.len().saturating_sub(max);
         lines.truncate(max);
         if more > 0 {
-            lines.push(format!("{more} more"));
+            lines.push(format!("{more} more: undercar interview --all"));
         }
         lines
     };
     section(
         "Other notes that say something is not decided. If it still is, add a question that names the note:",
-        cut(doubts(files, &all), DOUBTS),
+        cut(doubts(files, &all), most(DOUBTS)),
     );
     section(
         "Decisions whose ground has changed. Ask again only if the reason no longer holds:",
-        cut(shaken(files), AGAIN),
+        cut(shaken(files), most(AGAIN)),
     );
     if !now.is_empty() {
         out += "\nKeep an answer:   undercar interview CODE \"ANSWER\" --by WHO\nNot now:          undercar interview CODE --later\nDoesn't matter:   undercar archive CODE --reason \"WHY\"\n";
@@ -325,36 +339,58 @@ fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Puts an answer into a note, in place of an earlier one.
-fn with_answer(note: &str, answer: &str) -> String {
-    let line = format!("**Answer:** {answer}");
-    let old = note.lines().position(|l| l.starts_with("**Answer:**"));
-    match old {
-        Some(at) => {
-            let lines = note.lines().enumerate();
-            let lines = lines.map(|(i, l)| if i == at { &line } else { l });
-            lines.collect::<Vec<_>>().join("\n") + "\n"
+/// A text that Markdown shows as it is.
+fn escaped(text: &str) -> String {
+    let mut out = String::new();
+    for c in text.chars() {
+        if "\\`*_[]<>&~".contains(c) {
+            out.push('\\');
         }
-        None => format!("{}\n\n{line}\n", note.trim_end()),
+        out.push(c);
     }
+    out
 }
 
-/// Adds a time at which somebody asked and got no answer.
-fn with_later(note: &str, entry: &str) -> String {
-    let mut lines: Vec<_> = note.trim_end().lines().map(str::to_owned).collect();
-    let entry = format!("- {entry}");
-    match lines.iter().position(|l| l.starts_with("**Asked:**")) {
+/// Puts an answer into a note, in place of an earlier one with all of its lines.
+fn with_answer(note: &str, answer: &str) -> String {
+    let mut lines: Vec<_> = note.trim_end().lines().collect();
+    let line = format!("**Answer:** {answer}");
+    match lines.iter().position(|l| l.starts_with("**Answer:**")) {
         Some(at) => {
-            let items = lines[at + 1..]
-                .iter()
-                .take_while(|l| l.is_empty() || l.starts_with("- "));
-            let mut end = at + 1 + items.count();
-            while lines[end - 1].is_empty() {
-                end -= 1;
-            }
-            lines.insert(end, entry);
+            let old = lines[at..].iter().take_while(|l| !l.trim().is_empty());
+            let end = at + old.count();
+            lines.splice(at..end, [line.as_str()]);
         }
-        None => lines.extend([String::new(), "**Asked:**".into(), String::new(), entry]),
+        None => lines.extend(["", &line]),
+    }
+    lines.join("\n") + "\n"
+}
+
+/// Adds a time at which somebody asked and got no answer, after the earlier ones.
+fn with_later(note: &str, entry: &str) -> String {
+    let mut lines: Vec<_> = note.trim_end().lines().collect();
+    let Some(at) = lines.iter().position(|l| l.starts_with("**Asked:**")) else {
+        let entry = format!("- {entry}");
+        lines.extend(["", "**Asked:**", "", &entry]);
+        return lines.join("\n") + "\n";
+    };
+    // The list ends where another part starts.
+    let rest = lines[at + 1..].iter();
+    let mut end = at
+        + 1
+        + rest
+            .take_while(|l| !l.starts_with("**") && !l.starts_with('#'))
+            .count();
+    while lines[end - 1].trim().is_empty() {
+        end -= 1;
+    }
+    // Another mark would start a second list.
+    let marks = lines[at + 1..end].iter().filter_map(|l| l.chars().next());
+    let mark = marks.filter(|c| "-*+".contains(*c)).last().unwrap_or('-');
+    let entry = format!("{mark} {entry}");
+    lines.insert(end, &entry);
+    if end == at + 1 {
+        lines.insert(end, "");
     }
     lines.join("\n") + "\n"
 }
@@ -365,22 +401,42 @@ pub fn keep(files: &Snapshot, code: &str, said: Option<&str>, by: &str) -> Resul
     let question = all.iter().find(|q| q.code() == code);
     let question = question.ok_or_else(|| format!("no open question has the code {code}"))?;
     let (by, day) = (one_line(by), today());
-    let text = match said.map(one_line) {
+    if by.is_empty() {
+        return Err("say who answered with --by NAME".into());
+    }
+    let windows = question.text.contains("\r\n");
+    let note = question.text.replace("\r\n", "\n");
+    let (text, good) = match said.map(one_line) {
         Some(said) if said.is_empty() => return Err("the answer is empty".into()),
-        Some(said) => with_answer(&question.text, &format!("{said} ({by}, {day})")),
-        None => with_later(&question.text, &format!("{day}, not now, said {by}")),
+        Some(said) => {
+            let said = format!("{said} ({by}, {day})");
+            // Plain words need no marks that hinder reading.
+            let same = |text: &str| answer(text).as_ref() == Some(&said);
+            let plain = with_answer(&note, &said);
+            let text = match same(&plain) {
+                true => plain,
+                false => with_answer(&note, &escaped(&said)),
+            };
+            let good = same(&text);
+            (text, good)
+        }
+        None => {
+            let text = with_later(&note, &escaped(&format!("{day}, not now, said {by}")));
+            let good = items(&text, "Asked").len() == items(&note, "Asked").len() + 1;
+            (text, good)
+        }
     };
-    let kept = match said {
-        Some(_) => answer(&text).is_some(),
-        None => after_label(&text, "Asked").is_some_and(|(_, items)| !items.is_empty()),
-    };
-    if !kept {
+    if !good {
         return Err(format!(
             "cannot add this to {}. Write it there by hand",
             question.path
         )
         .into());
     }
+    let text = match windows {
+        true => text.replace('\n', "\r\n"),
+        false => text,
+    };
     fs::write(files.root().join(&question.path), text)?;
     Ok(question.path.clone())
 }
@@ -433,8 +489,8 @@ pub fn ask(person: &mut Person, by: &str) -> Result<String> {
         (0, _) => "No open question to ask now\n".into(),
         (_, 0) => "Nothing was written down\n".into(),
         (_, n) => format!(
-            "\n{} written down. undercar save \"Answers from an interview\" shares them. An agent then writes the decisions\n",
-            count(n, "answer")
+            "\nWritten down for {}. undercar save \"Answers from an interview\" shares them. An agent then writes the decisions\n",
+            count(n, "question")
         ),
     })
 }

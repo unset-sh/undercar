@@ -1,0 +1,43 @@
+---
+name: ship-release
+description: Publish a version or bring it to users, so that what was checked goes out and there is a way back.
+metadata:
+  tasks: release
+  context: unfinished, failures, runbooks
+  next: watch-release
+  sources: >-
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/ship/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/poteto-mode/playbooks/shipping.md,
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/land-and-deploy/SKILL.md,
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/setup-deploy/SKILL.md
+---
+
+# Ship a release
+
+1. **Find out how it is done here.** Follow the repository's release guide or script, and look at
+   the last release. If there is none, write down the steps that you take, for the next time.
+2. **Fix what goes out:** one commit on the release branch, with everything that belongs to it.
+   All checks have passed for exactly this commit. If something is merged after that, check
+   again.
+3. **Look at what is in it** since the last release, for each change:
+   - does it need something first, such as a setting, a key or a change of stored data?
+   - does it break something for those who use it?
+   - is it finished, or only half there and switched off?
+4. **Choose the version** by the rules of this repository. If something breaks for users, the
+   number has to show it.
+5. **Write what changed for the users:** what they can do now, what they must change, and what
+   was repaired.
+6. **Write down the way back before you go:** which command, how long it takes, and what it
+   can't undo. Data that was converted usually doesn't come back by itself. Then a backup
+   belongs to the plan, made the way that is usual here, and someone has tried to restore one.
+7. **Get a yes for what can't be undone:** publishing a package, changing live data, sending
+   something to users. Name the version and the target. An earlier yes to a merge isn't one for
+   this.
+8. **Go in stages if you can:** a test place, a few users, then all. Look between them.
+9. **Check that it arrived.** A green job says that a command ended. Ask the running program for
+   its version, or install the package fresh and use it once.
+
+If a step fails, stop and say what is out and what isn't, before you try anything else.
+
+You are done when the new version is running where it should, you have seen it there, and the
+person knows how to go back.

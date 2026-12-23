@@ -5,7 +5,7 @@ use undercar::{
     Result, branch,
     checkout::{Checkout, New},
     codes, connect, find, finish, graph, guides, hook, hooks, import, install, interview, log,
-    report, review, setup,
+    report, review, setup, skills,
     snapshot::{self, Snapshot},
     sync, tools, usage,
 };
@@ -160,7 +160,7 @@ fn interview(args: &clap::ArgMatches) -> Result<bool> {
         }
         let by = match text("by") {
             Some(by) => by.to_owned(),
-            None if log::session().is_some() => {
+            None if log::session().is_some() || import::agent() => {
                 return Err("say who answered with --by NAME. Only a person can".into());
             }
             None => me()?,
@@ -171,13 +171,14 @@ fn interview(args: &clap::ArgMatches) -> Result<bool> {
         );
         return Ok(true);
     }
-    let person = match std::io::stdout().is_terminal() {
+    let all = args.get_flag("all");
+    let person = match std::io::stdout().is_terminal() && !all {
         true => import::Person::new().ok(),
         false => None,
     };
     match person {
         Some(mut person) => print!("{}", interview::ask(&mut person, &me()?)?),
-        None => print!("{}", interview::list(&files)),
+        None => print!("{}", interview::list(&files, all)),
     }
     Ok(true)
 }
@@ -348,9 +349,17 @@ fn checkout_command() -> Command {
             Command::new("interview")
                 .about("List what nobody has decided yet, or ask a person at a terminal. With a code, write down what they said")
                 .arg(arg!([TARGET] "The code of a question"))
-                .arg(arg!([ANSWER] "What the person answered").requires("TARGET").conflicts_with("later"))
+                .arg(arg!([ANSWER] "What the person answered").requires("TARGET").conflicts_with_all(["later", "all"]))
                 .arg(arg!(--later "The person said not now").requires("TARGET"))
-                .arg(arg!(--by <NAME> "Who answered. An agent has to say it").requires("TARGET")),
+                .arg(arg!(--by <NAME> "Who answered. An agent has to say it").requires("TARGET"))
+                .arg(arg!(--all "Print the whole list, not only the first of each part").conflicts_with_all(["TARGET", "later"])),
+        )
+        .subcommand(
+            Command::new("skill")
+                .about("List the kinds of task, the skills for one of them, or print one skill with what is true right now")
+                .arg(arg!([TARGET] "A kind of task, such as bug, or the name of a skill"))
+                .arg(arg!([PATH] ... "The files that the work is about. Otherwise those that you changed"))
+                .arg(arg!(--all "Every skill for a kind, not only the first ones")),
         )
         .subcommand(
             Command::new("hook")
@@ -510,7 +519,7 @@ fn run(args: &clap::ArgMatches) -> Result<bool> {
     }
     if matches!(
         name,
-        "overview" | "guide" | "list" | "search" | "read" | "links" | "check" | "repin"
+        "overview" | "guide" | "skill" | "list" | "search" | "read" | "links" | "check" | "repin"
     ) {
         return inspect(name, args);
     }
@@ -706,6 +715,12 @@ fn inspect(name: &str, args: &clap::ArgMatches) -> Result<bool> {
     let answer = match name {
         "overview" => find::overview(&files)?,
         "guide" => guides::read(&files, args.get_one::<String>("TARGET").map(String::as_str))?,
+        "skill" => {
+            let paths = args.get_many::<String>("PATH").into_iter().flatten();
+            let paths: Vec<_> = paths.map(String::as_str).collect();
+            let wanted = args.get_one::<String>("TARGET").map(String::as_str);
+            skills::read(&files, wanted, &paths, args.get_flag("all"))?
+        }
         "read" if args.get_flag("history") => find::versions(&files, &target)?,
         "read" => find::read(&files, &target)?,
         "links" => {

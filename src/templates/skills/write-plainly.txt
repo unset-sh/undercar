@@ -1,0 +1,44 @@
+---
+name: write-plainly
+description: Rewrite a text that is stiff, long or sounds like a machine, without changing what it says.
+metadata:
+  tasks: docs
+  sources: >-
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/unslop/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/bro/SKILL.md,
+    https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/productivity/wait-what/SKILL.md
+---
+
+# Write plainly
+
+1. **Know what must stay:** facts, numbers, names, conditions, how sure it is, and the author's
+   voice. A smoother text that says something else is worse.
+2. **Say to yourself in one sentence what it wants to say.** If you can't, no change of words will
+   help. Find out what is meant first.
+3. **Put that first.** Then what the reader needs to believe it or to act. Take out what only
+   shows how much work it was.
+4. **Go through each sentence:**
+   - Who does what? Name both.
+   - Is there a word that people use in a talk? Take it.
+   - Does it carry two thoughts? Make two.
+   - Would anyone miss it? If not, cut it.
+   - Is it so general that it could stand in any text? Put in the case, name or number, or
+     cut it.
+5. **Look for habits of machines:**
+   - announcing what comes, or repeating at the end what was said
+   - a contrast that nobody claimed, "it isn't only fast, it is a new way to work"
+   - three words where one is meant
+   - big words for small things, and praise without a reason
+   - "may possibly", "experts say", or a polite sentence at the start that says nothing
+   - each paragraph in bold and lists, though it is one thought
+   One of them is no fault. Many in a row are.
+6. **Use one name for each thing.** Changing words for variety makes readers look for two things.
+7. **Read it aloud.** Where you run out of breath or stumble, change it. Sentences may differ in
+   length.
+8. **Compare with the original.** Is anything missing, stronger or weaker than before?
+
+If someone didn't understand your own last message, don't repeat it with more words. Say in two or
+three simple sentences what it is about and what they should do.
+
+You are done when no sentence needs a second reading or knowledge that the reader lacks, and
+each fact of the original is still true in it.
