@@ -44,6 +44,13 @@ pub enum Event {
     /// Tokens that the model `tool` used in the session so far. `result` holds the numbers, and
     /// `agent` is `helpers` for all subagents together.
     Used,
+    /// Undercar gave the agent a text without being asked. `result` is its length in characters.
+    Told,
+    /// The branch `target` was checked out when the agent pushed or was done.
+    Branch,
+    /// The agent saved what a person corrected in the guidance `target`. `result` says how many
+    /// corrections it holds now.
+    Lesson,
     /// Undercar could not do its work. `detail` says why.
     Failed,
     /// Written by a newer Undercar.
@@ -267,6 +274,23 @@ pub fn call(tool: &str, target: &str, start: Instant, result: std::result::Resul
             ..log.row(Event::Call)
         }]),
     };
+}
+
+/// Writes down that the agent saved corrections. Like `call`, it never fails.
+pub fn lessons(root: &Path, saved: &[(String, usize)]) {
+    let Some(session) = session() else { return };
+    let Ok(here) = crate::snapshot::here(root) else {
+        return;
+    };
+    let Ok(log) = Log::open(&session, here) else {
+        return;
+    };
+    let rows = saved.iter().map(|(path, times)| Row {
+        target: path.clone(),
+        result: times.to_string(),
+        ..log.row(Event::Lesson)
+    });
+    let _ = log.add(&rows.collect::<Vec<_>>());
 }
 
 #[cfg(test)]

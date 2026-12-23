@@ -12,7 +12,7 @@ const FREE: &str = "notes/00-common/XX-00-03-00-110-001-build.md";
 struct Place(tempfile::TempDir);
 
 fn note(code: &str, id: u8, title: &str, body: &str) -> String {
-    let files = match code.contains("-220-") || code.contains("-120-") {
+    let files = match ["-120-", "-220-", "-530-"].iter().any(|t| code.contains(t)) {
         true => "files: [src/pump.rs]\n",
         false => "",
     };
@@ -802,4 +802,34 @@ fn a_push_that_goes_around_undercar_is_stopped_and_told_what_to_do() {
     place.write("a", ".git/hooks/pre-push", "#!/bin/sh\n# mine\n");
     place.good("a", &["sync"]);
     assert!(place.read("a", ".git/hooks/pre-push").contains("# mine"));
+}
+
+/// Only the count and the note go in the log, not what the person said.
+#[test]
+fn saved_corrections_are_logged_once() {
+    let place = Place::new();
+    place.clone("b");
+    let path = "notes/00-common/XX-00-03-00-530-001-build.md";
+    let save = |learned: &str| {
+        let body = format!("Build first.\n\n**Learned from:**\n\n{learned}");
+        let text = note("XX-00-03-00-530-001", 31, "When to build?", &body);
+        place.write("b", path, &text);
+        let mut run = place.command("b", env!("CARGO_BIN_EXE_undercar"));
+        run.env("CLAUDE_CODE_SESSION_ID", "s1");
+        let out = run.args(["save", "Hunter2"]).output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+    };
+    save("- 2026-12-01, hunter2\n");
+    save("- 2026-12-01, hunter3\n");
+    save("- 2026-12-01, hunter3\n- 2026-12-02, again\n");
+    let csv = place.good("b", &["log", "--csv"]);
+    let rows: Vec<_> = csv.lines().filter(|l| l.contains(",lesson,")).collect();
+    assert_eq!(rows.len(), 2, "{csv}");
+    assert!(rows[1].contains(&format!(",lesson,,{path},2,")), "{csv}");
+    assert!(!csv.to_lowercase().contains("hunter"), "{csv}");
+    let report = place.good("b", &["log"]);
+    assert!(
+        report.contains(&format!("- {path}: now 2 times, in s1\n")),
+        "{report}"
+    );
 }

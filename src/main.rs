@@ -354,6 +354,7 @@ fn run(args: &clap::ArgMatches) -> Result<bool> {
                 _ => notes.sync(WAIT)?,
             };
             print!("{}", done.text);
+            log::lessons(&root, &done.lessons);
             fresh = done.good;
         } else if name == "save" {
             return Err("Undercar is not set up here. Run undercar init".into());

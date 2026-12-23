@@ -18,6 +18,7 @@ pub mod links;
 pub mod log;
 mod named;
 mod others;
+mod outcome;
 mod passages;
 mod related;
 pub mod report;

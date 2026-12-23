@@ -8,7 +8,7 @@ use crate::{
     snapshot::Snapshot,
 };
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::Path,
     process::{Command, Stdio},
@@ -33,7 +33,7 @@ pub fn failure() -> Option<String> {
 
 /// What may leave this machine: no reasons of failures, which can quote anything, and no names of
 /// files that the last commit does not have.
-fn clean(row: Row, here: &Snapshot) -> Row {
+fn clean(row: Row, here: &Snapshot, branches: &BTreeSet<String>) -> Row {
     let known = |path: &String| match here.files.contains_key(path) {
         true => path.clone(),
         false => String::new(),
@@ -45,6 +45,9 @@ fn clean(row: Row, here: &Snapshot) -> Row {
     };
     let target = match row.event {
         Event::Run => row.target.clone(),
+        // The name of a branch that nobody has pushed is not meant for others yet.
+        Event::Branch if !branches.contains(&row.target) => String::new(),
+        Event::Branch => row.target.clone(),
         _ => known(&row.target),
     };
     Row {
@@ -58,9 +61,19 @@ fn clean(row: Row, here: &Snapshot) -> Row {
 fn mine(here: &Snapshot) -> Result<BTreeMap<String, String>> {
     let mut out = BTreeMap::new();
     let root = fs::canonicalize(here.root())?;
+    let args = [
+        "for-each-ref",
+        "--format=%(refname:lstrip=3)",
+        "refs/remotes/origin",
+    ];
+    let branches = git(&root, &args, &[], None)?;
+    let branches = branches.lines().map(str::to_owned).collect();
     for path in log::files(&log::folder()?) {
         let (rows, _) = log::parse(&fs::read_to_string(&path)?);
-        let rows: Vec<_> = rows.into_iter().map(|r| clean(r, here)).collect();
+        let rows: Vec<_> = rows
+            .into_iter()
+            .map(|r| clean(r, here, &branches))
+            .collect();
         let (Some(first), Some(name)) = (rows.first(), path.file_name()) else {
             continue;
         };

@@ -9,6 +9,7 @@ use crate::{
     header::Header,
     links::Source,
     report,
+    report::learned,
     snapshot::Snapshot,
 };
 use std::{
@@ -174,6 +175,8 @@ pub struct Notes<'a> {
 pub struct Report {
     pub text: String,
     pub good: bool,
+    /// Guidance that got new corrections, and how many it holds now.
+    pub lessons: Vec<(String, usize)>,
 }
 
 const GUARD: &str = include_str!("templates/pre-push.txt");
@@ -507,7 +510,11 @@ impl<'a> Notes<'a> {
                 proposed.join(", ")
             );
         }
-        Ok(Report { text: out, good })
+        Ok(Report {
+            text: out,
+            good,
+            lessons: Vec::new(),
+        })
     }
 
     /// Puts a Git hook in this clone that stops a push to these branches without Undercar. Git
@@ -943,7 +950,17 @@ impl<'a> Notes<'a> {
         let (mine, proposed) = (free(self)?, self.proposed()?);
         self.refuse(&[&mine[..], &proposed].concat())?;
 
+        let lessons = mine.iter().filter_map(|path| {
+            let old = ours.get(path).and_then(|id| self.blob(id));
+            let old = old.map_or(0, |t| learned(&String::from_utf8_lossy(&t)).len());
+            let new = learned(&self.read(path)?).len();
+            (new > old).then(|| (format!("{}/{path}", self.config.notes), new))
+        });
+        let mut lessons: Vec<_> = lessons.collect();
         let mut good = self.share(&mine, why, &mut out, limit)?;
+        if !good {
+            lessons.clear();
+        }
         if !proposed.is_empty() {
             good &= self.propose(&proposed, why, &mut out)?;
         }
@@ -954,7 +971,11 @@ impl<'a> Notes<'a> {
         if good && self.proposed()?.is_empty() {
             let _ = git.run(&["update-ref", "-d", &self.unsaved()?]);
         }
-        Ok(Report { text: out, good })
+        Ok(Report {
+            text: out,
+            good,
+            lessons,
+        })
     }
 
     /// Commits every changed note that needs no approval.

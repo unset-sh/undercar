@@ -2,11 +2,12 @@
 //! an agent that wants to improve the notes or Undercar.
 use crate::{
     Result,
-    client::Tokens,
+    client::{FAILED, Tokens},
     codes::Code,
     hook,
     links::{Index, Origin, Source},
     log::{self, Event, Row},
+    outcome::Merges,
     report::{count, learned},
     share,
     snapshot::{Here, Snapshot},
@@ -61,6 +62,62 @@ fn list<T>(out: &mut String, head: &str, items: &[T], line: impl Fn(&T) -> Strin
 fn middle(mut times: Vec<u64>) -> u64 {
     times.sort_unstable();
     times.get(times.len() / 2).copied().unwrap_or_default()
+}
+
+/// How much text the hook added, by version of Undercar, and which corrections were saved.
+fn told(out: &mut String, rows: &[Row]) {
+    let mut versions: BTreeMap<&str, (BTreeSet<&str>, usize)> = BTreeMap::new();
+    let mut version: HashMap<&str, &str> = HashMap::new();
+    for row in rows {
+        if row.event == Event::Start {
+            version.insert(&row.session, &row.detail);
+            let (sessions, _) = versions.entry(&row.detail).or_default();
+            sessions.insert(&row.session);
+        } else if row.event == Event::Told
+            && let Some(version) = version.get(&*row.session)
+        {
+            let (_, sum) = versions.entry(version).or_default();
+            *sum += row.result.parse::<usize>().unwrap_or_default();
+        }
+    }
+    let versions: Vec<_> = versions.into_iter().collect();
+    let head = "Text that the hook added, by version. 4 characters are about 1 token:";
+    list(out, head, &versions, |(version, (sessions, sum))| {
+        let each = sum / sessions.len().max(1);
+        let sessions = count(sessions.len(), "session");
+        format!("{version}: {sum} characters in {sessions}, {each} in each")
+    });
+    let lessons: Vec<_> = rows.iter().filter(|r| r.event == Event::Lesson).collect();
+    list(out, "Corrections that agents saved:", &lessons, |r| {
+        let times = r.result.parse().unwrap_or_default();
+        format!(
+            "{}: now {}, in {}",
+            r.target,
+            count(times, "time"),
+            r.session
+        )
+    });
+}
+
+/// What became of the branches that the sessions worked on.
+fn outcomes(out: &mut String, here: &Snapshot, rows: &[Row]) {
+    // The newest line of a session and branch has its newest commit.
+    let mut newest: BTreeMap<(&str, &str), &Row> = BTreeMap::new();
+    let named = |r: &&Row| r.event == Event::Branch && !r.target.is_empty();
+    for row in rows.iter().filter(named) {
+        newest.insert((&row.session, &row.target), row);
+    }
+    if newest.is_empty() {
+        return;
+    }
+    let mut newest: Vec<_> = newest.into_values().collect();
+    newest.sort_by(|a, b| b.time.cmp(&a.time));
+    let merges = Merges::read(here);
+    let head = "Branches of the sessions, newest first. A merge by squash or rebase is not seen:";
+    list(out, head, &newest, |row| {
+        let what = merges.of(here.root(), &row.target, &row.commit);
+        format!("{}: {what}, in {}", row.target, row.session)
+    });
 }
 
 /// Lists what the sessions cost, by model and by session.
@@ -273,9 +330,10 @@ pub fn report(here: &Snapshot, rows: &[Row], bad: usize) -> String {
         let sessions = counts.entry(&row.tool).or_default();
         sessions.insert(&row.session, (n, &row.detail));
     }
-    let counts: Vec<_> = counts.into_iter().collect();
-    let head = "What happened in the sessions, as their own files say:";
-    list(&mut out, head, &counts, |(what, sessions)| {
+    let (failures, counts): (Vec<_>, Vec<_>) = counts
+        .into_iter()
+        .partition(|(what, _)| what.starts_with(FAILED));
+    let say = |(what, sessions): &(&str, BTreeMap<&str, (usize, &str)>)| {
         let all: usize = sessions.values().map(|(n, _)| n).sum();
         let some = sessions.values().filter(|(n, _)| *n > 0).count();
         let names: BTreeSet<_> = sessions.values().flat_map(|(_, d)| d.split(' ')).collect();
@@ -288,8 +346,19 @@ pub fn report(here: &Snapshot, rows: &[Row], bad: usize) -> String {
             "{what}: {all}, in {some} of {}{names}",
             count(sessions.len(), "session")
         )
-    });
+    };
+    let head = "What happened in the sessions, as their own files say:";
+    let (searches, counts): (Vec<_>, Vec<_>) = counts
+        .into_iter()
+        .partition(|(what, _)| what.starts_with("searches"));
+    list(&mut out, head, &counts, say);
+    let head = "Searches with Undercar, and what the agent did next:";
+    list(&mut out, head, &searches, say);
+    let head = "Calls of tools that failed, without the exit codes of commands:";
+    list(&mut out, head, &failures, say);
 
+    told(&mut out, rows);
+    outcomes(&mut out, here, rows);
     tokens(&mut out, rows);
 
     let mut failed: BTreeMap<(&str, &str), Vec<&Row>> = BTreeMap::new();
@@ -383,6 +452,9 @@ fn line(row: &Row) -> String {
         Event::Fetch => ("fetches", "the branches of others".into()),
         Event::Count => ("counts", format!("{} {}", row.result, row.tool)),
         Event::Used => ("used", format!("{} {}", row.tool, row.result)),
+        Event::Told => ("is told", format!("{} characters", row.result)),
+        Event::Branch => ("works on", row.target.clone()),
+        Event::Lesson => ("learns", row.target.clone()),
         Event::Failed => ("FAILED", format!("undercar {}: {}", row.tool, row.detail)),
         Event::Other => ("other", format!("{} {}", row.target, row.result)),
     };
