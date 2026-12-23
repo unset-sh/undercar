@@ -1,0 +1,5 @@
+{
+  "name": "undercar",
+  "version": "0.1.0",
+  "description": "Shows the notes of unset-sh/undercar in cloud threads of a Claude project, where the hooks of a repository do not run. Does nothing elsewhere."
+}

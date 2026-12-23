@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 use std::{
     fs,
     io::Write,
+    path::Path,
     process::{Command, Stdio},
 };
 
@@ -68,6 +69,10 @@ impl Repo {
     }
 
     fn hook(&self, event: &str, extra: Value) -> String {
+        self.hook_with(&[], event, extra)
+    }
+
+    fn hook_with(&self, args: &[&Path], event: &str, extra: Value) -> String {
         let mut input =
             json!({ "hook_event_name": event, "session_id": "s", "cwd": self.0.path() });
         input
@@ -76,6 +81,7 @@ impl Repo {
             .extend(extra.as_object().unwrap().clone());
         let mut child = Command::new(env!("CARGO_BIN_EXE_undercar"))
             .arg("hook")
+            .args(args)
             // A hook also runs when the client was started in another folder.
             .current_dir(std::env::temp_dir())
             .env("UNDERCAR_HOME", self.0.path().join(".git/home"))
@@ -125,6 +131,21 @@ fn a_file_brings_its_notes_once() {
     // A subagent starts without what its parent was told.
     let sub = json!({ "agent_id": "a1", "tool_input": file });
     assert!(repo.hook("PreToolUse", sub).contains("WA-01"));
+}
+
+/// A thread of a Claude project starts in the folder above its repositories.
+#[test]
+fn a_client_in_another_folder_gets_the_notes_of_the_named_repository() {
+    let repo = Repo::new();
+    let other = Repo::new();
+    let above = tempfile::tempdir().unwrap();
+    let file = json!({ "file_path": repo.0.path().join("src/pump.rs") });
+    for (id, cwd) in [("a", above.path()), ("b", other.0.path())] {
+        let call = json!({ "session_id": id, "cwd": cwd, "tool_name": "Read", "tool_input": file });
+        assert_eq!(repo.hook("PreToolUse", call.clone()), "");
+        let shown = repo.hook_with(&[repo.0.path()], "PreToolUse", call);
+        assert!(shown.contains("WA-01-01-01-220-001"), "{shown}");
+    }
 }
 
 #[test]
