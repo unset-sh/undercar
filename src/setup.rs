@@ -41,10 +41,18 @@ const HOOKS: [(&str, &str); 2] = [
 ];
 /// Each event, and one line that runs `undercar hook` for it. Someone who has not installed
 /// Undercar gets no errors from it.
-const EVENTS: [(&str, &str); 2] = [
+const EVENTS: [(&str, &str); 4] = [
     (
         "PreToolUse",
         "\n      { \"matcher\": \"^(Read|Edit|Write|NotebookEdit|Bash|apply_patch)$|^mcp__serena__\", \"hooks\": [{ \"type\": \"command\", \"command\": \"if command -v undercar >/dev/null; then undercar hook; fi\", \"timeout\": 20 }] }",
+    ),
+    (
+        "UserPromptSubmit",
+        "\n      { \"hooks\": [{ \"type\": \"command\", \"command\": \"if command -v undercar >/dev/null; then undercar hook; fi\", \"timeout\": 20 }] }",
+    ),
+    (
+        "SessionStart",
+        "\n      { \"matcher\": \"^compact$\", \"hooks\": [{ \"type\": \"command\", \"command\": \"if command -v undercar >/dev/null; then undercar hook; fi\", \"timeout\": 20 }] }",
     ),
     (
         // Tests may have to be built first. `undercar hook` stops them before this ends.
@@ -58,6 +66,7 @@ type Events = [(&'static str, &'static str)];
 fn events(config: &Config, wanted: bool) -> Vec<(&'static str, &'static str)> {
     let on = |name: &str| match name {
         "Stop" => config.finish,
+        "UserPromptSubmit" => config.task,
         _ => config.file_open,
     };
     let events = EVENTS.into_iter();
@@ -557,19 +566,24 @@ fn hooks_out(plan: &mut Plan, events: &Events) -> Result<()> {
     Ok(())
 }
 
-/// Plans to turn what the clients run on or off: `file_open`, `finish` or both.
+/// Plans to turn what the clients run on or off: `task`, `file_open` or `finish`.
 pub(crate) fn client_hooks(plan: &mut Plan, names: &[&str], on: bool) -> Result<()> {
     let raw = plan.read(CONFIG)?.ok_or("Undercar is not set up here")?;
     let mut config = Config::parse(&raw)?;
     for name in names {
         match *name {
             "finish" => config.finish = on,
+            "task" => config.task = on,
             _ => config.file_open = on,
         }
     }
     // Being on is the usual state and needs no line.
     let mut body = String::new();
-    for (name, on) in [("file_open", config.file_open), ("finish", config.finish)] {
+    for (name, on) in [
+        ("task", config.task),
+        ("file_open", config.file_open),
+        ("finish", config.finish),
+    ] {
         if !on {
             let _ = writeln!(body, "{name} = false");
         }
@@ -788,6 +802,9 @@ pub fn status(root: &Path) -> String {
     let wants = |name| wanted.iter().any(|e| e.0 == name);
     if !wants("PreToolUse") {
         say(true, "notes on opening a file are turned off");
+    }
+    if !wants("UserPromptSubmit") {
+        say(true, "the text at the start of a task is turned off");
     }
     if !wants("Stop") {
         say(true, "the check when an agent finishes is turned off");

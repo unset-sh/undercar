@@ -5,7 +5,12 @@ use serde_json::{Value, json};
 use std::{collections::BTreeMap, fmt::Write};
 
 /// When something can run, the stage that prek and pre-commit know it by, and what it is for.
-pub const MOMENTS: [(&str, Option<&str>, &str); 5] = [
+pub const MOMENTS: [(&str, Option<&str>, &str); 6] = [
+    (
+        "task",
+        None,
+        "when an agent gets a task, it sees unfinished work, and the rules and requirements that the task names",
+    ),
     (
         "file_open",
         None,
@@ -556,6 +561,7 @@ pub fn list(files: &Snapshot, config: &Config) -> Result<String> {
     for (name, stage, when) in MOMENTS {
         let on = match stage {
             None if name == "finish" => config.finish,
+            None if name == "task" => config.task,
             None => config.file_open,
             Some(_) => part(&text, name).is_some(),
         };

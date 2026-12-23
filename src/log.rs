@@ -16,7 +16,7 @@ const KEEP: Duration = Duration::from_secs(90 * 24 * 60 * 60);
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Event {
-    /// The first tool call of a session. `tool` is the client.
+    /// The first task or tool call of a session. `tool` is the client.
     Start,
     /// A tool was about to read `target`.
     Open,
@@ -24,7 +24,7 @@ pub enum Event {
     Change,
     /// A shell command. `target` holds the names of its programs.
     Run,
-    /// The agent was shown the note `target`, because it opened the file in `detail`.
+    /// The agent was shown the note `target`, because of the file in `detail`.
     Shown,
     /// The agent called Undercar itself. `tool` is the call.
     Call,
