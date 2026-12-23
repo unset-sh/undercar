@@ -198,6 +198,18 @@ undercar codes --write
 
 The commands edit files in the checkout, print what they changed and never commit. Review the result with `git diff`. `cargo test` checks every note against the rules that stop a merge.
 
+### Give the notes a branch of their own
+
+This keeps the history of the code free of notes. It is off by default, and this repository has not moved yet.
+
+```sh
+undercar branch                          # moves the folder to undercar/records and undercar/rules, on this machine only
+undercar save "Why the note changed"     # shares notes, and puts a changed rule on a branch for a pull request
+undercar read CODE --history             # every version of a note, with its reason
+```
+
+`undercar branch` prints what to push and which protection to set on the server. After that, `undercar sync` or the first tool call of an agent creates the folder in a fresh clone. [This note](undercar/01-notes/UN-01-02-01-040-003-notes-live-branch-their-own.md) explains which notes need a person's yes, and what the move does not solve.
+
 ### Look up a structured note
 
 Use `--note CODE` instead of a question. For example, in a checkout with three approved [structured notes](src/templates/README.md#shared-header) and a proposed map, run this after reviewing the commit and paths.

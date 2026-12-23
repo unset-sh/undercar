@@ -1,6 +1,11 @@
 //! When and why a file or function changed, from the commits themselves. Nothing is stored.
 use crate::{
-    Result, github,
+    Result,
+    codes::Code,
+    github,
+    header::Header,
+    links::Source,
+    report::{self, LEAD},
     snapshot::Snapshot,
     symbols::{is_test, symbols},
 };
@@ -9,6 +14,7 @@ use gix::{
 };
 use std::{
     collections::HashMap,
+    fmt::Write,
     rc::Rc,
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -109,6 +115,7 @@ pub fn history(files: &Snapshot, path: &str, name: Option<&str>, days: u64) -> R
         cut: oldest.is_some(),
         ..History::default()
     };
+    let (start, path) = files.home_of(path);
     let mut reader = Reader {
         repo: &repo,
         path,
@@ -116,7 +123,7 @@ pub fn history(files: &Snapshot, path: &str, name: Option<&str>, days: u64) -> R
         files: HashMap::new(),
         texts: HashMap::new(),
     };
-    for commit in repo.rev_walk([files.commit]).sorting(sorting).all()? {
+    for commit in repo.rev_walk([start]).sorting(sorting).all()? {
         let commit = commit?;
         if oldest.as_ref().is_some_and(|all| all.contains(&commit.id)) {
             continue;
@@ -151,6 +158,42 @@ pub fn history(files: &Snapshot, path: &str, name: Option<&str>, days: u64) -> R
     Ok(out)
 }
 
+/// The day on which a note on a branch of its own last changed, if this code is clearly older.
+pub fn newer(files: &Snapshot, path: &str) -> Option<String> {
+    const MARGIN: i64 = 24 * 60 * 60;
+    files.notes.as_ref()?;
+    files.config.as_ref()?.on_branch(path)?;
+    let repo = files.repository();
+    let code = repo.find_commit(files.commit).ok()?.time().ok()?.seconds;
+    let (tip, inside) = files.home_of(path);
+    let blob = |id: ObjectId| {
+        let tree = repo.find_commit(id).ok()?.tree().ok()?;
+        Some(tree.lookup_entry_by_path(inside).ok()??.object_id())
+    };
+    let (now, mut id) = (blob(tip)?, tip);
+    loop {
+        let commit = repo.find_commit(id).ok()?;
+        let time = commit.time().ok()?;
+        if time.seconds <= code + MARGIN {
+            return None;
+        }
+        let parent = commit.parent_ids().next().map(|p| p.detach());
+        match parent {
+            Some(parent) if blob(parent) == Some(now) => id = parent,
+            _ => return Some(time.format_or_unix(gix::date::time::format::SHORT)),
+        }
+    }
+}
+
+/// Whether the history of this code ever had a file.
+pub fn had(files: &Snapshot, path: &str) -> bool {
+    let walk = files.repository().rev_walk([files.commit]).all();
+    walk.into_iter().flatten().flatten().any(|c| {
+        let tree = c.object().ok().and_then(|c| c.tree().ok());
+        tree.is_some_and(|t| t.lookup_entry_by_path(path).is_ok_and(|e| e.is_some()))
+    })
+}
+
 /// A few lines about the changes, for an answer that also names notes.
 /// Also returns the pull requests that these changes name.
 pub fn about(files: &Snapshot, path: &str, name: Option<&str>) -> Result<(Vec<String>, Vec<u64>)> {
@@ -175,6 +218,84 @@ pub fn about(files: &Snapshot, path: &str, name: Option<&str>) -> Result<(Vec<St
         out.push(format!("  {} {} {subject}", c.day, &c.commit[..7]));
     }
     Ok((out, pulls))
+}
+
+/// Every version of a note, newest first: when it changed, why, and how it answered then.
+/// `CODE@COMMIT` reads one of them in full.
+pub fn versions(files: &Snapshot, path: &str) -> Result<String> {
+    let code = Code::of_file(path).map_or_else(|| path.to_owned(), |c| c.to_string());
+    let (repo, (tip, inside)) = (files.repository(), files.home_of(path));
+    let header = files.text(path).and_then(|t| Header::parse(t).ok());
+    let was = header.map(|(h, _)| h.was).unwrap_or_default();
+    let mine = |p: &str| {
+        let named = Code::of_file(p).map(|c| c.to_string());
+        p == inside || named.is_some_and(|c| p.ends_with(".md") && (c == code || was.contains(&c)))
+    };
+    let oldest = repo.shallow_commits()?;
+    let (mut all, mut next) = (Vec::<(String, String, String, String)>::new(), Some(tip));
+    let mut answer: Option<(gix::ObjectId, String)> = None;
+    let mut pending: Option<(String, String, String)> = None;
+    let mut add = |known: &Option<(gix::ObjectId, String)>, p: Option<(String, String, String)>| {
+        if let (Some((_, lead)), Some((day, commit, why))) = (known, p) {
+            all.push((day, commit, why, lead.clone()));
+        }
+    };
+    // Along the first parents, so that every step is a state that others could see.
+    let mut cut = false;
+    while let Some(id) = next {
+        let commit = repo.find_commit(id)?;
+        let mut blob = None;
+        for entry in commit.tree()?.traverse().breadthfirst.files()? {
+            if entry.mode.is_blob() && mine(&entry.filepath.to_string()) {
+                blob = Some(entry.oid);
+            }
+        }
+        if answer.as_ref().map(|(b, _)| *b) != blob {
+            add(&answer, pending.take());
+            answer = match blob {
+                Some(blob) => {
+                    let data = repo.find_object(blob)?;
+                    let text = String::from_utf8_lossy(&data.data).into_owned();
+                    Some((blob, report::lead(&text, LEAD).unwrap_or_default()))
+                }
+                None => None,
+            };
+        }
+        let day = commit
+            .time()?
+            .format_or_unix(gix::date::time::format::SHORT);
+        let why = commit.message()?.summary().to_string();
+        pending = Some((day, id.to_string()[..7].to_owned(), why));
+        cut = oldest.as_ref().is_some_and(|all| all.contains(&id));
+        next = match cut {
+            true => None,
+            false => commit.parent_ids().next().map(|p| p.detach()),
+        };
+    }
+    add(&answer, pending);
+    let mut out = format!(
+        "{code} has {}, newest first\n",
+        report::count(all.len(), "version")
+    );
+    if files.files.get(path).is_some_and(|f| f.uncommitted) {
+        out += "It is also edited here, and that is not saved yet\n";
+    }
+    for (i, (day, commit, why, lead)) in all.iter().enumerate() {
+        let _ = writeln!(out, "\n{day} {commit} {why}");
+        let before = all.get(i + 1).map(|v| &v.3);
+        let _ = match before == Some(lead) {
+            true => writeln!(out, "  same answer, other text changed"),
+            false => writeln!(out, "  {lead}"),
+        };
+    }
+    let _ = writeln!(
+        out,
+        "\nundercar read {code}@COMMIT shows a version in full. Only the newest one holds today"
+    );
+    if cut {
+        out += "This clone lacks older commits, so there may be more versions\n";
+    }
+    Ok(out)
 }
 
 /// Test files that changed in the same commits, and how often.

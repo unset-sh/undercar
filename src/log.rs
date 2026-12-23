@@ -156,6 +156,11 @@ impl Log {
         })
     }
 
+    /// Whether the hook has not run in this session yet.
+    pub fn starts(&self) -> bool {
+        !self.rows.iter().any(|r| r.event == Event::Start)
+    }
+
     pub fn row(&self, event: Event) -> Row {
         Row {
             time: format!("{:.3}", jiff::Timestamp::now()),

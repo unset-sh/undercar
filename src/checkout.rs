@@ -64,7 +64,7 @@ fn is_data(path: &str) -> bool {
     )
 }
 
-fn rename(text: &str, from: &Code, to: &Code) -> (String, usize) {
+pub(crate) fn rename(text: &str, from: &Code, to: &Code) -> (String, usize) {
     let (mut out, mut end, mut count) = (String::new(), 0, 0);
     for (at, code) in codes::find(text) {
         let line = text[..at].rsplit('\n').next().unwrap_or_default();
@@ -173,9 +173,20 @@ impl Checkout {
         let root = PathBuf::from(git(&["rev-parse", "--show-toplevel"])?.trim_end_matches('\n'));
         let raw = fs::read_to_string(root.join(".undercar.toml"))
             .map_err(|e| format!("cannot read .undercar.toml in {}: {e}", root.display()))?;
+        let config = Config::parse(&raw)?;
+        let mut files = list(&root)?;
+        if config.branch.is_some() {
+            if !crate::branch::mounted(&root, &config) {
+                return Err("the notes are not here yet. Run undercar sync".into());
+            }
+            let inside = format!("{}/", config.notes);
+            let notes = list(&root.join(&config.notes))?;
+            files.retain(|p| !p.starts_with(&inside));
+            files.extend(notes.into_iter().map(|p| format!("{inside}{p}")));
+        }
         Ok(Self {
-            config: Config::parse(&raw)?,
-            files: list(&root)?,
+            config,
+            files,
             root,
         })
     }

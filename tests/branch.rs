@@ -1,0 +1,464 @@
+//! Notes on branches of their own: moving them, sharing them, and what happens when several
+//! agents, old code or a rewritten history get in the way.
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::{Command, Output},
+};
+
+const RULE: &str = "notes/00-common/XX-00-04-00-220-001-limits.md";
+const FREE: &str = "notes/00-common/XX-00-03-00-110-001-build.md";
+
+struct Place(tempfile::TempDir);
+
+fn note(code: &str, id: u8, title: &str, body: &str) -> String {
+    format!(
+        "---\nid: 01a28b06-1b78-7707-8f3c-74f5967f2f{id:02}\nata: {code}\ntitle: {title}\nscope: org/app\nstatus: current\n---\n\n# {title}\n\n{body}\n"
+    )
+}
+
+impl Place {
+    /// A server, and a first clone `a` whose notes have moved to their own branches.
+    fn new() -> Self {
+        let place = Self(tempfile::tempdir().unwrap());
+        fs::create_dir(place.at("hub.git")).unwrap();
+        place.git("hub.git", &["init", "--quiet", "--bare", "-b", "main"]);
+        fs::create_dir(place.at("a")).unwrap();
+        place.git("a", &["init", "--quiet", "-b", "main"]);
+        let hub = place.at("hub.git");
+        place.git("a", &["remote", "add", "origin", hub.to_str().unwrap()]);
+        place.write(
+            "a",
+            ".undercar.toml",
+            "name = \"org/app\"\nproduct = \"XX\"\nnotes = \"notes\"\n",
+        );
+        place.write("a", "src/pump.rs", "fn drain() {}\n");
+        let body = "It must never leak. See [the pump](../../src/pump.rs).";
+        place.write(
+            "a",
+            RULE,
+            &note("XX-00-04-00-220-001", 10, "What must hold?", body),
+        );
+        place.write(
+            "a",
+            FREE,
+            &note("XX-00-03-00-110-001", 11, "How to build?", "Run make."),
+        );
+        place.good("a", &["codes", "--write"]);
+        place.commit("a", "First");
+        place.write(
+            "a",
+            FREE,
+            &note("XX-00-03-00-110-001", 11, "How to build?", "Run cargo."),
+        );
+        place.commit("a", "Leave make behind");
+        place.good("a", &["branch"]);
+        place.git("a", &["add", "-A"]);
+        place.git("a", &["commit", "--quiet", "-m", "Notes leave"]);
+        let both = [
+            "refs/undercar/records:refs/heads/undercar/records",
+            "refs/undercar/rules:refs/heads/undercar/rules",
+        ];
+        place.git(
+            "a",
+            &["push", "--quiet", "origin", "main", both[0], both[1]],
+        );
+        place
+    }
+
+    fn at(&self, path: &str) -> PathBuf {
+        self.0.path().join(path)
+    }
+
+    fn clone(&self, name: &str) {
+        let hub = format!("file://{}", self.at("hub.git").display());
+        self.git("", &["clone", "--quiet", "--depth", "1", &hub, name]);
+        self.good(name, &["sync"]);
+    }
+
+    fn write(&self, clone: &str, path: &str, text: &str) {
+        let path = self.at(clone).join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    fn read(&self, clone: &str, path: &str) -> String {
+        fs::read_to_string(self.at(clone).join(path)).unwrap()
+    }
+
+    fn swap(&self, clone: &str, path: &str, from: &str, to: &str) {
+        let old = self.read(clone, path);
+        assert!(old.contains(from), "{old}");
+        self.write(clone, path, &old.replacen(from, to, 1));
+    }
+
+    fn command(&self, clone: &str, program: &str) -> Command {
+        let mut command = Command::new(program);
+        command.current_dir(self.at(clone));
+        command.env("UNDERCAR_HOME", self.at("home"));
+        for who in ["AUTHOR", "COMMITTER"] {
+            command.env(format!("GIT_{who}_NAME"), "t");
+            command.env(format!("GIT_{who}_EMAIL"), "t@example.com");
+        }
+        command
+    }
+
+    fn git(&self, clone: &str, args: &[&str]) -> String {
+        let mut git = self.command(clone, "git");
+        let out = git
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .output()
+            .unwrap();
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{args:?}: {error}");
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    }
+
+    fn commit(&self, clone: &str, why: &str) {
+        self.git(clone, &["add", "-A"]);
+        self.git(clone, &["commit", "--quiet", "-m", why]);
+    }
+
+    fn run(&self, clone: &str, args: &[&str]) -> Output {
+        let mut command = self.command(clone, env!("CARGO_BIN_EXE_undercar"));
+        command.args(args).output().unwrap()
+    }
+
+    /// Both streams, whatever the outcome was.
+    fn says(&self, clone: &str, args: &[&str]) -> String {
+        let out = self.run(clone, args);
+        let all = [out.stdout, out.stderr].concat();
+        String::from_utf8(all).unwrap()
+    }
+
+    fn good(&self, clone: &str, args: &[&str]) -> String {
+        let out = self.run(clone, args);
+        let error = String::from_utf8_lossy(&out.stderr);
+        let text = String::from_utf8(out.stdout).unwrap();
+        assert!(out.status.success(), "{args:?}: {text}{error}");
+        text
+    }
+
+    fn hook(&self, clone: &str, session: &str, input: &str) -> String {
+        let input = format!("\"tool_input\":{input}");
+        self.event("PreToolUse", clone, session, &input)
+    }
+
+    fn event(&self, event: &str, clone: &str, session: &str, input: &str) -> String {
+        let folder = self.at(clone);
+        let json = format!(
+            "{{\"hook_event_name\":\"{event}\",\"session_id\":\"{session}\",\"cwd\":{:?},{input}}}",
+            folder.to_str().unwrap()
+        );
+        let file = self.at("input.json");
+        fs::write(&file, json).unwrap();
+        let mut command = self.command(clone, env!("CARGO_BIN_EXE_undercar"));
+        command.arg("hook").stdin(fs::File::open(file).unwrap());
+        String::from_utf8(command.output().unwrap().stdout).unwrap()
+    }
+
+    fn opens(&self, clone: &str, session: &str) -> String {
+        self.hook(clone, session, "{\"file_path\":\"src/pump.rs\"}")
+    }
+
+    fn exists(&self, clone: &str, path: &str) -> bool {
+        self.at(clone).join(path).exists()
+    }
+}
+
+/// The branch that `save` names for a pull request.
+fn change(text: &str) -> String {
+    let at = text.find("undercar/change/").expect(text);
+    let rest = &text[at..];
+    let end = rest.find(|c: char| c.is_whitespace() || c == '?');
+    rest[..end.unwrap_or(rest.len())].to_owned()
+}
+
+#[test]
+fn notes_leave_the_code_with_their_history() {
+    let place = Place::new();
+    assert_eq!(place.git("a", &["ls-files", "notes"]), "");
+    assert_eq!(place.git("a", &["status", "--short"]), "");
+    assert!(place.exists("a", RULE) && place.exists("a", "notes/CODES.md"));
+    let rules = place.git(
+        "a",
+        &["ls-tree", "-r", "--name-only", "origin/undercar/rules"],
+    );
+    assert_eq!(rules, RULE.strip_prefix("notes/").unwrap());
+    place.good("a", &["check"]);
+    // A shallow clone still gets every version.
+    place.clone("b");
+    let past = place.good("b", &["read", "XX-00-03-00-110-001", "--history"]);
+    assert!(
+        past.contains("2 versions") && past.contains("Leave make behind"),
+        "{past}"
+    );
+    assert!(
+        past.contains("Run cargo.") && past.contains("Run make."),
+        "{past}"
+    );
+    let line = past.lines().find(|l| l.ends_with(" First")).unwrap();
+    let old = line.split(' ').nth(1).unwrap();
+    let old = place.good("b", &["read", &format!("XX-00-03-00-110-001@{old}")]);
+    assert!(
+        old.contains("old version") && old.contains("Run make."),
+        "{old}"
+    );
+}
+
+#[test]
+fn a_fresh_copy_gets_the_notes_or_says_that_they_are_missing() {
+    let place = Place::new();
+    let hub = format!("file://{}", place.at("hub.git").display());
+    for name in ["b", "c", "d"] {
+        place.git("", &["clone", "--quiet", "--depth", "1", &hub, name]);
+    }
+    // The task comes before the first tool call.
+    let task = "\"prompt\":\"Change src/pump.rs\"";
+    let text = place.event("UserPromptSubmit", "d", "zero", task);
+    assert!(text.contains("never leak"), "{text}");
+    assert!(place.opens("b", "one").contains("never leak"));
+    fs::rename(place.at("hub.git"), place.at("away")).unwrap();
+    let text = place.opens("c", "two");
+    assert!(
+        text.contains("WARNING") && text.contains("rules are unknown"),
+        "{text}"
+    );
+    let check = place.run("c", &["check"]);
+    assert!(!check.status.success());
+    // Known notes keep working without a server.
+    let text = place.opens("b", "three");
+    assert!(
+        text.contains("never leak") && text.contains("not up to date"),
+        "{text}"
+    );
+    place.swap("b", FREE, "cargo", "cargo twice");
+    let text = place.says("b", &["save", "Twice"]);
+    assert!(text.contains("this machine only"), "{text}");
+    fs::rename(place.at("away"), place.at("hub.git")).unwrap();
+    assert!(
+        place
+            .good("b", &["save", "Try again"])
+            .contains("for everyone")
+    );
+}
+
+#[test]
+fn agents_that_save_together_lose_nothing() {
+    let place = Place::new();
+    for name in ["b", "c"] {
+        place.clone(name);
+        place.good(
+            name,
+            &["new", "00-03-00", "120", &format!("What does {name} plan?")],
+        );
+        let path = format!("notes/00-common/XX-00-03-00-120-001-{name}-plan.md");
+        assert!(place.exists(name, &path));
+    }
+    place.good("b", &["save", "Plan"]);
+    let text = place.good("c", &["save", "Plan"]);
+    assert!(text.contains("is now XX-00-03-00-120-002"), "{text}");
+    place.good("b", &["sync"]);
+    assert!(place.exists("b", "notes/00-common/XX-00-03-00-120-002-c-plan.md"));
+    // The same line in both.
+    place.good("c", &["sync"]);
+    place.swap("b", FREE, "Run cargo", "Run nextest");
+    place.swap("c", FREE, "Run cargo", "Run just");
+    place.good("b", &["save", "Nextest"]);
+    let text = place.says("c", &["save", "Just"]);
+    assert!(text.contains("same lines"), "{text}");
+    let both = place.read("c", FREE);
+    assert!(
+        both.contains("Run nextest") && both.contains("Run just"),
+        "{both}"
+    );
+    assert!(
+        place
+            .says("c", &["save", "Just"])
+            .contains("still to be joined")
+    );
+    let joined = note(
+        "XX-00-03-00-110-001",
+        11,
+        "How to build?",
+        "Run just or nextest.",
+    );
+    place.write("c", FREE, &joined);
+    place.good("c", &["save", "Join both"]);
+    place.good("b", &["sync"]);
+    assert_eq!(place.read("b", FREE), joined);
+}
+
+#[test]
+fn a_changed_rule_counts_only_after_a_yes() {
+    let place = Place::new();
+    place.clone("b");
+    place.clone("c");
+    place.swap("b", RULE, "never leak", "leak a little");
+    let text = place.good("b", &["save", "Allow a little"]);
+    let branch = change(&text);
+    assert!(place.opens("b", "one").contains("not approved yet"));
+    assert!(place.opens("c", "two").contains("never leak"));
+    assert!(place.good("b", &["check"]).contains("NOT APPROVED"));
+    // Someone puts it where no approval is needed.
+    let folder = "c/notes";
+    place.swap("c", RULE, "never leak", "leak freely");
+    place.git(folder, &["add", "-A"]);
+    place.git(folder, &["commit", "--quiet", "-m", "Around"]);
+    place.git(
+        folder,
+        &[
+            "push",
+            "--quiet",
+            "origin",
+            "HEAD:refs/heads/undercar/records",
+        ],
+    );
+    place.good("a", &["sync"]);
+    assert!(place.opens("a", "three").contains("never leak"));
+    assert!(place.read("a", RULE).contains("never leak"));
+    // A person merges the pull request.
+    let to = format!("refs/heads/{branch}:refs/heads/undercar/rules");
+    place.git(
+        "a",
+        &[
+            "fetch",
+            "--quiet",
+            "origin",
+            &format!("refs/heads/{branch}:refs/heads/{branch}"),
+        ],
+    );
+    place.git("a", &["push", "--quiet", "origin", &to]);
+    place.good("a", &["sync"]);
+    assert!(place.read("a", RULE).contains("leak a little"));
+    place.good("b", &["sync"]);
+    assert!(!place.good("b", &["check"]).contains("NOT APPROVED"));
+    assert!(
+        place
+            .good("b", &["save", "Nothing"])
+            .contains("nothing to save")
+    );
+}
+
+#[test]
+fn a_rule_cannot_slip_into_a_free_type() {
+    let place = Place::new();
+    place.good("a", &["move", "XX-00-04-00-220-001", "00-04-00", "110"]);
+    let text = place.says("a", &["save", "Only advice"]);
+    assert!(
+        text.contains("nothing was saved") && text.contains("Archive it"),
+        "{text}"
+    );
+}
+
+#[test]
+fn unsafe_notes_are_not_saved() {
+    let place = Place::new();
+    let good = place.read("a", FREE);
+    fs::remove_file(place.at("a").join(FREE)).unwrap();
+    assert!(
+        place
+            .says("a", &["save", "Gone"])
+            .contains("archived instead")
+    );
+    place.good("a", &["sync"]);
+    assert_eq!(place.read("a", FREE), good);
+    for (bad, why) in [
+        (format!("ghp_{}", "aB3".repeat(12)), "GitHub token"),
+        ("[x](../../src/none.rs)".to_owned(), "leads nowhere"),
+    ] {
+        place.write("a", FREE, &format!("{good}\n{bad}\n"));
+        let text = place.says("a", &["save", "Bad"]);
+        assert!(
+            text.contains("nothing was saved") && text.contains(why),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn a_rewritten_history_is_not_taken_over() {
+    let place = Place::new();
+    place.clone("b");
+    let was = place.git("b", &["rev-parse", "refs/undercar/records"]);
+    let new = [
+        "commit-tree",
+        "refs/undercar/records^{tree}",
+        "-m",
+        "Rewritten",
+    ];
+    let new = place.git("a", &new);
+    let to = format!("{new}:refs/heads/undercar/records");
+    place.git("a", &["push", "--quiet", "--force", "origin", &to]);
+    let text = place.says("b", &["sync"]);
+    assert!(text.contains("overwrote the history"), "{text}");
+    assert_eq!(place.git("b", &["rev-parse", "refs/undercar/records"]), was);
+    place.swap("b", FREE, "cargo", "just");
+    assert!(
+        place
+            .says("b", &["save", "Just"])
+            .contains("nothing was saved")
+    );
+}
+
+#[test]
+fn unsaved_notes_survive_old_code_and_removed_worktrees() {
+    let place = Place::new();
+    place.opens("a", "one");
+    place.swap("a", FREE, "cargo", "my edit");
+    place.hook("a", "one", "{\"command\":\"git checkout HEAD~1\"}");
+    place.git("a", &["checkout", "--quiet", "HEAD~1"]);
+    assert!(
+        place
+            .good("a", &["read", "XX-00-03-00-110-001"])
+            .contains("Run cargo.")
+    );
+    place.git("a", &["checkout", "--quiet", "main"]);
+    place.good("a", &["sync"]);
+    assert!(place.read("a", FREE).contains("my edit") && place.exists("a", RULE));
+    place.good("a", &["save", "Edit"]);
+
+    place.git(
+        "a",
+        &["worktree", "add", "--quiet", "../w", "-b", "feature"],
+    );
+    assert!(place.opens("w", "two").contains("never leak"));
+    place.swap("w", FREE, "my edit", "second edit");
+    place.hook("w", "two", "{\"command\":\"git worktree remove .\"}");
+    place.git("a", &["worktree", "remove", "../w"]);
+    let status = place.good("a", &["status"]);
+    let name = status.split("git show ").nth(1).expect(&status);
+    let name = name.split('.').next().unwrap();
+    let kept = format!("{name}:{}", FREE.strip_prefix("notes/").unwrap());
+    assert!(place.git("a", &["show", &kept]).contains("second edit"));
+}
+
+#[test]
+fn a_note_about_unmerged_code_does_not_stop_others() {
+    let place = Place::new();
+    place.clone("b");
+    place.write("a", "src/valve.rs", "fn close() {}\n");
+    place.swap(
+        "a",
+        FREE,
+        "Run cargo.",
+        "Run cargo. See [the valve](../../src/valve.rs).",
+    );
+    place.good("a", &["save", "Describe the valve"]);
+    place.good("b", &["sync"]);
+    let text = place.good("b", &["check"]);
+    assert!(
+        text.contains("NOT IN THIS CODE") && text.contains("src/valve.rs"),
+        "{text}"
+    );
+}
+
+#[test]
+fn moving_needs_a_clean_checkout_and_happens_once() {
+    let place = Place::new();
+    assert!(place.says("a", &["branch"]).contains("already have"));
+    let old = Path::new("hub.git");
+    assert!(place.at(old.to_str().unwrap()).exists());
+    assert!(place.says("a", &["save", " "]).contains("say why"));
+}

@@ -44,7 +44,19 @@ pub struct Snapshot {
     pub notices: Vec<String>,
     /// What people wrote on GitHub about this repository, if a person connected it.
     pub github: Option<crate::github::Pages>,
+    /// Where the notes come from, if they have branches of their own.
+    pub notes: Option<Notes>,
     pinned: RefCell<HashMap<(String, String), Pinned>>,
+}
+
+/// The commits of the notes' own branches.
+#[derive(Default)]
+pub struct Notes {
+    pub records: Option<gix::ObjectId>,
+    /// Holds exactly the rules that a person approved.
+    pub rules: Option<gix::ObjectId>,
+    /// Rules whose text is not approved. The flag says whether an approved version exists.
+    pub proposed: BTreeMap<String, bool>,
 }
 
 fn open(folder: &Path) -> Result<gix::Repository> {
@@ -145,51 +157,117 @@ impl Snapshot {
             .ok_or("expected a checkout, not a bare repository")?;
         let root = root.to_owned();
         let commit = repo.head_id()?.detach();
-        let mut files = committed(&repo, commit)?;
-        let status = repo
-            .status(gix::progress::Discard)?
-            .untracked_files(UntrackedFiles::Files)
-            .index_worktree_rewrites(None)
-            .tree_index_track_renames(TrackRenames::Disabled);
-        let (mut uncommitted, mut withheld) = (std::collections::BTreeSet::new(), 0);
-        for item in status.into_iter(None)? {
-            let (path, new) = match item? {
-                Item::TreeIndex(change) => (change.location().to_string(), false),
-                Item::IndexWorktree(item) => {
-                    let Some(summary) = item.summary() else {
-                        continue;
-                    };
-                    (item.rela_path().to_string(), summary == Summary::Added)
+        let (files, uncommitted, withheld) = on_disk(&repo, &root, commit)?;
+        Self::new(repo, commit, true, files, uncommitted, withheld)
+    }
+
+    /// Puts the notes from their own branches where the notes folder is.
+    fn add_notes(&mut self) -> Result<()> {
+        let Some(config) = self.config.clone().filter(|c| c.branch.is_some()) else {
+            return Ok(());
+        };
+        let prefix = config.branch.as_deref().unwrap_or_default();
+        let inside = format!("{}/", config.notes);
+        self.files
+            .retain(|p, _| *p != config.notes && !p.starts_with(&inside));
+        // Whichever is newer, what Undercar fetched or what a person did.
+        let find = |own: &str, name: &str| {
+            let get = |r: &str| Some(self.repo.rev_parse_single(r).ok()?.detach());
+            let theirs = get(&format!("refs/remotes/origin/{prefix}/{name}"));
+            match (get(own), theirs) {
+                (Some(own), Some(theirs)) => {
+                    let base = self.repo.merge_base(own, theirs).ok()?.map(|b| b.detach());
+                    Some(if base == Some(own) { theirs } else { own })
                 }
+                (own, theirs) => own.or(theirs),
+            }
+        };
+        let mut notes = Notes {
+            records: find(crate::branch::RECORDS, "records"),
+            rules: find(crate::branch::RULES, "rules"),
+            proposed: BTreeMap::new(),
+        };
+        let folder = self.root().join(&config.notes);
+        let there = self.worktree && crate::branch::mounted(self.root(), &config);
+        let mut free = match (there, notes.records) {
+            (true, _) => {
+                let repo = open(&folder)?;
+                let commit = repo.head_id()?.detach();
+                notes.records = Some(commit);
+                let (files, _, withheld) = on_disk(&repo, &folder, commit)?;
+                self.withheld += withheld;
+                files
+            }
+            (_, Some(commit)) => committed(&self.repo, commit)?,
+            _ => {
+                self.notices.push(format!(
+                    "WARNING: the notes of this repository are not here, so its rules are unknown. Run undercar sync. They are on the branches {prefix}/records and {prefix}/rules"
+                ));
+                self.notes = Some(notes);
+                return Ok(());
+            }
+        };
+        // Generated for each checkout, because its topics belong to the code.
+        let list = File {
+            text: Ok(config.list().into()),
+            uncommitted: false,
+        };
+        free.insert("CODES.md".into(), list);
+        let accepted = match notes.rules {
+            Some(commit) => committed(&self.repo, commit)?,
+            None => BTreeMap::new(),
+        };
+        let rules: Vec<_> = free
+            .keys()
+            .filter(|p| config.needs_yes(p))
+            .cloned()
+            .collect();
+        for path in rules {
+            let mine = &free[&path];
+            let approved = accepted.get(&path).map(|f| &f.text);
+            let old = |text: &str| self.was_in(notes.rules, &path, text);
+            let keep = match &mine.text {
+                text if Some(text) == approved => false,
+                // Someone put it on the wrong branch, which needs no approval.
+                _ if !mine.uncommitted && approved.is_some() => false,
+                Ok(text) => !old(text),
+                Err(_) => true,
             };
-            if new && !files.contains_key(&path) && looks_secret(&path) {
-                withheld += 1;
-                continue;
+            if keep {
+                notes
+                    .proposed
+                    .insert(format!("{inside}{path}"), approved.is_some());
+            } else {
+                free.remove(&path);
             }
-            let on_disk = root.join(&path);
-            match std::fs::symlink_metadata(&on_disk) {
-                // A directory here is another repository.
-                Ok(meta) => {
-                    let text = if meta.is_symlink() {
-                        Err("symbolic link")
-                    } else if meta.is_dir() {
-                        Err("another repository")
-                    } else if meta.len() > MAX_BYTES as u64 {
-                        Err("larger than 1 MiB")
-                    } else {
-                        read(&std::fs::read(&on_disk)?)
-                    };
-                    let uncommitted = true;
-                    files.insert(path.clone(), File { text, uncommitted });
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    files.remove(&path);
-                }
-                Err(e) => return Err(format!("cannot read {path}: {e}").into()),
-            }
-            uncommitted.insert(path);
         }
-        Self::new(repo, commit, true, files, uncommitted.len(), withheld)
+        for (path, file) in accepted {
+            free.entry(path).or_insert(file);
+        }
+        self.uncommitted += free.values().filter(|f| f.uncommitted).count();
+        let all = free.into_iter().map(|(p, f)| (format!("{inside}{p}"), f));
+        self.files.extend(all);
+        self.notes = Some(notes);
+        Ok(())
+    }
+
+    /// Whether any version of a branch held exactly this text.
+    fn was_in(&self, tip: Option<gix::ObjectId>, path: &str, text: &str) -> bool {
+        let walk = tip.and_then(|tip| self.repo.rev_walk([tip]).all().ok());
+        walk.into_iter().flatten().flatten().any(|c| {
+            matches!(self.read_pinned(&c.id.to_string(), path), Some(Pinned::Text(t)) if &*t == text)
+        })
+    }
+
+    /// The commit that a path belongs to, and its path there.
+    pub(crate) fn home_of<'p>(&self, path: &'p str) -> (gix::ObjectId, &'p str) {
+        let inside = self.config.as_ref().and_then(|c| c.on_branch(path));
+        let found = inside.zip(self.notes.as_ref()).and_then(|(inside, notes)| {
+            let rule = self.config.as_ref().is_some_and(|c| c.needs_yes(inside));
+            let commit = if rule { notes.rules } else { notes.records };
+            Some((commit?, inside))
+        });
+        found.unwrap_or((self.commit, path))
     }
 
     /// The files as they were at a commit, tag or branch.
@@ -224,7 +302,7 @@ impl Snapshot {
         let folder = folder.file_name().map(|n| n.to_string_lossy().into_owned());
         let name = config.as_ref().map(|c| c.name.clone());
         let name = name.or_else(|| remote_name(&repo)).or(folder);
-        Ok(Self {
+        let mut out = Self {
             name: name.unwrap_or_default(),
             repo,
             commit,
@@ -236,8 +314,11 @@ impl Snapshot {
             others: Vec::new(),
             notices: Vec::new(),
             github: None,
+            notes: None,
             pinned: RefCell::default(),
-        })
+        };
+        out.add_notes()?;
+        Ok(out)
     }
 
     pub fn root(&self) -> &Path {
@@ -310,7 +391,13 @@ impl Snapshot {
             .ok()?
             .tree()
             .ok()?;
-        let Some(entry) = tree.lookup_entry_by_path(path).ok()? else {
+        let mut entry = tree.lookup_entry_by_path(path).ok()?;
+        // A commit of the notes' own branch has no folder around them.
+        if let (None, Some(inside)) = (&entry, self.config.as_ref().and_then(|c| c.on_branch(path)))
+        {
+            entry = tree.lookup_entry_by_path(inside).ok()?;
+        }
+        let Some(entry) = entry else {
             return Some(Pinned::NoFile);
         };
         let bytes = entry.object().ok()?;
@@ -343,7 +430,15 @@ impl Snapshot {
             1 => "1 uncommitted file".to_owned(),
             n => format!("{n} uncommitted files"),
         };
-        format!("{} @ {commit}, {state}", self.name)
+        let mut out = format!("{} @ {commit}, {state}", self.name);
+        if let Some(notes) = &self.notes {
+            for (name, id) in [("notes", notes.records), ("rules", notes.rules)] {
+                if let Some(id) = id {
+                    out += &format!(", {name} @ {}", &id.to_string()[..7]);
+                }
+            }
+        }
+        out
     }
 
     /// The first lines of every answer: which files it is about, and how many were read.
@@ -429,4 +524,58 @@ fn committed(repo: &gix::Repository, commit: gix::ObjectId) -> Result<BTreeMap<S
         files.insert(entry.filepath.to_string(), File { text, uncommitted });
     }
     Ok(files)
+}
+
+/// The files of a working tree, how many of them differ from its commit, and how many new ones
+/// were left out.
+fn on_disk(
+    repo: &gix::Repository,
+    root: &Path,
+    commit: gix::ObjectId,
+) -> Result<(BTreeMap<String, File>, usize, usize)> {
+    let mut files = committed(repo, commit)?;
+    let status = repo
+        .status(gix::progress::Discard)?
+        .untracked_files(UntrackedFiles::Files)
+        .index_worktree_rewrites(None)
+        .tree_index_track_renames(TrackRenames::Disabled);
+    let (mut uncommitted, mut withheld) = (std::collections::BTreeSet::new(), 0);
+    for item in status.into_iter(None)? {
+        let (path, new) = match item? {
+            Item::TreeIndex(change) => (change.location().to_string(), false),
+            Item::IndexWorktree(item) => {
+                let Some(summary) = item.summary() else {
+                    continue;
+                };
+                (item.rela_path().to_string(), summary == Summary::Added)
+            }
+        };
+        if new && !files.contains_key(&path) && looks_secret(&path) {
+            withheld += 1;
+            continue;
+        }
+        let on_disk = root.join(&path);
+        match std::fs::symlink_metadata(&on_disk) {
+            // A directory here is another repository.
+            Ok(meta) => {
+                let text = if meta.is_symlink() {
+                    Err("symbolic link")
+                } else if meta.is_dir() {
+                    Err("another repository")
+                } else if meta.len() > MAX_BYTES as u64 {
+                    Err("larger than 1 MiB")
+                } else {
+                    read(&std::fs::read(&on_disk)?)
+                };
+                let uncommitted = true;
+                files.insert(path.clone(), File { text, uncommitted });
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                files.remove(&path);
+            }
+            Err(e) => return Err(format!("cannot read {path}: {e}").into()),
+        }
+        uncommitted.insert(path);
+    }
+    Ok((files, uncommitted.len(), withheld))
 }

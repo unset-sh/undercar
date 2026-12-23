@@ -501,10 +501,40 @@ pub fn links(here: &Snapshot, raw: &str, tags: &Tags) -> Result<String> {
     Ok(out)
 }
 
+/// A saved note on a branch of its own can describe code that is not in this checkout, because
+/// another agent's change is not merged yet. That is no mistake of whoever works here.
+fn of_other_code(files: &Snapshot, path: &str) -> bool {
+    files.notes.is_some()
+        && files
+            .config
+            .as_ref()
+            .is_some_and(|c| c.on_branch(path).is_some())
+        && files.files.get(path).is_some_and(|f| !f.uncommitted)
+}
+
+/// Links of saved notes to files that this code does not have. Says which ones it once had.
+fn elsewhere(files: &Snapshot, index: &Index) -> (Vec<String>, Vec<String>) {
+    let (mut gone, mut other) = (Vec::new(), Vec::new());
+    let missing = index.links.iter().filter(|l| l.trust == Trust::Missing);
+    for l in missing.filter(|l| l.origin != Origin::Header && of_other_code(files, &l.from)) {
+        let had = history::had(files, &l.to);
+        let what = format!("{}:{} leads to {}", l.from, l.line, l.to);
+        if had { &mut gone } else { &mut other }.push(what);
+    }
+    (gone, other)
+}
+
 /// Everything that must stop a merge: broken identity, wrong names and links to nothing.
 pub fn problems(files: &Snapshot, index: &Index) -> Vec<String> {
     let mut out = Vec::new();
+    if files.notes.as_ref().is_some_and(|n| n.records.is_none()) {
+        return vec![
+            "the notes are not here, so nothing about them can be checked. Run undercar sync"
+                .into(),
+        ];
+    }
     let missing = index.links.iter().filter(|l| l.trust == Trust::Missing);
+    let missing = missing.filter(|l| l.origin == Origin::Header || !of_other_code(files, &l.from));
     // Other repositories may use `related` for names of their own.
     let named = files.config.is_some();
     for l in missing.filter(|l| named || l.origin != Origin::Header) {
@@ -558,6 +588,9 @@ pub fn problems(files: &Snapshot, index: &Index) -> Vec<String> {
             out.push(format!("{path}: this repository's codes start with {own}"));
         }
         let components = h.also.iter().chain([&code.component]);
+        if of_other_code(files, path) {
+            continue;
+        }
         for c in components.filter(|c| !config.components.contains_key(*c)) {
             out.push(format!("{path}: component {c} is not in .undercar.toml"));
         }
@@ -567,7 +600,8 @@ pub fn problems(files: &Snapshot, index: &Index) -> Vec<String> {
         }
     }
     out.extend(rules::problems(files));
-    if files.text(&config.codes_path()) != Some(&config.list()) {
+    // With branches of their own, the list next to the notes is written anew for each checkout.
+    if config.branch.is_none() && files.text(&config.codes_path()) != Some(&config.list()) {
         out.push(format!(
             "{}: out of date, run undercar codes --write",
             config.codes_path()
@@ -656,6 +690,43 @@ pub fn check(files: &Snapshot, since: Option<&Snapshot>) -> Check {
         let _ = writeln!(text, "\nMUST BE FIXED ({})", stop.len());
         for problem in &stop {
             let _ = writeln!(text, "  {problem}");
+        }
+    }
+    if files.notes.is_some() {
+        let was = old.as_ref().map(|(then, old)| elsewhere(then, old));
+        let (was_gone, was_other) = was.unwrap_or_default();
+        let (gone, other) = elsewhere(files, &index);
+        for (label, all, was) in [
+            (
+                "GONE. This code no longer has these files. Update the note, or archive it",
+                gone,
+                was_gone,
+            ),
+            (
+                "NOT IN THIS CODE. These notes describe files that never were here, such as those of an open pull request",
+                other,
+                was_other,
+            ),
+        ] {
+            let new: Vec<_> = all.iter().filter(|l| !was.contains(l)).collect();
+            before += all.len() - new.len();
+            if !new.is_empty() {
+                let _ = writeln!(text, "\n{label}");
+                for l in new {
+                    let _ = writeln!(text, "  {l}");
+                }
+            }
+        }
+        let proposed = files.notes.iter().flat_map(|n| &n.proposed);
+        for (path, approved) in proposed {
+            let _ = writeln!(
+                text,
+                "\nNOT APPROVED. {path} {}",
+                match approved {
+                    true => "differs from the version that a person approved",
+                    false => "is a rule that no person has approved yet",
+                }
+            );
         }
     }
     for (trust, advice) in [

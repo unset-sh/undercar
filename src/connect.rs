@@ -123,18 +123,8 @@ impl Place {
 
 const MAIN: &str = "refs/remotes/origin/HEAD";
 
-fn run_git(folder: &Path, args: &[&str]) -> Result<()> {
-    git(folder, args, &[], None).map(drop)
-}
-
-/// Runs Git with the login and settings the person already has, and never asks a question.
-/// Returns what it printed.
-pub(crate) fn git(
-    folder: &Path,
-    args: &[&str],
-    env: &[(&str, &str)],
-    input: Option<&str>,
-) -> Result<String> {
+/// Git with the login and settings the person already has, which never asks a question.
+pub(crate) fn clean_git(folder: &Path) -> Command {
     let mut git = Command::new("git");
     // Inside a Git hook these name the repository of the hook.
     for (key, _) in std::env::vars_os() {
@@ -150,8 +140,7 @@ pub(crate) fn git(
             git.env_remove(&key);
         }
     }
-    let mut child = git
-        .arg("-C")
+    git.arg("-C")
         .arg(folder)
         // A hook would be code from the repository. A stalled server must not hold a job forever.
         .args(["-c", "core.hooksPath=/dev/null"])
@@ -161,11 +150,39 @@ pub(crate) fn git(
             "-c",
             "http.lowSpeedTime=30",
         ])
-        .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_ASKPASS", "false")
         .env("SSH_ASKPASS", "false")
         .env("SSH_ASKPASS_REQUIRE", "force")
+        .stdin(Stdio::null());
+    git
+}
+
+/// The page of the repository on GitHub.
+pub(crate) fn web(root: &Path) -> Option<String> {
+    let out = clean_git(root)
+        .args(["config", "remote.origin.url"])
+        .output()
+        .ok()?;
+    let (_, name, folder) = address(String::from_utf8(out.stdout).ok()?.trim())?;
+    folder
+        .starts_with("github.com")
+        .then(|| format!("https://github.com/{name}"))
+}
+
+fn run_git(folder: &Path, args: &[&str]) -> Result<()> {
+    git(folder, args, &[], None).map(drop)
+}
+
+/// Returns what Git printed.
+pub(crate) fn git(
+    folder: &Path,
+    args: &[&str],
+    env: &[(&str, &str)],
+    input: Option<&str>,
+) -> Result<String> {
+    let mut child = clean_git(folder)
+        .args(args)
         .envs(env.iter().copied())
         .stdin(match input {
             Some(_) => Stdio::piped(),
