@@ -18,7 +18,7 @@ use tantivy::{
 use undercar::{
     BUDGET, Result,
     checkout::Checkout,
-    connect, find, hook, passages,
+    connect, find, hook, hooks, passages,
     passages::Passage,
     read_blob, report, setup,
     snapshot::{self, Snapshot},
@@ -28,7 +28,8 @@ use undercar::{
 const MAX_HITS: usize = 3;
 
 /// Commands that work on the whole checkout. Searching keeps its own flags.
-const COMMANDS: [&str; 22] = [
+const COMMANDS: [&str; 23] = [
+    "hooks",
     "trace",
     "tools",
     "hook",
@@ -186,6 +187,13 @@ fn checkout_command() -> Command {
                 .arg(arg!(--remove "Take them out instead")),
         )
         .subcommand(
+            Command::new("hooks")
+                .about("List what runs by itself, or show what turns one of these on")
+                .arg(arg!([HOOK] ... "Turn these on, such as pre_commit pull_request"))
+                .arg(arg!(--write "Make the changes"))
+                .arg(arg!(--remove "Turn them off instead")),
+        )
+        .subcommand(
             Command::new("trace")
                 .about("Run a failing test, and show which functions ran that fit its error best")
                 .arg(arg!(--limit <N> "Functions to show").default_value("10").value_parser(clap::value_parser!(usize)))
@@ -257,21 +265,35 @@ fn run(args: &clap::ArgMatches) -> Result<()> {
         }
         return Ok(());
     }
-    if matches!(name, "init" | "remove" | "upgrade" | "tools") {
+    if matches!(name, "init" | "remove" | "upgrade" | "tools" | "hooks") {
         let files = Snapshot::worktree()?;
-        let plan = if name == "tools" {
-            let names = args.get_many::<String>("TOOL").into_iter().flatten();
+        let plan = if matches!(name, "tools" | "hooks") {
+            let tools = name == "tools";
+            let key = if tools { "TOOL" } else { "HOOK" };
+            let names = args.get_many::<String>(key).into_iter().flatten();
             let names: Vec<_> = names.map(String::as_str).collect();
             if names.is_empty() {
                 if args.get_flag("write") || args.get_flag("remove") {
-                    return Err("name the tools, such as undercar tools checks debugger".into());
+                    let such = if tools {
+                        "checks debugger"
+                    } else {
+                        "pre_commit"
+                    };
+                    return Err(format!("name the {name}, such as undercar {name} {such}").into());
                 }
                 let config = files.config.as_ref();
                 let config = config.ok_or("Undercar is not set up here. Run undercar init")?;
-                print!("{}", tools::list(&files, config));
+                match tools {
+                    true => print!("{}", tools::list(&files, config)),
+                    false => print!("{}", hooks::list(&files, config)?),
+                }
                 return Ok(());
             }
-            setup::choose(&files, &names, args.get_flag("remove"))?
+            let out = args.get_flag("remove");
+            match tools {
+                true => setup::choose(&files, &names, out)?,
+                false => hooks::choose(&files, &names, out)?,
+            }
         } else if name == "init" {
             let clients = args.get_many::<String>("client").into_iter().flatten();
             let clients: Vec<_> = clients.map(String::as_str).collect();

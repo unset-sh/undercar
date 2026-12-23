@@ -205,6 +205,8 @@ pub struct Config {
     pub components: BTreeMap<String, Component>,
     /// Existing tools that agents are told about, and what each uses here.
     pub tools: BTreeMap<String, Vec<String>>,
+    /// Whether an agent sees the notes about a file when it opens it.
+    pub file_open: bool,
 }
 
 impl Config {
@@ -321,6 +323,16 @@ impl Config {
                 tools.insert(name.to_owned(), list);
             }
         }
+        let mut file_open = true;
+        if let Some(item) = doc.get("hooks") {
+            let table = item.as_table_like().ok_or("hooks must be a table")?;
+            for (name, item) in table.iter() {
+                file_open = match (name, item.as_bool()) {
+                    ("file_open", Some(on)) => on,
+                    _ => return Err("hooks takes only file_open = true or false. undercar hooks says where the others are".into()),
+                };
+            }
+        }
         let notes = doc.get("notes").and_then(|v| v.as_str());
         Ok(Self {
             name: text("name")?,
@@ -330,6 +342,7 @@ impl Config {
             related,
             components,
             tools,
+            file_open,
         })
     }
 

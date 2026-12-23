@@ -216,6 +216,9 @@ fn before(input: &Value, cwd: &Path, root: &Path, session: &Session) -> Result<O
         return Ok(None);
     }
     let files = Snapshot::worktree_in(root)?;
+    if files.config.as_ref().is_some_and(|c| !c.file_open) {
+        return Ok(None);
+    }
     let index = Index::build(&files);
     let mut lines: BTreeSet<_> = paths.iter().map(|p| seen(p)).collect();
     // Nothing else marks a session whose first call names no file.

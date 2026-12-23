@@ -19,10 +19,11 @@ undercar init --write              # makes the changes, and commits nothing
 undercar status                    # whether everything works
 undercar upgrade                   # shows what a new version of Undercar would update
 undercar tools                     # checks, code search, traces and a debugger, for agents to use
+undercar hooks                     # what runs by itself, such as before a commit
 undercar remove                    # shows what takes it out again. The notes stay
 ```
 
-[This note](undercar/04-interfaces/UN-04-02-01-040-001-undercar-set-up-repository-taken.md) lists what each one changes. `undercar archive CODE` retires a single note without deleting it. [Another](undercar/00-common/UN-00-06-00-520-001-undercar-offer-existing-tools-agents.md) explains the tools.
+[This note](undercar/04-interfaces/UN-04-02-01-040-001-undercar-set-up-repository-taken.md) lists what each one changes. `undercar archive CODE` retires a single note without deleting it. [Another](undercar/00-common/UN-00-06-00-520-001-undercar-offer-existing-tools-agents.md) explains the tools, and [a third](undercar/00-common/UN-00-06-00-520-003-hooks-undercar-set-up-runs.md) the hooks.
 
 ## Trace a failing test
 

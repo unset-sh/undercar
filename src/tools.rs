@@ -492,24 +492,33 @@ fn is_program(path: &Path) -> bool {
 
 /// Puts the chosen tools into the text of `.undercar.toml`, and leaves the rest of it alone.
 pub fn write(raw: &str, tools: &BTreeMap<String, Vec<String>>) -> String {
-    const HEAD: &str = "# What agents are told about existing tools. Change it, then run `undercar upgrade`.\n[tools]\n";
+    // Valid JSON strings are valid TOML strings.
+    let line = |(name, entries)| format!("{name} = {}\n", serde_json::json!(entries));
+    section(
+        raw,
+        "# What agents are told about existing tools. Change it, then run `undercar upgrade`.\n[tools]\n",
+        &tools.iter().map(line).collect::<String>(),
+    )
+}
+
+/// Replaces one section of `.undercar.toml`, or takes it out if the body is empty. The head is
+/// a line of comment and the name.
+pub fn section(raw: &str, head: &str, body: &str) -> String {
+    let mut lines = head.lines();
+    let (about, name) = (lines.next(), lines.next().unwrap_or_default());
     let mut kept = Vec::new();
     let mut inside = false;
     for line in raw.lines() {
         if line.trim_start().starts_with('[') {
-            inside = line.trim() == "[tools]";
+            inside = line.trim() == name;
         }
-        if !inside && Some(line) != HEAD.lines().next() {
+        if !inside && Some(line) != about {
             kept.push(line);
         }
     }
     let mut text = kept.join("\n").trim_end().to_owned() + "\n";
-    if !tools.is_empty() {
-        let _ = write!(text, "\n{HEAD}");
-        for (name, entries) in tools {
-            // Valid JSON strings are valid TOML strings.
-            let _ = writeln!(text, "{name} = {}", serde_json::json!(entries));
-        }
+    if !body.is_empty() {
+        let _ = write!(text, "\n{head}{body}");
     }
     text
 }

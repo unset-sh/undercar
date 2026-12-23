@@ -3,6 +3,7 @@
 use crate::{
     Result,
     codes::{Code, Config},
+    hooks,
     links::{Index, Source},
     report::count,
     snapshot::Snapshot,
@@ -61,7 +62,7 @@ pub struct Plan {
 }
 
 impl Plan {
-    fn new(root: &Path) -> Self {
+    pub(crate) fn new(root: &Path) -> Self {
         Self {
             root: root.to_owned(),
             changes: Vec::new(),
@@ -69,7 +70,7 @@ impl Plan {
         }
     }
 
-    fn read(&self, path: &str) -> Result<Option<String>> {
+    pub(crate) fn read(&self, path: &str) -> Result<Option<String>> {
         let file = self.root.join(path);
         if fs::symlink_metadata(&file).is_err() {
             return Ok(None);
@@ -82,7 +83,7 @@ impl Plan {
         Ok(Some(text))
     }
 
-    fn set(&mut self, path: &str, before: Option<String>, after: Option<String>) {
+    pub(crate) fn set(&mut self, path: &str, before: Option<String>, after: Option<String>) {
         if before != after {
             let path = path.to_owned();
             self.changes.push(Change {
@@ -91,6 +92,10 @@ impl Plan {
                 after,
             });
         }
+    }
+
+    pub(crate) fn say(&mut self, line: String) {
+        self.says.push(line);
     }
 
     /// Whether there is nothing to write.
@@ -396,26 +401,13 @@ pub fn init(
         plan.says
             .push("Codex reads .codex/config.toml only in a project you trust.".into());
     }
-    for (_, path) in HOOKS.iter().filter(|(client, _)| clients.contains(client)) {
-        let old = plan.read(path)?;
-        if old.as_deref().is_some_and(has_hooks) {
-            continue;
-        }
-        match add_hooks(old.as_deref()) {
-            Some(new) => plan.set(path, old, Some(new)),
-            None => plan
-                .says
-                .push(format!("Add this to {path} by hand:{}", all_hooks())),
-        }
-    }
-    if clients.contains(&"codex") {
-        plan.says
-            .push("Codex runs the hooks after you approve them once with /hooks.".into());
+    if config.file_open {
+        hooks_in(&mut plan, clients)?;
     }
     tool_files(&mut plan, &config, clients)?;
     if config.tools.is_empty() && TOOLS.iter().any(|t| !t.fits(files).is_empty()) {
         plan.says
-            .push("undercar tools lists checks and a debugger that fit this repository.".into());
+            .push("undercar tools and undercar hooks list what else fits this repository.".into());
     }
     if !tools::on_path("undercar") {
         plan.says.push(
@@ -471,6 +463,61 @@ fn put(text: &str, keys: &[&str], entry: &str) -> Option<String> {
     let empty = text[at..].trim_start().starts_with(['}', ']']);
     let comma = if empty { "" } else { "," };
     Some(format!("{}{entry}{comma}{}", &text[..at], &text[at..]))
+}
+
+/// Plans the hooks of these clients.
+fn hooks_in(plan: &mut Plan, clients: &[&str]) -> Result<()> {
+    for (_, path) in HOOKS.iter().filter(|(client, _)| clients.contains(client)) {
+        let old = plan.read(path)?;
+        if old.as_deref().is_some_and(has_hooks) {
+            continue;
+        }
+        match add_hooks(old.as_deref()) {
+            Some(new) => plan.set(path, old, Some(new)),
+            None => plan
+                .says
+                .push(format!("Add this to {path} by hand:{}", all_hooks())),
+        }
+    }
+    if clients.contains(&"codex") {
+        plan.says
+            .push("Codex runs the hooks after you approve them once with /hooks.".into());
+    }
+    Ok(())
+}
+
+/// Plans to take the hooks of all clients out.
+fn hooks_out(plan: &mut Plan) -> Result<()> {
+    for (_, path) in HOOKS {
+        let Some(old) = plan.read(path)?.filter(|t| has_hooks(t)) else {
+            continue;
+        };
+        let own = add_hooks(None).as_ref() == Some(&old);
+        match cut_hooks(&old) {
+            _ if own => plan.set(path, Some(old), None),
+            Some(new) => plan.set(path, Some(old), Some(new)),
+            None => plan.says.push(format!(
+                "Remove undercar hook from {path} by hand. It was edited."
+            )),
+        }
+    }
+    Ok(())
+}
+
+/// Plans to show agents the notes about a file when they open it, or to stop that.
+pub(crate) fn file_open(plan: &mut Plan, on: bool) -> Result<()> {
+    let raw = plan.read(CONFIG)?.ok_or("Undercar is not set up here")?;
+    // Being on is the usual state and needs no line.
+    let body = if on { "" } else { "file_open = false\n" };
+    let head = "# What runs by itself. `undercar hooks` lists all of it.\n[hooks]\n";
+    let new = tools::section(&raw, head, body);
+    plan.set(CONFIG, Some(raw), Some(new));
+    if on {
+        let clients = clients(plan)?;
+        hooks_in(plan, &clients)
+    } else {
+        hooks_out(plan)
+    }
 }
 
 fn has_hooks(text: &str) -> bool {
@@ -552,6 +599,9 @@ pub fn upgrade(files: &Snapshot) -> Result<Plan> {
     plan.set(&codes, old, Some(config.list()));
     let clients = clients(&plan)?;
     tool_files(&mut plan, config, &clients)?;
+    if !config.file_open {
+        hooks_out(&mut plan)?;
+    }
     if plan.changes.is_empty() {
         plan.says.push("This setup is already up to date.".into());
     }
@@ -656,7 +706,11 @@ pub fn status(root: &Path) -> String {
         servers.and_then(|s| s.get("undercar")).is_some()
     });
     say(toml, &format!("entry for Codex in {}", TOML.0));
-    for (client, path) in HOOKS {
+    let wanted = config.as_ref().is_none_or(|c| c.file_open);
+    if !wanted {
+        say(true, "notes on opening a file are turned off");
+    }
+    for (client, path) in HOOKS.into_iter().filter(|_| wanted) {
         let has = plan.read(path).ok().flatten();
         let client = if client == "claude" {
             "Claude Code"
@@ -718,19 +772,8 @@ pub fn remove(files: &Snapshot, notes: bool) -> Result<Plan> {
             _ => {}
         }
     }
-    for (_, path) in HOOKS {
-        let Some(old) = plan.read(path)?.filter(|t| has_hooks(t)) else {
-            continue;
-        };
-        let own = add_hooks(None).as_ref() == Some(&old);
-        match cut_hooks(&old) {
-            _ if own => plan.set(path, Some(old), None),
-            Some(new) => plan.set(path, Some(old), Some(new)),
-            None => plan.says.push(format!(
-                "Remove undercar hook from {path} by hand. It was edited."
-            )),
-        }
-    }
+    hooks_out(&mut plan)?;
+    hooks::remove(&mut plan)?;
     let path = TOML.0;
     if let Some(old) = plan.read(path)? {
         let parsed = old.parse::<toml_edit::DocumentMut>().ok();

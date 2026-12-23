@@ -4,6 +4,7 @@ pub mod connect;
 pub mod find;
 pub mod header;
 pub mod hook;
+pub mod hooks;
 pub mod links;
 pub mod passages;
 pub mod report;
