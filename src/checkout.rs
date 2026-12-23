@@ -325,6 +325,11 @@ impl Checkout {
         Ok((commit, path.to_owned(), start, end))
     }
 
+    /// Whether the repository has ast-grep rules of its own.
+    pub fn has_rules(&self) -> bool {
+        self.files.contains("sgconfig.yml")
+    }
+
     /// Creates a proposed note and returns its code and path.
     pub fn create(
         &self,

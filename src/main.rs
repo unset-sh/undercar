@@ -346,6 +346,11 @@ Nothing has changed yet. Add --write to do this",
             let (code, path) =
                 checkout.create(component, kind, title, &list("related"), &list("cite"))?;
             println!("{code} {path}");
+            if kind.starts_with('2') && checkout.has_rules() {
+                println!(
+                    "If the shape of code can break this, add an ast-grep rule whose message names {code}. undercar check then says when the rule and the note part"
+                );
+            }
         }
         "move" => print!(
             "{}",

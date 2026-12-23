@@ -8,7 +8,7 @@ use crate::{
         Index, Lines, Link, Origin, Pin, Pinned, Reference, Source, Target, Trust, abroad, extract,
         parse_lines,
     },
-    reports,
+    reports, rules,
     snapshot::Snapshot,
     symbols::symbols,
 };
@@ -95,7 +95,10 @@ fn describe(files: &Snapshot, path: &str) -> String {
     let header = text_of(files, path).and_then(|t| Header::parse(t).ok());
     match header {
         Some((h, _)) => format!("{} [{}] {}\n    {path}", h.ata, h.status, h.title),
-        None => path.to_owned(),
+        None => match rules::describe(files, path) {
+            Some(rule) => format!("{rule}\n    {path}"),
+            None => path.to_owned(),
+        },
     }
 }
 
@@ -454,6 +457,7 @@ pub fn problems(files: &Snapshot, index: &Index) -> Vec<String> {
             out.push(format!("{path}: belongs in {folder}"));
         }
     }
+    out.extend(rules::problems(files));
     if files.text(&config.codes_path()) != Some(&config.list()) {
         out.push(format!(
             "{}: out of date, run undercar codes --write",
