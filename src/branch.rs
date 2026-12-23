@@ -358,20 +358,35 @@ impl<'a> Notes<'a> {
         }
     }
 
-    /// Whether some approved version of a rule had this text.
+    /// Whether a rule in the folder is only an approved version that is old by now, and nobody's
+    /// edit. An even earlier text is an edit, as `undercar restore` makes.
     fn was_approved(&self, path: &str, id: &str) -> bool {
-        let args = [
+        let git = self.code();
+        let mut args = vec![
             "log",
             "--format=",
             "--raw",
             "--no-abbrev",
             "--no-renames",
             "-m",
-            RULES,
-            "--",
-            path,
         ];
-        let log = self.code().run(&args);
+        let since;
+        match git.id(PLACED) {
+            Some(placed) => {
+                let there = git.tree(&placed).unwrap_or_default();
+                if git.id(RULES).as_ref() != Some(&placed)
+                    && there.get(path).is_some_and(|old| old == id)
+                {
+                    return true;
+                }
+                since = format!("{placed}..{RULES}");
+                // A merge also differs from its other parent by what was approved long before.
+                args.extend(["--first-parent", &since]);
+            }
+            None => args.push(RULES),
+        }
+        args.extend(["--", path]);
+        let log = git.run(&args);
         log.is_ok_and(|l| l.split_whitespace().any(|w| w == id))
     }
 
@@ -809,6 +824,16 @@ impl<'a> Notes<'a> {
                 _ => return Err(format!("cannot join two versions of {path}").into()),
             }
             self.write(&path, &joined.stdout)?;
+        }
+        // From here on, a text that differs is an edit, so the old ones have to go first.
+        for (path, id) in self.rules_on_disk()? {
+            match new.get(&path) {
+                Some(b) if *b != id && self.was_approved(&path, &id) => {
+                    self.write(&path, &self.blob(b).ok_or("cannot read a rule")?)?;
+                }
+                None if self.was_approved(&path, &id) => fs::remove_file(self.folder.join(&path))?,
+                _ => {}
+            }
         }
         git.run(&["update-ref", PLACED, &now])?;
         Ok(())

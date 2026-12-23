@@ -672,7 +672,7 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
     let new = paths.iter().filter(|p| !seen.contains(p.as_str()));
     let new: Vec<_> = new.take(FILES).collect();
     let mut rows = changed_on_disk(log);
-    let first = log.starts();
+    let mut first = log.starts();
     if first {
         rows.push(Row {
             agent: agent.into(),
@@ -698,6 +698,18 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
         return Ok((None, rows));
     }
     let index = Index::build(&files);
+    // Another call can have been faster in the meantime.
+    let now = log.turn()?;
+    if now.iter().any(|r| r.event == Event::Start) {
+        first = false;
+        rows.retain(|r| r.event != Event::Start);
+    }
+    let mine: Vec<_> = now.iter().filter(|r| r.agent == agent).collect();
+    let seen: HashSet<&str> = mine.iter().filter_map(|r| r.file()).collect();
+    let new: Vec<_> = new
+        .into_iter()
+        .filter(|p| !seen.contains(p.as_str()))
+        .collect();
     let mut text = String::new();
     if first && let Some((words, told)) = handoffs(&files) {
         text += &words;
@@ -707,7 +719,7 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
         let known = |note: &str| seen.contains(note) || rows.iter().any(|r| r.file() == Some(note));
         let both = [
             about(&files, &index, path, known),
-            (!told(log.rows.iter().filter(|r| r.agent == agent), path))
+            (!told(mine.iter().copied(), path))
                 .then(|| finding(&files, &index, path, known))
                 .flatten(),
         ];
