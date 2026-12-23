@@ -97,11 +97,16 @@ impl World {
         for key in agents.iter().chain(&["CURSOR_AGENT", "GEMINI_CLI"]) {
             command.env_remove(key);
         }
-        // `script` can lose what comes last before the end, so the end comes a little later.
-        let line = format!("{} {args}; sleep 0.3", env!("CARGO_BIN_EXE_undercar"));
+        let line = format!("{} {args}", env!("CARGO_BIN_EXE_undercar"));
         command.args(["-qec", &line, "/dev/null"]);
+        // Only Git and the system's programs, so that some that agents need are missing.
+        let path = std::env::var_os("PATH").unwrap();
+        let mut all = std::env::split_paths(&path);
+        let git = all.find(|folder| folder.join("git").is_file()).unwrap();
+        let few = [git, "/usr/bin".into(), "/bin".into()];
+        command.env("PATH", std::env::join_paths(few).unwrap());
         use std::io::Write;
-        // The input stays open until the end, or `script` stops early.
+        // The input stays open until the end, because `script` waits longer once it closes.
         let (input, mut keyboard) = std::io::pipe().unwrap();
         keyboard.write_all(answers.as_bytes()).unwrap();
         self.set_up(command.stdin(input))
