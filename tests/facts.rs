@@ -158,6 +158,8 @@ fn a_note_is_about_the_functions_and_tests_that_it_names() {
         "Why two?",
         "--file",
         "src/a.rs#b",
+        "--by",
+        "t",
     ]);
     let path = made.trim().split_once(' ').unwrap().1;
     let note = fs::read_to_string(repo.0.path().join(path)).unwrap();

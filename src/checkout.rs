@@ -357,7 +357,9 @@ impl Checkout {
         if by.is_empty() {
             person = match log::session() {
                 Some(_) => "agent".to_owned(),
-                None => git(&["config", "user.name"])
+                // Git, too, takes the variable before the setting.
+                None => std::env::var("GIT_AUTHOR_NAME")
+                    .or_else(|_| git(&["config", "user.name"]))
                     .map_err(|_| "Git does not know your name. Add --by NAME")?,
             };
             by.push(person.trim());
