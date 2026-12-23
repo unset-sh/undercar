@@ -1,10 +1,9 @@
 ---
 id: 01a29f0c-82d8-7b86-bb81-5507ffc1b9a5
-ata: UN-03-03-01-040-001
-title: How does one diagnostic become context?
+code: UN-03-03-01-040-001
+title: "How does one diagnostic become context?"
 status: current
-scope: unset-sh/undercar
-tags: [evidence, retrieval]
+by: agent
 ---
 
 # How does one diagnostic become context?

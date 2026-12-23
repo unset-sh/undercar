@@ -1,10 +1,10 @@
 ---
 id: 01a28c5f-0070-71c9-8cb6-a821948061c3
-ata: UN-02-00-00-040-001
-title: Local Rust retrieval baseline
+code: UN-02-00-00-040-001
+title: "Local Rust retrieval baseline"
 status: proposed
-scope: unset-sh/undercar
-related: [UN-00-06-00-040-001, UN-02-00-00-520-001]
+by: agent
+based_on: [UN-00-06-00-040-001]
 ---
 
 # Local Rust retrieval baseline

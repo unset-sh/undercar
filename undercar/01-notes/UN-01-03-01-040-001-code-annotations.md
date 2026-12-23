@@ -1,17 +1,16 @@
 ---
 id: 01a28d9c-6270-7d08-b454-0e4b3d3dc82f
-ata: UN-01-03-01-040-001
-title: How can code and its annotations lead to each other?
+code: UN-01-03-01-040-001
+title: "How can code and its annotations lead to each other?"
 status: proposed
-scope: unset-sh/undercar
-tags: [code-search, retrieval]
+by: agent
 ---
 
 # How can code and its annotations lead to each other?
 
 ## Approach
 
-Keep one durable explanation in the note that owns it. Use [research](../../src/templates/330-research.md) for behavior, an invariant for a constraint or a decision for a choice. Explain why it matters and what could break. Add [code_refs](../../docs/design.md#code-references-at-an-exact-revision) through the [authoring workflow](UN-01-02-01-040-001-note-authoring.md). Leave source files unchanged.
+Keep one durable explanation in the note that owns it. Use [research](../templates/330-research.md) for behavior, an invariant for a constraint or a decision for a choice. Explain why it matters and what could break. Add [code_refs](../../docs/design.md#code-references-at-an-exact-revision) through the [authoring workflow](UN-01-02-01-040-001-note-authoring.md). Leave source files unchanged.
 
 - **Note to code.** Resolve the exact repository, commit, path and inclusive lines. Verify the claim manually in Git. Cite note and code revisions separately.
 - **Code to notes.** Find approved references with the same repository, commit and path whose ranges overlap the selection. Resolve symbols to ranges with Serena or scoped native search. A name alone is insufficient. Rebuild matches from reviewed headers when notes change. Never write backlinks.

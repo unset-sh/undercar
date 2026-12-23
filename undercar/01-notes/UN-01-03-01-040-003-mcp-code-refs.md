@@ -1,17 +1,12 @@
 ---
 id: 01a28dac-d178-744e-b59a-273a70014ba8
-ata: UN-01-03-01-040-003
-title: How can MCP expose commit-pinned code references?
-status: superseded
-scope: unset-sh/undercar
-tags: [mcp, code-search]
-related: [UN-01-03-01-040-002, UN-04-01-01-040-001]
-code_refs:
-  - id: S1
-    repository: unset-sh/undercar
-    revision: "06307bf911e9a48ca7d575d858c54a19f7117f8d"
-    path: src/main.rs
-    lines: [315, 323]
+code: UN-01-03-01-040-003
+title: "How can MCP expose commit-pinned code references?"
+status: archived
+archived: {from: proposed}
+replaced_by: UN-04-01-01-040-002
+by: agent
+based_on: [UN-01-03-01-040-002, UN-04-01-01-040-001]
 ---
 
 # How can MCP expose commit-pinned code references?
@@ -27,7 +22,7 @@ Reuse the optional [stdio server](../04-interfaces/UN-04-01-01-040-001-local-mcp
 
 ## Launch scope
 
-Keep one local repository and approved note paths at `--commit`. Opt in with one `--refs-code FILE` plus a full `--code-commit SHA`. Reject incomplete pairs. Use structured note paths for this pilot. Search reads its own `--code` paths at the note commit [S1]. Neither approval grants the other.
+Keep one local repository and approved note paths at `--commit`. Opt in with one `--refs-code FILE` plus a full `--code-commit SHA`. Reject incomplete pairs. Use structured note paths for this pilot. Search reads its own `--code` paths at the note commit ([src/main.rs:315-323](https://github.com/unset-sh/undercar/blob/06307bf911e9a48ca7d575d858c54a19f7117f8d/src/main.rs#L315-L323)). Neither approval grants the other.
 
 Without opt-in, list and accept only `search` and `read`. Reject extra request fields and scope overrides. Check both permissions and exact pins. Treat stale or denied matches as absent. Sanitize errors. Never retarget annotations.
 

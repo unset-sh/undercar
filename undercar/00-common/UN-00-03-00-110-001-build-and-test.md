@@ -1,10 +1,11 @@
 ---
 id: 01a29fac-8bd6-72be-a785-6ca2280dcb93
-ata: UN-00-03-00-110-001
+code: UN-00-03-00-110-001
 title: "How do I build Undercar and prove that a change works?"
 status: current
-scope: unset-sh/undercar
-related: [UN-00-01-00-230-001, UN-00-02-00-110-001]
+by: agent
+files: [.github/workflows/ci.yml, rust-toolchain.toml]
+based_on: [UN-00-01-00-230-001]
 ---
 
 # How do I build Undercar and prove that a change works?

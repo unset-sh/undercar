@@ -1,11 +1,12 @@
 ---
 id: 01a29fae-8b4f-765a-9211-4313a935f4c7
-ata: UN-00-01-00-330-001
+code: UN-00-01-00-330-001
 was: [UN-00-01-00-340-001]
 title: "Which code replaced each earlier note name?"
-status: historical
-scope: unset-sh/undercar
-related: [UN-00-01-00-230-001]
+status: archived
+archived: {from: proposed}
+by: agent
+based_on: [UN-00-01-00-230-001]
 ---
 
 # Which code replaced each earlier note name?

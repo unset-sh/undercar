@@ -1,10 +1,10 @@
 ---
 id: 01a29fe6-4813-7286-ba3f-cdac48208527
-ata: UN-04-01-01-040-002
+code: UN-04-01-01-040-002
 title: "How do agents ask Undercar?"
 status: current
-scope: unset-sh/undercar
-related: [UN-00-04-00-220-001, UN-03-05-01-040-001]
+by: agent
+based_on: [UN-00-04-00-220-001, UN-03-05-01-040-001]
 ---
 
 # How do agents ask Undercar?

@@ -515,24 +515,25 @@ Resume/handoff preserves only the goal and authorized scope, checkout/revision a
 
 [The naming standard](../undercar/00-common/UN-00-01-00-230-001-naming-standard.md) gives every note a permanent `id` and a readable code. The type is part of the code. Types are lightweight categories of Markdown notes, not mandatory documents for every task or separate storage schemas. Keep established ADR and OpenSpec formats where a repository already uses them.
 
-For a new authored note, load the [shared header](../src/templates/README.md#shared-header) and only the template linked from its type, or run `undercar new`. Templates are proposed documentation, outside the installed guidance bundle.
+For a new authored note, read [the header](../undercar/00-common/UN-00-01-00-230-001-naming-standard.md#the-header) and only the template linked from its type, or run `undercar new`. Templates are proposed documentation, outside the installed guidance bundle.
 
 | Type | Name | Purpose |
 | --- | --- | --- |
-| `010` | [concept](../src/templates/010-concept.md) | Optional explanation of one domain concept, its meaning and boundaries |
-| `040` | [design](../src/templates/040-design.md) | A change's technical approach, alternatives and tradeoffs |
-| `110` | [runbook](../src/templates/110-runbook.md) | Steps to do or check something, with what to do when one fails |
-| `120` | [task](../src/templates/120-task.md) | Implementation progress, acceptance evidence and remaining work |
-| `140` | [handoff](../src/templates/140-handoff.md) | Optional unfinished-work context: revision/diff, blockers and next authorized action |
-| `220` | [invariant](../src/templates/220-invariant.md) | Optional condition that must hold across changes, with scope, exceptions and a link to the governing requirement |
-| `230` | [standard](../src/templates/230-standard.md) | Current rules and conventions, including applicability, required action and verification |
-| `330` | [research](../src/templates/330-research.md) | What was found out by reading, measuring or watching, with sources, versions and limits |
-| `410` | [finding](../src/templates/410-finding.md) | Optional known problem or tool report, with separate decision, implementation and verification states |
-| `520` | [decision](../src/templates/520-decision.md) | A choice that was made, with its reason and consequences |
+| `010` | [concept](../undercar/templates/010-concept.md) | Optional explanation of one domain concept, its meaning and boundaries |
+| `030` | [code note](../undercar/templates/030-code-note.md) | What a long comment in the code would say, so that one line with the code is enough there |
+| `040` | [design](../undercar/templates/040-design.md) | A change's technical approach, alternatives and tradeoffs |
+| `110` | [runbook](../undercar/templates/110-runbook.md) | Steps to do or check something, with what to do when one fails |
+| `120` | [task](../undercar/templates/120-task.md) | Implementation progress, acceptance evidence and remaining work |
+| `140` | [handoff](../undercar/templates/140-handoff.md) | Optional unfinished-work context: revision/diff, blockers and next authorized action |
+| `220` | [invariant](../undercar/templates/220-invariant.md) | Optional condition that must hold across changes, with scope, exceptions and a link to the governing requirement |
+| `230` | [standard](../undercar/templates/230-standard.md) | Current rules and conventions, including applicability, required action and verification |
+| `330` | [research](../undercar/templates/330-research.md) | What was found out by reading, measuring or watching, with sources, versions and limits |
+| `410` | [finding](../undercar/templates/410-finding.md) | Optional known problem or tool report, with what it takes to fix it |
+| `520` | [decision](../undercar/templates/520-decision.md) | A choice that was made, with its reason and consequences |
 
 Create an optional note only when one subject needs an independent reference or review history. If an existing source already answers the question, link it directly.
 
-Ten types remain since 23 December 2026. Ten others were merged into them or dropped, and `undercar new` names the replacement. Archived notes keep their old type.
+Eleven types remain since 23 December 2026. Nine others were merged into them or dropped, and `undercar new` names the replacement. Archived notes keep their old type. The files are templates that a repository can change. [The naming standard](../undercar/00-common/UN-00-01-00-230-001-naming-standard.md) lists the fields of the header, and it wins where this older design differs.
 
 Use a runbook for steps and checks, and leave mandatory conventions in a standard. Use an invariant for what must stay true across changes. Use research for what alternatives exist and for measured results, and a decision for the adopted choice.
 
@@ -550,15 +551,16 @@ Illustrative small header:
 ```yaml
 ---
 id: 01a28b06-1b78-7707-8f3c-74f5967f2faa
-ata: AA-01-00-00-230-001
+code: AA-01-00-00-230-001
 title: Repository layout
 status: current
-scope: unset-sh/unset
-related: [AA-01-00-00-520-003]
+by: agent
+files: [apps, packages]
+based_on: [AA-01-00-00-520-003]
 ---
 ```
 
-IDs are unique within the canonical repository; cross-repository references name that repository explicitly. `status` uses the existing document states (current, proposed, historical, superseded); it never proves implementation or verification. Findings retain their separate decision/implementation/verification states. Reviewed metadata and source authority determine eligibility, not codes. Indexing derives the document's Git revision, source path, content hash and indexing time rather than asking authors to duplicate these in every header.
+IDs are unique within the canonical repository; cross-repository references name that repository explicitly. `status` uses the existing document states (proposed, current, archived); it never proves implementation or verification. Findings retain their separate decision/implementation/verification states. Reviewed metadata and source authority determine eligibility, not codes. Indexing derives the document's Git revision, source path, content hash and indexing time rather than asking authors to duplicate these in every header.
 
 Keep authoring metadata small and derive the rest deterministically. `undercar new` assigns the permanent `id` once and the first code. Never recompute an `id` from mutable filenames or headings. A title or type may be suggested from the source, but conflicting values require resolution rather than silent rewriting. Indexing generates repository identity from the approved source manifest, path, commit, content hash, heading/line locations and indexing time. Store these derived facts in the rebuildable index rather than rewriting YAML on each refresh. Code-reference targets remain explicit source evidence; indexing must not replace their reviewed commit/range with current HEAD.
 
@@ -583,12 +585,11 @@ Around 1,500 characters per note, including spaces, YAML and citations but exclu
 ```yaml
 ---
 id: 01a28b16-8e68-7742-962d-74d6e55bcd43
-ata: UN-00-04-00-010-001
+code: UN-00-04-00-010-001
 title: What changes when a source is revoked?
 status: proposed
-scope: unset-sh/undercar
-tags: [revocation, access-control]
-related: [UN-00-04-00-230-001, UN-00-04-00-230-002]
+by: agent
+based_on: [UN-00-04-00-230-001, UN-00-04-00-230-002]
 ---
 ```
 
@@ -599,7 +600,7 @@ flowchart LR
     B -->|excludes under UN-00-04-00-230-002| C[Backups]
 ```
 
-A map can connect notes without a direct link between them when its `related` list names both notes and its labeled arrows explain the connection with supporting IDs. Shared tags alone are insufficient. Add a direct link only when it helps someone reading the note independently.
+A map can connect notes without a direct link between them when its `based_on` list names both notes and its labeled arrows explain the connection with supporting IDs. Shared tags alone are insufficient. Add a direct link only when it helps someone reading the note independently.
 
 The supporting notes own the rules, exceptions and status. Use the existing [explicit links](#explicit-record-links) for navigation. The diagram labels explain the concepts and are never parsed as permissions or a second link index. Review affected maps when a source changes or is superseded. A stale or missing reference cannot support a claim.
 
@@ -616,16 +617,16 @@ Use the context the writing model already has. While drafting the note, it ident
 Keep mechanical work deterministic. Undercar can resolve IDs, check that cited ranges exist at the pin, derive backlinks and enforce access limits. A valid range alone cannot establish that a claim is true. Keep manual Git verification and human review of meaning. No second model pass or background job is required.
 
 1. **Find the owner.** Check explicit IDs first, then search authorized titles, subject terms and nearby maps for the same concept. Read the relevant passages. Update the existing note if it already owns the answer.
-2. **Draft tags and links.** Reuse a few existing topic names in optional `tags` for discovery. A shared tag alone never creates a link. Populate `related` with distinct, unambiguous IDs whose content supports the association. If the new fact changes an existing map, update its labeled relationship and supporting ID together. The proposed [ingestion index](../undercar/03-collection/UN-03-02-01-040-001-relationship-discovery.md) builds backlinks from incoming links and filters them at lookup. Avoid rewriting neighbors or creating a map for every note.
+2. **Draft tags and links.** Use `tags` only for a subject from `[tags]` in `.undercar.toml` that the title and component do not show. A shared tag alone never creates a link. Populate `based_on` with distinct, unambiguous IDs whose content supports the association. If the new fact changes an existing map, update its labeled relationship and supporting ID together. The proposed [ingestion index](../undercar/03-collection/UN-03-02-01-040-001-relationship-discovery.md) builds backlinks from incoming links and filters them at lookup. Avoid rewriting neighbors or creating a map for every note.
 3. **Check the diff.** Resolve IDs against the proposed snapshot, including notes added together. Check repository, audience, source lines and status. Preserve unrelated links. Omit self-links and duplicates. Leave uncertain matches out of YAML and flag them only for authorized reviewers. No match is fine. Similarity alone cannot justify a link, and the agent must never infer acceptance or supersession.
 
-For example, the writer can tag `UN-00-04-00-230-002` with `revocation` and add `related: [UN-00-04-00-230-001]` after verifying the access rule. Use `[[UN-00-04-00-230-001]]` in prose only if it resolves to that same note. The YAML `related` list remains authoritative. No reciprocal edit is needed. Review the draft links with the note in the normal PR. Only reviewed source changes feed the shared index.
+For example, the writer can add `based_on: [UN-00-04-00-230-001]` to `UN-00-04-00-230-002` after verifying the access rule. In prose, a normal Markdown link or the bare code is enough. No reciprocal edit is needed. Review the draft links with the note in the normal PR. Only reviewed source changes feed the shared index.
 
 #### Code references at an exact revision
 
 [Code annotations](../undercar/01-notes/UN-01-03-01-040-001-code-annotations.md) use the same reference in both directions. A note cites code directly. A code selection can find notes through overlapping references without adding comments or IDs to source files.
 
-Any note can use optional `code_refs` entries. Each identifies a canonical repository, full commit, repository-relative file path and inclusive one-based line range; an optional symbol helps locate the concept but does not replace the commit/path/range citation.
+Since 23 December 2026 notes link to a full commit in their text instead, and `files` in the header names the code that a note is about. `undercar links` still reads `code_refs` in older notes. These entries were optional. Each identifies a canonical repository, full commit, repository-relative file path and inclusive one-based line range; an optional symbol helps locate the concept but does not replace the commit/path/range citation.
 
 ```yaml
 code_refs:
@@ -682,7 +683,7 @@ Only explicitly allowlisted public-safe records enter the pilot corpus. A header
 
 ### Explicit record links
 
-Optional [relationship labels](../src/templates/README.md#relationship-labels) explain declared associations. Future [shared-source discovery](../src/templates/README.md#automatic-shared-source-discovery) suggests connections for review without adding traversal paths.
+The header says what a link means: `based_on`, `files`, `checked_by` and `replaced_by`. The text below is the older proposal with `related`.
 
 Give each record a stable ID unique within its repository; moving a file does not change its ID. Section anchors are unique within a record. A finding’s `batch` identifies its grouping record; optional YAML `related` and `supersedes` lists reference stable IDs. Bare IDs resolve in the same repository; cross-repository references explicitly include the canonical repository identity. A reference identifies a record, while a returned citation identifies its actual indexed revision and anchor.
 

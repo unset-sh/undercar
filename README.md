@@ -187,14 +187,15 @@ Only visible current notes and exact repository, revision and path matches quali
 
 ```sh
 undercar new 02-03-01 design "How should code search rank test files?" \
-  --related UN-02-00-00-040-001 --cite src/task.rs:34-47
+  --based-on UN-02-00-00-040-001 --file src/task.rs
 undercar move UN-02-03-01-040-001 02-00-00
 undercar codes --write
 ```
 
-- `new` creates a proposed note with the next free number and the headings for its type. `--cite` pins committed lines, or a function as `PATH#NAME`, to `HEAD` and refuses lines that differ in the checkout. `--related` needs the code of an existing note.
+- `new` creates a note with the next free number from the template of its type in [undercar/templates](undercar/templates), which you can change. `--file` names what the note is about: a path, a folder, a pattern or `PATH#NAME`. `--based-on` needs the code of an existing note. `--by` names who decided, if not whoever runs the command.
 - `move` gives a note a new code, renames its files and updates every mention. Links to old commits and recorded CSV or JSON data stay as they are, and the command lists what it left.
-- `codes` prints the list. Use `--write` after changing `.undercar.toml`.
+- `list` prints the notes, and `list --tag security` or `--type 220` only some of them. A new tag needs one line under `[tags]` in `.undercar.toml`.
+- `codes` prints the list of components, types and tags. Use `--write` after changing `.undercar.toml`.
 
 The commands edit files in the checkout, print what they changed and never commit. Review the result with `git diff`. `cargo test` checks every note against the rules that stop a merge.
 
@@ -212,18 +213,18 @@ undercar read CODE --history             # every version of a note, with its rea
 
 ### Look up a structured note
 
-Use `--note CODE` instead of a question. For example, in a checkout with three approved [structured notes](src/templates/README.md#shared-header) and a proposed map, run this after reviewing the commit and paths.
+Use `--note CODE` instead of a question. For example, in a checkout with three approved [structured notes](undercar/00-common/UN-00-01-00-230-001-naming-standard.md#the-header) and a proposed map, run this after reviewing the commit and paths.
 
 ```sh
 undercar --repo unset-sh/undercar --commit "$(git rev-parse HEAD)" \
   --path a.md --path b.md --path map.md --note UN-02-04-01-210-001 --include-status proposed
 ```
 
-The first hit is the complete note. Direct `related` targets follow once each in header order. A linked hit’s `relation` is its declared label or null. Starting at a map can return its members. Starting at a member never traverses through the map. All hits share the same three-hit and 8,192-byte limit, including YAML. Check every returned range against Git.
+The first hit is the complete note. Direct `based_on` targets follow once each in header order. A linked hit’s `relation` is its declared label or null. Starting at a map can return its members. Starting at a member never traverses through the map. All hits share the same three-hit and 8,192-byte limit, including YAML. Check every returned range against Git.
 
-Only exact repository scope and `current` status qualify by default. Repeat `--include-status` to allow proposed, historical or superseded records. The type comes from the [code](undercar/CODES.md). Duplicate codes, invalid required fields and invalid relationship labels fail the lookup.
+Only `current` status qualify by default. Repeat `--include-status` to allow proposed or archived records. The type comes from the [code](undercar/CODES.md). Duplicate codes, invalid required fields and invalid relationship labels fail the lookup.
 
-Before returning raw headers, the CLI checks visibility along declared `related` links, including links beyond the first hop. A missing or ineligible target anywhere along those links withholds the entire result so a referring header cannot reveal a withheld ID. Only direct links contribute hits. An unavailable or oversized starting note returns no hits. Check `incomplete` for omissions.
+Before returning raw headers, the CLI checks visibility along declared `based_on` links, including links beyond the first hop. A missing or ineligible target anywhere along those links withholds the entire result so a referring header cannot reveal a withheld ID. Only direct links contribute hits. An unavailable or oversized starting note returns no hits. Check `incomplete` for omissions.
 
 The caller must verify freshness and approve the entire raw content of every path for the reader, including prose, tags and citations. The local CLI checks declared links within this snapshot. It cannot detect sensitive text or remote revocations. It never fetches sources or code references.
 
