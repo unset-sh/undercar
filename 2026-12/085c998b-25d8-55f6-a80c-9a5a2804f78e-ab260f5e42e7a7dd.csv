@@ -293,3 +293,21 @@ time,session,repository,commit,agent,event,tool,target,result,ms,detail
 2026-12-23T22:37:05.031Z,085c998b-25d8-55f6-a80c-9a5a2804f78e,unset-sh/undercar,d3d2af59a28cae6278cc52467ec40e580f544028,,share,,,,,
 2026-12-23T22:39:10.197Z,085c998b-25d8-55f6-a80c-9a5a2804f78e,unset-sh/undercar,d3d2af59a28cae6278cc52467ec40e580f544028,,used,claude-opus-5-6,,input=113 output=104438 cache_read=14725514 cache_write=586758,350,
 2026-12-23T22:39:10.293Z,085c998b-25d8-55f6-a80c-9a5a2804f78e,unset-sh/undercar,d3d2af59a28cae6278cc52467ec40e580f544028,,share,,,,,
+2026-12-23T22:44:47.922Z,085c998b-25d8-55f6-a80c-9a5a2804f78e,unset-sh/undercar,d3d2af59a28cae6278cc52467ec40e580f544028,,run,Bash,git grep cut echo cat,,223,
+2026-12-23T22:44:51.145Z,085c998b-25d8-55f6-a80c-9a5a2804f78e,unset-sh/undercar,d3d2af59a28cae6278cc52467ec40e580f544028,,change,,AGENTS.md,,212,seen on disk
+2026-12-23T22:44:51.145Z,085c998b-25d8-55f6-a80c-9a5a2804f78e,unset-sh/undercar,d3d2af59a28cae6278cc52467ec40e580f544028,,change,,README.md,,,seen on disk
+2026-12-23T22:44:51.145Z,085c998b-25d8-55f6-a80c-9a5a2804f78e,unset-sh/undercar,d3d2af59a28cae6278cc52467ec40e580f544028,ace17c6e4ed799936,change,,src/guides.rs,,,seen on disk
+2026-12-23T22:44:51.145Z,085c998b-25d8-55f6-a80c-9a5a2804f78e,unset-sh/undercar,d3d2af59a28cae6278cc52467ec40e580f544028,,change,,src/hook.rs,,,seen on disk
+2026-12-23T22:44:51.145Z,085c998b-25d8-55f6-a80c-9a5a2804f78e,unset-sh/undercar,d3d2af59a28cae6278cc52467ec40e580f544028,,change,,src/templates/agents.txt,,,seen on disk
+2026-12-23T22:44:51.145Z,085c998b-25d8-55f6-a80c-9a5a2804f78e,unset-sh/undercar,d3d2af59a28cae6278cc52467ec40e580f544028,ace17c6e4ed799936,change,,tests/hook.rs,,,seen on disk
+2026-12-23T22:44:51.146Z,085c998b-25d8-55f6-a80c-9a5a2804f78e,unset-sh/undercar,d3d2af59a28cae6278cc52467ec40e580f544028,,run,Bash,grep,,,
+2026-12-23T22:45:02.595Z,085c998b-25d8-55f6-a80c-9a5a2804f78e,unset-sh/undercar,d3d2af59a28cae6278cc52467ec40e580f544028,,run,Bash,python3,,233,
+2026-12-23T22:45:09.791Z,085c998b-25d8-55f6-a80c-9a5a2804f78e,unset-sh/undercar,d3d2af59a28cae6278cc52467ec40e580f544028,,run,Bash,git python3,,230,
+2026-12-23T22:45:09.791Z,085c998b-25d8-55f6-a80c-9a5a2804f78e,unset-sh/undercar,d3d2af59a28cae6278cc52467ec40e580f544028,,open,Bash,src/templates/agents.txt,,,
+2026-12-23T22:45:09.791Z,085c998b-25d8-55f6-a80c-9a5a2804f78e,unset-sh/undercar,d3d2af59a28cae6278cc52467ec40e580f544028,,open,Bash,AGENTS.md,,,
+2026-12-23T22:45:57.345Z,085c998b-25d8-55f6-a80c-9a5a2804f78e,unset-sh/undercar,d3d2af59a28cae6278cc52467ec40e580f544028,,call,check,,ok,1120,
+2026-12-23T22:49:22.579Z,085c998b-25d8-55f6-a80c-9a5a2804f78e,unset-sh/undercar,d3d2af59a28cae6278cc52467ec40e580f544028,,change,,AGENTS.md,,2,seen on disk
+2026-12-23T22:49:22.579Z,085c998b-25d8-55f6-a80c-9a5a2804f78e,unset-sh/undercar,d3d2af59a28cae6278cc52467ec40e580f544028,,change,,src/templates/agents.txt,,,seen on disk
+2026-12-23T22:49:22.580Z,085c998b-25d8-55f6-a80c-9a5a2804f78e,unset-sh/undercar,d3d2af59a28cae6278cc52467ec40e580f544028,,run,Bash,python3,,,
+2026-12-23T22:49:22.585Z,085c998b-25d8-55f6-a80c-9a5a2804f78e,unset-sh/undercar,d3d2af59a28cae6278cc52467ec40e580f544028,,fetch,,,,,
+2026-12-23T22:49:22.585Z,085c998b-25d8-55f6-a80c-9a5a2804f78e,unset-sh/undercar,d3d2af59a28cae6278cc52467ec40e580f544028,,share,,,,,
