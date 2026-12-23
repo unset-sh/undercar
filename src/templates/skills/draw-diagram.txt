@@ -1,0 +1,38 @@
+---
+name: draw-diagram
+description: Draw how things connect, when a picture explains it faster than text.
+metadata:
+  tasks: docs, understand
+  sources: >-
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/diagram/SKILL.md
+---
+
+# Draw a diagram
+
+1. **Write the one question that it answers,** such as "What happens between the click and the
+   mail?" That becomes the title. If a sentence or a table answers it, draw nothing.
+2. **Take the form that fits the question:**
+   - who talks to whom, in which order: a sequence
+   - what leads to what, with decisions: a flow
+   - which states there are, and what changes them: states
+   - what consists of what, or depends on what: boxes with arrows
+   - which data belongs together: entities with relations
+   - how much, or how it changes: that is a chart with numbers
+3. **Collect the facts first,** from the code or a source, and note where each connection
+   comes from. A picture looks certain even if it is guessed. Draw what you only suppose with a
+   dashed line, and say so.
+4. **Keep it small.** About ten boxes can be read. If there are more, make an overview and one
+   picture for each part.
+5. **Label it:** names as in the code or as the reader calls them, and on each arrow what goes
+   across. An arrow without a word can mean calling, owning or coming later. Use one meaning for
+   each colour and form, and don't let colour alone carry it.
+6. **Write it as text** that a tool turns into a picture, if the place where it is read supports
+   that. Then one can compare changes and correct a name.
+7. **Render it and look.** Do the lines cross, are words cut, can it be read at the size at which
+   it will be shown, also on a dark background? Turn the direction or regroup before you make
+   the letters smaller.
+8. **Put a sentence beside it** that says what one should see, also for those who can't see the
+   picture. Keep the source next to it.
+
+You are done when someone can answer the question from the picture alone, and each arrow has a
+source or is marked as a guess.

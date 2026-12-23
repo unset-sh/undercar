@@ -1,0 +1,42 @@
+---
+name: work-alone
+description: Work for a long time without the person, so that it goes on well and can be followed afterwards.
+metadata:
+  tasks: continue
+  context: rules, unfinished
+  next: look-back, catch-up
+  sources: >-
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/poteto-mode/playbooks/autonomous-run.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/show-me-your-work/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/principle-never-block-on-the-human/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/principle-guard-the-context-window/SKILL.md
+---
+
+# Work alone
+
+1. **Settle before they leave:** what counts as done, so that it can be checked, what you may do
+   without asking, what it may cost, and when you stop. Ask the questions that you can foresee
+   now, all together.
+2. **Cut it into steps that each end in something checked and saved.** If you are interrupted, no
+   more than one step is lost.
+3. **Decide yourself what can be taken back,** and note why. If two ways are open, take the one
+   that is easier to undo.
+4. **Wait with what can't be undone** or concerns others: live systems, deleting, publishing,
+   messages to people, money, a change of the goal. Ask once, clearly, with your suggestion, and go
+   on with the rest meanwhile. No answer isn't a yes.
+5. **Keep a log** where the person finds it. One line for each decision, not for each action: when,
+   what, why, how it turned out, where the proof is. If something was wrong, add a line, and
+   leave the old one.
+6. **Look at the goal after each step.** Is it still what was asked? If you find other faults,
+   note them. Repair only what is in the way.
+7. **Notice when you are stuck.** After three tries without anything new, try another way. If that
+   doesn't help either, take the next part, or stop and say what is missing. Don't make
+   the goal smaller so that it looks reached.
+8. **Save your attention.** Read only the parts of large files that you need, write results down,
+   and don't rely on remembering them.
+9. **Wait for an event instead of asking all the time.** Where you must look again, make the breaks
+   longer each time.
+
+You are done when the goal is checked, or you have stopped for a reason that you can name. Then
+compare the log with what really happened, and leave a short report: result, decisions, what waits
+for the person.

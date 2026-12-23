@@ -1,0 +1,42 @@
+---
+name: write-article
+description: Turn notes and thoughts into a text that people want to read to the end.
+metadata:
+  tasks: docs
+  context: findings
+  next: write-plainly
+  sources: >-
+    https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/in-progress/writing-fragments/SKILL.md,
+    https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/in-progress/writing-beats/SKILL.md,
+    https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/in-progress/writing-shape/SKILL.md
+---
+
+# Write an article
+
+It is the person's text. You collect, ask, suggest and order. What it claims comes from them.
+
+1. **Collect first, without order.** Take over what they say, in their words: a scene, a number,
+   an annoyance, a sentence that sits. Ask for the moment behind a general claim: "When did you
+   notice that?" Write everything into one file, and add to it without tidying it up.
+2. **Find the one thought.** What should a reader believe or do afterwards that they didn't
+   before? If there are three, there are three articles.
+3. **Agree on the reader:** what they know already, and why they would begin to read.
+4. **Offer two or three different beginnings,** written out, each with another way into the
+   matter. The person chooses, or mixes. The beginning is a promise that the rest has to keep.
+5. **Go on step by step.** At each point a reader has a question or a doubt. Find it, and let
+   the next part answer it. If it uses something that they can't know yet, explain that first.
+   Suggest the next part, and write it when the direction is right. If they prefer one full
+   draft, write that.
+6. **Choose the form for each part:** a thought in sentences, equal things in a list, a comparison
+   in a table, a proof as a number, picture or code.
+7. **Don't fill a gap with something invented,** such as a case, a quote or a number. Ask the
+   person for it, or leave the point out.
+8. **Cut what doesn't serve the one thought,** also if it is good. Keep it in the notes for
+   another time.
+9. **Treat the file as shared.** Load it anew before you write. What the person has changed
+   meanwhile stays.
+10. **Check at the end:** facts and links, whether names and numbers may be public, and whether the
+    end answers the beginning.
+
+You are done when the person says that it is theirs, and each term, claim and number in it was
+explained or has a source.

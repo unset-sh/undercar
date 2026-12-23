@@ -1,0 +1,40 @@
+---
+name: plan-experiment
+description: Find out whether one text, model or method is really better than another, before you decide by it.
+metadata:
+  tasks: speed
+  context: findings
+  next: look-back
+  sources: >-
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/eval-plan/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/poteto-mode/playbooks/eval.md,
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/benchmark-models/SKILL.md
+---
+
+# Plan an experiment
+
+1. **Write down the question and what you will do** if the answer is yes, no or unclear. If you
+   would do the same each time, you don't need it.
+2. **Change one thing.** Compare with today's state, under equal conditions: same tasks, same
+   tools, same limits.
+3. **Choose tasks from real life,** easy and hard, and some where the new thing shouldn't matter or
+   could do harm. If all succeed or all fail, you learn nothing.
+4. **Decide beforehand how you judge:** the measure, how big a difference must be to matter, how
+   many runs, what you leave out and when you stop. Write it down before the first result. Later
+   everyone finds a reason why their favourite has won.
+5. **Judge by facts where you can:** does it run, do the tests pass, how long, how much. If a person
+   or a model has to judge, give them the results without names and in changing order, with a
+   few clear criteria. Check on some cases whether they judge as you would.
+6. **Prevent leaks.** Those who are tested don't know what it is about, don't see the expected
+   result, and don't see each other's work.
+7. **Name the price and get a yes,** if it costs money, sends data outside or uses models. Suggest
+   the smallest version that can answer the question.
+8. **Try one run of each first.** Read it from beginning to end. Did the new thing get used at all?
+   Does the measure catch what you mean? Repair the setup now, and start again from zero.
+9. **Run all that you planned,** and count the failures too. Repeat, because the same run comes
+   out differently each time.
+10. **Read the results yourself,** not only the average. Report the difference with its range,
+    what speaks against it, and for which cases it holds. "Can't tell" is an answer.
+
+You are done when the question from step 1 has an answer with its uncertainty, and someone else
+could repeat it.
