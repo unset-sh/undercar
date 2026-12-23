@@ -10,7 +10,7 @@ use crate::{
     finish,
     header::Header,
     history::{self, Revert},
-    links::{Index, Origin, Source, Trust},
+    links::{Index, Link, Origin, Source, Trust},
     log::{Event, Log, Row},
     named::Said,
     others::{self, Others},
@@ -35,6 +35,8 @@ pub(crate) const RULES: [&str; 2] = ["220", "230"];
 const GUIDANCE: &str = "This is guidance from a correction and not a rule. If your situation differs, do otherwise and say why.";
 /// Notes shown for one file. `links` lists all of them.
 const NOTES: usize = 3;
+/// Guidance for other situations shown with one piece of guidance.
+const RELATED: usize = 2;
 /// Files that one tool call can bring up. More than this is a listing, not reading.
 const FILES: usize = 3;
 /// How long the first tool call of a session may wait for the notes.
@@ -135,6 +137,53 @@ fn is_rule(path: &str) -> bool {
     Code::of_file(path).is_some_and(|c| RULES.contains(&c.kind))
 }
 
+/// Whether a note keeps what a person's correction taught, and no person made it a rule.
+pub(crate) fn guidance(files: &Snapshot, path: &str) -> bool {
+    let learned = |text| !learned(text).is_empty();
+    binding(files, path) && !is_rule(path) && files.text(path).is_some_and(learned)
+}
+
+/// The guidance that a piece of guidance links to or that links to it. It answers the same
+/// question for another situation.
+pub(crate) fn related<'a>(files: &Snapshot, index: &'a Index, path: &str) -> BTreeSet<&'a str> {
+    if !guidance(files, path) {
+        return BTreeSet::new();
+    }
+    let all = index.from(path).map(|l| l.to.as_str());
+    let all = all.chain(index.to(path).map(|l| l.from.as_str()));
+    all.filter(|p| *p != path && guidance(files, p)).collect()
+}
+
+/// Whether the code that a link cites is no longer there or has changed.
+fn outdated(link: &Link) -> bool {
+    let lines = link.pin.as_ref().is_some_and(|p| p.lines.is_some());
+    link.trust == Trust::Gone || lines && link.trust == Trust::Changed
+}
+
+/// Short lines about the related guidance that `seen` does not know. They do not count as shown,
+/// because an agent needs all of it once it opens a file of that situation.
+fn elsewhere(files: &Snapshot, index: &Index, path: &str, seen: impl Fn(&str) -> bool) -> String {
+    let mut out = String::new();
+    let all: Vec<_> = related(files, index, path)
+        .into_iter()
+        .filter(|p| !seen(p))
+        .collect();
+    for other in all.iter().take(RELATED) {
+        let text = files.text(other).unwrap_or_default();
+        let Ok((h, _)) = Header::parse(text) else {
+            continue;
+        };
+        let old = index.from(other).any(outdated);
+        let lead = lead(text, LEAD).filter(|_| !old).unwrap_or_default();
+        let _ = writeln!(out, "  In another situation: {} {lead} ({other})", h.title);
+    }
+    if all.len() > RELATED {
+        let more = all.len() - RELATED;
+        let _ = writeln!(out, "  {more} more: undercar links {path}");
+    }
+    out
+}
+
 /// One note as an agent sees it. If the code that it cites has changed, only its title is left,
 /// because the rest may be wrong by now. A rule still holds, and the change may break it.
 fn line(files: &Snapshot, path: &str, old: bool) -> Option<String> {
@@ -167,7 +216,7 @@ fn line(files: &Snapshot, path: &str, old: bool) -> Option<String> {
     if whole && !rejected.is_empty() {
         let _ = writeln!(out, "  Rejected before: {}", rejected.join("; "));
     }
-    if whole && !is_rule(path) && !learned(text).is_empty() {
+    if whole && guidance(files, path) {
         let _ = writeln!(out, "  {GUIDANCE}");
     }
     Some(out)
@@ -186,7 +235,7 @@ fn about(
     if Code::of_file(path).is_some() {
         return None;
     }
-    let mut notes: BTreeMap<&str, Vec<&crate::links::Link>> = BTreeMap::new();
+    let mut notes: BTreeMap<&str, Vec<&Link>> = BTreeMap::new();
     for link in index.about(path) {
         if binding(files, &link.from) && !seen(&link.from) {
             notes.entry(&link.from).or_default().push(link);
@@ -204,13 +253,12 @@ fn about(
     });
     let mut out = format!("{} about {path}:\n", count(notes.len(), "Undercar note"));
     let mut told = Vec::new();
-    for (from, _) in notes.iter().take(NOTES) {
+    let here: Vec<_> = notes.iter().take(NOTES).map(|(from, _)| *from).collect();
+    for from in &here {
         // A link to a whole file says nothing about its text, and almost every file changes.
-        let old = index.from(from).filter(|l| l.to == path).any(|l| {
-            let lines = l.pin.as_ref().is_some_and(|p| p.lines.is_some());
-            l.trust == Trust::Gone || lines && l.trust == Trust::Changed
-        });
+        let old = index.from(from).filter(|l| l.to == path).any(outdated);
         out += &line(files, from, old)?;
+        out += &elsewhere(files, index, from, |p| seen(p) || here.contains(&p));
         told.push(((*from).to_owned(), old));
     }
     if notes.len() > NOTES {
@@ -453,6 +501,8 @@ fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
             continue;
         }
         text += &line(&files, note, false).unwrap_or_default();
+        let known = |p: &str| seen.contains(p) || rows.iter().any(|r| r.target == p);
+        text += &elsewhere(&files, &index, note, known);
         last += &open_requirements(&files, note).unwrap_or_default();
         rows.push(shown(log, TOOL, note, "", age(false)));
     }

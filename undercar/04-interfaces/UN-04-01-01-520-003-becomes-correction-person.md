@@ -16,6 +16,7 @@ It becomes guidance with its situation and reason, once the person says yes, and
 - **The agent offers it,** in one sentence, after it has fixed what was wrong. Undercar cannot tell a correction from any other message, so `AGENTS.md` asks for this.
 - **It is stored as a decision** (type 520) with a list under `**Learned from:**`, so it needs no new type, field or command. What fits no file is a line under "Preferences" in `AGENTS.md`.
 - **An agent may do otherwise** if its situation differs, and says why.
+- **Guidance for other situations is linked.** Alex asked for this on the same day, so that an agent sees what applies here and what applies elsewhere. The links are normal ones in the text.
 - **Only a person makes it a rule or a blocking test.** `undercar check --summary` shows each new rule first and asks whether a person wanted it.
 - **The number of times counts.** `undercar log` lists guidance that was corrected again. Nothing changes by itself then.
 
