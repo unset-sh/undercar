@@ -270,6 +270,12 @@ impl All {
     }
 }
 
+/// Whether there is a skill of this name here, switched off or not.
+pub fn known(files: &Snapshot, name: &str) -> bool {
+    let config = files.config.as_ref();
+    config.is_some_and(|c| load(files, c).skills.iter().any(|s| s.name == name))
+}
+
 /// The names of the kinds of task for which there is a skill, for the text at the start.
 pub fn kinds(files: &Snapshot) -> Vec<String> {
     let Some(config) = &files.config else {
