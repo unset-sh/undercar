@@ -23,6 +23,8 @@ based_on: [UN-04-01-01-010-002]
 
 **On the same day an agent proposed a fifth addition, which takes effect when a person merges it:** a guide with the header `at: task` appears once, with the first task. The only general one is `start`, with at most 300 words on how to work with the notes. This text is not new to an agent. It stood in `AGENTS.md`, which had 1,097 words here and now has 302, and Alex had asked to move it into `undercar/`. `AGENTS.md` asks for one call, `undercar guide start`, only where that text did not appear. After the client shortens its history, the hook names the guide again. No session has shown yet whether agents follow the text there as well as they did in `AGENTS.md`.
 
+**A sixth addition takes effect when a person merges it:** what changed since the agent last looked, only among what it saw, and with each note how sure it is and any doubt that another agent left. Alex asked for these on 23 December 2026, with guidance and retrieval when needed instead of more rules. They replace the word `current`, stay silent without news, and add one line for each agent that says how to object. No agent has used them in real work yet.
+
 [Eight sessions with agents](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/05-evaluation/UN-05-01-01-320-002-did-8-agent-sessions-hook.md) used a hook that said more. It did not help, and most of what it showed was in the way:
 
 - It showed 38 notes, 10 of them repeats, and most had nothing to do with the task. Applied to the same sessions, the present rules leave 7.
