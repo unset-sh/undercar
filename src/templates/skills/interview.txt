@@ -1,0 +1,44 @@
+---
+name: interview
+description: Ask the person only what the notes, the code and the history can't answer, before a feature or about a repository.
+metadata:
+  tasks: idea, feature, improve
+  context: rules, unfinished, questions
+  next: write-spec, build-prototype
+  sources: >-
+    https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/productivity/grilling/SKILL.md,
+    https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/productivity/grill-me/SKILL.md,
+    https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/engineering/grill-with-docs/SKILL.md,
+    https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/in-progress/loop-me/SKILL.md,
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/office-hours/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/in-your-own-words/SKILL.md
+---
+
+# Ask what only the person knows
+
+Each question costs the person time, so it must change something.
+
+1. **Say in two sentences what you understood,** the aim and the problem behind it.
+2. **List what is open.** Before a feature: who uses it, what happens at the edges, what it
+   leaves alone, how one sees it work. About a repository: aims, limits and decisions
+   that nobody wrote down. For both: decisions whose reason may no longer hold. Look first
+   for a list of an earlier round.
+3. **Answer all you can yourself** from the notes, the code, the history or a small trial, and
+   say where you found it.
+4. **Decide what is easy to undo,** or changes nothing, and tell the person what you chose.
+   Aim, risk, outside facts and taste that users will notice stay with the person.
+5. **Ask what most depends on first,** up to three independent ones together. Use a case
+   that can happen: "Two people edit the same draft. Who wins?" Suggest an answer with its
+   reason, so that "yes" is enough. If the choice is hard to undo, add the best reason against it.
+6. **For taste, show two real examples.** Ask which is better and why, and record the why.
+7. **Take the answer as it is.** "Not now" and "doesn't matter" are answers, so don't ask again
+   without news. If one contradicts the code or an earlier decision, show both and ask which
+   holds. After "just do it", follow your suggestions.
+8. **Write down each decision** at once, with the reason in the person's words, in the note that
+   covers it or a new one, and show what you wrote. See which questions it opened.
+9. **Stop after about five questions,** or when the person wants. Save what is still open
+   beside the decisions, for the next round.
+
+You are done when no open question would change your next step, or the round is over and the rest
+saved. A pause is no permission: before you build, show the decisions and wait for a yes,
+unless told to go on.

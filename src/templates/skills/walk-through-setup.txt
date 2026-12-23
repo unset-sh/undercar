@@ -1,5 +1,5 @@
 ---
-name: guide-person
+name: walk-through-setup
 description: Lead a person through steps that only they can do, such as accounts, keys and settings.
 metadata:
   tasks: release
@@ -8,7 +8,7 @@ metadata:
     https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/engineering/wizard/SKILL.md
 ---
 
-# Guide a person through a setup
+# Walk a person through a setup
 
 1. **Take off their hands what you can do.** Only what needs their account, money, device or
    decision is left for them.

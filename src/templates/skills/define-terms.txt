@@ -1,5 +1,5 @@
 ---
-name: settle-terms
+name: define-terms
 description: Give each thing one name, when a word means two things or two words mean the same.
 metadata:
   tasks: idea, understand
@@ -11,7 +11,7 @@ metadata:
     https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/principle-model-the-domain/SKILL.md
 ---
 
-# Settle the words
+# Define the terms
 
 Two meanings for one word become two behaviours in the code. Finding that in a talk is cheap.
 

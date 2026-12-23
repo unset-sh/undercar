@@ -29,11 +29,11 @@ include!(concat!(env!("OUT_DIR"), "/texts.rs"));
 /// How to do here what a general text leaves open, because it fits any repository.
 const HERE: [(&str, &str); 2] = [
     (
-        "hand-over",
+        "handoff",
         "Here, undercar new COMPONENT handoff \"What is left of ...?\" --name two-to-four-words starts the handoff, undercar save shares it, and undercar archive CODE retires an old one. The next agent sees it at the start.",
     ),
     (
-        "question-plan",
+        "interview",
         "Here, undercar interview CODE \"ANSWER\" --by WHO keeps an answer, and --later one that has to wait. Then write the decision into the note that covers it, or a new one, and run undercar archive CODE --replaced-by NOTE. For what is still open, run undercar new COMPONENT question \"Title as a question\" --name two-to-four-words. undercar save shares it all.",
     ),
 ];

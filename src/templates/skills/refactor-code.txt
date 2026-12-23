@@ -1,10 +1,10 @@
 ---
-name: change-structure
+name: refactor-code
 description: Give code a better shape while it keeps doing exactly the same.
 metadata:
   tasks: refactor
   context: rules, changes, others
-  next: check-reach, review-change
+  next: check-impact, review-change
   sources: >-
     https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/poteto-mode/playbooks/refactoring.md,
     https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/principle-laziness-protocol/SKILL.md,
@@ -14,7 +14,7 @@ metadata:
     https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/no-comments/SKILL.md
 ---
 
-# Change the structure
+# Refactor the code
 
 1. **Say what gets easier.** Name what a reader or the next change gains. If you can't, leave
    the code as it is.
