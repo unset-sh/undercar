@@ -203,6 +203,40 @@ fn a_guide_comes_once_with_its_first_command() {
 }
 
 #[test]
+fn the_start_guide_comes_once_with_the_first_task_and_a_repository_adds_to_it() {
+    let own = "Read CODES.md.\n\n## More\n\nA long text.\n";
+    let task = json!({ "prompt": "Do it" });
+    let open = json!({ "tool_name": "Read", "tool_input": { "file_path": "src/pump.rs" } });
+    for (event, input) in [("UserPromptSubmit", task), ("PreToolUse", open)] {
+        let repo = Repo::new();
+        repo.here("start", own);
+        let text = repo.hook(event, input);
+        order(&text, &["You don't have to search first", "Read CODES.md"]);
+        assert!(!text.contains("A long text"), "{text}");
+        assert!(!text.contains("- start:"), "{text}");
+        let again = repo.hook(
+            "UserPromptSubmit",
+            json!({ "prompt": "Look at src/pump.rs" }),
+        );
+        assert!(!again.contains("Read CODES.md"), "{again}");
+        let short = repo.hook("SessionStart", json!({ "source": "compact" }));
+        assert!(
+            short.contains("undercar guide start prints it again"),
+            "{short}"
+        );
+        assert!(repo.good(&["guide", "start"]).contains("A long text"));
+        assert!(repo.good(&["guide"]).contains("comes with the first task"));
+    }
+    let repo = Repo::new();
+    repo.here("start", "---\nstatus: archived\n---\n");
+    repo.here("ports", "---\nwhen: you use a port\nat: finish\n---\nx\n");
+    let text = repo.hook("UserPromptSubmit", json!({ "prompt": "Do it" }));
+    assert!(!text.contains("search first"), "{text}");
+    let said = String::from_utf8(repo.run(&["check"]).stdout).unwrap();
+    assert!(said.contains("at must be task"), "{said}");
+}
+
+#[test]
 fn a_person_can_switch_a_guide_off_for_themselves_only() {
     let repo = Repo::new();
     repo.mine("git", "---\nstatus: archived\n---\n");
@@ -273,6 +307,7 @@ fn a_draft_in_the_repository_does_not_switch_off_the_general_text() {
 fn a_long_guide_says_where_the_rest_is() {
     let repo = Repo::new();
     repo.here("git", &"- One more line.\n".repeat(400));
+    repo.command("true");
     let text = repo.command("git add .");
     assert!(text.contains("[The rest: undercar guide git]"), "{text}");
     assert!(text.len() < 5_000);

@@ -55,7 +55,7 @@ An agent rarely has to call anything. A hook that `undercar init` adds shows unf
 
 ### Guides for kinds of tasks
 
-A guide is a short text for one kind of task. Undercar brings general ones for Git, code and research. The Git guide appears with the first `git add` or `git commit`, and the others are named at the start.
+A guide is a short text for one kind of task. Undercar brings general ones for the start of any task, Git, code and research. The start guide appears once, with the first task. The Git guide appears with the first `git add` or `git commit`, the code guide with the first file of code, and the research guide is named at the start.
 
 ```sh
 undercar guide        # what there is, and where each part comes from
@@ -69,6 +69,7 @@ To add something for everyone in a repository, write it in `undercar/guides/git.
 when: you change the database    # needed for a guide with a new name
 commands: [sqlx migrate]         # shows it when one of these runs
 files: ["migrations/**"]         # shows it when one of these is opened, or [code] for any code
+at: task                         # shows it once, with the first task
 replaces: true                   # leaves out the general text
 status: archived                 # switches the guide off
 ---
@@ -240,7 +241,7 @@ cargo test --locked
 
 ## Agent guidance
 
-Start at [AGENTS.md](AGENTS.md). The [working contract](guidance/contract.md) defines shared boundaries; the [router](guidance/router.md) selects Ponytail and on-demand guidance. Only Investigation and Resume/handoff are custom skills.
+Start at [AGENTS.md](AGENTS.md). The [working contract](guidance/contract.md) defines shared boundaries. Only Investigation and Resume/handoff are custom skills.
 
 The guidance bundle works locally without the Rust CLI, services, or a database. A [local bundle installer](docs/local-installation.md) can copy pinned guidance into an explicit directory; it does not configure clients or migrate repositories. Claude has a thin [entrypoint](CLAUDE.md); other clients should read AGENTS.md through their supported repository-instruction mechanism. Actual discovery and behavior have not yet been verified across Codex, Claude Code and Cursor. No global client settings are changed.
 
