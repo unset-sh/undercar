@@ -153,6 +153,20 @@ fn relink(text: &str, path: &str, moved: &BTreeMap<String, String>) -> String {
     out
 }
 
+/// The most words that a file name has after its code.
+const WORDS: usize = 4;
+
+/// The chosen words of a file name.
+fn chosen(name: &str) -> Result<String> {
+    let lower = name.to_lowercase();
+    let words = lower.split(|c: char| !c.is_alphanumeric());
+    let words: Vec<_> = words.filter(|w| !w.is_empty()).collect();
+    match words.len() {
+        1..=WORDS => Ok(words.join("-")),
+        _ => Err(format!("expected a name of at most {WORDS} words, not {name:?}").into()),
+    }
+}
+
 /// A short file name for a title, without the words that say nothing about its subject.
 fn topic(title: &str) -> String {
     const SMALL: &str = " a an and are as at be been by can do does each for from has have how i in is it \
@@ -164,7 +178,7 @@ fn topic(title: &str) -> String {
     let mut kept = all.clone();
     kept.retain(|w| !SMALL.contains(&format!(" {w} ")));
     let from = if kept.is_empty() { all } else { kept };
-    from.into_iter().take(5).collect::<Vec<_>>().join("-")
+    from.into_iter().take(WORDS).collect::<Vec<_>>().join("-")
 }
 
 /// What `undercar new` was asked for.
@@ -173,6 +187,8 @@ pub struct New<'a> {
     pub component: &'a str,
     pub kind: &'a str,
     pub title: &'a str,
+    /// The words of the file name. Without them, the title gives them.
+    pub name: Option<&'a str>,
     pub files: Vec<&'a str>,
     pub based_on: Vec<&'a str>,
     /// Empty for whoever runs this.
@@ -341,7 +357,10 @@ impl Checkout {
     pub fn create(&self, note: &New) -> Result<(Code, String)> {
         let kind = self.target(note.component, note.kind)?;
         let title = note.title.trim();
-        let topic = topic(title);
+        let topic = match note.name {
+            Some(name) => chosen(name)?,
+            None => topic(title),
+        };
         if topic.is_empty() || title.chars().any(char::is_control) {
             return Err("expected a title on one line".into());
         }
@@ -417,7 +436,10 @@ impl Checkout {
             return Err(format!("{from} is already there").into());
         }
         let new = self.next(component, kind)?;
-        let folder = self.folder(component)?;
+        let folder = match note.header.is_archived() {
+            true => self.config.archive(),
+            false => self.folder(component)?,
+        };
         let mut renames = Vec::new();
         for path in &self.files {
             if Code::of_file(path).as_ref() == Some(&old) {
@@ -491,7 +513,9 @@ impl Checkout {
         Ok(report)
     }
 
-    /// Rewrites the status line of a note, and drops the lines that `archive` added.
+    /// Rewrites the status line of a note, and drops the lines that `archive` added. Archived notes
+    /// have a folder of their own. Only the note itself changes, because links to it follow its
+    /// code, and a rule that links to it would need a person's yes for each edit.
     fn set_status(&self, code: &str, lines: impl Fn(&Header) -> Result<String>) -> Result<String> {
         let notes = self.notes().0;
         let found: Vec<_> = notes.iter().filter(|n| n.header.code == code).collect();
@@ -516,11 +540,28 @@ impl Checkout {
         if !new.starts_with(&format!("status: {}\n", header.status)) {
             return Err(format!("cannot edit the header of {}", note.path).into());
         }
-        fs::write(self.root.join(&note.path), out)?;
-        Ok(format!(
-            "{code} is now {}, in {}\n",
-            header.status, note.path
-        ))
+        let own = Code::parse(code).ok_or_else(|| format!("{code:?} is not a code"))?;
+        let folder = match header.is_archived() {
+            true => self.config.archive(),
+            false => self.folder(&own.component)?,
+        };
+        let inside = format!("{}/", self.config.notes);
+        let files = self.files.iter().filter(|p| p.starts_with(&inside));
+        let files = files.filter(|p| Code::of_file(p).as_ref() == Some(&own));
+        let moved = files.map(|p| (p.clone(), format!("{folder}/{}", name(p))));
+        let moved: BTreeMap<_, _> = moved.filter(|(from, to)| from != to).collect();
+        if let Some(to) = moved.values().find(|to| self.root.join(to).exists()) {
+            return Err(format!("{to} already exists").into());
+        }
+        fs::write(self.root.join(&note.path), relink(&out, &note.path, &moved))?;
+        fs::create_dir_all(self.root.join(folder))?;
+        for (from, to) in &moved {
+            fs::rename(self.root.join(from), self.root.join(to))?;
+            // Fails, as it should, while the folder holds something else.
+            let _ = fs::remove_dir(self.root.join(folder_of(from)));
+        }
+        let path = moved.get(&note.path).unwrap_or(&note.path);
+        Ok(format!("{code} is now {}, in {path}\n", header.status))
     }
 
     /// Search leaves an archived note out, and says that it did. Links to it keep working.

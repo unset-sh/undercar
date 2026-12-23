@@ -614,7 +614,11 @@ pub fn problems(files: &Snapshot, index: &Index) -> Vec<String> {
             out.push(format!("{path}: component {c} is not in .undercar.toml"));
         }
         let here = path.rsplit_once('/').map_or("", |(folder, _)| folder);
-        if let Some(folder) = config.folder(&code.component).filter(|f| f != here) {
+        // An older Undercar left archived notes where they were.
+        let away = h.is_archived() && here == config.archive();
+        if let Some(folder) = config.folder(&code.component).filter(|f| f != here)
+            && !away
+        {
             out.push(format!("{path}: belongs in {folder}"));
         }
     }

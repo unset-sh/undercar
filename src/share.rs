@@ -2,7 +2,7 @@
 //! deleted. Off until `.undercar.toml` names a place under `[log]`.
 use crate::{
     Result,
-    connect::{address, git},
+    connect::{address, git, shown},
     log::{self, Event, Row},
     report::count,
     snapshot::Snapshot,
@@ -19,6 +19,9 @@ use std::{
 const BRANCH: &str = "refs/heads/undercar/logs";
 /// The copy of it here. As it is not a branch, `git branch` does not list it.
 const COPY: &str = "refs/undercar/logs";
+/// The Git setting that holds the place that a person agreed to, or `NO`.
+pub const AGREED: &str = "undercar.share";
+pub const NO: &str = "no";
 /// How long a session's newest lines may exist on this machine only.
 pub const EVERY: Duration = Duration::from_secs(10 * 60);
 
@@ -98,14 +101,20 @@ fn mine(here: &Snapshot, place: &str) -> Result<BTreeMap<String, String>> {
     Ok(out)
 }
 
-/// Adds these files to the branch in one commit. Returns whether there was anything new.
-fn push(root: &Path, place: &str, files: &BTreeMap<String, String>) -> Result<bool> {
+/// Copies the branch to this machine. Returns whether it exists.
+fn fetch(root: &Path, place: &str) -> Result<bool> {
     let there = !git(root, &["ls-remote", place, BRANCH], &[], None)?.is_empty();
     if there {
         let refs = format!("+{BRANCH}:{COPY}");
         let args = ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head"];
         git(root, &[&args[..], &[place, &refs]].concat(), &[], None)?;
     }
+    Ok(there)
+}
+
+/// Adds these files to the branch in one commit. Returns whether there was anything new.
+fn push(root: &Path, place: &str, files: &BTreeMap<String, String>) -> Result<bool> {
+    let there = fetch(root, place)?;
     // An index of its own, so the person's staged changes stay as they are.
     let folder = tempfile::tempdir()?;
     let index = folder.path().join("index");
@@ -147,26 +156,61 @@ fn push(root: &Path, place: &str, files: &BTreeMap<String, String>) -> Result<bo
     Ok(true)
 }
 
-/// Sends the logs of this checkout and fetches those of the others. Running it agrees to the
-/// place, and only then the hook sends logs there too.
-pub fn sync(root: &Path) -> Result<String> {
-    // Files as committed, because names of new files may not be meant for others yet.
+/// Where the last commit says that logs are collected.
+pub fn place(root: &Path) -> Result<Option<String>> {
     let here = Snapshot::at_in(root, "HEAD")?;
-    let place = here.config.as_ref().and_then(|c| c.share.clone());
-    let Some(place) = place else {
-        return Ok(String::new());
-    };
-    let url = match place.as_str() {
-        "origin" => place.clone(),
+    Ok(here.config.and_then(|c| c.share))
+}
+
+/// Keeps what a person answered for this clone. The hook sends logs only to a place that is kept.
+pub fn answer(root: &Path, answer: &str) -> Result<()> {
+    git(root, &["config", "--local", AGREED, answer], &[], None)?;
+    Ok(())
+}
+
+/// What `sync` would do with logs. `when` says what happens to the ones that are new.
+pub fn plan(root: &Path, place: &str, when: &str) -> Result<String> {
+    let old: BTreeMap<_, _> = fetched(root).into_iter().collect();
+    let files = mine(&Snapshot::at_in(root, "HEAD")?, place)?;
+    let new = files.iter().filter(|(path, text)| {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        old.get(name) != Some(*text)
+    });
+    let from = shown(root, place, false);
+    let mut out = format!("logs: fetch undercar/logs from {from}\n");
+    let lines: Vec<_> = new
+        .map(|(path, text)| {
+            // The first line names the columns.
+            let lines = text.lines().count().saturating_sub(1);
+            format!("  {path}, {}\n", count(lines, "line"))
+        })
+        .collect();
+    if !lines.is_empty() {
+        out += &format!(
+            "logs: {when} to {}, branch undercar/logs:\n",
+            shown(root, place, true)
+        );
+        out.extend(lines);
+    }
+    Ok(out)
+}
+
+/// Fetches the logs of the others, and sends those of this checkout if `send` allows it.
+pub fn sync(root: &Path, place: &str, send: bool) -> Result<String> {
+    let url = match place {
+        "origin" => place.to_owned(),
         other => address(other).ok_or("share under [log] is no address")?.0,
     };
-    git(
-        root,
-        &["config", "--local", "undercar.share", &place],
-        &[],
-        None,
-    )?;
-    let files = mine(&here, &place)?;
+    if !send {
+        let there =
+            fetch(root, &url).map_err(|e| format!("cannot fetch logs from {place}: {e}"))?;
+        return Ok(match there {
+            true => format!("fetched the logs of others from {place}\n"),
+            false => format!("no logs at {place} yet\n"),
+        });
+    }
+    // Files as committed, because names of new files may not be meant for others yet.
+    let files = mine(&Snapshot::at_in(root, "HEAD")?, place)?;
     if files.is_empty() {
         return Ok("no log of an agent to share yet\n".into());
     }
@@ -206,7 +250,7 @@ pub fn start(root: &Path) -> Result<()> {
     let mut sync = Command::new(std::env::current_exe()?);
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut sync, 0);
-    sync.args(["sync", "--log"])
+    sync.args(["sync", "logs"])
         .current_dir(root)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

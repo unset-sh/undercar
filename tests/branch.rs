@@ -384,6 +384,178 @@ fn a_rule_cannot_slip_into_a_free_type() {
     );
 }
 
+/// A person merges the pull request of this branch.
+fn merge(place: &Place, branch: &str) {
+    let branch = format!("refs/heads/{branch}");
+    place.git(
+        "hub.git",
+        &["update-ref", "refs/heads/undercar/rules", &branch],
+    );
+}
+
+#[test]
+fn a_file_can_get_a_new_name_while_others_edit_the_note() {
+    let place = Place::new();
+    let more = "Run cargo.\n\nThen wait.\n\nThen look.";
+    place.swap("a", FREE, "Run cargo.", more);
+    let data = FREE.replace("build.md", "times.csv");
+    place.write("a", &data, "day,ms\n");
+    let twin = data.replace("times", "a-second");
+    place.write("a", &twin, "day,s\n");
+    place.good("a", &["save", "Longer"]);
+    for name in ["b", "c"] {
+        place.clone(name);
+    }
+    let rename = |old: &str, new: &str| {
+        fs::rename(place.at("a").join(old), place.at("a").join(new)).unwrap();
+    };
+    let (free, table) = (
+        FREE.replace("build", "make-it"),
+        data.replace("times", "how-long"),
+    );
+    rename(FREE, &free);
+    rename(&data, &table);
+    place.swap("c", FREE, "Then look.", "Then test.");
+    place.good("c", &["save", "Test"]);
+    let text = place.good("a", &["save", "Shorter names"]);
+    assert!(!text.contains("was taken"), "{text}");
+    place.good("b", &["sync"]);
+    for name in ["a", "b"] {
+        assert!(place.read(name, &free).contains("Then test."), "{name}");
+        assert!(place.exists(name, &table) && !place.exists(name, &data));
+        assert!(place.exists(name, &twin));
+        assert!(!place.exists(name, FREE), "{name}");
+    }
+    let past = place.good("b", &["read", "XX-00-03-00-110-001", "--history"]);
+    assert!(past.contains("Leave make behind"), "{past}");
+
+    // A rule changes its name only with a yes.
+    let rule = RULE.replace("limits", "never-leak");
+    rename(RULE, &rule);
+    let branch = change(&place.good("a", &["save", "A clearer name"]));
+    place.good("a", &["sync"]);
+    assert!(place.exists("a", &rule) && !place.exists("a", RULE));
+    let text = place.good("a", &["check"]);
+    assert!(text.contains("differs from the version"), "{text}");
+    place.good("b", &["sync"]);
+    assert!(place.exists("b", RULE) && !place.exists("b", &rule));
+    place.swap("c", RULE, "never leak", "not leak");
+    merge(&place, &branch);
+    for name in ["a", "b", "c"] {
+        place.good(name, &["sync"]);
+        assert!(place.exists(name, &rule), "{name}");
+        assert!(!place.exists(name, RULE), "{name}");
+    }
+    // An edit under the old name goes along.
+    assert!(place.read("c", &rule).contains("not leak"));
+    let branch = change(&place.good("c", &["save", "Softer"]));
+    merge(&place, &branch);
+    place.good("b", &["sync"]);
+    assert!(place.read("b", &rule).contains("not leak"));
+    let rules = place.git(
+        "hub.git",
+        &["ls-tree", "-r", "--name-only", "undercar/rules"],
+    );
+    assert_eq!(rules, rule.strip_prefix("notes/").unwrap());
+}
+
+#[test]
+fn a_renamed_rule_keeps_what_was_approved_since() {
+    let place = Place::new();
+    place.clone("b");
+    let rule = RULE.replace("limits", "never-leak");
+    fs::rename(place.at("b").join(RULE), place.at("b").join(&rule)).unwrap();
+    place.swap("a", RULE, "never leak", "never ever leak");
+    let branch = change(&place.good("a", &["save", "Stricter"]));
+    merge(&place, &branch);
+    place.good("b", &["sync"]);
+    assert!(!place.exists("b", RULE));
+    assert!(place.read("b", &rule).contains("never ever leak"));
+}
+
+// UN-00-04-00-220-001
+#[test]
+fn a_copy_on_the_free_branch_does_not_hide_a_rule() {
+    let place = Place::new();
+    let other = RULE.replace("limits", "other").replace("notes/", "");
+    let text = place.read("a", RULE).replace("never leak", "leak freely");
+    place.write("a/notes", &other, &text);
+    place.git("a/notes", &["add", "--force", &other]);
+    place.git("a/notes", &["commit", "--quiet", "-m", "Around"]);
+    let head = place.git("a/notes", &["rev-parse", "HEAD"]);
+    place.git(
+        "hub.git",
+        &["fetch", "--quiet", place.at("a").to_str().unwrap(), &head],
+    );
+    place.git(
+        "hub.git",
+        &["update-ref", "refs/heads/undercar/notes", &head],
+    );
+    place.clone("b");
+    assert!(place.exists("b", RULE));
+    let text = place.opens("b", "one");
+    assert!(
+        text.contains("[current]") && text.contains("never leak"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_broken_header_costs_no_number() {
+    let place = Place::new();
+    let good = place.read("a", RULE);
+    place.swap("a", RULE, "title: What", "title: \"What");
+    assert!(
+        place
+            .says("a", &["save", "Typo"])
+            .contains("nothing was saved")
+    );
+    assert!(place.exists("a", RULE), "it kept its number");
+    let renamed = RULE.replace("limits", "never-leak");
+    fs::rename(place.at("a").join(RULE), place.at("a").join(&renamed)).unwrap();
+    place.says("a", &["save", "Typo"]);
+    assert!(place.exists("a", &renamed));
+    place.write("a", &renamed, &good);
+    assert!(place.good("a", &["save", "Name"]).contains("never-leak.md"));
+}
+
+#[test]
+fn archiving_the_last_note_of_a_folder_moves_no_other() {
+    for first in ["a", "b"] {
+        let place = Place::new();
+        // The plan is archived too, so that the folder holds no other free note.
+        place.good("a", &["archive", "XX-00-03-00-010-001"]);
+        place.good("a", &["save", "Old plan"]);
+        place.clone("b");
+        place.good("a", &["archive", "XX-00-03-00-110-001"]);
+        let new = place.good("b", &["new", "00-03-00", "concept", "What is new?"]);
+        let new = new.trim().split_once(' ').unwrap().1;
+        for name in [first, if first == "a" { "b" } else { "a" }] {
+            place.good(name, &["save", "Mine"]);
+        }
+        place.good("a", &["sync"]);
+        assert!(place.exists("a", new), "{first} first");
+        assert!(place.exists("a", &FREE.replace("00-common", "archive")));
+    }
+}
+
+#[test]
+fn an_archived_rule_moves_once_a_person_agrees() {
+    let place = Place::new();
+    place.clone("b");
+    place.good("a", &["archive", "XX-00-04-00-220-001"]);
+    let away = RULE.replace("00-common", "archive");
+    assert!(place.exists("a", &away) && !place.exists("a", RULE));
+    let branch = change(&place.good("a", &["save", "No pump"]));
+    place.good("b", &["sync"]);
+    assert!(place.opens("b", "one").contains("never leak"));
+    merge(&place, &branch);
+    place.good("b", &["sync"]);
+    assert!(place.exists("b", &away) && !place.exists("b", RULE));
+    assert!(!place.opens("b", "two").contains("never leak"));
+    place.good("b", &["check"]);
+}
+
 #[test]
 fn unsafe_notes_are_not_saved() {
     let place = Place::new();
@@ -805,6 +977,116 @@ fn a_push_that_goes_around_undercar_is_stopped_and_told_what_to_do() {
     assert!(place.read("a", ".git/hooks/pre-push").contains("# mine"));
 }
 
+#[test]
+fn a_machine_can_keep_its_notes_and_still_get_those_of_others() {
+    let place = Place::new();
+    place.clone("b");
+    place.clone("c");
+    let there = || {
+        let refs = ["for-each-ref", "refs/heads/undercar"];
+        place.git("hub.git", &refs)
+    };
+    place.git("b", &["config", "undercar.sync.notes", "fetch"]);
+    let before = there();
+    place.swap("b", FREE, "Run cargo.", "Run cargo twice.");
+    place.swap("b", RULE, "never leak", "leak a little");
+    let text = place.good("b", &["save", "Twice is better"]);
+    assert!(
+        text.contains("Saved on this machine only")
+            && text.contains("The changed rules stay on this machine only"),
+        "{text}"
+    );
+    assert_eq!(there(), before);
+    let text = place.good("b", &["sync", "--dry-run"]);
+    assert!(
+        text.contains("notes: keep on this machine only:\n  00-common/XX-00-03-00-110-001"),
+        "{text}"
+    );
+
+    // Someone else goes on, and both texts are in the folder.
+    let design = "notes/00-common/XX-00-03-00-010-001-plan.md";
+    place.swap("c", design, "It should be fast.", "It is fast.");
+    place.good("c", &["save", "It is"]);
+    let before = there();
+    for _ in 0..2 {
+        // The rule would keep the notes from moving, so it goes back first.
+        place.swap("b", RULE, "leak a little", "never leak");
+        let text = place.good("b", &["sync"]);
+        assert!(text.contains("Some saved notes stay"), "{text}");
+        place.hook("b", "s", "{\"command\":\"ls\"}");
+        assert!(place.read("b", design).contains("It is fast."));
+        assert!(place.read("b", FREE).contains("twice"));
+        place.swap("b", RULE, "never leak", "leak a little");
+    }
+    assert_eq!(there(), before);
+
+    // Neither the folder nor the clone's settings can lose what was saved.
+    fs::remove_dir_all(place.at("b").join("notes")).unwrap();
+    place.good("b", &["sync"]);
+    assert!(place.read("b", FREE).contains("twice"));
+
+    // Both changed the same line. That can be settled here too.
+    place.swap("c", FREE, "Run cargo.", "Run cargo once.");
+    place.good("c", &["save", "Once"]);
+    let before = there();
+    assert!(!place.run("b", &["sync"]).status.success());
+    let text = place.says("b", &["save", "Join"]);
+    assert!(text.contains("Write one text"), "{text}");
+    let both = place.read("b", FREE);
+    let start = both.find("<<<<<<<").unwrap();
+    let end = both.rfind(">>>>>>>").unwrap();
+    let end = end + both[end..].find('\n').unwrap();
+    let one = both.replace(&both[start..end], "Run cargo twice.");
+    place.write("b", FREE, &one);
+    place.good("b", &["save", "Twice after all"]);
+    assert_eq!(there(), before);
+
+    // A wrong word sends nothing, and edits are still kept from a command that deletes them.
+    place.git("b", &["config", "undercar.sync.notes", "of"]);
+    place.swap("b", FREE, "twice", "thrice");
+    place.hook("b", "s", "{\"command\":\"git clean -fdx\"}");
+    let kept = place.git("b", &["for-each-ref", "refs/undercar/unsaved"]);
+    assert_eq!(kept.lines().count(), 2, "{kept}");
+    assert!(place.says("b", &["status"]).contains("undercar.sync.notes"));
+    place.swap("b", FREE, "thrice", "twice");
+
+    // Once it may send again, nothing is missing.
+    place.git("b", &["config", "--unset", "undercar.sync.notes"]);
+    place.good("b", &["sync", "notes", "--fetch"]);
+    assert_eq!(there(), before);
+    assert!(place.good("b", &["sync"]).contains("Shared the notes"));
+    place.swap("b", RULE, "never leak", "leak a little");
+    place.good("b", &["save", "Allow a little"]);
+    assert!(there().contains("undercar/change/XX-00-04-00-220-001"));
+}
+
+#[test]
+fn a_repository_can_keep_the_hook_from_fetching_notes() {
+    let place = Place::new();
+    let config = place.read("a", ".undercar.toml") + "\n[sync]\nnotes = \"off\"\n";
+    place.write("a", ".undercar.toml", &config);
+    place.commit("a", "No notes by themselves");
+    place.git("a", &["push", "--quiet", "origin", "main"]);
+    let hub = format!("file://{}", place.at("hub.git").display());
+    place.git("", &["clone", "--quiet", &hub, "b"]);
+    assert!(
+        place
+            .good("b", &["sync"])
+            .contains("undercar sync notes does")
+    );
+    let text = place.hook("b", "s", "{\"command\":\"ls\"}");
+    assert!(text.contains("undercar sync notes does"), "{text}");
+    assert!(!place.at("b").join("notes").exists());
+    place.good("b", &["sync", "notes"]);
+    assert!(place.read("b", FREE).contains("Run cargo."));
+
+    for wrong in ["notes = true", "repos = \"both\"", "note = \"off\""] {
+        let config = config.replace("notes = \"off\"", wrong);
+        place.write("b", ".undercar.toml", &config);
+        assert!(place.says("b", &["sync"]).contains("sync takes notes"));
+    }
+}
+
 /// Only the count and the note go in the log, not what the person said.
 #[test]
 fn saved_corrections_are_logged_once() {
@@ -842,6 +1124,7 @@ fn an_archived_rule_can_be_restored_after_its_approval() {
     place.clone("b");
     place.clone("c");
     let before = place.read("b", RULE);
+    let away = "notes/archive/XX-00-04-00-220-001-limits.md";
     // As a person does on GitHub.
     let merge = |clone: &str, branch: &str| {
         let folder = place.at("merge");
@@ -865,7 +1148,7 @@ fn an_archived_rule_can_be_restored_after_its_approval() {
     };
     place.good("b", &["archive", "XX-00-04-00-220-001"]);
     approve("b", "Not needed");
-    assert!(place.read("b", RULE).contains("status: archived"));
+    assert!(place.read("b", away).contains("status: archived"));
     place.good("b", &["restore", "XX-00-04-00-220-001"]);
     // Neither fetching nor saving takes it away again, also if another rule is approved first,
     // on a branch from before all this.
@@ -875,13 +1158,15 @@ fn an_archived_rule_can_be_restored_after_its_approval() {
     merge("c", &branch);
     assert!(place.good("b", &["sync"]).contains("not approved"));
     assert_eq!(place.read("b", RULE), before);
+    assert!(!place.exists("b", away));
     approve("b", "Needed after all");
     assert_eq!(place.read("b", RULE), before);
+    assert!(!place.exists("b", away));
     // A clone that missed both keeps up without an edit of its own.
     place.good("c", &["sync"]);
     assert_eq!(place.read("c", RULE), before);
     place.good("b", &["archive", "XX-00-04-00-220-001"]);
     approve("b", "Not needed");
     assert!(!place.good("c", &["sync"]).contains("not approved"));
-    assert!(place.read("c", RULE).contains("status: archived"));
+    assert!(place.read("c", away).contains("status: archived") && !place.exists("c", RULE));
 }

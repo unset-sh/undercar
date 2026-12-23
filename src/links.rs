@@ -464,6 +464,31 @@ fn governed<S: Source>(source: &S, entry: &str) -> Vec<(String, Option<Lines>)> 
     found.into_iter().map(|p| (p.to_owned(), None)).collect()
 }
 
+/// Where the file of a note, or a data file beside it, is under another name.
+fn renamed<S: Source>(
+    source: &S,
+    notes: &BTreeMap<String, Vec<String>>,
+    path: &str,
+) -> Option<String> {
+    let code = codes::Code::of_file(path)?;
+    let (_, ending) = path.rsplit_once('.')?;
+    if ending == "md" {
+        return match notes.get(&code.to_string()).map(Vec::as_slice) {
+            Some([only]) => Some(only.clone()),
+            _ => None,
+        };
+    }
+    let same = |p: &&str| {
+        codes::Code::of_file(p).as_ref() == Some(&code)
+            && p.rsplit_once('.').is_some_and(|(_, e)| e == ending)
+    };
+    let mut found = source.texts().map(|(p, _)| p).filter(same);
+    match (found.next(), found.next()) {
+        (Some(only), None) => Some(only.to_owned()),
+        _ => None,
+    }
+}
+
 /// Every link in these files, seen from both ends.
 pub struct Index {
     /// Sorted by source file and line.
@@ -662,14 +687,20 @@ impl Index {
                         }
                     },
                     Target::Path(to) => {
-                        let trust = match source.exists(&to) {
-                            true => Trust::Unpinned,
-                            false => Trust::Missing,
-                        };
-                        (to, None, trust, None)
+                        // A note keeps its code when its file gets another name or folder.
+                        match source.exists(&to) {
+                            true => (to, None, Trust::Unpinned, None),
+                            false => match renamed(source, &notes, &to) {
+                                Some(now) => (now, None, Trust::Unpinned, None),
+                                None => (to, None, Trust::Missing, None),
+                            },
+                        }
                     }
                     Target::Files(entry) => {
                         let mut all = governed(source, &entry);
+                        if all.is_empty() {
+                            all.extend(renamed(source, &notes, &entry).map(|p| (p, None)));
+                        }
                         // The last one goes the way of every other link.
                         let Some((last, lines)) = all.pop() else {
                             links.insert(Link {

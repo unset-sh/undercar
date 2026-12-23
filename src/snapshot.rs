@@ -2,7 +2,9 @@
 use crate::{
     Result,
     codes::Config,
+    header::Header,
     links::{Pinned, Source},
+    share, sync,
 };
 use gix::{
     objs::tree::EntryKind,
@@ -85,12 +87,19 @@ pub fn root(folder: &Path) -> Result<PathBuf> {
     Ok(std::fs::canonicalize(root)?)
 }
 
+/// A Git setting of this machine, from the clone or from the person.
+pub fn setting(root: &Path, key: &str) -> Result<Option<String>> {
+    let value = open(root)?.config_snapshot().string(key);
+    Ok(value.map(|v| v.to_string()))
+}
+
 /// The top folder, name and commit of a checkout, without reading its files.
 pub struct Here {
     pub root: PathBuf,
     pub name: String,
     pub commit: String,
-    /// Where logs are collected, if `undercar sync` has agreed to that place on this machine.
+    /// Where logs are collected, if a person agreed to that place here and nothing
+    /// keeps logs on this machine.
     pub share: Option<String>,
 }
 
@@ -102,13 +111,14 @@ pub fn here(folder: &Path) -> Result<Here> {
     let config = std::fs::read_to_string(root.join(".undercar.toml")).ok();
     let config = config.and_then(|raw| Config::parse(&raw).ok());
     let folder = root.file_name().map(|n| n.to_string_lossy().into_owned());
+    let send = sync::mode(&root, config.as_ref(), "logs").is_ok_and(|m| m == sync::Mode::Both);
     let (name, share) = config.map(|c| (c.name, c.share)).unzip();
     let name = name.or_else(|| remote_name(&repo));
     Ok(Here {
         // A repository can only suggest a place, because it may belong to a stranger.
         share: share.flatten().filter(|place| {
-            let agreed = repo.config_snapshot().string("undercar.share");
-            agreed.is_some_and(|a| **a == *place.as_bytes())
+            let agreed = repo.config_snapshot().string(share::AGREED);
+            send && agreed.is_some_and(|a| **a == *place.as_bytes())
         }),
         name: name.or(folder).unwrap_or_default(),
         commit: repo.head_id().map(|c| c.to_string()).unwrap_or_default(),
@@ -241,8 +251,23 @@ impl Snapshot {
                 free.remove(&path);
             }
         }
+        // A rule with a new name replaces the approved one, although a person has to agree first.
+        let id = |f: &File| Some(Header::parse(f.text.as_deref().ok()?).ok()?.0.id);
+        // One that is already on the branch of the free notes hides nothing, because nobody agreed.
+        let new = notes.proposed.iter().filter(|(_, approved)| !**approved);
+        let new = new.filter_map(|(p, _)| {
+            let file = free.get(p.strip_prefix(&inside)?)?;
+            Some((id(file).filter(|_| file.uncommitted)?, p))
+        });
+        let new: BTreeMap<_, _> = new.map(|(id, p)| (id, p.clone())).collect();
         for (path, file) in accepted {
-            free.entry(path).or_insert(file);
+            let renamed = (!new.is_empty()).then(|| new.get(&id(&file)?)).flatten();
+            match renamed {
+                Some(now) if !free.contains_key(&path) => {
+                    notes.proposed.insert(now.clone(), true);
+                }
+                _ => drop(free.entry(path).or_insert(file)),
+            }
         }
         self.uncommitted += free.values().filter(|f| f.uncommitted).count();
         let all = free.into_iter().map(|(p, f)| (format!("{inside}{p}"), f));
