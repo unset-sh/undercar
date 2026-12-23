@@ -2,4 +2,4 @@
 when: "the way of working should get better"
 ---
 
-One change to a text, a check or a test, with the case that led to it. Always ask before a rule changes.
+One small change with the cases that led to it, a check rather than a text where possible, and an old text improved rather than a new one added. Ask before a rule changes.

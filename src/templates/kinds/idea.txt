@@ -2,4 +2,4 @@
 when: "an idea or a question is still open"
 ---
 
-The open questions are answered, with facts where facts exist. Ask the person only what only they can know.
+It is clear which problem gets solved and for whom, facts are looked up or tried out, and one way is suggested with what speaks against it. Ask only what only the person can know.

@@ -2,4 +2,4 @@
 when: "you want to know how something works or why it is so"
 ---
 
-An answer that names the places in the code, with facts kept apart from guesses. Reading is free, so there is no need to ask first.
+The answer comes first, with its places in the code, and what you know stands apart from what you suppose. It fits what the person wants to do with it. Nothing was changed.

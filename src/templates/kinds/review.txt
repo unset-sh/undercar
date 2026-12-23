@@ -2,4 +2,4 @@
 when: "you judge a change"
 ---
 
-Each point of the task has an answer, and each fault has its place and an example. A review changes nothing.
+Each point of the task is marked done, partly or missing, and each fault has its place, an input and the wrong result. A review changes nothing, and nothing found is a good answer too.

@@ -2,4 +2,4 @@
 when: "something does the wrong thing"
 ---
 
-The reported case works, a test fails without the fix, and the cause is named. Ask first if you can't make it fail.
+The reported case works, the cause is named and repaired wherever it occurs, and a test fails without the fix. If you can't make it fail, say what you tried and ask.

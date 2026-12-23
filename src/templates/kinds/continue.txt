@@ -2,4 +2,4 @@
 when: "you take up, pause or hand over work"
 ---
 
-The next one can start without asking. Ask first if the earlier plan no longer fits.
+The next one can go on without asking: what is done and checked, what comes next, what is blocked, and all work is saved. Ask first if the earlier plan no longer fits.

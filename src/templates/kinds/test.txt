@@ -2,4 +2,4 @@
 when: "tests are written, repaired or thinned out"
 ---
 
-Each test fails when the behaviour that it is for breaks. Ask first if a test needs a real account.
+Each test fails when its behaviour breaks and stays green when only the inside changes. You have seen it fail once. Ask first before a test goes or needs a real account.

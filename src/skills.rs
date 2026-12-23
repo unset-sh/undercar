@@ -24,55 +24,13 @@ use std::{
     path::Path,
 };
 
-const GENERAL: [(&str, &str); 7] = [
-    (
-        "check-reach",
-        include_str!("templates/skills/check-reach.txt"),
-    ),
-    (
-        "describe-change",
-        include_str!("templates/skills/describe-change.txt"),
-    ),
-    (
-        "diagnose-bug",
-        include_str!("templates/skills/diagnose-bug.txt"),
-    ),
-    ("hand-over", include_str!("templates/skills/hand-over.txt")),
-    (
-        "resume-work",
-        include_str!("templates/skills/resume-work.txt"),
-    ),
-    (
-        "review-change",
-        include_str!("templates/skills/review-change.txt"),
-    ),
-    (
-        "run-and-see",
-        include_str!("templates/skills/run-and-see.txt"),
-    ),
-];
+// The general skills, and the kinds of task with what a good result is. build.rs lists the files.
+include!(concat!(env!("OUT_DIR"), "/texts.rs"));
 /// How to do here what a general text leaves open, because it fits any repository.
 const HERE: [(&str, &str); 1] = [(
     "hand-over",
     "Here, undercar new COMPONENT handoff \"What is left of ...?\" --name two-to-four-words starts the handoff, undercar save shares it, and undercar archive CODE retires an old one. The next agent sees it at the start.",
 )];
-/// The kinds of task, each with what a good result is.
-const KINDS: [(&str, &str); 14] = [
-    ("understand", include_str!("templates/kinds/understand.txt")),
-    ("idea", include_str!("templates/kinds/idea.txt")),
-    ("plan", include_str!("templates/kinds/plan.txt")),
-    ("feature", include_str!("templates/kinds/feature.txt")),
-    ("bug", include_str!("templates/kinds/bug.txt")),
-    ("refactor", include_str!("templates/kinds/refactor.txt")),
-    ("speed", include_str!("templates/kinds/speed.txt")),
-    ("interface", include_str!("templates/kinds/interface.txt")),
-    ("test", include_str!("templates/kinds/test.txt")),
-    ("review", include_str!("templates/kinds/review.txt")),
-    ("release", include_str!("templates/kinds/release.txt")),
-    ("docs", include_str!("templates/kinds/docs.txt")),
-    ("continue", include_str!("templates/kinds/continue.txt")),
-    ("improve", include_str!("templates/kinds/improve.txt")),
-];
 /// What a skill can ask to see when it is printed. A fixed list, because a skill must not be
 /// able to run anything.
 const CONTEXT: [&str; 7] = [
@@ -206,17 +164,18 @@ fn load(files: &Snapshot, config: &Config) -> All {
             _ => {}
         }
     }
-    let (kinds, mut bad) = guides::join(config, "skills", &KINDS, texts);
+    let (kinds, mut bad) = guides::join(config, "skills", KINDS, texts);
     let own = own_folder("skills").and_then(|f| fs::read_dir(f).ok());
     let own = own.into_iter().flatten().flatten().filter_map(|f| {
         let text = fs::read_to_string(f.path().join(FILE)).ok()?;
         Some((f.file_name().to_str()?.to_owned(), text))
     });
     let kind = |name: &String| kinds.iter().any(|k| k.name == *name);
-    let general = GENERAL.map(|(name, text)| (name.to_owned(), text.to_owned()));
+    let general = SKILLS.iter();
+    let general = general.map(|(name, text)| ((*name).to_owned(), (*text).to_owned()));
     let mut skills = BTreeMap::<String, Skill>::new();
     for (from, layer) in [
-        (From::Program, general.to_vec()),
+        (From::Program, general.collect()),
         (From::Repository, here),
         (From::Person, own.collect()),
     ] {
@@ -611,7 +570,7 @@ pub fn problems(files: &Snapshot) -> Vec<String> {
             parts: Vec::new(),
         };
         let replaces = head.metadata.contains_key("replaces");
-        if replaces && !GENERAL.iter().any(|(general, _)| *general == name) {
+        if replaces && !SKILLS.iter().any(|(general, _)| *general == name) {
             out.push(format!(
                 "{path}: replaces is set, and no general skill has this name"
             ));
@@ -662,14 +621,13 @@ mod tests {
             let words = text.rsplit("---").next().unwrap().split_whitespace();
             assert!(words.count() <= 50, "{name}");
         }
-        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/src/templates/skills");
-        assert_eq!(fs::read_dir(folder).unwrap().count(), GENERAL.len());
-        for (name, text) in GENERAL {
+        for (name, text) in SKILLS {
             let (head, body) = split(text).unwrap();
-            assert!(!body.is_empty() && !kinds.contains(&name), "{name}");
+            assert!(!body.is_empty() && !kinds.contains(name), "{name}");
             for (field, known) in [("tasks", &kinds[..]), ("context", &CONTEXT)] {
-                let words = head.metadata[field].as_str().unwrap().split(", ");
-                words.for_each(|w| assert!(known.contains(&w), "{name}: {w}"));
+                let words = head.metadata.get(field).and_then(Value::as_str);
+                let mut words = words.into_iter().flat_map(|w| w.split(", "));
+                assert!(words.all(|w| known.contains(&w)), "{name}: {field}");
             }
         }
     }

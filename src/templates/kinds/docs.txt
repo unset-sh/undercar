@@ -2,4 +2,4 @@
 when: "people or agents will read what you write"
 ---
 
-A new reader reaches the goal with the text alone. Ask first if the text promises something.
+A new reader reaches the goal with the text alone, each example has run, and nothing says the same in a second place. Ask first if the text promises something.
