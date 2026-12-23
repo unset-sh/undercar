@@ -128,7 +128,7 @@ pub(crate) fn requirements(note: &str) -> Vec<String> {
 
 /// The rest of the paragraph that a label starts, and each item of a list right after it: the
 /// bold text at its start and all of its text.
-fn after_label(note: &str, label: &str) -> Option<(String, Vec<(String, String)>)> {
+pub(crate) fn after_label(note: &str, label: &str) -> Option<(String, Vec<(String, String)>)> {
     let (_, header) = Header::parse(note).ok()?;
     let body = note[header..].strip_prefix("---").unwrap_or_default();
     let mut events = Parser::new(body);
