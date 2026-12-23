@@ -7,6 +7,7 @@ use crate::{
     hook,
     links::{Index, Origin, Source},
     log::{self, Event, Row},
+    marks,
     outcome::Merges,
     report::{count, learned},
     share,
@@ -308,6 +309,9 @@ pub fn report(here: &Snapshot, rows: &[Row], bad: usize) -> String {
         )
     });
 
+    let head = "Marks that agents left. Correct what is wrong, and ask the person about a rule. Reword or archive what is useless at most of its files:";
+    list(&mut out, head, &marks::list(here), String::clone);
+
     let index = Index::build(here);
     let about = |file: &str| index.about(file).any(|l| hook::binding(here, &l.from));
     let quiet = here.texts().map(|(p, _)| p);
@@ -507,6 +511,8 @@ fn line(row: &Row) -> String {
         Event::Lesson => ("learns", row.target.clone()),
         Event::Followed => ("follows", row.target.clone()),
         Event::Skill => ("loads", row.target.clone()),
+        Event::Saved => ("saves", row.target.clone()),
+        Event::Seen => ("knows", "the newest of main and the notes".into()),
         Event::Failed => ("FAILED", format!("undercar {}: {}", row.tool, row.detail)),
         Event::Other => ("other", format!("{} {}", row.target, row.result)),
     };

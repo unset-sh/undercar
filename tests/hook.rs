@@ -124,7 +124,7 @@ fn a_file_brings_its_notes_once() {
     let file = json!({ "file_path": repo.0.path().join("src/pump.rs") });
     let text = repo.tool(file.clone());
     assert!(
-        text.starts_with("1 Undercar note about src/pump.rs:\n- WA-01-01-01-220-001 [current] Why does the pump start slowly? Five steps protect the seal. More text. (undercar/"),
+        text.starts_with("1 Undercar note about src/pump.rs:\n- WA-01-01-01-220-001 [by an agent, unchecked] Why does the pump start slowly? Five steps protect the seal. More text. (undercar/"),
         "{text}"
     );
     assert!(
@@ -212,7 +212,7 @@ fn a_finding_is_named_in_one_line() {
     let text = repo.hook("PreToolUse", sub("a"));
     assert_eq!(
         text,
-        "1 finding about src/pump.rs: Why does the pump start slowly? [current] Open it if it matters here: undercar read WA-01-01-01-410-003\n"
+        "1 finding about src/pump.rs: Why does the pump start slowly? [by an agent, unchecked] Open it if it matters here: undercar read WA-01-01-01-410-003\nIf a note turns out wrong, or useless for this file, tell the next agent: undercar mark CODE wrong \"WHY\", or useless \"WHY\". It is shared at once, so leave out anything personal or secret.\n"
     );
     assert_eq!(repo.hook("PreToolUse", sub("a")), "", "once");
     // A task that names the file brings it too, and then the file does not.
@@ -224,11 +224,11 @@ fn a_finding_is_named_in_one_line() {
     repo.cite(1, "current", "220");
     let text = repo.hook("PreToolUse", sub("b"));
     let lines: Vec<_> = text.lines().collect();
-    assert_eq!(lines.len(), 3, "{text}");
+    assert_eq!(lines.len(), 4, "{text}");
     assert!(lines[1].contains("220-001"), "{text}");
     assert!(
         lines[2].starts_with("2 findings about src/pump.rs, the newest: ")
-            && lines[2].contains("[proposed]")
+            && lines[2].contains("[proposed, by an agent, unchecked]")
             && lines[2]
                 .ends_with("undercar read WA-01-01-01-410-004. All: undercar links src/pump.rs"),
         "{text}"
@@ -253,7 +253,7 @@ fn a_finding_is_named_in_one_line() {
     repo.write("src/pump.rs", "// pump\nfn start() { run(6) }\n// end\n");
     let text = repo.hook("PreToolUse", sub("c"));
     assert!(
-        text.contains("[proposed, cites code that has changed since]"),
+        text.contains("[proposed, by an agent, unchecked, cites code that has changed since]"),
         "{text}"
     );
     // A file with a finding is not one that nothing is known about.
@@ -266,7 +266,7 @@ fn a_finding_is_named_in_one_line() {
     repo.write(note, &text.replace("[src/pump.rs]", "[src/valve.rs]"));
     let text = repo.tool(other);
     assert!(text.starts_with("1 finding about src/valve.rs"), "{text}");
-    assert_eq!(text.lines().count(), 1, "{text}");
+    assert_eq!(text.lines().count(), 2, "{text}");
 }
 
 #[test]
@@ -365,7 +365,7 @@ fn a_task_brings_what_it_names_and_ends_the_search() {
         let repo = Repo::new();
         let text = repo.task(prompt);
         assert!(
-            text.contains("- WA-01-01-01-220-001 [current]"),
+            text.contains("- WA-01-01-01-220-001 [by an agent, unchecked]"),
             "{prompt}: {text}"
         );
         assert!(text.ends_with(line), "{text}");
@@ -415,7 +415,9 @@ fn a_task_note_comes_with_what_is_still_open() {
         format!("The task is done when ({path}):\n- It is quiet, below 40 dB.\n- Size: it fits.\n");
     let text = repo.task("Do WA-00-00-00-120-001");
     assert!(
-        text.starts_with("- WA-00-00-00-120-001 [current] What is it? Make it quiet."),
+        text.starts_with(
+            "- WA-00-00-00-120-001 [by an agent, unchecked] What is it? Make it quiet."
+        ),
         "{text}"
     );
     assert!(text.ends_with(&end), "{text}");
@@ -544,7 +546,7 @@ fn a_decision_names_what_was_rejected_and_a_handoff_what_failed() {
         "{text}"
     );
     assert!(lines[2].ends_with("start slowly? (undercar/WA-01-01-01-520-002-slow.md, cites code that has changed since)"), "{text}");
-    assert_eq!(lines.len(), 3, "{text}");
+    assert_eq!(lines.len(), 4, "{text}");
 }
 
 #[test]
@@ -605,7 +607,10 @@ fn guidance_brings_what_applies_in_another_situation() {
 
     // The other comes in full with its own file, and what was already said is not repeated.
     let said = repo.tool(json!({ "relative_path": "src/valve.rs" }));
-    assert!(said.contains("- WA-01-01-01-530-002 [current]"), "{said}");
+    assert!(
+        said.contains("- WA-01-01-01-530-002 [by an agent, unchecked]"),
+        "{said}"
+    );
     assert!(!said.contains("In another situation"), "{said}");
 
     // Two notes that lead to the same third one bring its line once.
@@ -667,7 +672,11 @@ fn calls_at_the_same_time_bring_a_note_once() {
         let all = calls.map(open);
         all.map(|call| call.join().unwrap()).concat()
     });
-    assert_eq!(texts.matches("[current]").count(), 1, "{texts}");
+    assert_eq!(
+        texts.matches("[by an agent, unchecked]").count(),
+        1,
+        "{texts}"
+    );
 }
 
 /// An agent that changes a test has to know which rule it guards.
@@ -687,4 +696,26 @@ fn a_test_brings_the_rule_that_it_guards() {
         "{text}"
     );
     assert!(open("tests/valve.rs").contains("no rule"));
+}
+
+#[test]
+fn a_named_or_repeated_note_says_that_its_code_has_changed_since() {
+    let repo = Repo::new();
+    repo.cite(1, "current", "520");
+    let named = json!({ "prompt": "Follow WA-01-01-01-520-001" });
+    let text = repo.hook("UserPromptSubmit", named.clone());
+    assert!(!text.contains("has changed since"), "{text}");
+    repo.write("src/pump.rs", "// pump\nfn start() { run(6) }\n// end\n");
+    let fresh = json!({ "session_id": "t", "prompt": named["prompt"] });
+    let text = repo.hook("UserPromptSubmit", fresh);
+    assert!(text.contains("520-001"), "{text}");
+    assert!(text.contains("cites code that has changed since"), "{text}");
+    // A rule comes back after a shortened history, and says so too.
+    let repo = Repo::new();
+    repo.cite(1, "current", "220");
+    let named = json!({ "prompt": "Follow WA-01-01-01-220-001" });
+    repo.hook("UserPromptSubmit", named);
+    repo.write("src/pump.rs", "// pump\nfn start() { run(6) }\n// end\n");
+    let text = repo.hook("SessionStart", json!({ "source": "compact" }));
+    assert!(text.contains("cites code that has changed since"), "{text}");
 }

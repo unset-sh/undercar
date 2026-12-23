@@ -14,7 +14,7 @@ use crate::{
     sync,
 };
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     fmt::Write as _,
     fs,
     hash::{DefaultHasher, Hash, Hasher},
@@ -41,6 +41,8 @@ const PLACED: &str = "refs/worktree/undercar-placed";
 const WAITING: &str = "refs/undercar/change/";
 /// The message of a commit that `undercar approve` makes.
 pub(crate) const APPROVED: &str = "Approve a changed rule";
+/// Rules without a yes that a sync names. An agent gets this text at its first task.
+const NAMED: usize = 3;
 /// How often a save starts again because someone else was faster.
 const TRIES: usize = 8;
 
@@ -193,6 +195,8 @@ pub struct Report {
     pub good: bool,
     /// Guidance that got new corrections, and how many it holds now.
     pub lessons: Vec<(String, usize)>,
+    /// The notes that were saved, and what stands for the words that they had then.
+    pub saved: Vec<(String, String)>,
 }
 
 /// Ends a sentence about something that `send` holds back.
@@ -243,14 +247,19 @@ fn script(text: &[u8]) -> bool {
     text.starts_with(b"#!")
 }
 
-/// Holds why the last fetch of the notes failed. All worktrees of a clone share it.
+/// Holds why the last fetch of the notes failed.
 fn trouble_file(root: &Path) -> Option<PathBuf> {
+    beside(root, "undercar-fetch-failed")
+}
+
+/// A file of Undercar in Git's folder, which all worktrees of a clone share.
+fn beside(root: &Path, name: &str) -> Option<PathBuf> {
     let git = Git {
         folder: root,
         index: None,
     };
     let args = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
-    Some(Path::new(&git.run(&args).ok()?).join("undercar-fetch-failed"))
+    Some(Path::new(&git.run(&args).ok()?).join(name))
 }
 
 /// Whether the folder is a working tree of its own.
@@ -259,7 +268,7 @@ pub(crate) fn mounted(root: &Path, config: &Config) -> bool {
 }
 
 /// Texts that are almost certainly a secret. A note reaches the server without a review.
-fn secret(text: &str) -> Option<&'static str> {
+pub(crate) fn secret(text: &str) -> Option<&'static str> {
     const STARTS: [(&str, usize, &str); 9] = [
         ("AKIA", 16, "an AWS key"),
         ("ghp_", 30, "a GitHub token"),
@@ -424,7 +433,10 @@ impl<'a> Notes<'a> {
 
     /// Whether a rule in the folder is only an approved version that is old by now, and nobody's
     /// edit. An even earlier text is an edit, as `undercar restore` makes.
-    fn was_approved(&self, path: &str, id: &str) -> bool {
+    fn was_approved(&self, past: &HashSet<String>, path: &str, id: &str) -> bool {
+        if !past.contains(id) {
+            return false;
+        }
         let git = self.code();
         let mut args = vec![
             "log",
@@ -452,6 +464,18 @@ impl<'a> Notes<'a> {
         args.extend(["--", path]);
         let log = git.run(&args);
         log.is_ok_and(|l| l.split_whitespace().any(|w| w == id))
+    }
+
+    /// Every text that the approved rules ever had, under any name. One call of Git for all of
+    /// them, because a call for each rule took a minute with a hundred rules.
+    fn past(&self) -> HashSet<String> {
+        let args = ["log", "--format=", "--raw", "--no-abbrev", "--no-renames"];
+        let log = self
+            .code()
+            .run(&[&args[..], &["--root", "-m", RULES]].concat());
+        // Without an answer each rule is asked about on its own, and that says no.
+        let log = log.unwrap_or_default();
+        log.split_whitespace().map(str::to_owned).collect()
     }
 
     fn rules(&self) -> Result<BTreeMap<String, String>> {
@@ -485,11 +509,12 @@ impl<'a> Notes<'a> {
     fn proposed(&self) -> Result<Vec<String>> {
         let accepted = self.rules()?;
         let saved = self.git().tree("HEAD")?;
-        let mut out = Vec::new();
+        let (mut out, past) = (Vec::new(), self.past());
         for (path, id) in self.rules_on_disk()? {
             // Whoever put a rule on the branch of the free notes did not ask anyone.
             let strange = saved.get(&path) == Some(&id) && accepted.contains_key(&path);
-            if accepted.get(&path) != Some(&id) && !strange && !self.was_approved(&path, &id) {
+            if accepted.get(&path) != Some(&id) && !strange && !self.was_approved(&past, &path, &id)
+            {
                 out.push(path);
             }
         }
@@ -534,12 +559,40 @@ impl<'a> Notes<'a> {
         };
     }
 
+    /// Waits until no other call saves or fetches the notes of this clone. Each one builds on the
+    /// newest commit, so of two at the same time one would undo the other.
+    fn alone(&self, limit: Duration) -> Result<Option<fs::File>> {
+        let begin = Instant::now();
+        let file = beside(self.root, "undercar-notes.lock").map(fs::File::create);
+        // Where nobody can write or lock, it works as well as it can.
+        let Some(Ok(file)) = file else {
+            return Ok(None);
+        };
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(Some(file)),
+                Err(fs::TryLockError::Error(_)) => return Ok(None),
+                Err(fs::TryLockError::WouldBlock) if begin.elapsed() < limit => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Err(fs::TryLockError::WouldBlock) => {
+                    return Err("another call of Undercar is still busy with the notes of this clone. Try again".into());
+                }
+            }
+        }
+    }
+
     /// Fetches the notes and shows the newest ones in the folder. Edits that are not saved stay.
     pub fn sync(&self, limit: Duration) -> Result<Report> {
         let begin = Instant::now();
+        let _alone = self.alone(limit)?;
         let mut out = String::new();
         let mut good = true;
-        match self.fetch(limit) {
+        match self.fetch(
+            limit
+                .saturating_sub(begin.elapsed())
+                .max(Duration::from_secs(1)),
+        ) {
             Ok(None) => {}
             Ok(Some(warning)) => {
                 good = false;
@@ -613,16 +666,24 @@ impl<'a> Notes<'a> {
         );
         let proposed = self.proposed()?;
         if !proposed.is_empty() {
-            let _ = writeln!(
-                out,
-                "changed here and not approved: {}",
-                proposed.join(", ")
-            );
+            let all = match proposed.len() {
+                0..=NAMED => proposed.join(", "),
+                n => {
+                    let first: Vec<_> = proposed[..NAMED].iter().map(|p| label(p)).collect();
+                    let more = n - NAMED;
+                    format!(
+                        "{} and {more} more. undercar save alone lists them",
+                        first.join(", ")
+                    )
+                }
+            };
+            let _ = writeln!(out, "changed here and not approved: {all}");
         }
         Ok(Report {
             text: out,
             good,
             lessons: Vec::new(),
+            saved: Vec::new(),
         })
     }
 
@@ -908,12 +969,15 @@ impl<'a> Notes<'a> {
             self.write(&path, &joined.stdout)?;
         }
         // From here on, a text that differs is an edit, so the old ones have to go first.
+        let past = self.past();
         for (path, id) in self.rules_on_disk()? {
             match new.get(&path) {
-                Some(b) if *b != id && self.was_approved(&path, &id) => {
+                Some(b) if *b != id && self.was_approved(&past, &path, &id) => {
                     self.write(&path, &self.blob(b).ok_or("cannot read a rule")?)?;
                 }
-                None if self.was_approved(&path, &id) => fs::remove_file(self.folder.join(&path))?,
+                None if self.was_approved(&past, &path, &id) => {
+                    fs::remove_file(self.folder.join(&path))?
+                }
                 _ => {}
             }
         }
@@ -928,11 +992,12 @@ impl<'a> Notes<'a> {
         let saved = self.git().tree("HEAD")?;
         let was = self.earlier()?;
         let left = self.left(&self.proposed()?, &accepted)?;
-        let here = self.rules_on_disk()?;
+        let (here, past) = (self.rules_on_disk()?, self.past());
         for (path, id) in &accepted {
             let write = match here.get(path) {
                 Some(old) => {
-                    old != id && (saved.get(path) == Some(old) || self.was_approved(path, old))
+                    old != id
+                        && (saved.get(path) == Some(old) || self.was_approved(&past, path, old))
                 }
                 None => {
                     !left.contains(path)
@@ -944,7 +1009,7 @@ impl<'a> Notes<'a> {
             }
         }
         for (path, old) in &here {
-            if !accepted.contains_key(path) && self.was_approved(path, old) {
+            if !accepted.contains_key(path) && self.was_approved(&past, path, old) {
                 fs::remove_file(self.folder.join(path))?;
             }
         }
@@ -1020,9 +1085,8 @@ impl<'a> Notes<'a> {
         let there = changed.iter().filter(|(_, gone)| !**gone).map(|(p, _)| p);
         let there: Vec<_> = there.chain(&rules).collect();
         let tree = self.git().build(Some("HEAD"), |git| {
-            for path in there {
-                git.run(&["add", "--force", "--", path])?;
-            }
+            let there = there.into_iter().map(String::as_str);
+            git.run(&[&["add", "--force", "--"], &there.collect::<Vec<_>>()[..]].concat())?;
             Ok(())
         })?;
         Ok(Some(tree))
@@ -1158,6 +1222,7 @@ impl<'a> Notes<'a> {
                 );
             }
         }
+        let _alone = self.alone(limit)?;
         self.keep()?;
         let mut out = String::new();
         let warning = self.fetch(limit);
@@ -1240,6 +1305,13 @@ impl<'a> Notes<'a> {
         // They are kept here even if the server refuses them, so they count now.
         let lessons: Vec<_> = lessons.collect();
 
+        // As this agent wrote them, before the edits of others join.
+        let saved = now.iter().filter_map(|e| {
+            let words = crate::marks::words(&self.read(&e.path)?);
+            Some((format!("{}/{}", self.config.notes, e.path), words))
+        });
+        let saved: Vec<_> = saved.collect();
+
         // Each reason once, in the order of the notes.
         let mut groups = Vec::<(&str, bool, Vec<String>)>::new();
         let order = edits.iter().filter_map(|e| e.why.as_deref());
@@ -1310,6 +1382,7 @@ impl<'a> Notes<'a> {
             // Whoever only had somebody else's draft here saved nothing.
             good: good && (left.is_empty() || !now.is_empty()),
             lessons,
+            saved,
         })
     }
 

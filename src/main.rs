@@ -5,7 +5,7 @@ use undercar::{
     Result, branch,
     checkout::{Checkout, New},
     codes, connect, find, finish, graph, guides, hook, hooks, import, install, interview, log,
-    report, review, setup, skills,
+    marks, report, review, setup, skills,
     snapshot::{self, Snapshot},
     sync, tools, usage,
 };
@@ -437,6 +437,14 @@ fn checkout_command() -> Command {
                 .arg(arg!([WHY] ... "Why they changed, in one sentence. For different reasons, name notes before each: CODE CODE \"WHY\" CODE \"WHY\" \"WHY for the rest\"")),
         )
         .subcommand(
+            Command::new("mark")
+                .about("Tell the next agents that a note, guide or skill is wrong, useless or right. The reason is shared at once, like a note")
+                .arg(arg!(<TARGET> "A note's code, the name of a guide or skill, or a path"))
+                .arg(arg!(<VERDICT> "What it was").value_parser(marks::Verdict::NAMES))
+                .arg(arg!(<WHY> "What is wrong, why it did not help, or how you checked it"))
+                .arg(arg!(--file <PATH> "Where it was useless, if not at the file that brought it up")),
+        )
+        .subcommand(
             Command::new("approve")
                 .about("Shows each changed rule that waits, and asks you. Only a person can answer. On GitHub, merge its pull request instead"),
         )
@@ -537,6 +545,22 @@ fn run(args: &clap::ArgMatches) -> Result<bool> {
     if name == "sync" {
         return asks(args).run(WAIT);
     }
+    if name == "mark" {
+        let word = |key: &str| args.get_one::<String>(key).map(String::as_str);
+        let need = |key: &str| word(key).unwrap_or_default();
+        let says = marks::Verdict::parse(need("VERDICT")).ok_or("expected a verdict")?;
+        let files = Snapshot::worktree()?;
+        let (text, good) = marks::mark(
+            &files,
+            need("TARGET"),
+            says,
+            need("WHY"),
+            word("file"),
+            WAIT,
+        )?;
+        print!("{text}");
+        return Ok(good);
+    }
     if name == "save" {
         let root = snapshot::root(Path::new("."))?;
         let raw = std::fs::read_to_string(root.join(".undercar.toml"))
@@ -550,7 +574,7 @@ fn run(args: &clap::ArgMatches) -> Result<bool> {
         };
         let done = notes.save(&edits, WAIT)?;
         print!("{}", done.text);
-        log::lessons(&root, &done.lessons);
+        log::saved(&root, &done);
         return Ok(done.good);
     }
     if matches!(name, "connect" | "disconnect") {

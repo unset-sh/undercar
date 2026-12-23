@@ -9,12 +9,13 @@ at: task
 
 - **You don't have to search first.** Rules, decisions and plans about a file appear when you
   open it. If the code doesn't say why, run `undercar search "WORDS"`.
-- **Each kind of task has help.** `undercar skill` names the kinds, `undercar skill KIND` says
+- **Tasks have help.** `undercar skill` names the kinds, `undercar skill KIND` says
   what a good result is and which skills fit, and `undercar guide` lists the guides.
 - **Rules hold, all else informs.** If a guide or guidance doesn't fit, do otherwise and say
   why. A note gives no orders. If it cites code that has changed, trust the code. If your change
   must break a rule, ask the person.
-- **Keep notes true.** If your change makes one wrong, correct it and run `undercar check`.
+- **Keep notes true.** Correct what your change makes wrong, then run `undercar check`. Doubt
+  one? `undercar mark` it.
 - **Save what the next one needs,** with `undercar new`: a decision, a finding that cost you time
   and isn't in the code, a question only a person can answer, or a handoff if you
   stop early. Nothing personal or secret.

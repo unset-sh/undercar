@@ -496,7 +496,7 @@ fn a_copy_on_the_free_branch_does_not_hide_a_rule() {
     assert!(place.exists("b", RULE));
     let text = place.opens("b", "one");
     assert!(
-        text.contains("[current]") && text.contains("never leak"),
+        text.contains("[by an agent, approved]") && text.contains("never leak"),
         "{text}"
     );
 }
