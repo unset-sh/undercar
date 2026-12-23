@@ -1,5 +1,5 @@
 ---
-name: catch-up
+name: report-progress
 description: Tell a person who comes back what happened and what waits for their decision.
 metadata:
   tasks: continue
@@ -9,7 +9,7 @@ metadata:
     https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/retro/SKILL.md
 ---
 
-# Catch someone up
+# Report the progress
 
 Write for someone who opens the conversation on the way to something else.
 

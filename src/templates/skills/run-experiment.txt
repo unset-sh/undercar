@@ -1,17 +1,17 @@
 ---
-name: plan-experiment
+name: run-experiment
 description: Find out whether one text, model or method is really better than another, before you decide by it.
 metadata:
   tasks: speed
   context: findings
-  next: look-back
+  next: retrospective
   sources: >-
     https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/eval-plan/SKILL.md,
     https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/poteto-mode/playbooks/eval.md,
     https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/benchmark-models/SKILL.md
 ---
 
-# Plan an experiment
+# Run an experiment
 
 1. **Write down the question and what you will do** if the answer is yes, no or unclear. If you
    would do the same each time, you don't need it.

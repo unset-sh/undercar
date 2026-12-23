@@ -1,5 +1,5 @@
 ---
-name: run-and-see
+name: verify-by-running
 description: See a change work in the real program, the way a user meets it, and keep the evidence.
 metadata:
   tasks: test, feature, bug
@@ -13,7 +13,7 @@ metadata:
     https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/ios-qa/SKILL.md
 ---
 
-# Run it and see
+# Verify by running it
 
 Passing tests and a clean build don't show that the program works. Use it as a user would.
 

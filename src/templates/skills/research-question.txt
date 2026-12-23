@@ -4,7 +4,7 @@ description: Answer a question from sources outside the code, such as documentat
 metadata:
   tasks: understand, idea
   context: findings, unfinished
-  next: try-prototype, question-plan
+  next: build-prototype, interview
   sources: >-
     https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/engineering/research/SKILL.md
 ---

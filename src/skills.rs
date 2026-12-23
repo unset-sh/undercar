@@ -28,7 +28,7 @@ use std::{
 include!(concat!(env!("OUT_DIR"), "/texts.rs"));
 /// How to do here what a general text leaves open, because it fits any repository.
 const HERE: [(&str, &str); 1] = [(
-    "hand-over",
+    "handoff",
     "Here, undercar new COMPONENT handoff \"What is left of ...?\" --name two-to-four-words starts the handoff, undercar save shares it, and undercar archive CODE retires an old one. The next agent sees it at the start.",
 )];
 /// What a skill can ask to see when it is printed. A fixed list, because a skill must not be

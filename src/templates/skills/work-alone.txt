@@ -4,7 +4,7 @@ description: Work for a long time without the person, so that it goes on well an
 metadata:
   tasks: continue
   context: rules, unfinished
-  next: look-back, catch-up
+  next: retrospective, report-progress
   sources: >-
     https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/poteto-mode/playbooks/autonomous-run.md,
     https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/show-me-your-work/SKILL.md,
