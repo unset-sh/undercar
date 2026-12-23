@@ -204,7 +204,7 @@ The commands edit files in the checkout, print what they changed and never commi
 This keeps the history of the code free of notes. It is off by default, and this repository has not moved yet.
 
 ```sh
-undercar branch                          # moves the folder to undercar/records and undercar/rules, on this machine only
+undercar branch                          # moves the folder to undercar/notes and undercar/rules, on this machine only
 undercar save "Why the note changed"     # shares notes, and puts a changed rule on a branch for a pull request
 undercar read CODE --history             # every version of a note, with its reason
 ```

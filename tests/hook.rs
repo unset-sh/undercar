@@ -457,8 +457,9 @@ fn a_correction_is_guidance_and_not_a_rule() {
     let learned = "Second paragraph.\n\n**Learned from:**\n\n- 2026-12-01, it was slow in a test too\n- 2026-12-09, again\n";
     let open = json!({ "relative_path": "src/pump.rs" });
     for (kind, text, guides) in [
-        ("520", learned, true),
-        ("520", "Second paragraph.\n", false),
+        ("530", learned, true),
+        // A decision does not become guidance by saying so.
+        ("520", learned, false),
         // Someone made this one a rule.
         ("220", learned, false),
     ] {
@@ -486,25 +487,21 @@ fn guidance_brings_what_applies_in_another_situation() {
     let note = fs::read_to_string(repo.0.path().join(first)).unwrap();
     fs::remove_file(repo.0.path().join(first)).unwrap();
     let learned = "Second paragraph.\n\n**Learned from:**\n\n- 2026-12-01, too fast\n";
-    let path = |n: u8| format!("undercar/WA-01-01-01-520-00{n}-slow.md");
+    // The third is a decision, whatever its text says.
+    let kind = |n: u8| if n == 3 { "520" } else { "530" };
+    let path = |n: u8| format!("undercar/WA-01-01-01-{}-00{n}-slow.md", kind(n));
     let write = |n: u8, file: &str, lead: &str, more: &str| {
-        let note = note.replace("220-001", &format!("520-00{n}"));
+        let note = note.replace("220-001", &format!("{}-00{n}", kind(n)));
         let note = note.replace(&format!("{ID}1"), &format!("{ID}{n}"));
         let note = note.replace("[src/pump.rs]", &format!("[{file}]"));
         let note = note.replace("**Five** steps", lead);
         repo.write(&path(n), &note.replace("Second paragraph.\n", more));
     };
-    let link = |n: u8| format!("See [the other](WA-01-01-01-520-00{n}-slow.md). {learned}");
+    let link = |n: u8| format!("See [the other](WA-01-01-01-530-00{n}-slow.md). {learned}");
     write(1, "src/pump.rs", "Outside, five steps", learned);
     // Only this one has the link.
     write(2, "src/valve.rs", "In a test, two steps", &link(1));
-    // A decision that no correction led to.
-    write(
-        3,
-        "src/none.rs",
-        "Always three steps",
-        &link(1).replace("Learned from", "Because"),
-    );
+    write(3, "src/none.rs", "Always three steps", &link(1));
 
     let said = repo.tool(json!({ "relative_path": "src/pump.rs" }));
     let other = "  In another situation: Why does the pump start slowly? In a test, two steps";
@@ -513,6 +510,6 @@ fn guidance_brings_what_applies_in_another_situation() {
 
     // The other comes in full with its own file, and what was already said is not repeated.
     let said = repo.tool(json!({ "relative_path": "src/valve.rs" }));
-    assert!(said.contains("- WA-01-01-01-520-002 [current]"), "{said}");
+    assert!(said.contains("- WA-01-01-01-530-002 [current]"), "{said}");
     assert!(!said.contains("In another situation"), "{said}");
 }

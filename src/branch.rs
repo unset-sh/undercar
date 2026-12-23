@@ -1,5 +1,5 @@
 //! Keeps notes on branches of their own, so that the history of the code holds only code.
-//! `PREFIX/records` takes notes that need no approval, `PREFIX/rules` only what a person approved.
+//! `PREFIX/notes` takes notes that need no approval, `PREFIX/rules` only what a person approved.
 //! The notes folder shows both. Git ignores it on the branches of the code.
 use crate::{
     Result,
@@ -7,6 +7,7 @@ use crate::{
     codes::{Code, Config},
     connect::clean_git,
     header::Header,
+    links::Source,
     report,
     snapshot::Snapshot,
 };
@@ -22,12 +23,14 @@ use std::{
 
 /// Copies of the branches that only move forward. A fetch by a person or a client writes
 /// `origin/*` and would take over a history that someone rewrote.
-pub const RECORDS: &str = "refs/undercar/records";
+pub const FREE: &str = "refs/undercar/notes";
 pub const RULES: &str = "refs/undercar/rules";
 /// Edits that were not saved, kept before a command that could delete the folder.
 const UNSAVED: &str = "refs/undercar/unsaved/";
 /// The change of a rule that this working tree proposed. Git keeps these per working tree.
 const MINE: &str = "refs/worktree/undercar/";
+/// Changed rules that wait for a person's yes, from every folder and clone.
+const WAITING: &str = "refs/undercar/change/";
 /// How often a save starts again because someone else was faster.
 const TRIES: usize = 8;
 
@@ -253,7 +256,7 @@ impl<'a> Notes<'a> {
             return Ok(None);
         }
         // Someone may have fetched before Undercar did, or cloned everything.
-        for (own, name) in [(RECORDS, "records"), (RULES, "rules")] {
+        for (own, name) in [(FREE, "notes"), (RULES, "rules")] {
             let theirs = format!("refs/remotes/origin/{}/{name}", self.prefix);
             if git.id(own).is_none()
                 && let Some(id) = git.id(&theirs)
@@ -283,7 +286,7 @@ impl<'a> Notes<'a> {
                     let mut lines = text.lines().filter(|l| l.contains("[rejected]"));
                     lines.any(|l| l.split_whitespace().any(|w| w.ends_with(name)))
                 };
-                let names = ["records", "rules"]
+                let names = ["notes", "rules"]
                     .into_iter()
                     .filter(|n| of(&format!("/{n}")));
                 let names: Vec<_> = names.map(|n| format!("{}/{n}", self.prefix)).collect();
@@ -397,9 +400,9 @@ impl<'a> Notes<'a> {
             }
         }
         let git = self.code();
-        let Some(target) = git.id(RECORDS) else {
+        let Some(target) = git.id(FREE) else {
             return Err(format!(
-                "{out}The notes of this repository are not here, so its rules are unknown. They are on the branches {0}/records and {0}/rules",
+                "{out}The notes of this repository are not here, so its rules are unknown. They are on the branches {0}/notes and {0}/rules",
                 self.prefix
             ).into());
         };
@@ -754,7 +757,7 @@ impl<'a> Notes<'a> {
             return Err(format!("nothing was saved. {warning}").into());
         }
         let git = self.git();
-        if git.id(RECORDS).is_none() {
+        if git.id(FREE).is_none() {
             return Err("the notes branch is not here. Run undercar sync".into());
         }
         let head = git.id("HEAD").ok_or("the notes folder has no commit")?;
@@ -828,13 +831,9 @@ impl<'a> Notes<'a> {
     /// Every note that is shared, with rules that wait for approval.
     fn taken(&self) -> Result<BTreeSet<String>> {
         let git = self.code();
-        let waiting = git.run(&[
-            "for-each-ref",
-            "--format=%(refname)",
-            "refs/undercar/change/",
-        ])?;
+        let waiting = git.run(&["for-each-ref", "--format=%(refname)", WAITING])?;
         let mut out = BTreeSet::new();
-        for name in [RECORDS, RULES].into_iter().chain(waiting.lines()) {
+        for name in [FREE, RULES].into_iter().chain(waiting.lines()) {
             if let Some(id) = git.id(name) {
                 out.extend(git.tree(&id)?.into_keys());
             }
@@ -865,7 +864,7 @@ impl<'a> Notes<'a> {
         self.record(why)?;
         let shared = self.code().run(&["config", "remote.origin.url"]).is_ok();
         for _ in 0..TRIES {
-            let (head, target) = (git.id("HEAD"), git.id(RECORDS));
+            let (head, target) = (git.id("HEAD"), git.id(FREE));
             let (head, target) = (head.ok_or("no commit")?, target.ok_or("no notes branch")?);
             if git.has(&head, &target) {
                 self.show(&target)?;
@@ -897,7 +896,7 @@ impl<'a> Notes<'a> {
                 },
             };
             if shared {
-                let to = format!("{commit}:refs/heads/{}/records", self.prefix);
+                let to = format!("{commit}:refs/heads/{}/notes", self.prefix);
                 if let Err(Failed(e)) = git.run(&["push", "--quiet", "origin", &to]) {
                     let late = [
                         "fetch first",
@@ -919,7 +918,7 @@ impl<'a> Notes<'a> {
                     return Ok(false);
                 }
             }
-            git.run(&["update-ref", RECORDS, &commit])?;
+            git.run(&["update-ref", FREE, &commit])?;
             self.show(&commit)?;
             let what = report::count(mine.len().max(1), "note");
             let place = if shared {
@@ -1010,15 +1009,14 @@ impl<'a> Notes<'a> {
             (Some(_), Some(mine)) => mine[MINE.len()..].to_owned(),
             _ => {
                 let id = uuid::Uuid::now_v7().simple().to_string();
-                let code = paths
-                    .first()
-                    .and_then(|p| Code::of_file(p))
-                    .ok_or("expected a rule")?;
+                let code = paths.first().and_then(|p| Code::of_file(p));
+                let code = code.map_or("templates".to_owned(), |c| c.to_string());
                 format!("change/{code}-{}", &id[id.len() - 6..])
             }
         };
         let to = format!("{}/{branch}", self.prefix);
-        let open = match crate::connect::web(self.root) {
+        let place = crate::connect::web(self.root);
+        let open = match &place {
             Some(place) => format!("{place}/compare/{}/rules...{to}?expand=1", self.prefix),
             None => format!("from {to} into {}/rules", self.prefix),
         };
@@ -1051,10 +1049,20 @@ impl<'a> Notes<'a> {
             }
             self.code()
                 .run(&["update-ref", &format!("{MINE}{branch}"), &commit])?;
+            // Without a server, this is where other folders of this repository find it.
+            self.code().run(&[
+                "update-ref",
+                &format!("{WAITING}{}", &branch["change/".len()..]),
+                &commit,
+            ])?;
         }
+        let how = match place {
+            Some(_) => format!("Open a pull request: {open}"),
+            None => "A person agrees to it with: undercar approve".to_owned(),
+        };
         let _ = writeln!(
             out,
-            "{} a person's yes: {}. Until then other agents keep the approved version. Open a pull request: {open}",
+            "{} a person's yes: {}. Until then other agents keep the approved version. {how}",
             if paths.len() == 1 {
                 "1 rule needs"
             } else {
@@ -1066,6 +1074,101 @@ impl<'a> Notes<'a> {
     }
 }
 
+/// A changed rule that waits for a person's yes.
+pub struct Change {
+    name: String,
+    commit: String,
+    /// What it changes, for a person to read.
+    pub text: String,
+}
+
+impl Notes<'_> {
+    /// The changed rules that wait, for a server without pull requests or no server at all.
+    pub fn waiting(&self, limit: Duration) -> Result<Vec<Change>> {
+        if let Some(place) = crate::connect::web(self.root) {
+            return Err(format!(
+                "changed rules are approved by merging their pull requests into {}/rules: {place}/pulls",
+                self.prefix
+            ).into());
+        }
+        if let Some(warning) = self.fetch(limit)? {
+            return Err(warning.into());
+        }
+        let git = self.code();
+        let base = git
+            .id(RULES)
+            .ok_or("the rules are not here. Run undercar sync")?;
+        let refs = git.run(&["for-each-ref", "--format=%(refname)", WAITING])?;
+        let mut out = Vec::new();
+        for name in refs.lines() {
+            let commit = git.id(name).ok_or("expected a commit")?;
+            // One that was approved adds nothing.
+            let range = format!("{base}...{commit}");
+            let diff = git.run(&[
+                "diff",
+                "--no-color",
+                "--no-ext-diff",
+                "--no-textconv",
+                &range,
+            ])?;
+            if git.has(&commit, &base) || diff.is_empty() {
+                continue;
+            }
+            let why = git.run(&[
+                "log",
+                "--reverse",
+                "--no-merges",
+                "--format=%an: %B",
+                &format!("{base}..{commit}"),
+            ])?;
+            // A text could move the cursor and hide a part of itself.
+            let plain = |c: char| {
+                if c.is_control() && c != '\n' && c != '\t' {
+                    '?'
+                } else {
+                    c
+                }
+            };
+            let text = format!("{}\n\n{diff}\n", why.trim());
+            out.push(Change {
+                name: name.to_owned(),
+                commit,
+                text: text.chars().map(plain).collect(),
+            });
+        }
+        Ok(out)
+    }
+
+    /// Makes a changed rule count. Only call this after a person said yes to its text.
+    pub fn accept(&self, change: &Change) -> Result<String> {
+        let git = self.code();
+        let base = git.id(RULES).ok_or("the rules are not here")?;
+        let args = [
+            "merge-tree",
+            "--write-tree",
+            "--no-messages",
+            &base,
+            &change.commit,
+        ];
+        let tree = git.run(&args).map_err(|_| {
+            "another approved change touches the same lines. Run undercar sync where it was written, join both texts, and save it again"
+        })?;
+        let commit = git.commit(&tree, &[&base, &change.commit], "Approve a changed rule")?;
+        let origin = git.run(&["config", "remote.origin.url"]).is_ok();
+        if origin {
+            let to = format!("{commit}:refs/heads/{}/rules", self.prefix);
+            git.run(&["push", "--quiet", "origin", &to])?;
+        }
+        // Fails if someone else approved a change at the same moment.
+        git.run(&["update-ref", RULES, &commit, &base])?;
+        git.run(&["update-ref", "-d", &change.name])?;
+        if mounted(self.root, self.config) {
+            self.place_rules()?;
+        }
+        Ok(format!("approved, at {}", &commit[..7]))
+    }
+}
+
 /// Says how the notes here differ from what is shared, for `undercar status`.
 pub fn status(root: &Path, config: &Config) -> Vec<(bool, String)> {
     let Ok(notes) = Notes::new(root, config) else {
@@ -1073,7 +1176,7 @@ pub fn status(root: &Path, config: &Config) -> Vec<(bool, String)> {
     };
     let git = notes.code();
     let mut out = Vec::new();
-    for (name, own) in [("records", RECORDS), ("rules", RULES)] {
+    for (name, own) in [("notes", FREE), ("rules", RULES)] {
         out.push((
             git.id(own).is_some(),
             format!("notes of the branch {}/{name}", notes.prefix),
@@ -1126,24 +1229,24 @@ pub fn start(files: &Snapshot, prefix: &str) -> Result<String> {
     if git.run(&["rev-parse", "--is-shallow-repository"])? == "true" {
         return Err("this clone lacks older commits, so the notes would lose their history. Run git fetch --unshallow first".into());
     }
-    if git.id(RECORDS).is_some()
+    if git.id(FREE).is_some()
         || git
-            .id(&format!("refs/remotes/origin/{prefix}/records"))
+            .id(&format!("refs/remotes/origin/{prefix}/notes"))
             .is_some()
     {
-        return Err(format!("the branch {prefix}/records already exists").into());
+        return Err(format!("the branch {prefix}/notes already exists").into());
     }
     for name in [
         format!("refs/heads/{prefix}"),
         format!("refs/remotes/origin/{prefix}"),
     ] {
         if git.id(&name).is_some() {
-            return Err(format!("Git cannot keep a branch {prefix} beside {prefix}/records. Rename it, or choose another --name").into());
+            return Err(format!("Git cannot keep a branch {prefix} beside {prefix}/notes. Rename it, or choose another --name").into());
         }
     }
     let raw = fs::read_to_string(root.join(".undercar.toml"))?;
     let raw = format!(
-        "# Notes live on the branches {prefix}/records and {prefix}/rules. undercar sync fetches them.\nbranch = {prefix:?}\n{raw}"
+        "# Notes live on the branches {prefix}/notes and {prefix}/rules. undercar sync fetches them.\nbranch = {prefix:?}\n{raw}"
     );
     let after = Config::parse(&raw)?;
     let inside = format!("{}/", config.notes);
@@ -1155,6 +1258,20 @@ pub fn start(files: &Snapshot, prefix: &str) -> Result<String> {
         "--",
         &config.notes,
     ])?;
+    // A rule that became a free note keeps its history there, under its earlier codes.
+    let mut freed = BTreeSet::new();
+    for (path, text) in files.texts() {
+        let inside = path.strip_prefix(&inside);
+        if inside.is_some_and(|p| Code::of_file(p).is_some() && !after.needs_yes(p))
+            && let Ok((header, _)) = Header::parse(text)
+        {
+            freed.extend(header.was);
+        }
+    }
+    let rule = |path: &str| {
+        let code = Code::of_file(path).map(|c| c.to_string());
+        after.needs_yes(path) && code.is_none_or(|c| !freed.contains(&c))
+    };
     let mut tips: [Option<(String, String)>; 2] = [None, None];
     let (mut count, start) = (
         [0, 0],
@@ -1173,7 +1290,7 @@ pub fn start(files: &Snapshot, prefix: &str) -> Result<String> {
             let lines = all.split_terminator('\0').filter_map(|l| {
                 let (meta, path) = l.split_once('\t')?;
                 let path = path.strip_prefix(&inside)?;
-                (path != "CODES.md" && after.needs_yes(path) == (i == 1)).then_some((meta, path))
+                (path != "CODES.md" && rule(path) == (i == 1)).then_some((meta, path))
             });
             let tree = git.build(None, |git| {
                 for (meta, path) in lines {
@@ -1219,7 +1336,7 @@ pub fn start(files: &Snapshot, prefix: &str) -> Result<String> {
             *tip = Some((String::from_utf8(made.stdout)?.trim().to_owned(), tree));
         }
     }
-    for (tip, own) in tips.iter().zip([RECORDS, RULES]) {
+    for (tip, own) in tips.iter().zip([FREE, RULES]) {
         let id = match tip {
             Some((id, _)) => id.clone(),
             // An empty branch is still there to be protected.
@@ -1247,14 +1364,14 @@ pub fn start(files: &Snapshot, prefix: &str) -> Result<String> {
     git.run(&["rm", "-r", "--quiet", "--cached", "--", &config.notes])?;
     fs::remove_dir_all(root.join(&config.notes))?;
     let notes = Notes::new(root, &after)?;
-    let target = git.id(RECORDS).ok_or("expected the new branch")?;
+    let target = git.id(FREE).ok_or("expected the new branch")?;
     notes.mount(&target, &mut String::new())?;
     notes.place_rules()?;
     notes.write("CODES.md", after.list().as_bytes())?;
     Ok(format!(
-        "{inside} now shows two new branches, with their history: {} in {prefix}/records and {} in {prefix}/rules.\n\
+        "{inside} now shows two new branches, with their history: {} in {prefix}/notes and {} in {prefix}/rules.\n\
          Nothing was sent to a server, and nothing is committed on the branch of the code. For that, a person can run:\n\
-         \x20 git push origin {RECORDS}:refs/heads/{prefix}/records {RULES}:refs/heads/{prefix}/rules\n\
+         \x20 git push origin {FREE}:refs/heads/{prefix}/notes {RULES}:refs/heads/{prefix}/rules\n\
          \x20 undercar upgrade\n\
          \x20 git add -A && git commit\n\
          Then protect both branches on the server against overwriting and deleting, and let {prefix}/rules change only through pull requests. A job that runs undercar check needs undercar sync first.\n\

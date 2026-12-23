@@ -14,7 +14,7 @@ use crate::{
     log::{Event, Log, Row},
     named::Said,
     others::{self, Others},
-    report::{LEAD, Role, count, labelled, lead, learned, rejected, requirements, role, short},
+    report::{LEAD, Role, count, labelled, lead, rejected, requirements, role, short},
     share::{EVERY, start},
     snapshot::{self, Snapshot},
     symbols,
@@ -137,10 +137,10 @@ fn is_rule(path: &str) -> bool {
     Code::of_file(path).is_some_and(|c| RULES.contains(&c.kind))
 }
 
-/// Whether a note keeps what a person's correction taught, and no person made it a rule.
+/// Whether a note keeps what a person's correction taught. Its type says so and not its text, or
+/// an agent could pass a decision off as guidance, which is saved without a person's yes.
 pub(crate) fn guidance(files: &Snapshot, path: &str) -> bool {
-    let learned = |text| !learned(text).is_empty();
-    binding(files, path) && !is_rule(path) && files.text(path).is_some_and(learned)
+    Code::of_file(path).is_some_and(|c| c.kind == "530") && binding(files, path)
 }
 
 /// The guidance that a piece of guidance links to or that links to it. It answers the same

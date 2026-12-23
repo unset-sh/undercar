@@ -295,7 +295,7 @@ fn node_runs_one_test_by_its_name() {
 fn guidance_stops_nobody_and_a_new_rule_is_shown_to_the_reviewer() {
     let repo = Repo::new();
     let rule = fs::read_to_string(repo.0.path().join(NOTE)).unwrap();
-    let guidance = rule.replace("-220-", "-520-") + "\n**Learned from:** 2026-12-01, too fast\n";
+    let guidance = rule.replace("-220-", "-530-") + "\n**Learned from:** 2026-12-01, too fast\n";
     fs::remove_file(repo.0.path().join(NOTE)).unwrap();
     repo.write(&NOTE.replace("-220-", "-520-"), &guidance);
     repo.write(TESTS, &GOOD.replace("-220-", "-520-"));

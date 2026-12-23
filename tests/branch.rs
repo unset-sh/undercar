@@ -60,7 +60,7 @@ impl Place {
         place.git("a", &["add", "-A"]);
         place.git("a", &["commit", "--quiet", "-m", "Notes leave"]);
         let both = [
-            "refs/undercar/records:refs/heads/undercar/records",
+            "refs/undercar/notes:refs/heads/undercar/notes",
             "refs/undercar/rules:refs/heads/undercar/rules",
         ];
         place.git(
@@ -323,7 +323,7 @@ fn a_changed_rule_counts_only_after_a_yes() {
             "push",
             "--quiet",
             "origin",
-            "HEAD:refs/heads/undercar/records",
+            "HEAD:refs/heads/undercar/notes",
         ],
     );
     place.good("a", &["sync"]);
@@ -392,19 +392,19 @@ fn unsafe_notes_are_not_saved() {
 fn a_rewritten_history_is_not_taken_over() {
     let place = Place::new();
     place.clone("b");
-    let was = place.git("b", &["rev-parse", "refs/undercar/records"]);
+    let was = place.git("b", &["rev-parse", "refs/undercar/notes"]);
     let new = [
         "commit-tree",
-        "refs/undercar/records^{tree}",
+        "refs/undercar/notes^{tree}",
         "-m",
         "Rewritten",
     ];
     let new = place.git("a", &new);
-    let to = format!("{new}:refs/heads/undercar/records");
+    let to = format!("{new}:refs/heads/undercar/notes");
     place.git("a", &["push", "--quiet", "--force", "origin", &to]);
     let text = place.says("b", &["sync"]);
     assert!(text.contains("overwrote the history"), "{text}");
-    assert_eq!(place.git("b", &["rev-parse", "refs/undercar/records"]), was);
+    assert_eq!(place.git("b", &["rev-parse", "refs/undercar/notes"]), was);
     place.swap("b", FREE, "cargo", "just");
     assert!(
         place
@@ -472,4 +472,98 @@ fn moving_needs_a_clean_checkout_and_happens_once() {
     let old = Path::new("hub.git");
     assert!(place.at(old.to_str().unwrap()).exists());
     assert!(place.says("a", &["save", " "]).contains("say why"));
+}
+
+#[test]
+fn guidance_is_shared_at_once_and_a_template_is_not() {
+    let place = Place::new();
+    place.clone("b");
+    let saved = place.good("b", &["new", "00-03-00", "guidance", "When is make right?"]);
+    let path = "notes/00-common/XX-00-03-00-530-001-make-right.md";
+    assert!(place.exists("b", path), "{saved}");
+    let body = "For docs, because cargo has no part in it.\n\n**Learned from:**\n\n- 2026-12-01, cargo was run";
+    let text = note("XX-00-03-00-530-001", 12, "When is make right?", body);
+    place.write(
+        "b",
+        path,
+        &text.replace("by: agent", "by: agent\nfiles: [src/pump.rs]"),
+    );
+    let text = place.good("b", &["save", "Alex corrected this"]);
+    assert!(
+        text.contains("for everyone") && !text.contains("yes"),
+        "{text}"
+    );
+    assert!(
+        place
+            .opens("a", "one")
+            .contains("guidance from a correction")
+    );
+
+    place.write("b", "notes/templates/040-design.md", "# Mine\n");
+    let text = place.good("b", &["save", "Own template"]);
+    assert!(text.contains("a person's yes"), "{text}");
+    assert!(change(&text).contains("change/templates-"), "{text}");
+}
+
+/// Runs a command where a person can answer.
+fn at_terminal(place: &Place, clone: &str, args: &str, answer: &str) -> String {
+    let program = format!("{} {args}", env!("CARGO_BIN_EXE_undercar"));
+    let mut script = place.command(clone, "script");
+    let mut child = script
+        .args(["-qec", &program, "/dev/null"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .env_remove("CLAUDECODE")
+        .env_remove("AI_AGENT")
+        .spawn()
+        .unwrap();
+    let mut keys = child.stdin.take().unwrap();
+    std::io::Write::write_all(&mut keys, answer.as_bytes()).unwrap();
+    let out = child.wait_with_output().unwrap();
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+#[test]
+fn everything_works_without_a_server() {
+    let place = Place::new();
+    place.git("a", &["remote", "remove", "origin"]);
+    place.git(
+        "a",
+        &["worktree", "add", "--quiet", "../w", "-b", "feature"],
+    );
+    place.good("a", &["sync"]);
+    place.good("w", &["sync"]);
+    place.swap("w", FREE, "cargo", "just");
+    assert!(place.good("w", &["save", "Just"]).contains("no origin"));
+    place.good("a", &["sync"]);
+    assert!(place.read("a", FREE).contains("Run just"));
+
+    place.swap("w", RULE, "never leak", "leak a little");
+    let text = place.good("w", &["save", "Allow a little"]);
+    assert!(text.contains("undercar approve"), "{text}");
+    assert!(place.opens("a", "one").contains("never leak"));
+    // An agent has no terminal to answer on.
+    let out = place.run("a", &["approve"]);
+    assert!(!out.status.success());
+    // The folder where it was written may be gone by then.
+    place.git("a", &["worktree", "remove", "--force", "../w"]);
+    if cfg!(target_os = "linux") {
+        let text = at_terminal(&place, "a", "approve", "n\n");
+        assert!(
+            text.contains("Allow a little") && text.contains("+It must leak"),
+            "{text}"
+        );
+        assert!(text.contains("left as it is"), "{text}");
+        assert!(place.read("a", RULE).contains("never leak"));
+        let text = at_terminal(&place, "a", "approve", "y\n");
+        assert!(text.contains("approved, at"), "{text}");
+        assert!(place.read("a", RULE).contains("leak a little"));
+        assert!(
+            place
+                .good("a", &["approve"])
+                .contains("no changed rule waits")
+        );
+        let past = place.good("a", &["read", "XX-00-04-00-220-001", "--history"]);
+        assert!(past.contains("2 versions"), "{past}");
+    }
 }
