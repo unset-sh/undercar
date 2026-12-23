@@ -33,7 +33,7 @@ do steps 1 to 5 and report.
    - an early return or error that skips a step which must still happen
    - two runs at the same time, or one that stops halfway
    - input from outside that reaches a command, a query, a path or a page
-   - a test, limit or check that was removed or loosened to get a pass
+   - a test, limit or check removed or loosened to get a pass
    - code that nothing needs or that exists already
 5. **Report only what you can show:** the place, the input, the wrong result, and whether you
    ran it or only read it. Join findings that have one cause. Leave out style, and change
