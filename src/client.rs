@@ -304,10 +304,15 @@ fn used(path: &Path) -> BTreeMap<String, Tokens> {
     out
 }
 
-/// The name of a model. An address with an account in it stays out, because logs can be public.
+/// The name of a model, as `provider/name@version` or shorter. An address with an account in it
+/// stays out, because logs can be public.
 fn plain(name: &str) -> String {
-    let fine = |c: char| c.is_ascii_alphanumeric() || "-_.[]".contains(c);
-    match !name.is_empty() && name.len() < 60 && name.chars().all(fine) {
+    let fine = |c: char| c.is_ascii_alphanumeric() || "-_.[]:@/".contains(c);
+    let address = name.starts_with("arn:") || name.matches('/').count() > 1;
+    // Dates have 8 digits, and the accounts of AWS and Google 12.
+    let mut numbers = name.split(|c: char| !c.is_ascii_digit());
+    let account = numbers.any(|n| n.len() > 9);
+    match !name.is_empty() && name.len() < 80 && name.chars().all(fine) && !address && !account {
         true => name.into(),
         false => "unknown".into(),
     }
@@ -470,5 +475,22 @@ mod tests {
         let expected = [("gpt-a", of(1)), ("gpt-b", of(2))].map(|(m, t)| (m.into(), t));
         assert_eq!(tokens(&codex)[0], BTreeMap::from(expected));
         assert!(tokens(Path::new("/nowhere"))[0].is_empty());
+
+        for name in [
+            "claude-opus-5-6[1m]",
+            "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+            "claude-sonnet-4-5@20250929",
+            "anthropic/claude-sonnet-4.5",
+        ] {
+            assert_eq!(plain(name), name);
+        }
+        for name in [
+            "arn:aws:bedrock:eu-west-1::x",
+            "profile/123456789012",
+            "projects/mine/models/x",
+            "two words",
+        ] {
+            assert_eq!(plain(name), "unknown");
+        }
     }
 }
