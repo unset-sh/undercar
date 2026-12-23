@@ -14,7 +14,7 @@ based_on: [UN-04-01-01-520-001]
 It becomes guidance with its situation and reason, once the person says yes, and it never blocks work. Alex decided on 23 December 2026 that corrections must not become hard rules, because a correction is about one situation and the next one can differ. The form below is an agent's choice.
 
 - **The agent offers it,** in one sentence, after it has fixed what was wrong. Undercar cannot tell a correction from any other message, so `AGENTS.md` asks for this.
-- **It is stored as a decision** (type 520) with the paragraph `**Learned from:**`, so it needs no new type, field or command. What fits no file is a line under "Preferences" in `AGENTS.md`.
+- **It is stored as a decision** (type 520) with a list under `**Learned from:**`, so it needs no new type, field or command. What fits no file is a line under "Preferences" in `AGENTS.md`.
 - **An agent may do otherwise** if its situation differs, and says why.
 - **Only a person makes it a rule or a blocking test.** `undercar check --summary` shows each new rule first and asks whether a person wanted it.
 - **The number of times counts.** `undercar log` lists guidance that was corrected again. Nothing changes by itself then.

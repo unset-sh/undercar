@@ -61,10 +61,10 @@ Replayed on the branches of this repository from 22 and 23 December 2026, 111 of
 
 ## Corrections
 
-When a person corrects an agent, the agent offers to save it as guidance, and saves it after a yes. That is a decision (type 520) with a paragraph `**Learned from:**`, one line for each time. [This decision](UN-04-01-01-520-003-becomes-correction-person.md) says why it is not a rule.
+When a person corrects an agent, the agent offers to save it as guidance, and saves it after a yes. That is a decision (type 520) with a list under `**Learned from:**`, one line for each time. [This decision](UN-04-01-01-520-003-becomes-correction-person.md) says why it is not a rule.
 
 - **The hook adds one line to it:** it is guidance and not a rule, and an agent whose situation differs does otherwise and says why.
-- **It never holds an agent back,** because the check at the end looks only at rules.
+- **It never holds an agent back,** because the check at the end looks only at rules. The page for a second reviewer says that leaving it for a stated reason is no fault.
 - **`undercar log` lists it** with how often the same correction came. A second time means that the text did not help, and the person decides what to do with it.
 - **`undercar check --summary` shows every new rule first,** so a correction cannot become a rule without a person seeing it.
 

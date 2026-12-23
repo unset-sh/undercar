@@ -7,7 +7,7 @@ use crate::{
     finish::{Finish, list, look, plain},
     hook::binding,
     links::{Index, Origin, Source, Trust},
-    report::{LEAD, count, lead, rejected},
+    report::{LEAD, count, lead, learned, rejected},
     snapshot::Snapshot,
     symbols::{is_test, symbols},
 };
@@ -107,6 +107,9 @@ fn decisions(now: &Snapshot, changed: &[&str]) -> Vec<String> {
             out += ", cites code that has changed since";
         }
         out.push(')');
+        if !learned(text).is_empty() {
+            out += " This is guidance from a correction. To do otherwise for a stated reason is no fault.";
+        }
         let rejected = rejected(text);
         if !rejected.is_empty() {
             let _ = write!(out, " Rejected before: {}", plain(&rejected.join("; ")));

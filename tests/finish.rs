@@ -306,6 +306,10 @@ fn guidance_stops_nobody_and_a_new_rule_is_shown_to_the_reviewer() {
     repo.write("src/lib.rs", "pub fn start() -> u8 {\n    7\n}\n");
     assert_eq!(repo.stop("s"), "", "its test fails, but it is no rule");
     assert!(!repo.summary().1.contains("A new rule"));
+    has(
+        &repo.run(&["check", "--review"], "").1,
+        &["To do otherwise for a stated reason is no fault"],
+    );
 
     // The same note, made a rule.
     fs::remove_file(repo.0.path().join(NOTE.replace("-220-", "-520-"))).unwrap();
