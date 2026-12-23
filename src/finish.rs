@@ -7,7 +7,7 @@ use crate::{
     links::{Index, Origin, Source},
     named::{Said, Test, run, skips, tests},
     report::{LEAD, Role, count, lead, role},
-    snapshot::Snapshot,
+    snapshot::{File, Snapshot},
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -141,6 +141,33 @@ pub(crate) fn explains(path: &str) -> bool {
     kind.is_some_and(|k| ["md", "rst", "adoc"].contains(&k))
 }
 
+/// Stands for everything that a test can read here, except documents, unless some code names one.
+fn code_print(now: &Snapshot) -> DefaultHasher {
+    let mut print = DefaultHasher::new();
+    let (documents, code): (Vec<_>, Vec<_>) = now.files.iter().partition(|(p, _)| explains(p));
+    let mut read = false;
+    let mut add = |path: &String, file: &File| {
+        path.hash(&mut print);
+        match &file.text {
+            Ok(text) => text.hash(&mut print),
+            // Too large or no text, but a test can still depend on it.
+            Err(_) => {
+                let known = now.root().join(path).metadata().ok();
+                known.map(|m| (m.len(), m.modified().ok())).hash(&mut print);
+            }
+        }
+    };
+    for (path, file) in code {
+        let text = file.text.as_deref().unwrap_or_default();
+        read |= [".md", ".rst", ".adoc"].iter().any(|e| text.contains(e));
+        add(path, file);
+    }
+    for (path, file) in documents.into_iter().filter(|_| read) {
+        add(path, file);
+    }
+    print
+}
+
 /// Compares the checkout with an earlier version, and runs the tests of the touched rules. A rule
 /// is left out if `passed` knows its path and print, because its tests passed on the same texts.
 pub fn look(
@@ -223,11 +250,7 @@ pub fn look(
     first.extend(deleted.map(|p| format!("A file is deleted: `{}`", plain(p))));
 
     let index = Index::build(now);
-    // Any code can be what a test runs. Only documents that nothing ties to a rule are left out.
-    let mut code = DefaultHasher::new();
-    for (path, text) in now.texts().filter(|(p, _)| !explains(p)) {
-        (path, text).hash(&mut code);
-    }
+    let code = code_print(now);
     let mut found = Vec::new();
     for (path, (header, text)) in &rules_now {
         let codes: Vec<_> = std::iter::once(&header.code).chain(&header.was).collect();

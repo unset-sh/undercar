@@ -135,17 +135,16 @@ pub fn tests(path: &str, text: &str) -> Vec<Test> {
     .collect()
 }
 
-/// The module that a file under `src` becomes, such as `pump::valve::`. `None` elsewhere.
-fn module(path: &str) -> Option<String> {
-    let path = path.strip_prefix("src/")?.strip_suffix(".rs")?;
-    // Each program in `src/bin` begins anew.
-    let path = match path.strip_prefix("bin/") {
-        Some(rest) => rest.split_once('/').map_or("", |(_, rest)| rest),
-        None => path,
-    };
-    let mut names: Vec<_> = path.split('/').filter(|n| !n.is_empty()).collect();
-    let root = names.len() == 1 && matches!(names[0], "lib" | "main");
-    if root || names.last() == Some(&"mod") {
+/// How Cargo names the tests of a file in the program that starts at `root`: `pump::valve::` for
+/// `src/pump/valve.rs` in `src/main.rs`. `None` if the file cannot be part of it.
+fn module(root: &str, path: &str) -> Option<String> {
+    if root == path {
+        return Some(String::new());
+    }
+    let folder = root.rsplit_once('/').map_or("", |(folder, _)| folder);
+    let path = path.strip_prefix(folder)?.trim_start_matches('/');
+    let mut names: Vec<_> = path.strip_suffix(".rs")?.split('/').collect();
+    if names.last() == Some(&"mod") {
         names.pop();
     }
     Some(names.into_iter().map(|n| format!("{n}::")).collect())
@@ -266,22 +265,34 @@ impl Run<'_> {
             }
             return Err(error);
         }
-        // With `#[path]`, a file can become any module.
-        let mut sources = self.files.texts().filter(|(p, _)| p.ends_with(".rs"));
-        let moved = sources.any(|(_, t)| t.lines().any(|l| l.trim_start().starts_with("#[path")));
+        let is = |test: &Test, file: &str, name: &str| {
+            let module = module(file, &inside(&test.path));
+            module.is_some_and(|m| name == format!("{m}{}{}", test.inside, test.name))
+        };
         Ok(self.answers(which, |test| {
-            let path = inside(&test.path);
-            let end = format!("{}{}", test.inside, test.name);
-            let whole = module(&path).filter(|_| !moved);
-            let whole = whole.map(|module| module + &end);
-            let mine = lines.iter().filter(|(file, name, _)| {
-                // A unit test is named by the program that it became part of.
-                match &whole {
-                    Some(whole) => name == whole,
-                    None if path.starts_with("tests/") => *file == path && *name == end,
-                    None => *name == end || name.ends_with(&format!("::{end}")),
+            let mut mine: Vec<_> = lines.iter().filter(|(f, n, _)| is(test, f, n)).collect();
+            if mine.is_empty() {
+                // `#[path]` and `include!` put a file into any module. Then the name is enough, if
+                // no other test in the sources has it.
+                let end = format!("{}{}", test.inside, test.name);
+                let alike = |name: &str| name == end || name.ends_with(&format!("::{end}"));
+                mine = lines.iter().filter(|(_, n, _)| alike(n)).collect();
+                let sources = self.files.texts().filter(|(p, t)| {
+                    p.ends_with(".rs") && p.starts_with(folder) && t.contains(&test.name)
+                });
+                let others: Vec<_> = sources
+                    .flat_map(|(p, t)| tests(p, t))
+                    .filter(|t| t.name == test.name)
+                    .filter(|t| t.path != test.path || t.inside != test.inside)
+                    .collect();
+                let found = mine.len();
+                mine.retain(|(f, n, _)| !others.iter().any(|t| is(t, f, n)));
+                if mine.is_empty() && found > 0 {
+                    let why = "only another test with the same name ran";
+                    return vec![Said::Unknown(why.into())];
                 }
-            });
+            }
+            let mine = mine.into_iter();
             mine.map(|(_, name, said)| match *said {
                 "ok" => Said::Passed,
                 said if said.starts_with("ignored") => Said::Skipped,

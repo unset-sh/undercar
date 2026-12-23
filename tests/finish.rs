@@ -317,23 +317,133 @@ fn a_unit_test_is_not_taken_for_one_of_the_same_name() {
 }
 
 #[test]
-fn a_change_to_a_document_runs_no_test_again() {
+fn a_unit_test_is_found_in_every_place_that_cargo_allows() {
+    let test = |holds: bool| {
+        format!(
+            "#[cfg(test)]\nmod tests {{\n    // {RULE}\n    #[test]\n    fn holds() {{ assert!({holds}); }}\n}}\n"
+        )
+    };
+    let twin = |holds| test(holds).replace(RULE, "Another");
+    let crate_at = "[package]\nname = \"pump\"\nedition = \"2024\"\n";
+    let bin = format!("{crate_at}[[bin]]\nname = \"s\"\npath = \"src/server.rs\"\n");
+    let lib = "\npub fn start() -> u8 { 5 }\n";
+    let main = |rest: String| format!("fn main() {{}}\n{rest}");
+    let off = test(true).replace("cfg(test)", "cfg(any())");
+    let cases: [(&[(&str, String)], i32); 8] = [
+        (
+            &[("Cargo.toml", bin), ("src/server.rs", main(test(true)))],
+            0,
+        ),
+        (
+            &[
+                (
+                    "src/lib.rs",
+                    format!("#[cfg_attr(unix, path = \"unix.rs\")]\nmod imp;{lib}"),
+                ),
+                ("src/unix.rs", test(true)),
+            ],
+            0,
+        ),
+        (
+            &[
+                (
+                    "src/lib.rs",
+                    format!("mod q {{ include!(\"part.rs\"); }}{lib}"),
+                ),
+                ("src/part.rs", test(true)),
+            ],
+            0,
+        ),
+        (
+            &[
+                ("src/lib.rs", format!("mod r#type;{lib}")),
+                ("src/type.rs", test(true)),
+            ],
+            0,
+        ),
+        (
+            &[
+                ("tests/common/mod.rs", test(true)),
+                ("tests/pump.rs", "mod common;\n".into()),
+            ],
+            0,
+        ),
+        // Another program of the same package has a test of the same name.
+        (
+            &[
+                ("src/lib.rs", lib.to_owned() + &test(true)),
+                ("src/main.rs", main(twin(false))),
+            ],
+            0,
+        ),
+        (
+            &[
+                ("src/lib.rs", lib.to_owned() + &test(false)),
+                ("src/main.rs", main(twin(true))),
+            ],
+            1,
+        ),
+        (
+            &[
+                ("src/lib.rs", lib.to_owned() + &off),
+                ("src/main.rs", main(twin(true))),
+            ],
+            3,
+        ),
+    ];
+    for (files, code) in cases {
+        let repo = Repo::new();
+        repo.write(TESTS, "");
+        for (path, text) in files {
+            repo.write(path, text);
+        }
+        repo.git(&["add", "."]);
+        let mut command = Command::new(env!("CARGO_BIN_EXE_undercar"));
+        let command = command
+            .args(["check", "--summary"])
+            .current_dir(repo.0.path());
+        let command = command.env("UNDERCAR_HOME", repo.0.path().join(".git/home"));
+        let out = command.env_remove("CARGO_TARGET_DIR").output().unwrap();
+        let page = String::from_utf8(out.stdout).unwrap();
+        assert!(page.contains(RULE), "{files:?} {page}");
+        assert_eq!(out.status.code(), Some(code), "{files:?} {page}");
+    }
+}
+
+#[test]
+fn tests_that_passed_run_again_only_if_something_changed_that_they_can_read() {
     let repo = Repo::new();
     let runs = || {
         let (_, log) = repo.run(&["log", "--csv"], "");
         log.lines().filter(|l| l.contains(",passed,")).count()
     };
+    repo.write("docs/text.md", "good\n");
+    repo.write("src/data.bin", "\0");
     repo.start("s");
     repo.write("src/lib.rs", "pub fn start() -> u8 {\n    2 + 3\n}\n");
     assert_eq!(repo.stop("s"), "");
     assert_eq!(runs(), 1);
     repo.write("README.md", "# Pump\n");
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "--quiet", "-m", "y"]);
     assert_eq!(repo.stop("s"), "");
     assert_eq!(runs(), 1);
-    // The rule does not name this file, but its test can depend on it.
+    // The rule names none of these files, but its test can depend on them.
     repo.write("src/valve.rs", "pub fn open() {}\n");
     assert_eq!(repo.stop("s"), "");
     assert_eq!(runs(), 2);
+    repo.write("src/data.bin", "\0\0");
+    assert_eq!(repo.stop("s"), "");
+    assert_eq!(runs(), 3);
+    let reads = "include_str!(\"../docs/text.md\").len() == 5 && pump::start() == 5";
+    repo.write(
+        TESTS,
+        &GOOD.replace("pump::start(), 5,", &format!("{reads}, true,")),
+    );
+    assert_eq!(repo.stop("s"), "");
+    assert_eq!(runs(), 4);
+    repo.write("docs/text.md", "worse\n");
+    assert!(repo.stop("s").contains("#starts_slowly failed"));
 }
 
 #[test]
