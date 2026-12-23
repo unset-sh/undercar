@@ -1,5 +1,8 @@
 {
   "hooks": {
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "if command -v undercar >/dev/null; then undercar hook; fi", "timeout": 150 }] }
+    ],
     "SessionStart": [
       { "hooks": [{ "type": "command", "command": "sh \"$CLAUDE_PROJECT_DIR/scripts/cloud-start.sh\"" }] }
     ],

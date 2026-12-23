@@ -17,7 +17,8 @@ The rules, decisions and designs of this repository are notes in `undercar/`. Un
 
 - **For a question about why or how,** run `undercar search "QUESTION"`.
 - **When you open a file,** the rules, decisions and planned work about it appear by themselves. For its other notes and its last changes, or if the client runs no hooks, run `undercar links PATH`.
-- **Before you finish a change,** run `undercar check`. Update the notes that your change made untrue, in the same change.
+- **Before you finish a change,** run `undercar check`. Update the notes that your change made untrue, in the same change. For a pull request, run `undercar check --summary` and put what it prints at the top of the text.
+- **A test that checks a rule** names the rule's code in a comment above it. When you finish, the tests of the rules that you touched run by themselves.
 - **If you stop before the work is done,** run `undercar new COMPONENT handoff "What is left of ...?"` and say in its first sentences what is done, next and blocked. The next agent sees it at the start. Run `undercar archive CODE` once it is done.
 - **After a decision that others will need,** run `undercar new COMPONENT TYPE "Title as a question"` and write the answer. [CODES.md](undercar/CODES.md) lists the components and types.
 
