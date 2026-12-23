@@ -36,7 +36,7 @@ const GUIDANCE: &str = "This is guidance from a correction and not a rule. If yo
 /// Notes shown for one file. `links` lists all of them.
 const NOTES: usize = 3;
 /// Guidance for other situations shown with one piece of guidance.
-const RELATED: usize = 2;
+pub(crate) const RELATED: usize = 2;
 /// Files that one tool call can bring up. More than this is a listing, not reading.
 const FILES: usize = 3;
 /// How long the first tool call of a session may wait for the notes.
@@ -160,22 +160,42 @@ fn outdated(link: &Link) -> bool {
     link.trust == Trust::Gone || lines && link.trust == Trust::Changed
 }
 
-/// Short lines about the related guidance that `seen` does not know. They do not count as shown,
-/// because an agent needs all of it once it opens a file of that situation.
-fn elsewhere(files: &Snapshot, index: &Index, path: &str, seen: impl Fn(&str) -> bool) -> String {
+/// Short lines about the related guidance, without what `seen` knows and what `here` holds, the
+/// notes that this answer shows. They do not count as shown, because an agent needs all of it
+/// once it opens a file of that situation.
+fn elsewhere(
+    files: &Snapshot,
+    index: &Index,
+    path: &str,
+    here: &[&str],
+    seen: impl Fn(&str) -> bool,
+) -> String {
+    let earlier = here.iter().take_while(|n| **n != path);
+    let earlier: Vec<_> = earlier.collect();
+    // Another note that was shown before has already brought the line.
+    let said = |other: &str| {
+        let mut others = related(files, index, other).into_iter();
+        others.any(|n| n != path && (seen(n) || earlier.contains(&&n)))
+    };
+    let mut all: Vec<_> = related(files, index, path).into_iter().collect();
+    all.retain(|p| !seen(p) && !here.contains(p) && !said(p));
     let mut out = String::new();
-    let all: Vec<_> = related(files, index, path)
-        .into_iter()
-        .filter(|p| !seen(p))
-        .collect();
     for other in all.iter().take(RELATED) {
         let text = files.text(other).unwrap_or_default();
         let Ok((h, _)) = Header::parse(text) else {
             continue;
         };
-        let old = index.from(other).any(outdated);
-        let lead = lead(text, LEAD).filter(|_| !old).unwrap_or_default();
-        let _ = writeln!(out, "  In another situation: {} {lead} ({other})", h.title);
+        let lead = lead(text, LEAD).unwrap_or_default();
+        // The situation is still the same, but the advice may be old.
+        let old = match index.from(other).any(outdated) {
+            true => ", cites code that has changed since",
+            false => "",
+        };
+        let _ = writeln!(
+            out,
+            "  In another situation: {} {lead} ({other}{old})",
+            h.title
+        );
     }
     if all.len() > RELATED {
         let more = all.len() - RELATED;
@@ -258,7 +278,7 @@ fn about(
         // A link to a whole file says nothing about its text, and almost every file changes.
         let old = index.from(from).filter(|l| l.to == path).any(outdated);
         out += &line(files, from, old)?;
-        out += &elsewhere(files, index, from, |p| seen(p) || here.contains(&p));
+        out += &elsewhere(files, index, from, &here, &seen);
         told.push(((*from).to_owned(), old));
     }
     if notes.len() > NOTES {
@@ -495,6 +515,7 @@ fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
     let named = mentioned(prompt, cwd, &files, &log.here.root);
     let (notes, paths): (Vec<_>, Vec<_>) = named.iter().partition(|p| Code::of_file(p).is_some());
     let mut last = String::new();
+    let asked: Vec<_> = notes.iter().take(NOTES).map(|n| n.as_str()).collect();
     for note in notes.into_iter().take(NOTES) {
         let new = !seen.contains(note.as_str()) && !rows.iter().any(|r| r.target == *note);
         if !new || !binding(&files, note) {
@@ -502,7 +523,7 @@ fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
         }
         text += &line(&files, note, false).unwrap_or_default();
         let known = |p: &str| seen.contains(p) || rows.iter().any(|r| r.target == p);
-        text += &elsewhere(&files, &index, note, known);
+        text += &elsewhere(&files, &index, note, &asked, known);
         last += &open_requirements(&files, note).unwrap_or_default();
         rows.push(shown(log, TOOL, note, "", age(false)));
     }

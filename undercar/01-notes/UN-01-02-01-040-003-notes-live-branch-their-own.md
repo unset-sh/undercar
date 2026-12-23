@@ -4,27 +4,38 @@ code: UN-01-02-01-040-003
 title: "How can notes live on a branch of their own?"
 status: proposed
 by: agent
-based_on: [UN-00-04-00-220-001, UN-01-02-01-040-001, UN-04-01-01-040-003]
+based_on: [UN-00-04-00-220-001, UN-01-02-01-040-001, UN-04-01-01-010-002]
 tags: [network]
 ---
 
 # How can notes live on a branch of their own?
 
-`undercar branch` moves the notes folder out of the code onto two branches, `undercar/records` and `undercar/rules`. Agents still see one folder. Notes that only inform are shared at once. A changed rule counts only after a person merges its pull request. Alex asked for both on 23 December 2026, for a clean history of the code and a version history of the notes. The rest is an agent's choice. It is off until someone runs `undercar branch`, and this repository has not moved yet.
+`undercar branch` moves the notes folder out of the code onto two branches, `undercar/notes` and `undercar/rules`. Agents still see one folder. Notes that only inform are shared at once. A changed rule counts only after a person merges its pull request. Alex asked for both on 23 December 2026, for a clean history of the code and a version history of the notes. The rest is an agent's choice. It is off until someone runs `undercar branch`, and this repository has not moved yet.
 
 ## Where a note lives
 
 | Branch | Holds | How it changes |
 | --- | --- | --- |
-| `undercar/records` | all other types | `undercar save` pushes to it |
-| `undercar/rules` | types 040, 210, 220, 230, 510 and 520 | only by pull request |
+| `undercar/notes` | all other types, with guidance from corrections (530) | `undercar save` pushes to it |
+| `undercar/rules` | types 040, 210, 220, 230, 510 and 520, and `templates/` | only by pull request |
 | `undercar/change/CODE-…` | one proposed rule | `undercar save` creates it, for a pull request into `undercar/rules` |
 
 - **Two branches, because a server protects whole branches.** On a shared branch, any agent that may save a note could also change a rule.
-- **Approval is a place, not a field.** A rule counts as approved only if its text is on `undercar/rules`. An agent can write any header, but not that. A rule that someone pushes to `undercar/records` is ignored.
+- **Approval is a place, not a field.** A rule counts as approved only if its text is on `undercar/rules`. An agent can write any header, but not that. A rule that someone pushes to `undercar/notes` is ignored.
+- **A template needs a yes too,** because it shapes every note that comes after it.
 - **Undercar decides by type, not the agent.** `approve = ["220", "230"]` in `.undercar.toml` changes the list. That file is code, so a pull request shows it.
 - **`undercar/` is a linked working tree of Git,** ignored on the branches of the code. A line in `.ignore` keeps it visible for ripgrep. `CODES.md` is generated and never saved.
-- **Undercar follows references of its own,** `refs/undercar/records` and `refs/undercar/rules`, which only move forward. If someone overwrites the history on the server, `sync` says so and keeps the old one.
+- **Undercar follows references of its own,** `refs/undercar/notes` and `refs/undercar/rules`, which only move forward. If someone overwrites the history on the server, `sync` says so and keeps the old one.
+
+## Without GitHub
+
+Everything works on one machine, with another server or with none.
+
+- **A person approves with `undercar approve`.** It shows each changed rule and asks. It needs a terminal and refuses to run for an agent. With GitHub it names the pull requests instead.
+- **Without a server,** all worktrees of the repository share the notes, and a saved note counts as shared.
+- **If the server does not answer,** `save` keeps the notes on this machine. The next `undercar sync` or session shares them by itself. It leaves them to `undercar save` if there are unsaved edits, two versions of the same lines or two notes with one number. Changed rules are never sent this way.
+
+An agent with a shell can still get around `undercar approve` with Git commands of its own. It keeps a mistake out, not an attack.
 
 ## What an agent notices
 
@@ -53,7 +64,7 @@ On a copy of this repository with a local stand-in for GitHub, all 57 cases held
 
 ## Moving a repository
 
-1. Merge the open pull requests that change notes. Later they conflict.
+1. Merge the open pull requests that change notes. Later they conflict. Give a design that is built the type concept, or each correction of it needs a yes. Its older versions stay readable.
 2. Run `undercar branch` in a clean checkout. It keeps the history of the folder, changes only this machine and prints the two commands to push.
 3. Protect both branches against overwriting and deleting, and `undercar/rules` also against pushes without a pull request.
 4. Open a pull request for the code side, which removes the folder. Add `undercar sync` to CI.

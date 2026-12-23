@@ -414,11 +414,15 @@ impl<'a> Notes<'a> {
             .ok_or("the notes folder has no commit")?;
         if head != target {
             if !git.has(&head, &target) {
-                good = false;
-                let _ = writeln!(
-                    out,
-                    "Some notes are saved only on this machine. Run undercar save"
-                );
+                match good && self.deliver(&head, &target, limit).unwrap_or(false) {
+                    true => out.push_str("Shared the notes that were saved only on this machine\n"),
+                    false => {
+                        good = false;
+                        out.push_str(
+                            "Some notes are saved only on this machine. Run undercar save once the server answers\n",
+                        );
+                    }
+                }
             } else if self.show(&target).is_err() {
                 good = false;
                 let _ = writeln!(
@@ -912,7 +916,7 @@ impl<'a> Notes<'a> {
                     }
                     let _ = writeln!(
                         out,
-                        "Saved on this machine only, because the server refused it or did not answer: {}. Run undercar save again later",
+                        "Saved on this machine only, because the server refused it or did not answer: {}. The next undercar sync or session shares it",
                         Failed(e).reason()
                     );
                     return Ok(false);
@@ -936,11 +940,66 @@ impl<'a> Notes<'a> {
         Ok(false)
     }
 
+    /// Shares notes that were saved while the server did not answer. Nobody asked for it at this
+    /// moment, so whatever needs a choice is left to `save`.
+    fn deliver(&self, head: &str, target: &str, limit: Duration) -> Result<bool> {
+        let git = self.git();
+        if !self.changed()?.is_empty() || self.same_numbers(head, target)?.is_some() {
+            return Ok(false);
+        }
+        // Somebody may have committed here with Git alone, where nothing checked the text.
+        let theirs = git.tree(target)?;
+        let new = git.tree(head)?.into_iter();
+        let mut new = new.filter(|(p, id)| theirs.get(p) != Some(id));
+        let hidden = |id: &str| {
+            let text = self.blob(id).unwrap_or_default();
+            secret(&String::from_utf8_lossy(&text)).is_some()
+        };
+        if new.any(|(_, id)| hidden(&id)) {
+            return Ok(false);
+        }
+        let commit = match git.has(target, head) {
+            true => head.to_owned(),
+            false => {
+                let (tree, both) = self.merged(head, target)?;
+                if !both.is_empty() {
+                    return Ok(false);
+                }
+                git.commit(&tree, &[target], &self.messages(head, target)?)?
+            }
+        };
+        if self.code().run(&["config", "remote.origin.url"]).is_ok() {
+            let to = format!("{commit}:refs/heads/{}/notes", self.prefix);
+            git.bytes(&["push", "--quiet", "origin", &to], Some(limit))?;
+        }
+        git.run(&["update-ref", FREE, &commit])?;
+        self.show(&commit)?;
+        Ok(true)
+    }
+
+    /// Why each of our commits that they don't have was made.
+    fn messages(&self, head: &str, target: &str) -> Result<String> {
+        let range = format!("{target}..{head}");
+        let args = ["log", "--reverse", "--format=%B", &range];
+        Ok(self.git().run(&args)?.trim().to_owned())
+    }
+
     /// Puts our commits on top of theirs. `Err` names files with two versions, now in the folder.
     fn join(&self, head: &str, target: &str) -> Result<std::result::Result<String, Vec<String>>> {
         let git = self.git();
-        let range = format!("{target}..{head}");
-        let messages = git.run(&["log", "--reverse", "--format=%B", &range])?;
+        let (tree, both) = self.merged(head, target)?;
+        if both.is_empty() {
+            let messages = self.messages(head, target)?;
+            return Ok(Ok(git.commit(&tree, &[target], &messages)?));
+        }
+        self.show(target)?;
+        git.run(&["restore", "--source", &tree, "--worktree", "--", "."])?;
+        Ok(Err(both))
+    }
+
+    /// The tree of both versions together, and the files that have two versions in it.
+    fn merged(&self, head: &str, target: &str) -> Result<(String, Vec<String>)> {
+        let git = self.git();
         let args = [
             "merge-tree",
             "--write-tree",
@@ -965,12 +1024,14 @@ impl<'a> Notes<'a> {
         let mut parts = out.split_terminator('\0');
         let tree = parts.next().ok_or("expected a tree")?.trim().to_owned();
         if clean {
-            return Ok(Ok(git.commit(&tree, &[target], messages.trim())?));
+            return Ok((tree, Vec::new()));
         }
         let both: BTreeSet<_> = parts.filter(|p| !p.is_empty()).map(str::to_owned).collect();
-        self.show(target)?;
-        git.run(&["restore", "--source", &tree, "--worktree", "--", "."])?;
-        Ok(Err(both.into_iter().collect()))
+        // Files with two versions, or a reason why there is none.
+        match both.is_empty() {
+            true => Err("cannot join two versions of the notes".into()),
+            false => Ok((tree, both.into_iter().collect())),
+        }
     }
 
     /// Puts changed rules on a branch of their own. Only a merged pull request makes them count.
@@ -1015,10 +1076,12 @@ impl<'a> Notes<'a> {
             }
         };
         let to = format!("{}/{branch}", self.prefix);
-        let place = crate::connect::web(self.root);
-        let open = match &place {
-            Some(place) => format!("{place}/compare/{}/rules...{to}?expand=1", self.prefix),
-            None => format!("from {to} into {}/rules", self.prefix),
+        let how = match crate::connect::web(self.root) {
+            Some(place) => format!(
+                "Open a pull request: {place}/compare/{}/rules...{to}?expand=1",
+                self.prefix
+            ),
+            None => format!("It is on {to} and a person agrees to it with undercar approve"),
         };
         let tree_of = |t: &String| git.run(&["rev-parse", &format!("{t}^{{tree}}")]).ok();
         if tip.as_ref().and_then(tree_of).as_ref() != Some(&tree) {
@@ -1056,10 +1119,6 @@ impl<'a> Notes<'a> {
                 &commit,
             ])?;
         }
-        let how = match place {
-            Some(_) => format!("Open a pull request: {open}"),
-            None => "A person agrees to it with: undercar approve".to_owned(),
-        };
         let _ = writeln!(
             out,
             "{} a person's yes: {}. Until then other agents keep the approved version. {how}",

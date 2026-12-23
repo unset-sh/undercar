@@ -49,6 +49,17 @@ impl Place {
             &note("XX-00-03-00-110-001", 11, "How to build?", "Run make."),
         );
         place.good("a", &["codes", "--write"]);
+        place.write(
+            "a",
+            "notes/00-common/XX-00-03-00-040-001-plan.md",
+            &note(
+                "XX-00-03-00-040-001",
+                13,
+                "How does it build?",
+                "It should be fast.",
+            ),
+        );
+        place.good("a", &["codes", "--write"]);
         place.commit("a", "First");
         place.write(
             "a",
@@ -56,6 +67,9 @@ impl Place {
             &note("XX-00-03-00-110-001", 11, "How to build?", "Run cargo."),
         );
         place.commit("a", "Leave make behind");
+        // A design that is built becomes free, with its versions as a design.
+        place.good("a", &["move", "XX-00-03-00-040-001", "00-03-00", "010"]);
+        place.commit("a", "Built");
         place.good("a", &["branch"]);
         place.git("a", &["add", "-A"]);
         place.git("a", &["commit", "--quiet", "-m", "Notes leave"]);
@@ -201,6 +215,11 @@ fn notes_leave_the_code_with_their_history() {
     assert!(
         past.contains("Run cargo.") && past.contains("Run make."),
         "{past}"
+    );
+    let plan = place.good("b", &["read", "XX-00-03-00-010-001", "--history"]);
+    assert!(
+        plan.contains("2 versions") && plan.contains(" Built"),
+        "{plan}"
     );
     let line = past.lines().find(|l| l.ends_with(" First")).unwrap();
     let old = line.split(' ').nth(1).unwrap();
@@ -509,18 +528,59 @@ fn guidance_is_shared_at_once_and_a_template_is_not() {
 fn at_terminal(place: &Place, clone: &str, args: &str, answer: &str) -> String {
     let program = format!("{} {args}", env!("CARGO_BIN_EXE_undercar"));
     let mut script = place.command(clone, "script");
-    let mut child = script
-        .args(["-qec", &program, "/dev/null"])
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .env_remove("CLAUDECODE")
-        .env_remove("AI_AGENT")
-        .spawn()
-        .unwrap();
-    let mut keys = child.stdin.take().unwrap();
-    std::io::Write::write_all(&mut keys, answer.as_bytes()).unwrap();
-    let out = child.wait_with_output().unwrap();
-    String::from_utf8_lossy(&out.stdout).into_owned()
+    for key in [
+        "CLAUDECODE",
+        "CODEX_THREAD_ID",
+        "CODEX_SANDBOX_NETWORK_DISABLED",
+        "CURSOR_AGENT",
+        "GEMINI_CLI",
+    ] {
+        script.env_remove(key);
+    }
+    // The input stays open until the end, because `script` waits longer once it closes.
+    let (input, mut keyboard) = std::io::pipe().unwrap();
+    std::io::Write::write_all(&mut keyboard, answer.as_bytes()).unwrap();
+    script.args(["-qec", &program, "/dev/null"]).stdin(input);
+    String::from_utf8_lossy(&script.output().unwrap().stdout).into_owned()
+}
+
+#[test]
+fn notes_saved_offline_are_shared_later_by_themselves() {
+    let place = Place::new();
+    place.clone("b");
+    let server = place.git("b", &["config", "remote.origin.url"]);
+    let gone = |clone: &str| {
+        place.git(clone, &["config", "remote.origin.url", "../nowhere.git"]);
+    };
+    let back = |clone: &str| {
+        place.git(clone, &["config", "remote.origin.url", &server]);
+    };
+    // A session that starts is enough, and it has nothing to say about it.
+    gone("b");
+    place.swap("b", FREE, "cargo", "just");
+    let text = place.says("b", &["save", "Just"]);
+    assert!(text.contains("this machine only"), "{text}");
+    back("b");
+    assert!(!place.opens("b", "new").contains("this machine"));
+    place.good("a", &["sync"]);
+    assert!(place.read("a", FREE).contains("Run just"));
+
+    // An edit that nobody saved stays here, and so does a change to the same lines.
+    gone("b");
+    place.swap("b", FREE, "just", "make");
+    place.says("b", &["save", "Make"]);
+    back("b");
+    place.swap("b", FREE, "Run make", "Do run make");
+    let text = place.says("b", &["sync"]);
+    assert!(text.contains("Run undercar save"), "{text}");
+    place.good("a", &["sync"]);
+    assert!(place.read("a", FREE).contains("Run just"));
+    place.swap("a", FREE, "just", "ninja");
+    place.good("a", &["save", "Ninja"]);
+    place.swap("b", FREE, "Do run make", "Run make");
+    let text = place.says("b", &["sync"]);
+    assert!(text.contains("Run undercar save"), "{text}");
+    assert!(!place.read("b", FREE).contains("<<<<"));
 }
 
 #[test]
@@ -566,4 +626,35 @@ fn everything_works_without_a_server() {
         let past = place.good("a", &["read", "XX-00-04-00-220-001", "--history"]);
         assert!(past.contains("2 versions"), "{past}");
     }
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn a_person_approves_on_a_server_without_pull_requests() {
+    let place = Place::new();
+    place.clone("b");
+    place.clone("c");
+    place.swap("b", RULE, "never leak", "leak a little");
+    place.good("b", &["save", "Allow a little"]);
+    place.swap("c", RULE, "never leak", "leak a lot");
+    // It cannot clear the screen of the person who reads it.
+    place.good("c", &["save", "Allow a lot \u{1b}[2J"]);
+    let text = at_terminal(&place, "a", "approve", "y\nn\n");
+    assert!(
+        text.contains("a little") && text.contains("a lot"),
+        "{text:?}"
+    );
+    assert!(!text.contains('\u{1b}'), "{text:?}");
+    place.good("c", &["sync"]);
+    let rules = place.git(
+        "hub.git",
+        &[
+            "show",
+            "undercar/rules:00-common/XX-00-04-00-220-001-limits.md",
+        ],
+    );
+    assert!(!rules.contains("never leak"), "{rules}");
+    // The other one touches the same line, so it needs one text first.
+    let text = at_terminal(&place, "a", "approve", "y\n");
+    assert!(text.contains("touches the same lines"), "{text:?}");
 }

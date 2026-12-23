@@ -6,7 +6,7 @@ status: proposed
 by: agent
 files: [src/tools.rs, src/rules.rs]
 checked_by: [tests/rules.rs]
-based_on: [UN-04-02-01-040-001]
+based_on: [UN-04-02-01-010-001]
 ---
 
 # How does Undercar offer existing tools to agents?
