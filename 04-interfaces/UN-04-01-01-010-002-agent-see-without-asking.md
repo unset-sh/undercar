@@ -1,10 +1,11 @@
 ---
 id: 01a2a007-9776-7351-99a3-8edd68f3c9d8
-code: UN-04-01-01-040-003
+code: UN-04-01-01-010-002
+was: [UN-04-01-01-040-003]
 title: "What does an agent see without asking?"
 status: current
 by: agent
-based_on: [UN-04-01-01-040-002, UN-04-02-01-040-001]
+based_on: [UN-04-01-01-010-001, UN-04-02-01-010-001]
 ---
 
 # What does an agent see without asking?
@@ -41,7 +42,7 @@ A test belongs to a rule (210, 220 or 230) when it names the rule's code, in a c
 - **It stays silent** if everything passes, if no test names a touched rule, if the files are the same as last time, or if Undercar cannot run the test. The log says which.
 - **Two minutes at most.** A test that takes longer counts as one that Undercar could not run.
 
-`undercar check --summary` does the same for a whole branch and prints one page for the review: rules, tests and files that were edited, skipped or deleted, then the touched rules with and without tests, then new tests. A list ends after 8 lines and says how many are missing. `undercar check --review` prints [a page for a second agent](UN-04-01-01-040-004-second-agent-review-change.md) instead.
+`undercar check --summary` does the same for a whole branch and prints one page for the review: rules, tests and files that were edited, skipped or deleted, then the touched rules with and without tests, then new tests. A list ends after 8 lines and says how many are missing. `undercar check --review` prints [a page for a second agent](UN-04-01-01-010-003-second-agent-review-change.md) instead.
 
 A test that passes does not show that it would notice a broken rule. In a trial with 26 rules that were broken on purpose, the named test noticed 18.
 
@@ -61,7 +62,7 @@ Replayed on the branches of this repository from 22 and 23 December 2026, 111 of
 
 ## Corrections
 
-When a person corrects an agent, the agent offers to save it as guidance, and saves it after a yes. That is a decision (type 520) with a list under `**Learned from:**`, one line for each time. [This decision](UN-04-01-01-520-003-becomes-correction-person.md) says why it is not a rule.
+When a person corrects an agent, the agent offers to save it as guidance, and saves it after a yes. That is a note of the type guidance (530) with a list under `**Learned from:**`, one line for each time. [This decision](UN-04-01-01-520-003-becomes-correction-person.md) says why it is not a rule.
 
 - **The hook adds one line to it:** it is guidance and not a rule, and an agent whose situation differs does otherwise and says why.
 - **Linked guidance comes with it:** up to 2 other pieces that link to it or that it links to, each with its title, first sentences and the words "In another situation". One link in either note is enough. They come in full once the agent opens a file of that situation.

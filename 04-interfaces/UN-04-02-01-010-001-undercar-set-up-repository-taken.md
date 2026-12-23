@@ -1,10 +1,11 @@
 ---
 id: 01a29fea-aa0f-7782-8457-9874e2dc0ef4
-code: UN-04-02-01-040-001
+code: UN-04-02-01-010-001
+was: [UN-04-02-01-040-001]
 title: "How is Undercar set up in a repository, and taken out?"
 status: current
 by: agent
-based_on: [UN-04-01-01-040-002, UN-00-04-00-220-001]
+based_on: [UN-04-01-01-010-001, UN-00-04-00-220-001]
 ---
 
 # How is Undercar set up in a repository, and taken out?
@@ -22,7 +23,7 @@ based_on: [UN-04-01-01-040-002, UN-00-04-00-220-001]
 | `undercar/templates/` | created, one file for each type of note, to change as you like. `upgrade` adds what is missing and leaves the others alone |
 | `AGENTS.md` | a short section on what Undercar shows and when to call it |
 | `CLAUDE.md` | a line that loads `AGENTS.md` |
-| `.claude/settings.json`, `.codex/hooks.json` | [a hook](../04-interfaces/UN-04-01-01-040-003-agent-see-without-asking.md) that shows an agent unfinished work, the rules for its task and for a file, and runs the tests of touched rules at the end |
+| `.claude/settings.json`, `.codex/hooks.json` | [a hook](../04-interfaces/UN-04-01-01-010-002-agent-see-without-asking.md) that shows an agent unfinished work, the rules for its task and for a file, and runs the tests of touched rules at the end |
 
 - **It refuses where Undercar is already set up.** It never changes a line that it did not write. If it cannot add an entry safely, it prints the entry instead.
 - **It does not invent topics.** The common ones in system 00 are enough to begin with. An agent proposes others after reading the code, and a person approves them.
