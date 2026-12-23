@@ -23,6 +23,8 @@ related: [UN-04-01-01-040-003, UN-00-04-00-220-001]
 | `rule` | a test that names a touched rule ran when the agent finished, with its result |
 | `finish` | the agent wanted to finish, and was `held back` or `let go` |
 | `share` | the log was sent on |
+| `elsewhere` | the agent heard that a file changed on another `branch` or on `main`, or that its commits `conflict` with the main branch there |
+| `fetch` | the branches of others were fetched |
 | `failed` | Undercar could not do its work, and why |
 
 Each line also has the time, session, repository, commit, subagent and how long Undercar took. So files can be joined, and each line stands for itself.
