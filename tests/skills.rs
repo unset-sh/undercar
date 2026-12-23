@@ -20,7 +20,7 @@ const TASKS: [&str; 14] = [
     "improve",
 ];
 /// What Undercar can show with a skill about the files of the task.
-const CONTEXT: [&str; 7] = [
+const CONTEXT: [&str; 8] = [
     "rules",
     "changes",
     "others",
@@ -28,6 +28,7 @@ const CONTEXT: [&str; 7] = [
     "findings",
     "failures",
     "runbooks",
+    "questions",
 ];
 /// Names that tie a text to one client, model, host or person's setup.
 const FOREIGN: [&str; 14] = [
