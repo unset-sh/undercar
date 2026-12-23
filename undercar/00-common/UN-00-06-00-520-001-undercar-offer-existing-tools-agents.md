@@ -9,7 +9,7 @@ related: [UN-04-02-01-040-001]
 
 # How does Undercar offer existing tools to agents?
 
-`undercar tools` lists the tools that fit a repository, and `undercar tools NAME --write` tells agents about them. **Undercar neither runs nor installs these tools.** It writes a line in `AGENTS.md`, and for some tools a file for each client. It offers checks, ast-grep, a debugger and its own `undercar trace`, [the one exception](UN-00-06-00-520-002-undercar-trace-run-test.md).
+`undercar tools` lists the tools that fit a repository, and `undercar tools NAME --write` tells agents about them. **Undercar does not run these tools.** [Another command](UN-00-06-00-520-005-programs-agents-need-get-onto.md) installs the ones that every repository needs. It writes a line in `AGENTS.md`, and for some tools a file for each client. It offers checks, ast-grep, a debugger and its own `undercar trace`, [the one exception](UN-00-06-00-520-002-undercar-trace-run-test.md).
 
 A person asked on 23 December 2026 to bring existing tools in without rebuilding them. The choices below are an agent's, and a person has not reviewed them.
 

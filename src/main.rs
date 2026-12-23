@@ -18,7 +18,7 @@ use tantivy::{
 use undercar::{
     BUDGET, Result, check_commit,
     checkout::Checkout,
-    connect, find, hook, hooks, import, passages,
+    connect, find, hook, hooks, import, install, passages,
     passages::Passage,
     read_blob, report, setup,
     snapshot::{self, Snapshot},
@@ -28,7 +28,8 @@ use undercar::{
 const MAX_HITS: usize = 3;
 
 /// Commands that work on the whole checkout. Searching keeps its own flags.
-const COMMANDS: [&str; 24] = [
+const COMMANDS: [&str; 25] = [
+    "install",
     "import",
     "hooks",
     "trace",
@@ -66,6 +67,24 @@ fn header<'a>(front_matter: &'a str, key: &str) -> Option<&'a str> {
 
 fn is_id(id: &str) -> bool {
     undercar::codes::Code::parse(id).is_some()
+}
+
+/// Says which programs are missing, and at a terminal asks to install them.
+fn offer(write: bool) -> Result<()> {
+    let config = Snapshot::worktree().ok().and_then(|files| files.config);
+    let Some(missing) = install::missing(config.as_ref())? else {
+        return Ok(());
+    };
+    println!("\nmissing on this machine, for agents to use:\n{missing}");
+    if write
+        && let Ok(mut person) = import::Person::new()
+        && person.agrees("Install these from GitHub?")?
+    {
+        print!("{}", install::install(config.as_ref())?);
+        return Ok(());
+    }
+    println!("undercar install --write gets them");
+    Ok(())
 }
 
 fn checkout_command() -> Command {
@@ -195,6 +214,12 @@ fn checkout_command() -> Command {
                 .arg(arg!(--remove "Turn them off instead")),
         )
         .subcommand(
+            Command::new("install")
+                .about("Show which programs for agents are missing here, and with --write get them")
+                .arg(arg!(--write "Download and link them"))
+                .arg(arg!(--remove "Take out what this command installed").conflicts_with("write")),
+        )
+        .subcommand(
             Command::new("import")
                 .about("Show the hooks or tools of another repository, and add those you agree to")
                 .arg(arg!(<WHAT> "What to take over").value_parser(["hooks", "tools", "all"]))
@@ -259,6 +284,17 @@ fn run(args: &clap::ArgMatches) -> Result<()> {
                 print!("{text}");
                 std::process::exit(if good { 0 } else { 1 });
             }
+        };
+        print!("{text}");
+        return Ok(());
+    }
+    if name == "install" {
+        // It works outside a repository too, for a machine that has none yet.
+        let config = Snapshot::worktree().ok().and_then(|files| files.config);
+        let text = match (args.get_flag("write"), args.get_flag("remove")) {
+            (_, true) => install::remove()?,
+            (true, _) => install::install(config.as_ref())?,
+            _ => install::list(config.as_ref())?,
         };
         print!("{text}");
         return Ok(());
@@ -330,6 +366,9 @@ Review it with git diff. Nothing is committed",
 Nothing has changed yet. Add --write to do this",
                 plan.preview()
             ),
+        }
+        if name == "init" || name == "tools" {
+            offer(args.get_flag("write"))?;
         }
         return Ok(());
     }

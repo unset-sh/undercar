@@ -277,17 +277,40 @@ fn tools_of(there: &Snapshot, here: &Snapshot) -> (Vec<Offer>, Vec<String>) {
     (offers, left)
 }
 
-/// A person at a terminal, or why there is none.
-fn person() -> std::result::Result<(BufReader<fs::File>, fs::File), &'static str> {
-    if AGENTS.iter().any(|key| std::env::var_os(key).is_some()) {
-        return Err("An agent runs this, and only a person can agree to other people's commands");
+/// A person at a terminal.
+pub struct Person {
+    answers: BufReader<fs::File>,
+    screen: fs::File,
+}
+
+impl Person {
+    /// The person, or why there is none to ask.
+    pub fn new() -> std::result::Result<Self, &'static str> {
+        if AGENTS.iter().any(|key| std::env::var_os(key).is_some()) {
+            return Err(
+                "An agent runs this, and only a person can agree to other people's commands",
+            );
+        }
+        let open = || {
+            Ok::<_, std::io::Error>(Self {
+                answers: BufReader::new(fs::File::open("/dev/tty")?),
+                screen: fs::OpenOptions::new().write(true).open("/dev/tty")?,
+            })
+        };
+        open().map_err(|_| "Nobody can answer here, because this is not a terminal")
     }
-    let open = || {
-        let read = fs::File::open("/dev/tty")?;
-        let write = fs::OpenOptions::new().write(true).open("/dev/tty")?;
-        Ok::<_, std::io::Error>((BufReader::new(read), write))
-    };
-    open().map_err(|_| "Nobody can answer here, because this is not a terminal")
+
+    pub fn show(&mut self, text: &str) -> Result<()> {
+        Ok(writeln!(self.screen, "{text}")?)
+    }
+
+    pub fn agrees(&mut self, question: &str) -> Result<bool> {
+        write!(self.screen, "{question} [y/N] ")?;
+        self.screen.flush()?;
+        let mut answer = String::new();
+        self.answers.read_line(&mut answer)?;
+        Ok(matches!(answer.trim(), "y" | "Y" | "yes"))
+    }
 }
 
 /// Shows what another repository offers, asks about each part, and adds what a person agreed to.
@@ -296,7 +319,7 @@ pub fn run(here: &Snapshot, kind: &str, from: &str) -> Result<String> {
         return Err("Undercar is not set up here. Run undercar init".into());
     }
     // Undercar never uses the network for an agent.
-    let person = person();
+    let person = Person::new();
     let there = connect::lend(here, from, person.is_ok())?;
     let there = &there.files;
     let (mut offers, mut left) = (Vec::new(), Vec::new());
@@ -343,8 +366,8 @@ pub fn run(here: &Snapshot, kind: &str, from: &str) -> Result<String> {
     if offers.is_empty() && person.is_ok() {
         return Ok(out);
     }
-    let (mut answers, mut screen) = match person {
-        Ok(both) => both,
+    let mut person = match person {
+        Ok(person) => person,
         Err(why) => {
             let _ = write!(
                 out,
@@ -354,14 +377,10 @@ pub fn run(here: &Snapshot, kind: &str, from: &str) -> Result<String> {
             return Ok(out);
         }
     };
-    writeln!(screen, "{out}")?;
+    person.show(&out)?;
     let (mut hooks, mut tools) = (Vec::new(), BTreeMap::new());
     for offer in offers {
-        write!(screen, "Add {}? [y/N] ", offer.title)?;
-        screen.flush()?;
-        let mut answer = String::new();
-        answers.read_line(&mut answer)?;
-        if !matches!(answer.trim(), "y" | "Y" | "yes") {
+        if !person.agrees(&format!("Add {}?", offer.title))? {
             continue;
         }
         match offer.part {

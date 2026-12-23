@@ -1,0 +1,9 @@
+# The versions of what `undercar install` can fetch. After a change, run this here:
+# mise lock --platform linux-x64,linux-arm64,macos-x64,macos-arm64
+[tools]
+ripgrep = "16.0.0"
+ast-grep = "0.51.4"
+github-cli = "2.108.0"
+jq = "1.8.2"
+prek = "0.6.2"
+"aqua:taiki-e/cargo-llvm-cov" = "0.9.4"

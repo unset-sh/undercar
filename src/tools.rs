@@ -1,6 +1,6 @@
 //! Existing tools that Undercar offers to agents: which fit a repository, what an agent is told
-//! about each, and the files that some need. Undercar installs none of them, and runs only the
-//! recorders behind `undercar trace`.
+//! about each, and the files that some need. It runs only the recorders behind `undercar
+//! trace`, and `undercar install` gets some of their programs.
 use crate::{codes::Config, links::Source, snapshot::Snapshot};
 use std::{collections::BTreeMap, fmt::Write, path::Path};
 
@@ -95,7 +95,7 @@ pub const TOOLS: [Tool; 4] = [
         needs: |_| {
             Some(Need {
                 programs: &["ast-grep"],
-                install: "cargo install ast-grep --locked, npm install --global @ast-grep/cli, or pip install ast-grep-cli",
+                install: "undercar install --write",
             })
         },
         advice: |_| Vec::new(),
@@ -123,7 +123,7 @@ pub const TOOLS: [Tool; 4] = [
         needs: |language| {
             (language == "rust").then_some(Need {
                 programs: &["cargo-llvm-cov"],
-                install: "rustup component add llvm-tools && cargo install cargo-llvm-cov --locked",
+                install: "rustup component add llvm-tools && undercar install --write",
             })
         },
         advice: |files| {
