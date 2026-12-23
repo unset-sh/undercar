@@ -1,3 +1,5 @@
+# Notes live on the branches undercar/notes and undercar/rules. undercar sync fetches them.
+branch = "undercar"
 # Undercar's names. Run `undercar codes --write` after a change here.
 # System 00 is common to every repository and built into the program.
 name = "unset-sh/undercar"
