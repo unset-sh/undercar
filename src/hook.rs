@@ -40,8 +40,8 @@ const NOTES: usize = 3;
 pub(crate) const RELATED: usize = 2;
 /// Files that one tool call can bring up. More than this is a listing, not reading.
 const FILES: usize = 3;
-/// Guides that one tool call brings up in full.
-const GUIDES: usize = 2;
+/// What guides may take of one answer. Claude Code cuts one that is longer than 10,000 characters.
+const GUIDES: usize = 5_000;
 /// Guides named at the start.
 const CHOICE: usize = 12;
 /// How long the first tool call of a session may wait for the notes.
@@ -593,12 +593,14 @@ fn guiding(
         }
     }
     let mut out = String::new();
-    for (guide, _) in found.iter().take(GUIDES) {
-        out += &guide.text(files, Some(guides::MAX));
-    }
-    for (guide, _) in found.iter().skip(GUIDES) {
-        let name = &guide.name;
-        let _ = writeln!(out, "Another guide fits too: undercar guide {name}");
+    for (guide, _) in &found {
+        let text = guide.text(files, Some(guides::MAX));
+        if out.len() + text.len() <= GUIDES {
+            out += &text;
+        } else {
+            let name = &guide.name;
+            let _ = writeln!(out, "Another guide fits too: undercar guide {name}");
+        }
     }
     let told = found.into_iter().map(|(guide, by)| (guide.path, by));
     (out, told.collect())

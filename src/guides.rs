@@ -4,7 +4,7 @@
 use crate::{
     Result,
     codes::Config,
-    header::{STATUSES, yaml},
+    header::yaml,
     links::{Source, matching},
     report::{count, short},
     snapshot::Snapshot,
@@ -22,8 +22,8 @@ const GENERAL: [(&str, &str); 3] = [
     ("git", include_str!("templates/guides/git.txt")),
     ("research", include_str!("templates/guides/research.txt")),
 ];
-/// What an agent gets of one layer by itself. The general texts take about half of it.
-pub const MAX: usize = 3_000;
+/// What an agent gets of one guide by itself. The general texts take about half of it.
+pub const MAX: usize = 3_500;
 const FIELDS: [&str; 7] = [
     "title", "status", "when", "files", "commands", "tags", "replaces",
 ];
@@ -53,9 +53,9 @@ fn split(text: &str) -> Result<(Head, &str)> {
             let head: Head = serde_saphyr::from_str(raw).map_err(
                 |_| "the header is not valid. files, commands and tags take lists, and replaces takes true or false",
             )?;
-            let known = |s: &String| STATUSES.contains(&s.as_str());
-            if !head.status.as_ref().is_none_or(known) {
-                return Err("status must be proposed, current or archived".into());
+            let known = |s: &str| ["current", "archived"].contains(&s);
+            if !head.status.as_deref().is_none_or(known) {
+                return Err("status must be current or archived".into());
             }
             (head, text[raw.len()..].trim_start_matches("---"))
         }
@@ -106,12 +106,13 @@ impl Guide {
         all.any(|entry| !matching(entry, std::iter::once(path)).is_empty())
     }
 
-    /// The whole guide, with where each part comes from. `max` limits each part.
+    /// The whole guide, with where each part comes from. `max` limits all of it.
     pub fn text(&self, files: &Snapshot, max: Option<usize>) -> String {
         let mut out = format!(
             "Undercar guide {}, for when {}. It is advice, and a rule goes before it.\n",
             self.name, self.when
         );
+        let mut left = max.unwrap_or(usize::MAX);
         for (from, text) in &self.parts {
             match from {
                 From::Program => {}
@@ -134,11 +135,13 @@ impl Guide {
                     let _ = writeln!(out, "\nFrom this repository ({}{state}){goes}:", self.path);
                 }
                 From::Person => {
-                    let alone = self.parts.len() == 1;
-                    let goes = if alone {
-                        ""
-                    } else {
-                        ". The repository goes first if they differ"
+                    let below = |from| self.parts.iter().any(|(f, _)| *f == from);
+                    let goes = match (below(From::Program), below(From::Repository)) {
+                        (_, true) => {
+                            ". Where it differs from the repository, the repository counts"
+                        }
+                        (true, false) => ". Where it differs from the text above, this counts",
+                        (false, false) => "",
                     };
                     let _ = writeln!(
                         out,
@@ -147,7 +150,8 @@ impl Guide {
                     );
                 }
             }
-            let start = &text[..text.floor_char_boundary(max.unwrap_or(text.len()))];
+            let start = &text[..text.floor_char_boundary(left)];
+            left -= start.len();
             if start.len() == text.len() {
                 let _ = writeln!(out, "{text}");
             } else {
@@ -168,20 +172,14 @@ impl Guide {
         if let Some(status) = &head.status {
             self.on = self.on && status == "current";
         }
-        // A person's own lines change what the repository says only for that person's agents, so
-        // they can add and switch off, and no more.
-        if first || from != From::Person {
-            let filled = |new: Option<String>, old: &mut String| {
-                if let Some(new) = new.filter(|t| !t.trim().is_empty()) {
-                    *old = new;
-                }
-            };
-            filled(head.when, &mut self.when);
-            self.files = head.files.unwrap_or(std::mem::take(&mut self.files));
-            self.commands = head.commands.unwrap_or(std::mem::take(&mut self.commands));
-            if head.replaces {
-                self.parts.clear();
-            }
+        if let Some(when) = head.when.filter(|w| !w.trim().is_empty()) {
+            self.when = when;
+        }
+        self.files = head.files.unwrap_or(std::mem::take(&mut self.files));
+        self.commands = head.commands.unwrap_or(std::mem::take(&mut self.commands));
+        // What the repository says stays, also for a person who replaces the general text.
+        if head.replaces {
+            self.parts.retain(|(from, _)| *from != From::Program);
         }
         if !body.is_empty() {
             self.parts.push((from, body.to_owned()));
@@ -196,15 +194,56 @@ fn name(path: &str) -> &str {
     file.strip_suffix(".md").unwrap_or(file)
 }
 
+/// The commands in a shell line, without the text of a heredoc. A separator in quotes is text.
+fn commands(shell: &str) -> Vec<String> {
+    let mut code = String::new();
+    let mut end: Option<&str> = None;
+    for line in shell.lines() {
+        if let Some(word) = end {
+            if line.trim() == word {
+                end = None;
+            }
+            continue;
+        }
+        if let Some((_, rest)) = line.split_once("<<")
+            && !rest.starts_with('<')
+        {
+            let rest = rest.trim_start_matches(['-', ' ', '\'', '"', '\\']);
+            let word = rest.split(|c: char| !c.is_alphanumeric() && c != '_');
+            end = word.into_iter().next().filter(|w| !w.is_empty());
+        }
+        code += line;
+        code.push('\n');
+    }
+    let mut out = vec![String::new()];
+    let mut quote = None;
+    for c in code.chars() {
+        match quote {
+            Some(q) if q == c => quote = None,
+            None if c == '"' || c == '\'' => quote = Some(c),
+            None if "|;&\n()".contains(c) => {
+                out.push(String::new());
+                continue;
+            }
+            _ => {}
+        }
+        out.last_mut().unwrap().push(c);
+    }
+    out
+}
+
 /// Whether a shell command runs `want`, such as `git commit`. Options may stand between its words.
 fn runs(command: &str, want: &str) -> bool {
-    // Text after << is data.
-    let command = command.split("<<").next().unwrap_or_default();
-    command.split(['|', ';', '&', '\n', '(', ')']).any(|part| {
+    /// Words that can stand before a command.
+    const BEFORE: [&str; 11] = [
+        "if", "then", "elif", "else", "while", "until", "do", "!", "{", "time", "env",
+    ];
+    commands(command).iter().any(|part| {
         // Variables can come first, as in A=1 git commit.
-        let mut words = part.split_whitespace().skip_while(|w| w.contains('='));
+        let mut words = part.split_whitespace();
+        let program = words.find(|w| !w.contains('=') && !BEFORE.contains(w));
         let mut want = want.split_whitespace();
-        let program = words.next().and_then(|w| w.rsplit('/').next());
+        let program = program.and_then(|w| w.rsplit('/').next());
         if program.is_none() || program != want.next() {
             return false;
         }
@@ -408,6 +447,14 @@ mod tests {
             ("echo git add", "git add", false),
             ("git", "git add", false),
             ("cat <<E\ngit add\nE", "git add", false),
+            ("cat > m <<'E'\nfix\nE\ngit add a", "git add", true),
+            (
+                "git commit -m \"$(cat <<'E'\nit's\nE\n)\"",
+                "git commit",
+                true,
+            ),
+            ("if true; then git add a; fi", "git add", true),
+            ("echo \"do; git add x\"", "git add", false),
             ("python -m pytest -q", "python -m pytest", true),
             ("git checkout main", "git checkout -b", false),
             ("cargo test", "cargo", true),

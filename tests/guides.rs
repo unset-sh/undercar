@@ -120,7 +120,7 @@ fn a_repository_and_a_person_add_to_the_general_text() {
             "One commit, one purpose",
             "From this repository (undercar/guides/git.md). Where it differs from the text above, this counts:",
             "issue number",
-            "From the person you work for (git.md). The repository goes first",
+            "From the person you work for (git.md). Where it differs from the repository, the repository counts",
             "- Ask me",
         ],
     );
@@ -212,12 +212,58 @@ fn the_switch_for_files_and_commands_holds_for_guides_too() {
 }
 
 #[test]
+fn a_guide_that_was_asked_for_does_not_come_again() {
+    let repo = Repo::new();
+    let mut asks = repo.undercar(&["guide", "git"]);
+    assert!(
+        asks.env("CLAUDE_CODE_SESSION_ID", "s")
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(!repo.command("git add .").contains("One commit"));
+}
+
+#[test]
+fn a_person_can_replace_the_general_text_but_not_that_of_the_repository() {
+    let repo = Repo::new();
+    repo.mine(
+        "git",
+        "---\nreplaces: true\ncommands: [git push]\n---\n\nAlways rebase.\n",
+    );
+    let text = repo.good(&["guide", "git"]);
+    assert!(
+        text.contains("Always rebase") && !text.contains("One commit"),
+        "{text}"
+    );
+    assert!(!text.contains("differs"), "{text}");
+    repo.here("git", "Never rebase.\n");
+    let text = repo.command("git push");
+    order(
+        &text,
+        &["Never rebase", "the repository counts", "Always rebase"],
+    );
+}
+
+#[test]
+fn a_draft_in_the_repository_does_not_switch_off_the_general_text() {
+    let repo = Repo::new();
+    repo.here("git", "---\nstatus: proposed\n---\n\nMore\n");
+    assert!(repo.command("git add .").contains("One commit"));
+    let said = String::from_utf8(repo.run(&["check"]).stdout).unwrap();
+    assert!(
+        said.contains("status must be current or archived"),
+        "{said}"
+    );
+}
+
+#[test]
 fn a_long_guide_says_where_the_rest_is() {
     let repo = Repo::new();
     repo.here("git", &"- One more line.\n".repeat(400));
     let text = repo.command("git add .");
     assert!(text.contains("[The rest: undercar guide git]"), "{text}");
-    assert!(text.len() < 8_000);
+    assert!(text.len() < 5_000);
     assert!(!repo.good(&["guide", "git"]).contains("[The rest"));
 }
 
