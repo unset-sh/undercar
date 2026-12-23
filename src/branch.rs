@@ -192,17 +192,28 @@ fn guard_file(root: &Path) -> Option<PathBuf> {
     }
     let args = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
     let file = Path::new(&git.run(&args).ok()?).join("hooks/pre-push");
-    let ours = |text: String| text.contains("# Written by Undercar.");
-    let free = fs::symlink_metadata(&file).is_err();
-    (free || fs::read_to_string(&file).is_ok_and(ours)).then_some(file)
+    (fs::symlink_metadata(&file).is_err() || is_guard(&file)).then_some(file)
+}
+
+fn is_guard(file: &Path) -> bool {
+    fs::read_to_string(file).is_ok_and(|text| text.contains("# Written by Undercar. It stops"))
 }
 
 /// Takes the hook before a push away.
 pub fn unguard(root: &Path) -> Result<()> {
-    match guard_file(root).filter(|f| f.is_file()) {
-        Some(file) => Ok(fs::remove_file(file)?),
-        None => Ok(()),
+    let git = Git {
+        folder: root,
+        index: None,
+    };
+    let args = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+    let hooks = Path::new(&git.run(&args)?).join("hooks");
+    // prek and pre-commit keep an earlier hook under the second name and go on running it.
+    for file in [hooks.join("pre-push"), hooks.join("pre-push.legacy")] {
+        if is_guard(&file) {
+            fs::remove_file(file)?;
+        }
     }
+    Ok(())
 }
 
 /// Whether the folder is a working tree of its own.
@@ -474,7 +485,8 @@ impl<'a> Notes<'a> {
             }
         }
         self.place_rules(&mut out)?;
-        self.guard()?;
+        // Some sandboxes let nobody write there, and the notes work without it.
+        let _ = self.guard();
         self.write("CODES.md", self.config.list().as_bytes())?;
         let head = self.git().id("HEAD").unwrap_or_default();
         let state = match good {
@@ -505,7 +517,6 @@ impl<'a> Notes<'a> {
             return Ok(());
         };
         let text = GUARD.replace("{prefix}", self.prefix);
-        let text = text.replace("{notes}", &self.config.notes);
         if fs::read_to_string(&file).is_ok_and(|old| old == text) {
             return Ok(());
         }

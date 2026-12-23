@@ -778,9 +778,26 @@ fn a_push_that_goes_around_undercar_is_stopped_and_told_what_to_do() {
         assert!(push("b", &["origin", name]).0, "{name}");
     }
 
-    let hook = "b/.git/hooks/pre-push";
+    // A backup elsewhere is no way around it.
+    fs::create_dir(place.at("backup.git")).unwrap();
+    place.git("backup.git", &["init", "--quiet", "--bare"]);
+    place.git("b", &["remote", "add", "backup", "../backup.git"]);
+    for name in ["refs/undercar/rules", "refs/undercar/notes"] {
+        let to = format!("+{name}:refs/heads/undercar/rules");
+        assert!(push("b", &["backup", &to]).0, "{name}");
+    }
+
+    // prek renames an earlier hook and runs it.
+    let hooks = place.at("b/.git/hooks");
+    fs::rename(hooks.join("pre-push"), hooks.join("pre-push.legacy")).unwrap();
+    place.write("b", ".git/hooks/pre-push", "#!/bin/sh\n# prek\n");
     place.good("b", &["remove", "--yes"]);
-    assert!(!place.at(hook).exists());
+    assert!(!hooks.join("pre-push.legacy").exists() && hooks.join("pre-push").exists());
+    // Without a place for the hook the notes still arrive.
+    place.clone("c");
+    fs::remove_dir_all(place.at("c/.git/hooks")).unwrap();
+    place.write("c", ".git/hooks", "");
+    place.good("c", &["sync"]);
     // A hook of the person stays.
     place.write("a", ".git/hooks/pre-push", "#!/bin/sh\n# mine\n");
     place.good("a", &["sync"]);
