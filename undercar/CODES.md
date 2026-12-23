@@ -37,28 +37,24 @@ UN-SS-SS-CC-TTT-NNN = product, component, type, number. Use 00 at any level, or 
 ## Types
 
 - 000 what it is
-  - 010 concept: What does this term mean?
-  - 020 concept-map: How do these concepts connect?
-  - 030 code-reference: Where is this behavior implemented?
-  - 040 design: How will this change work?
+  - 010 concept: What something is and how its parts work together, where no single file shows it.
+  - 030 code-note: Why one piece of code is the way it is, when a short comment cannot hold it.
+  - 040 design: How something that is not built yet will work.
 - 100 how to do it
-  - 110 runbook: How do I perform this operation?
-  - 120 task: What remains for this task?
-  - 130 checklist: What must I check before proceeding?
-  - 140 handoff: Where can another contributor resume?
+  - 110 runbook: The steps to do or check something, and what to do when one fails.
+  - 120 task: Planned work that is not finished, for whoever opens the files it will change.
+  - 140 handoff: Unfinished work that the next agent should continue.
 - 200 what must hold
-  - 210 specification: What behavior is required?
-  - 220 invariant: What must remain true across changes?
-  - 230 standard: Which rule applies here?
-  - 240 pattern: How can I reuse this approach?
+  - 220 invariant: Something that must always or never be true of the program, whatever changes.
+  - 230 standard: How people and agents must do something in this repository.
 - 300 tests and results
-  - 310 test-scenario: How could we check this behavior?
-  - 320 evaluation: How well did an approach work?
-  - 330 research: What solutions already exist?
-  - 340 evidence: What did we observe for this claim?
+  - 330 research: What was found out by reading, measuring or watching, and what follows from it.
 - 400 problems
-  - 410 finding: What actionable issue did we find?
-  - 420 warning: What does a tool report here?
+  - 410 finding: A known problem, or what a tool reports, and whether it is real.
 - 500 decisions
-  - 510 architecture-decision: Why did we choose this architecture?
-  - 520 design-decision: Why this product or interaction choice?
+  - 520 decision: A choice that was made and carried out, with its reason.
+
+## Tags
+
+- network: what uses the network, and when
+- security: what Undercar and agents may read, run or send out

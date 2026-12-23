@@ -19,7 +19,7 @@ fn every_broken_rule_is_reported() {
     fs::create_dir_all("undercar/00-common").unwrap();
     let note = |id: &str, code: &str, extra: &str| {
         format!(
-            "---\nid: {id}\nata: {code}\ntitle: T\nscope: org/repo\nstatus: current\n{extra}---\n"
+            "---\nid: {id}\ncode: {code}\ntitle: T\nby: agent\nstatus: current\n{extra}---\n\n# T\n"
         )
     };
     let good = "AB-00-00-00-040-001";
@@ -52,13 +52,23 @@ fn every_broken_rule_is_reported() {
         ),
         (
             &other,
-            note(&id2, new, "related: [AB-00-00-00-040-009]\n"),
+            note(&id2, new, "based_on: [AB-00-00-00-040-009]\n"),
             "does not exist",
         ),
         (
             &other,
-            note(&id2, new, "also: [07-00-00]\n"),
-            "component 07-00-00",
+            note(&id2, new, "files: [gone.rs]\n"),
+            "files has gone.rs, which is no file",
+        ),
+        (
+            &other,
+            note(&id2, new, "checked_by: [\"undercar/CODES.md#gone\"]\n"),
+            "no single function",
+        ),
+        (
+            &other,
+            note(&id2, new, "").replace("by: agent\n", ""),
+            "by is empty",
         ),
         (&other, "no header".into(), "front matter"),
         (

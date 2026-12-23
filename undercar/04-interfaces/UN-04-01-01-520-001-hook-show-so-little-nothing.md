@@ -1,10 +1,12 @@
 ---
 id: 01a2a027-a86e-70af-942e-7edf2800c443
-ata: UN-04-01-01-520-001
+code: UN-04-01-01-520-001
 title: "Why does the hook show so little, and almost nothing at the end?"
 status: current
-scope: unset-sh/undercar
-related: [UN-04-01-01-040-003]
+by: [Alex, agent]
+files: [src/hook.rs, src/finish.rs]
+checked_by: [tests/hook.rs, tests/finish.rs]
+based_on: [UN-04-01-01-040-003]
 ---
 
 # Why does the hook show so little, and almost nothing at the end?
@@ -12,6 +14,8 @@ related: [UN-04-01-01-040-003]
 **A person decided on 22 December 2026 that [the hook](../../src/hook.rs) shows only rules, decisions and planned work, each once per session, and says nothing when an agent finishes.** CI checks the rest.
 
 **On 23 December an agent proposed one exception, which takes effect when a person merges it:** the hook holds an agent back once if a test that names a touched rule does not pass. That is a fact which the agent can repair. The warning of the earlier hook was a guess.
+
+**On the same day Alex agreed to a second addition:** [what others changed at the same time](UN-04-01-01-040-003-agent-see-without-asking.md), when a file is opened and, for conflicts with the main branch, at the end. 7 of the 20 merges until then had conflicts, mostly in this hook and in `src/setup.rs`. Other causes of lost time were rare in 48 sessions: no command failed more than twice in a row, and agents had already shortened the output of 102 of 103 build and test commands. So the hook warns of no loops and shortens no output.
 
 [Eight sessions with agents](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/05-evaluation/UN-05-01-01-320-002-did-8-agent-sessions-hook.md) used a hook that said more. It did not help, and most of what it showed was in the way:
 

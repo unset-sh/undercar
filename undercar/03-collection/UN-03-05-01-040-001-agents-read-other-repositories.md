@@ -1,10 +1,11 @@
 ---
 id: 01a29fde-6ebc-75c0-a01b-3cccac3fb131
-ata: UN-03-05-01-040-001
+code: UN-03-05-01-040-001
 title: "How do agents read other repositories?"
 status: current
-scope: unset-sh/undercar
-related: [UN-00-04-00-220-001, UN-00-00-00-120-001]
+by: agent
+based_on: [UN-00-04-00-220-001, UN-00-00-00-120-001]
+tags: [security, network]
 ---
 
 # How do agents read other repositories?

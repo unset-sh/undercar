@@ -90,7 +90,7 @@ fn origin(share: &str) -> tempfile::TempDir {
     write("src/valve.rs", "fn open() {}\n");
     write(
         NOTE,
-        "---\nid: 019b4794-4c05-7000-8000-000000000001\nata: WA-01-01-01-220-001\ntitle: Why slowly?\nscope: org/water\nstatus: current\n---\n\n# Why slowly?\n\nIt protects [the pump](../src/pump.rs).\n",
+        "---\nid: 019b4794-4c05-7000-8000-000000000001\ncode: WA-01-01-01-220-001\ntitle: Why slowly?\nby: agent\nstatus: current\nfiles: [src/pump.rs]\n---\n\n# Why slowly?\n\nIt protects [the pump](../src/pump.rs).\n",
     );
     write(
         ".undercar.toml",
@@ -294,4 +294,50 @@ fn a_push_of_the_agent_shares_in_the_background_and_a_failure_is_reported() {
     assert!(wait(&|| here
         .good(&["log"])
         .contains("The last sharing of logs failed: origin:")));
+}
+
+#[test]
+fn numbers_of_a_session_are_logged_and_shared_without_its_text() {
+    let all = origin("\n[log]\nshare = \"origin\"\n");
+    let here = Machine::clone(all.path(), "a");
+    let own = all.path().join("session.jsonl");
+    let step = |id: &str| {
+        let call = json!({ "type": "tool_use", "id": id, "name": "Bash", "input": { "command": "hunter2" } });
+        let answer = json!({ "type": "tool_result", "tool_use_id": id, "content": "sh: hunter2: command not found" });
+        let lines = [call, answer].map(|p| json!({ "message": { "content": [p] } }).to_string());
+        lines.join("\n") + "\n"
+    };
+    let stop = || {
+        let input = json!({ "hook_event_name": "Stop", "session_id": "s1", "cwd": here.folder, "transcript_path": own });
+        let (good, text) = here.run(&["hook"], None, &input.to_string());
+        assert!(good && text.is_empty(), "{text}");
+    };
+    here.tool("s1", "Read", json!({ "file_path": "src/pump.rs" }));
+    // Without the file, and with one that is not known, nothing is counted.
+    stop();
+    fs::write(&own, "{\"new\": \"tool_format\"}\n").unwrap();
+    stop();
+    assert!(!here.csv().contains(",count,"));
+
+    fs::write(&own, step("1")).unwrap();
+    stop();
+    stop();
+    assert_eq!(here.csv().matches(",count,commands,").count(), 1);
+    fs::write(&own, step("1") + &step("2")).unwrap();
+    stop();
+    let report = here.good(&["log"]);
+    assert!(
+        report.contains("- commands: 2, in 1 of 1 session\n"),
+        "{report}"
+    );
+    assert!(
+        report.contains("- missing programs: 1, in 1 of 1 session (hunter2)\n"),
+        "{report}"
+    );
+
+    here.good(&["sync", "--log"]);
+    let there = all.path().join("origin.git");
+    let shared = git(&there, &["log", "-p", "undercar/logs"]);
+    assert!(shared.contains(",count,missing programs,,1,"), "{shared}");
+    assert!(!shared.contains("hunter2"), "{shared}");
 }

@@ -12,8 +12,12 @@ const FREE: &str = "notes/00-common/XX-00-03-00-110-001-build.md";
 struct Place(tempfile::TempDir);
 
 fn note(code: &str, id: u8, title: &str, body: &str) -> String {
+    let files = match code.contains("-220-") || code.contains("-120-") {
+        true => "files: [src/pump.rs]\n",
+        false => "",
+    };
     format!(
-        "---\nid: 01a28b06-1b78-7707-8f3c-74f5967f2f{id:02}\nata: {code}\ntitle: {title}\nscope: org/app\nstatus: current\n---\n\n# {title}\n\n{body}\n"
+        "---\nid: 01a28b06-1b78-7707-8f3c-74f5967f2f{id:02}\ncode: {code}\ntitle: {title}\nby: agent\nstatus: current\n{files}---\n\n# {title}\n\n{body}\n"
     )
 }
 
@@ -251,7 +255,14 @@ fn agents_that_save_together_lose_nothing() {
         place.clone(name);
         place.good(
             name,
-            &["new", "00-03-00", "120", &format!("What does {name} plan?")],
+            &[
+                "new",
+                "00-03-00",
+                "120",
+                &format!("What does {name} plan?"),
+                "--file",
+                "src/pump.rs",
+            ],
         );
         let path = format!("notes/00-common/XX-00-03-00-120-001-{name}-plan.md");
         assert!(place.exists(name, &path));

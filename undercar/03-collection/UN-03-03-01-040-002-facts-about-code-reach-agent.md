@@ -1,10 +1,11 @@
 ---
 id: 01a2a0cc-19e7-7142-9fed-c518bad6b034
-ata: UN-03-03-01-040-002
+code: UN-03-03-01-040-002
 title: "How do facts about code reach an agent?"
 status: proposed
-scope: unset-sh/undercar
-related: [UN-04-01-01-040-002, UN-00-04-00-220-001]
+by: agent
+based_on: [UN-04-01-01-040-002, UN-00-04-00-220-001]
+tags: [security]
 ---
 
 # How do facts about code reach an agent?

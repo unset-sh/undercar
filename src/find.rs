@@ -125,8 +125,8 @@ pub fn read(files: &Snapshot, raw: &str) -> Result<String> {
     }
     out += "\n";
     if let Ok((h, _)) = Header::parse(text) {
-        let _ = writeln!(out, "{} [{}] {}, id {}", h.ata, h.status, h.title, h.id);
-        if matches!(h.status.as_str(), "historical" | "superseded") {
+        let _ = writeln!(out, "{} [{}] {}, id {}", h.code, h.status, h.title, h.id);
+        if h.is_archived() {
             out += "This note is no longer current. undercar links shows what replaced it, if it says so.\n";
         }
     }
@@ -167,6 +167,8 @@ pub struct Filter {
     /// A note type, `document` for other Markdown, or `code`.
     pub kind: Option<String>,
     pub status: Option<String>,
+    /// One of `[tags]` in `.undercar.toml`.
+    pub tag: Option<String>,
     pub repository: Option<String>,
 }
 
@@ -174,7 +176,8 @@ pub struct Filter {
 struct Item {
     title: Option<String>,
     status: Option<String>,
-    components: Vec<String>,
+    component: Option<String>,
+    tags: Vec<String>,
     kind: String,
 }
 
@@ -187,11 +190,11 @@ fn item(path: &str, text: &str) -> Item {
     if path.ends_with(".md")
         && let Ok((h, _)) = Header::parse(text)
     {
-        let code = Code::parse(&h.ata);
-        let own = code.as_ref().map(|c| c.component.clone());
+        let code = Code::parse(&h.code);
         return Item {
-            title: Some(format!("{} [{}] {}", h.ata, h.status, h.title)),
-            components: own.into_iter().chain(h.also).collect(),
+            title: Some(format!("{} [{}] {}", h.code, h.status, h.title)),
+            component: code.as_ref().map(|c| c.component.clone()),
+            tags: h.tags,
             kind: code.map_or("000", |c| c.kind).to_owned(),
             status: Some(h.status),
         };
@@ -201,7 +204,8 @@ fn item(path: &str, text: &str) -> Item {
     Item {
         title: None,
         status: None,
-        components: Vec::new(),
+        component: None,
+        tags: Vec::new(),
         kind: if document { "document" } else { "code" }.to_owned(),
     }
 }
@@ -232,28 +236,38 @@ impl Filter {
                 );
             }
         }
+        if let Some(tag) = &self.tag {
+            let mut known = files.config.iter().flat_map(|c| c.tags.keys());
+            if !known.any(|t| t == tag) {
+                return Err(format!("no tag {tag:?}. undercar codes lists them").into());
+            }
+        }
         Ok(Self {
             kind,
             component: self.component.clone(),
             status: self.status.clone(),
+            tag: self.tag.clone(),
             repository: self.repository.clone(),
         })
     }
 
     fn admits(&self, item: &Item) -> bool {
-        let component = |want: &String| item.components.iter().any(|c| within(c, want));
+        let component = |want: &String| item.component.as_ref().is_some_and(|c| within(c, want));
         let kind = |want: &String| {
             // 300 stands for every kind of result.
             let group = want.strip_suffix("00").filter(|g| g.len() == 1);
             item.kind == *want || group.is_some_and(|g| item.kind.starts_with(g))
         };
-        self.component.as_ref().is_none_or(component) && self.kind.as_ref().is_none_or(kind)
+        let tag = |want: &String| item.tags.contains(want);
+        self.component.as_ref().is_none_or(component)
+            && self.kind.as_ref().is_none_or(kind)
+            && self.tag.as_ref().is_none_or(tag)
     }
 
     fn admits_status(&self, item: &Item) -> bool {
         match (&self.status, &item.status) {
             (Some(want), have) => have.as_ref() == Some(want),
-            (None, Some(have)) => !matches!(have.as_str(), "historical" | "superseded"),
+            (None, Some(have)) => have != "archived",
             (None, None) => true,
         }
     }
@@ -606,7 +620,7 @@ pub fn search(files: &Snapshot, question: &str, filter: &Filter) -> Result<Strin
             }
         };
         say(found.filtered, "that the filters removed");
-        say(found.old, "from historical or superseded notes, see status");
+        say(found.old, "from archived notes, see status");
         if found.data > 0 {
             omitted.push(format!(
                 "{} in {}",
@@ -625,6 +639,39 @@ pub fn search(files: &Snapshot, question: &str, filter: &Filter) -> Result<Strin
             out += &more;
         }
     }
+    let _ = writeln!(out, "\n{}", omission(&omitted));
+    Ok(out)
+}
+
+/// The notes that a filter admits, one per line. Without one, all that are not archived.
+pub fn list(files: &Snapshot, filter: &Filter) -> Result<String> {
+    let filter = filter.check(files)?;
+    let mut found = BTreeMap::new();
+    let mut old = 0;
+    for (path, text) in files.texts() {
+        let item = item(path, text);
+        let Some(title) = item.title.as_ref().filter(|_| filter.admits(&item)) else {
+            continue;
+        };
+        if !filter.admits_status(&item) {
+            old += usize::from(filter.status.is_none());
+            continue;
+        }
+        let tags = match item.tags.is_empty() {
+            true => String::new(),
+            false => format!(", {}", item.tags.join(", ")),
+        };
+        found.insert(title.clone(), format!("{title} ({path}{tags})"));
+    }
+    let mut out = format!("{}\n\n", files.headline());
+    for line in found.values() {
+        let _ = writeln!(out, "{line}");
+    }
+    if found.is_empty() {
+        out += "no such note\n";
+    }
+    let more = || count(old, "archived note") + ", see --status archived";
+    let omitted: Vec<_> = (old > 0).then(more).into_iter().collect();
     let _ = writeln!(out, "\n{}", omission(&omitted));
     Ok(out)
 }

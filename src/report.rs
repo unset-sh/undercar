@@ -1,9 +1,10 @@
 //! What agents read: the answers of `links` and `check`, and the edits of `repin`.
 use crate::{
     Result,
-    codes::Code,
+    codes::{Code, TYPES},
+    fields,
     graph::{self, Tags},
-    header::Header,
+    header::{Header, declared},
     history,
     links::{
         Index, Lines, Link, Origin, Pin, Pinned, Reference, Source, Target, Trust, abroad, extract,
@@ -187,7 +188,7 @@ fn after_label(note: &str, label: &str) -> Option<(String, Vec<(String, String)>
 fn describe(files: &Snapshot, path: &str) -> String {
     let header = text_of(files, path).and_then(|t| Header::parse(t).ok());
     match header {
-        Some((h, _)) => format!("{} [{}] {}\n    {path}", h.ata, h.status, h.title),
+        Some((h, _)) => format!("{} [{}] {}\n    {path}", h.code, h.status, h.title),
         None => match rules::describe(files, path) {
             Some(rule) => format!("{rule}\n    {path}"),
             None => path.to_owned(),
@@ -516,7 +517,7 @@ fn of_other_code(files: &Snapshot, path: &str) -> bool {
 fn elsewhere(files: &Snapshot, index: &Index) -> (Vec<String>, Vec<String>) {
     let (mut gone, mut other) = (Vec::new(), Vec::new());
     let missing = index.links.iter().filter(|l| l.trust == Trust::Missing);
-    for l in missing.filter(|l| l.origin != Origin::Header && of_other_code(files, &l.from)) {
+    for l in missing.filter(|l| !l.origin.names_note() && of_other_code(files, &l.from)) {
         let had = history::had(files, &l.to);
         let what = format!("{}:{} leads to {}", l.from, l.line, l.to);
         if had { &mut gone } else { &mut other }.push(what);
@@ -534,12 +535,23 @@ pub fn problems(files: &Snapshot, index: &Index) -> Vec<String> {
         ];
     }
     let missing = index.links.iter().filter(|l| l.trust == Trust::Missing);
-    let missing = missing.filter(|l| l.origin == Origin::Header || !of_other_code(files, &l.from));
-    // Other repositories may use `related` for names of their own.
+    let missing = missing.filter(|l| l.origin.names_note() || !of_other_code(files, &l.from));
+    // Other repositories may use the same fields for things of their own.
     let named = files.config.is_some();
-    for l in missing.filter(|l| named || l.origin != Origin::Header) {
+    let missing = missing.filter(|l| named || !l.origin.in_header());
+    // An old note may be about files that are gone.
+    let past = |l: &Link| {
+        let place = matches!(l.origin, Origin::Files | Origin::Checks);
+        place && role(files, &l.from) == Role::Record
+    };
+    for l in missing.filter(|l| !past(l)) {
         out.push(match l.origin {
-            Origin::Header => format!("{}: related {} does not exist", l.from, l.to),
+            Origin::Header => format!("{}: based_on {} does not exist", l.from, l.to),
+            Origin::Replaced => format!("{}: replaced_by {} does not exist", l.from, l.to),
+            Origin::Files | Origin::Checks => format!(
+                "{}: {} has {}, which is no file here, or no single function of it",
+                l.from, l.origin, l.to
+            ),
             _ => format!("{}: link to {} leads nowhere", l.from, l.to),
         });
     }
@@ -555,15 +567,11 @@ pub fn problems(files: &Snapshot, index: &Index) -> Vec<String> {
     let (mut ids, mut names) = (BTreeMap::new(), BTreeMap::new());
     for (path, text) in files.texts().filter(|(p, _)| p.ends_with(".md")) {
         let named = Code::of_file(path);
-        let declared = text.strip_prefix("---\n").is_some_and(|rest| {
-            let mut header = rest.lines().take_while(|l| *l != "---");
-            header.any(|l| l.starts_with("ata:"))
-        });
-        if !declared && named.is_none() {
+        if !declared(text) && named.is_none() {
             continue;
         }
-        let h = match Header::parse(text) {
-            Ok((header, _)) => header,
+        let (h, yaml) = match Header::parse(text) {
+            Ok(found) => found,
             Err(e) => {
                 out.push(format!("{path}: {e}"));
                 continue;
@@ -572,14 +580,14 @@ pub fn problems(files: &Snapshot, index: &Index) -> Vec<String> {
         if let Some(first) = ids.insert(h.id, path) {
             out.push(format!("{path}: same id as {first}"));
         }
-        if let Some(first) = names.insert(h.ata.clone(), path) {
+        if let Some(first) = names.insert(h.code.clone(), path) {
             out.push(format!("{path}: same code as {first}"));
         }
-        let code = Code::parse(&h.ata);
+        let code = Code::parse(&h.code);
         if named != code {
             out.push(format!(
                 "{path}: the file name does not start with {}",
-                h.ata
+                h.code
             ));
         }
         let Some(code) = code else { continue };
@@ -587,11 +595,13 @@ pub fn problems(files: &Snapshot, index: &Index) -> Vec<String> {
             let own = &config.product;
             out.push(format!("{path}: this repository's codes start with {own}"));
         }
-        let components = h.also.iter().chain([&code.component]);
         if of_other_code(files, path) {
             continue;
         }
-        for c in components.filter(|c| !config.components.contains_key(*c)) {
+        let found = fields::problems(&h, text, yaml);
+        out.extend(found.into_iter().map(|p| format!("{path}: {p}")));
+        if !config.components.contains_key(&code.component) {
+            let c = &code.component;
             out.push(format!("{path}: component {c} is not in .undercar.toml"));
         }
         let here = path.rsplit_once('/').map_or("", |(folder, _)| folder);
@@ -610,6 +620,26 @@ pub fn problems(files: &Snapshot, index: &Index) -> Vec<String> {
     out
 }
 
+/// What does not stop a merge, but should be looked at.
+fn hints(files: &Snapshot) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let Some(config) = &files.config else {
+        return out;
+    };
+    for (path, text) in files.texts().filter(|(p, _)| p.ends_with(".md")) {
+        if !declared(text) || of_other_code(files, path) {
+            continue;
+        }
+        if let Ok((h, _)) = Header::parse(text) {
+            let kind = Code::parse(&h.code).and_then(|c| TYPES.iter().find(|t| t.number == c.kind));
+            let template = kind.map(|t| files.text(&config.template_path(t)).unwrap_or(t.template));
+            let found = fields::hints(config, &h, text, template);
+            out.extend(found.into_iter().map(|p| format!("{path}: {p}")));
+        }
+    }
+    out
+}
+
 #[derive(PartialEq)]
 pub(crate) enum Role {
     /// Should describe things as they are now.
@@ -624,8 +654,8 @@ pub(crate) fn role(files: &Snapshot, path: &str) -> Role {
     let Some(Ok((h, _))) = files.text(path).map(Header::parse) else {
         return Role::Page;
     };
-    let result = Code::parse(&h.ata).is_some_and(|c| c.kind.starts_with('3'));
-    match result || matches!(h.status.as_str(), "historical" | "superseded") {
+    let result = Code::parse(&h.code).is_some_and(|c| c.kind.starts_with('3'));
+    match result || h.is_archived() {
         true => Role::Record,
         false => Role::Note,
     }
@@ -692,6 +722,16 @@ pub fn check(files: &Snapshot, since: Option<&Snapshot>) -> Check {
             let _ = writeln!(text, "  {problem}");
         }
     }
+    let was = since.map(hints).unwrap_or_default();
+    let all = hints(files);
+    let new: Vec<_> = all.difference(&was).collect();
+    before += all.len() - new.len();
+    if !new.is_empty() {
+        let _ = writeln!(text, "\nLOOK AT ({})", new.len());
+        for hint in new {
+            let _ = writeln!(text, "  {hint}");
+        }
+    }
     if files.notes.is_some() {
         let was = old.as_ref().map(|(then, old)| elsewhere(then, old));
         let (was_gone, was_other) = was.unwrap_or_default();
@@ -736,7 +776,7 @@ pub fn check(files: &Snapshot, since: Option<&Snapshot>) -> Check {
         ),
         (
             Trust::Gone,
-            "The cited file is gone. Update the note, or mark it historical.",
+            "The cited file is gone. Update the note, or archive it.",
         ),
         (
             Trust::Moved,

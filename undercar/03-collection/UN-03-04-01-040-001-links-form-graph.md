@@ -1,10 +1,10 @@
 ---
 id: 01a2a0ee-3fd9-74e3-bf19-dea227860524
-ata: UN-03-04-01-040-001
+code: UN-03-04-01-040-001
 title: "How do links between code, notes and tests form a graph?"
 status: proposed
-scope: unset-sh/undercar
-related: [UN-03-02-01-040-002, UN-03-03-01-040-002]
+by: agent
+based_on: [UN-03-02-01-040-002, UN-03-03-01-040-002]
 ---
 
 # How do links between code, notes and tests form a graph?
@@ -26,11 +26,11 @@ Alex asked on 23 December 2026 for generated graphs in DOT, for tags on links, a
 
 | Tag | Values |
 | --- | --- |
-| Kind | `calls`, `tests`, `cites`, `related`, `enforces` for an ast-grep rule and its note |
+| Kind | `calls`, `tests`, `cites`, `enforces` for an ast-grep rule and its note, and from the header of a note `governs` (`files`), `checked-by`, `based-on` and `replaced-by` |
 | Source | `code`, `note`, `page`, `tool`, `test-run` |
 | State | `current`, `outdated`, or `unchecked` for a citation without a commit |
 
-- **A link in a note is `cites`, not `governs`.** Guessing more from the types of two notes was right for about 6 of 20 links. That needs a field in the header.
+- **A link in the text of a note is only `cites`.** Guessing more from the types of two notes was right for about 6 of 20 links, so the author says the rest in the header.
 - **A call counts only if names and imports leave one possible place.** [graph.rs](../../src/graph.rs) does not run a compiler. The answer names the calls that it could not place.
 - **A way follows the direction of the links if it can.** If not, the answer says that it shows a connection and not that one place runs the other. If it finds none, it says that this proves nothing.
 - **The whole repository is shown in folders.** The folder that hides the most links is opened first, while the answer stays within 40 places.

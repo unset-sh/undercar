@@ -1,15 +1,20 @@
 ---
 id: 01a29fac-8b94-7723-9923-300b394c27cc
-ata: UN-00-01-00-230-001
+code: UN-00-01-00-230-001
 title: "How are notes and code named?"
 status: current
-scope: unset-sh/undercar
-related: [UN-00-00-00-010-001, UN-00-02-00-110-001]
+by: agent
+files: [.undercar.toml, src/codes.rs, src/header.rs, src/fields.rs, src/checkout.rs]
+checked_by:
+  - "tests/repository.rs#this_repository_follows_the_naming_standard"
+  - tests/problems.rs
+  - tests/naming.rs
+based_on: [UN-00-00-00-010-001]
 ---
 
 # How are notes and code named?
 
-Version 1. Every note has two names. The `id` is a UUIDv7 that never changes. The `ata` is a readable code, and everything else uses it: links, file names, searches and conversation.
+Version 2. Every note has two names. The `id` is a UUIDv7 that never changes. The `code` is readable, and everything else uses it: links, file names, searches and conversation.
 
 ## The code
 
@@ -29,8 +34,28 @@ Version 1. Every note has two names. The `id` is a UUIDv7 that never changes. Th
 - An `id` or a code belongs to one note only.
 - The code follows the pattern, and its component and type are in the list.
 - The file name starts with the code, and the file is in the folder of its system.
-- The status is `proposed`, `current`, `historical` or `superseded`.
-- A `related` code and a relative link lead to something that exists.
+- The header has what the next section asks for, and no other field.
+- Every code, file and relative link that a note names leads to something that exists.
+
+## The header
+
+`undercar new` fills in the template of the type, and the templates in [`undercar/templates/`](../templates) say what each field asks for.
+
+| Field | Holds | Needed in |
+| --- | --- | --- |
+| `id`, `code` | The two names | all, written by `undercar new` |
+| `title` | One question or claim, and the same words as the heading | all |
+| `status` | `current` if it holds. `proposed` for a design or task without a yes yet, and in a few older decisions. `undercar archive` writes `archived` | all |
+| `by` | Who wrote it, or who decided. A person's name, `agent`, or both | all |
+| `files` | Where the note applies: paths, folders, patterns such as `src/*.rs`, or `PATH#function`. The hook shows a rule, decision or task only there | 030, 120, 220, 230, 410, 520 |
+| `checked_by` | The tests that fail when someone breaks it, as `PATH` or `PATH#test` | |
+| `based_on` | Earlier notes that it rests on. Only the later note names the earlier one | |
+| `issue` | The issue or pull request of the work | |
+| `sources` | Outside evidence as `{id: S1, url: ..., read: DATE, version: ...}`, cited in the text as `[S1]` | 330, unless it was measured here |
+| `verified` | `DATE at COMMIT`, when someone last compared the note with the code | 330, if it was measured here |
+| `tags` | Subjects from `[tags]` in `.undercar.toml` that cut across the components | |
+
+Links in the text are normal Markdown links, or just the code of a note. Nobody writes backlinks, calls or imports down, because `undercar links` works them out. An unknown tag and a question that is left from the template are only reported, and stop nothing.
 
 ## Where notes live
 
@@ -40,14 +65,15 @@ Every note is in `undercar/`, in one folder for each system. Data files stay bes
 | --- | --- |
 | `undercar/00-common` | Notes on topics that every repository has |
 | `undercar/02-retrieval` | Notes of system `02`. `[systems]` in `.undercar.toml` gives the name |
-| `undercar/CODES.md` | The list of topics |
+| `undercar/templates` | One template for each type, to change as a repository likes |
+| `undercar/CODES.md` | The list of topics, types and tags |
 
 There is no deeper level, because many topics have only one or two notes and file names already sort by topic. `docs/` keeps ordinary documents. The settings stay in `.undercar.toml` at the root, so another repository can choose a different folder with `notes = "..."`.
 
 ## Everything else is loose
 
 - Use `00` at any level, or a group such as `300`, when the exact place is unclear. Moving a note later takes one command.
-- A note has one component. Add others in the header, such as `also: [04-01-01]`.
+- A note has one component. `files` and links lead to it from anywhere else.
 - Add a component when a topic needs one. Give it a name and one sentence in `.undercar.toml` with `status = "proposed"`, in the same pull request.
 
 ## Rules that keep names stable
@@ -56,6 +82,7 @@ There is no deeper level, because many topics have only one or two notes and fil
 - If two branches take the same number, the note with the older `id` keeps it. Move the other one.
 - `undercar move` gives a note a new code, moves its files to the right folder, updates every mention and link and keeps the old code under `was`. Links to old commits and recorded data stay as they are.
 - A component code is never given a new meaning. Mark it `status = "retired"` instead.
+- When an answer changes, edit the note. Git keeps the earlier one. Only a note that another takes over as a whole is archived, with `undercar archive CODE --replaced-by NEW`.
 
 ## Changing this standard
 

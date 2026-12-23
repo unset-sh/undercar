@@ -1,10 +1,11 @@
 ---
 id: 01a2a027-080e-7185-8886-8ade34015165
-ata: UN-02-00-00-520-001
+code: UN-02-00-00-520-001
 title: "Which search methods were tried, and why does BM25 stay?"
 status: current
-scope: unset-sh/undercar
-related: [UN-02-00-00-040-001, UN-02-00-00-040-002, UN-02-02-01-520-001]
+by: agent
+files: [src/task.rs, src/passages.rs, src/notes.rs]
+based_on: [UN-02-00-00-040-001, UN-02-00-00-040-002]
 ---
 
 # Which search methods were tried, and why does BM25 stay?

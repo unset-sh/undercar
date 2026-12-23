@@ -139,7 +139,7 @@ mod tests {
     use super::*;
 
     fn next(tx: &Transaction) -> Result<String> {
-        Ok(allocate(tx, "UN-02-02-01-420", Uuid::now_v7())?.to_string())
+        Ok(allocate(tx, "UN-02-02-01-410", Uuid::now_v7())?.to_string())
     }
 
     #[test]

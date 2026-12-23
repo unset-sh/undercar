@@ -5,13 +5,15 @@
 use crate::{
     Result,
     branch::Notes,
+    client,
     codes::{self, Code, Config},
     finish,
     header::Header,
     history::{self, Revert},
-    links::{Index, Source, Trust},
+    links::{Index, Origin, Source, Trust},
     log::{Event, Log, Row},
     named::Said,
+    others::{self, Others},
     report::{LEAD, Role, count, labelled, lead, rejected, requirements, role, short},
     share::{EVERY, start},
     snapshot::{self, Snapshot},
@@ -27,8 +29,8 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-/// The types of a rule: specification, invariant and standard. A pattern is only advice.
-pub(crate) const RULES: [&str; 3] = ["210", "220", "230"];
+/// The types of a rule: invariant and standard.
+pub(crate) const RULES: [&str; 2] = ["220", "230"];
 /// Notes shown for one file. `links` lists all of them.
 const NOTES: usize = 3;
 /// Files that one tool call can bring up. More than this is a listing, not reading.
@@ -42,6 +44,8 @@ const HANDOFF_DAYS: u64 = 30;
 const REQUIREMENTS: usize = 12;
 /// Rules shown again after the client shortened its history.
 const AGAIN: usize = 5;
+/// How the log calls a file that the main branch would not take.
+const CONFLICT: &str = "conflict";
 /// How long tests may run when an agent finishes. The client gives up a little later.
 const TESTS: Duration = Duration::from_secs(120);
 
@@ -140,7 +144,7 @@ fn line(files: &Snapshot, path: &str, old: bool) -> Option<String> {
         Some(false) => "proposed, not approved yet",
         None => &h.status,
     };
-    let mut out = format!("- {} [{status}] {}", h.ata, h.title);
+    let mut out = format!("- {} [{status}] {}", h.code, h.title);
     let whole = !old || is_rule(path);
     if let Some(lead) = lead(text, LEAD).filter(|_| whole) {
         let _ = write!(out, " {lead}");
@@ -153,7 +157,7 @@ fn line(files: &Snapshot, path: &str, old: bool) -> Option<String> {
     let newer = history::newer(files, path).map_or(String::new(), |day| {
         format!(
             ", changed on {day}, later than this code: undercar read {} --history",
-            h.ata
+            h.code
         )
     });
     let _ = writeln!(out, " ({path}{words}{newer})");
@@ -178,7 +182,7 @@ fn about(
         return None;
     }
     let mut notes: BTreeMap<&str, Vec<&crate::links::Link>> = BTreeMap::new();
-    for link in index.to(path) {
+    for link in index.about(path) {
         if binding(files, &link.from) && !seen(&link.from) {
             notes.entry(&link.from).or_default().push(link);
         }
@@ -189,14 +193,15 @@ fn about(
     let mut notes: Vec<_> = notes.into_iter().collect();
     // A note that links to a lot says little about this file.
     notes.sort_by_key(|(from, links)| {
-        let wide = index.from(from).count() / links.len();
+        let all = index.from(from).filter(|l| l.origin == Origin::Files);
+        let wide = all.count() / links.len();
         (!is_rule(from), wide, *from)
     });
     let mut out = format!("{} about {path}:\n", count(notes.len(), "Undercar note"));
     let mut told = Vec::new();
-    for (from, links) in notes.iter().take(NOTES) {
+    for (from, _) in notes.iter().take(NOTES) {
         // A link to a whole file says nothing about its text, and almost every file changes.
-        let old = links.iter().any(|l| {
+        let old = index.from(from).filter(|l| l.to == path).any(|l| {
             let lines = l.pin.as_ref().is_some_and(|p| p.lines.is_some());
             l.trust == Trust::Gone || lines && l.trust == Trust::Changed
         });
@@ -230,7 +235,7 @@ fn tried(files: &Snapshot, index: &Index, paths: &[&str]) -> String {
             continue;
         }
         let code = symbols::names(path, "").is_some();
-        if noted && code && !index.to(path).any(|l| binding(files, &l.from)) {
+        if noted && code && !index.about(path).any(|l| binding(files, &l.from)) {
             let none = if matches!(revert, Some(None)) {
                 ", and no revert in 12 months"
             } else {
@@ -238,7 +243,7 @@ fn tried(files: &Snapshot, index: &Index, paths: &[&str]) -> String {
             };
             let _ = writeln!(
                 out,
-                "{path}: no rule, decision or planned work links to it{none}."
+                "{path}: no rule, decision or planned work is about it{none}."
             );
         }
     }
@@ -250,10 +255,9 @@ fn no_search(files: &Snapshot, index: &Index) -> Option<String> {
     let notes = files.texts().map(|(p, _)| p);
     let notes = notes.filter(|p| binding(files, p));
     let is_task = |p: &str| Code::of_file(p).is_some_and(|c| c.kind == "120");
-    let file = |p: &str| files.files.contains_key(p) && Code::of_file(p).is_none();
     let (with, without): (Vec<_>, Vec<_>) = notes
         .filter(|p| !is_task(p))
-        .partition(|p| index.from(p).any(|l| file(&l.to)));
+        .partition(|p| index.from(p).any(|l| l.origin == Origin::Files));
     if with.is_empty() {
         return None;
     }
@@ -316,7 +320,7 @@ fn handoffs(files: &Snapshot) -> Option<(String, Vec<String>)> {
             n => count(usize::try_from(*n).ok()?, "day") + " ago",
         };
         let lead = lead(text, 2 * LEAD).unwrap_or_default();
-        let _ = writeln!(out, "- {} {} {lead} ({path}, {age})", h.ata, h.title);
+        let _ = writeln!(out, "- {} {} {lead} ({path}, {age})", h.code, h.title);
         if let Some(failed) = labelled(text, "Did not work") {
             let _ = writeln!(out, "  Did not work: {}", short(&failed, LEAD));
         }
@@ -570,6 +574,17 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
     if !code.is_empty() {
         text += &tried(&files, &index, &code);
     }
+    if files.config.is_some()
+        && let Some(others) = Others::new(&log.here.root)
+    {
+        for (path, words, result) in others.about(&code) {
+            text += &words;
+            rows.push(Row {
+                result: result.into(),
+                ..row(Event::Elsewhere, &path)
+            });
+        }
+    }
     Ok(((!text.is_empty()).then_some(text), rows))
 }
 
@@ -652,6 +667,76 @@ fn stop(input: &Value, log: &Log) -> Result<(Option<String>, Vec<Row>)> {
     Ok((text, rows))
 }
 
+/// What the main branch would not take from the commits of this session. Git finds that out for
+/// sure, and only the agent that made them knows what both sides mean.
+fn conflicts(input: &Value, log: &Log) -> Result<(Option<String>, Vec<Row>)> {
+    let root = &log.here.root;
+    let start = log.rows.iter().find(|r| r.event == Event::Start);
+    let own = start.is_some_and(|r| r.commit != log.here.commit && others::after(root, r));
+    if !own || !settings(root).is_some_and(|c| c.finish) {
+        return Ok((None, Vec::new()));
+    }
+    let Some(others) = Others::new(root) else {
+        return Ok((None, Vec::new()));
+    };
+    let told = |file: &String| {
+        let mut all = log.rows.iter().filter(|r| r.event == Event::Elsewhere);
+        all.any(|r| r.target == *file && r.result == CONFLICT)
+    };
+    // A Git before 2.38 cannot tell, and that is no failure of this work.
+    let Ok(mut files) = others.conflicts() else {
+        return Ok((None, Vec::new()));
+    };
+    files.retain(|f| !told(f));
+    if files.is_empty() || input["stop_hook_active"] == true {
+        return Ok((None, Vec::new()));
+    }
+    let rows = files.iter().map(|file| Row {
+        target: file.clone(),
+        result: CONFLICT.into(),
+        ..log.row(Event::Elsewhere)
+    });
+    Ok((Some(others.message(&files)), rows.collect()))
+}
+
+/// Counts what cost time in this session, and writes down the numbers that are new.
+fn counts(input: &Value, log: &Log) -> Vec<Row> {
+    let path = input["transcript_path"].as_str().unwrap_or_default();
+    let Some(counts) = client::count(Path::new(path)) else {
+        return Vec::new();
+    };
+    let counts = counts.list().into_iter().map(|(what, n, names)| Row {
+        tool: what.into(),
+        result: n.to_string(),
+        detail: names,
+        ..log.row(Event::Count)
+    });
+    let last = |new: &Row| {
+        let mut old = log.rows.iter().rev();
+        old.find(|r| r.event == Event::Count && r.tool == new.tool)
+    };
+    counts
+        .filter(|new| last(new).is_none_or(|old| old.result != new.result))
+        .collect()
+}
+
+fn settings(root: &Path) -> Option<Config> {
+    let raw = fs::read_to_string(root.join(".undercar.toml")).ok()?;
+    Config::parse(&raw).ok()
+}
+
+/// Fetches the branches of others now and then, so that the next file can bring them up.
+fn fetch(log: &Log, rows: &mut Vec<Row>) {
+    let last = log.rows.iter().rfind(|r| r.event == Event::Fetch);
+    let age = last.and_then(|r| r.before(SystemTime::now()));
+    let due = last.is_none() || age.is_some_and(|age| age > EVERY);
+    let root = &log.here.root;
+    // Without the line about it, the next call would start it again.
+    if due && settings(root).is_some_and(|c| c.file_open || c.finish) && others::fetch(root) {
+        rows.push(log.row(Event::Fetch));
+    }
+}
+
 /// Sends the log on if the repository says where to: now and then, and when the agent pushes,
 /// because the machine of a cloud agent can be gone soon after that.
 fn share(input: &Value, log: &Log, rows: &mut Vec<Row>) {
@@ -680,8 +765,7 @@ fn join(a: Option<String>, b: Option<String>) -> Option<String> {
 /// copy has none, and keeps unsaved ones before a command that could delete them.
 fn notes_first(input: &Value, log: &Log) -> Option<String> {
     let root = &log.here.root;
-    let raw = fs::read_to_string(root.join(".undercar.toml")).ok()?;
-    let config = Config::parse(&raw).ok()?;
+    let config = settings(root)?;
     let notes = Notes::new(root, &config).ok()?;
     if log.starts() {
         return match notes.sync(ARRIVE) {
@@ -737,7 +821,12 @@ pub fn answer(raw: &str) -> Result<Option<String>> {
         false => notes_first(&input, &log),
     };
     let done = match event {
-        "Stop" => stop(&input, &log),
+        "Stop" => stop(&input, &log).and_then(|(text, mut rows)| {
+            let (more, told) = conflicts(&input, &log)?;
+            rows.extend(told);
+            rows.extend(counts(&input, &log));
+            Ok((join(text, more), rows))
+        }),
         "UserPromptSubmit" => asked(&input, cwd, &log),
         "SessionStart" => again(&log),
         _ => before(&input, cwd, &log),
@@ -753,6 +842,7 @@ pub fn answer(raw: &str) -> Result<Option<String>> {
         row.ms = Some(crate::log::ms(began));
     }
     share(&input, &log, &mut rows);
+    fetch(&log, &mut rows);
     log.add(&rows)?;
     Ok(join(trouble, text).map(|text| {
         if stops {

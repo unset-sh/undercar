@@ -1,0 +1,287 @@
+//! Counts in the client's own file of a session what cost an agent time. Only numbers leave this
+//! module, and names of missing programs. A client can change the format of that file, so what
+//! cannot be read is skipped.
+use serde_json::Value;
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap},
+    fs::File,
+    io::{BufRead, BufReader},
+    path::Path,
+};
+
+/// Characters of one output that count as long, about 2,500 tokens.
+const LONG: usize = 10_000;
+/// An error that came back in this many commands means that the agent was stuck on it.
+const STUCK: usize = 3;
+/// Commands that test or build.
+const BUILDS: [&str; 14] = [
+    "cargo test",
+    "cargo nextest",
+    "cargo build",
+    "cargo check",
+    "cargo clippy",
+    "pytest",
+    "npm test",
+    "npm run",
+    "pnpm ",
+    "yarn ",
+    "bun test",
+    "go test",
+    "go build",
+    "make ",
+];
+/// A larger file is not read, because the agent waits meanwhile.
+const LARGEST: u64 = 100 * 1024 * 1024;
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Counts {
+    pub commands: usize,
+    pub long: usize,
+    /// Those of the long ones that a test or a build wrote.
+    pub built: usize,
+    pub stuck: usize,
+    pub libraries: usize,
+    pub missing: BTreeSet<String>,
+}
+
+pub const COMMANDS: &str = "commands";
+pub const LONG_OUTPUTS: &str = "long outputs";
+pub const BUILT: &str = "long outputs of a test or build";
+pub const REPEATED: &str = "errors seen in 3 commands or more";
+pub const LIBRARIES: &str = "lookups in a library";
+pub const MISSING: &str = "missing programs";
+
+impl Counts {
+    /// Each number with its name, and what may stay on this machine only.
+    pub fn list(&self) -> [(&'static str, usize, String); 6] {
+        let names: Vec<_> = self.missing.iter().map(String::as_str).collect();
+        [
+            (COMMANDS, self.commands, String::new()),
+            (LONG_OUTPUTS, self.long, String::new()),
+            (BUILT, self.built, String::new()),
+            (REPEATED, self.stuck, String::new()),
+            (LIBRARIES, self.libraries, String::new()),
+            (MISSING, self.missing.len(), names.join(" ")),
+        ]
+    }
+}
+
+/// `None` if there is nothing to count, also because the format is not known.
+pub fn count(path: &Path) -> Option<Counts> {
+    let file = File::open(path).ok()?;
+    if file.metadata().ok()?.len() > LARGEST {
+        return None;
+    }
+    let mut out = Counts::default();
+    let mut shell = HashMap::new();
+    let mut errors: BTreeMap<String, usize> = BTreeMap::new();
+    let mut found = false;
+    for line in BufReader::new(file).lines() {
+        let Ok(line) = line else { break };
+        // Most lines are something else, and are not worth parsing.
+        if !line.contains("tool_") && !line.contains("_call") {
+            continue;
+        }
+        let Ok(line) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        let claude = line["message"]["content"].as_array();
+        let codex = line["payload"].is_object().then_some(&line["payload"]);
+        for part in claude.into_iter().flatten().chain(codex) {
+            match part["type"].as_str().unwrap_or_default() {
+                "tool_use" => {
+                    found = true;
+                    out.called(&part["id"], &part["name"], &part["input"], &mut shell);
+                }
+                "function_call" | "custom_tool_call" => {
+                    found = true;
+                    let raw = part["arguments"].as_str().unwrap_or_default();
+                    let input = serde_json::from_str(raw).unwrap_or_default();
+                    out.called(&part["call_id"], &part["name"], &input, &mut shell);
+                }
+                "tool_result" => {
+                    out.answered(
+                        &part["tool_use_id"],
+                        &part["content"],
+                        &mut shell,
+                        &mut errors,
+                    );
+                }
+                "function_call_output" | "custom_tool_call_output" => {
+                    out.answered(&part["call_id"], &part["output"], &mut shell, &mut errors);
+                }
+                _ => {}
+            }
+        }
+    }
+    out.stuck = errors.values().filter(|n| **n >= STUCK).count();
+    found.then_some(out)
+}
+
+impl Counts {
+    fn called(
+        &mut self,
+        id: &Value,
+        name: &Value,
+        input: &Value,
+        shell: &mut HashMap<String, bool>,
+    ) {
+        let command = ["command", "cmd"].iter().map(|k| &input[*k]);
+        if let Some(command) = command.into_iter().find(|c| !c.is_null())
+            && let Some(id) = id.as_str()
+        {
+            // Older versions of Codex give a list of words.
+            let words = command.to_string().replace("\",\"", " ");
+            let builds = BUILDS.iter().any(|b| words.contains(b));
+            shell.insert(id.into(), builds);
+        }
+        // What a tool writes can name such a folder without looking into it.
+        let keys = ["command", "cmd", "file_path", "path", "url"];
+        let asked: String = keys.iter().map(|k| input[*k].to_string() + " ").collect();
+        let places = ["registry/src/", "site-packages/", "docs.rs/"];
+        let docs = name.as_str().is_some_and(|n| n.ends_with("query-docs"));
+        let node = asked.contains("node_modules/") && !asked.contains("node_modules/.bin/");
+        self.libraries += usize::from(docs || node || places.iter().any(|p| asked.contains(p)));
+    }
+
+    fn answered(
+        &mut self,
+        id: &Value,
+        output: &Value,
+        shell: &mut HashMap<String, bool>,
+        errors: &mut BTreeMap<String, usize>,
+    ) {
+        // A session that goes on elsewhere can hold the same answer twice.
+        let Some(builds) = id.as_str().and_then(|id| shell.remove(id)) else {
+            return;
+        };
+        let text = text(output);
+        self.commands += 1;
+        // Claude Code puts an even longer one into a file and shows its start.
+        let cut = text.starts_with("<persisted-output>");
+        let long = cut || text.chars().count() > LONG;
+        self.long += usize::from(long);
+        self.built += usize::from(long && builds);
+        self.missing.extend(text.lines().filter_map(missing));
+        let new: BTreeSet<_> = text.lines().filter_map(error).collect();
+        for line in new {
+            *errors.entry(line).or_default() += 1;
+        }
+    }
+}
+
+/// Codex wraps some outputs in JSON, and both clients can split one into parts.
+fn text(output: &Value) -> String {
+    match output {
+        Value::String(s) => match serde_json::from_str::<Value>(s) {
+            Ok(inner) if inner["output"].is_string() => text(&inner["output"]),
+            _ => s.clone(),
+        },
+        Value::Array(parts) => {
+            let parts = parts.iter().filter_map(|p| p["text"].as_str());
+            parts.collect::<Vec<_>>().join("\n")
+        }
+        _ => String::new(),
+    }
+}
+
+/// The program that a shell did not find.
+fn missing(line: &str) -> Option<String> {
+    let line = line.trim();
+    let name = match line.strip_suffix("command not found") {
+        Some(start) => start.trim_end().strip_suffix(':')?,
+        // As dash and zsh say it.
+        None => match line.split_once("command not found: ") {
+            Some((shell, name)) if shell.starts_with("zsh") => name,
+            _ => return None,
+        },
+    };
+    let name = name.rsplit(' ').next()?;
+    let plain = |c: char| c.is_ascii_alphanumeric() || "-_.+".contains(c);
+    (!name.is_empty() && name.len() < 40 && name.chars().all(plain)).then(|| name.into())
+}
+
+/// A line that names one error, without its numbers, which differ from run to run.
+fn error(line: &str) -> Option<String> {
+    // These end every failed run and do not say what failed.
+    const ENDS: [&str; 4] = [
+        "error: could not compile",
+        "error: test failed",
+        "error: aborting",
+        "error: process didn't",
+    ];
+    let line = line.trim();
+    let first = line.split(' ').next().unwrap_or_default();
+    let known = ["error:", "fatal:", "FAILED"].contains(&first)
+        || first.starts_with("error[")
+        || ["Error:", "Exception:"].iter().any(|e| first.ends_with(e))
+        || line.starts_with("npm error ")
+        || line.starts_with("test ") && line.ends_with("... FAILED");
+    let known = known && first != line && !ENDS.iter().any(|e| line.starts_with(e));
+    let words = line.chars().filter(|c| !c.is_ascii_digit());
+    known.then(|| words.take(200).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::fmt::Write;
+
+    fn counted(lines: &[Value]) -> Option<Counts> {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("session.jsonl");
+        let mut text = String::from("not JSON, tool_use\n");
+        for line in lines {
+            let _ = writeln!(text, "{line}");
+        }
+        std::fs::write(&path, text).unwrap();
+        count(&path)
+    }
+
+    fn claude(id: &str, command: &str, output: &str) -> [Value; 2] {
+        let call = json!({ "type": "tool_use", "id": id, "name": "Bash", "input": { "command": command } });
+        let answer = json!({ "type": "tool_result", "tool_use_id": id, "content": [{ "type": "text", "text": output }] });
+        [call, answer].map(|part| json!({ "message": { "content": [part] } }))
+    }
+
+    #[test]
+    fn it_counts_what_cost_time() {
+        let red = |n: u32| {
+            format!("test pump::starts ... FAILED\nerror: test failed, to rerun pass {n}\n")
+        };
+        let mut lines: Vec<_> = (0..3)
+            .flat_map(|n| claude(&n.to_string(), "cargo test", &red(n)))
+            .collect();
+        // The same answer again, as in a session that was continued.
+        lines.push(lines[1].clone());
+        lines.extend(claude("a", "cargo build", &"x".repeat(LONG + 1)));
+        lines.extend(claude(
+            "b",
+            "typos",
+            "bash: line 1: typos: command not found",
+        ));
+        lines.extend(claude("c", "ls ~/.cargo/registry/src/x/serde", "lib.rs"));
+        let counts = counted(&lines).unwrap();
+        let missing = BTreeSet::from(["typos".into()]);
+        let expected = Counts {
+            commands: 6,
+            long: 1,
+            built: 1,
+            stuck: 1,
+            libraries: 1,
+            missing,
+        };
+        assert_eq!(counts, expected);
+    }
+
+    #[test]
+    fn it_reads_codex_and_says_nothing_about_an_unknown_format() {
+        let call = json!({ "payload": { "type": "function_call", "call_id": "1", "name": "exec_command", "arguments": "{\"cmd\":\"jq .\"}" } });
+        let answer = json!({ "payload": { "type": "function_call_output", "call_id": "1", "output": "{\"output\":\"sh: jq: command not found\"}" } });
+        let counts = counted(&[call, answer]).unwrap();
+        assert_eq!((counts.commands, counts.missing.len()), (1, 1));
+        assert_eq!(counted(&[json!({ "tool_use": "new" })]), None);
+        assert_eq!(count(Path::new("/nowhere")), None);
+    }
+}

@@ -35,6 +35,12 @@ pub enum Event {
     Finish,
     /// Undercar began to send the log to where the logs are collected.
     Share,
+    /// The agent heard that `target` also changed on another branch, or conflicts with the main one.
+    Elsewhere,
+    /// Undercar began to fetch the branches of others.
+    Fetch,
+    /// How often something happened in the session so far. `tool` says what, `result` how often.
+    Count,
     /// Undercar could not do its work. `detail` says why.
     Failed,
     /// Written by a newer Undercar.
@@ -228,7 +234,7 @@ fn create(path: &Path) -> Result<()> {
 }
 
 /// The session of the agent that started this program, if one did.
-fn session() -> Option<String> {
+pub(crate) fn session() -> Option<String> {
     let names = ["CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"];
     let mut ids = names.iter().filter_map(|n| std::env::var(n).ok());
     ids.find(|id| !id.is_empty())

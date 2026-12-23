@@ -473,7 +473,9 @@ impl Source for Snapshot {
     }
 
     fn texts(&self) -> Box<dyn Iterator<Item = (&str, &str)> + '_> {
-        let files = self.files.iter();
+        let config = self.config.as_ref();
+        let template = move |p: &str| config.is_some_and(|c| c.is_template(p));
+        let files = self.files.iter().filter(move |(p, _)| !template(p));
         Box::new(files.filter_map(|(p, f)| Some((p.as_str(), f.text.as_deref().ok()?))))
     }
 

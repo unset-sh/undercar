@@ -31,6 +31,11 @@ notes = "undercar"
 04-02-01 = { name = "Command line", holds = "commands and their output" }
 05-01-01 = { name = "Question sets and scoring", holds = "how evaluations are built and marked" }
 
+# Subjects that cut across the components. `undercar list --tag security` finds their notes.
+[tags]
+network = "what uses the network, and when"
+security = "what Undercar and agents may read, run or send out"
+
 # Logs of agents' sessions go to the branch undercar/logs of this public repository.
 [log]
 share = "origin"
