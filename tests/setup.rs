@@ -83,6 +83,7 @@ impl Repo {
 
     fn run(&self, args: &[&str]) -> Output {
         let mut command = Command::new(env!("CARGO_BIN_EXE_undercar"));
+        command.env("GIT_AUTHOR_NAME", "t");
         command.current_dir(self.0.path());
         command.env("UNDERCAR_HOME", self.0.path().join(".git/home"));
         command.args(args).output().unwrap()

@@ -47,6 +47,7 @@ impl Repo {
     fn run(&self, args: &[&str]) -> String {
         let out = Command::new(env!("CARGO_BIN_EXE_undercar"))
             .args(args)
+            .env("GIT_AUTHOR_NAME", "t")
             .env("UNDERCAR_HOME", self.0.path().join(".git/home"))
             .current_dir(self.0.path())
             .output()
@@ -158,8 +159,6 @@ fn a_note_is_about_the_functions_and_tests_that_it_names() {
         "Why two?",
         "--file",
         "src/a.rs#b",
-        "--by",
-        "t",
     ]);
     let path = made.trim().split_once(' ').unwrap().1;
     let note = fs::read_to_string(repo.0.path().join(path)).unwrap();

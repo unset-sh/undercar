@@ -40,6 +40,7 @@ fn commit(dir: &Path) {
 
 fn run(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_undercar"))
+        .env("GIT_AUTHOR_NAME", "t")
         .current_dir(dir)
         .args(args)
         .output()
