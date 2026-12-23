@@ -1,6 +1,5 @@
 //! Existing tools that Undercar offers to agents: which fit a repository, what an agent is told
-//! about each, and the files that some need. It runs only the recorders behind `undercar
-//! trace`, and `undercar install tools` gets some of their programs.
+//! about each. It runs none of them, and `undercar install tools` gets some of their programs.
 use crate::{codes::Config, links::Source, snapshot::Snapshot};
 use std::{collections::BTreeMap, fmt::Write, path::Path};
 
@@ -16,8 +15,6 @@ pub struct Tool {
     needs: fn(&str) -> Option<Need>,
     /// What a person should do once it is set up.
     pub advice: fn(&Snapshot) -> Vec<String>,
-    /// The instructions of an agent that uses it apart from the main one.
-    agent: Option<Agent>,
 }
 
 pub struct Need {
@@ -26,15 +23,7 @@ pub struct Need {
     pub install: &'static str,
 }
 
-struct Agent {
-    description: &'static str,
-    body: fn(&[String]) -> String,
-}
-
-/// Shows that `undercar tools` wrote a file.
-const MARK: &str = "Written by `undercar tools`.";
-
-pub const TOOLS: [Tool; 4] = [
+pub const TOOLS: [Tool; 2] = [
     Tool {
         name: "checks",
         what: "Compiler errors, lints and tests, once before an agent finishes",
@@ -70,7 +59,6 @@ pub const TOOLS: [Tool; 4] = [
             }));
             all
         },
-        agent: None,
     },
     Tool {
         name: "ast-grep",
@@ -99,87 +87,6 @@ pub const TOOLS: [Tool; 4] = [
             })
         },
         advice: |_| Vec::new(),
-        agent: None,
-    },
-    Tool {
-        name: "trace",
-        what: "Which functions a failing test really ran, the likeliest first",
-        fits: |files| {
-            let found = |(name, manifests): &(&str, &[&str])| {
-                nearest(files, manifests).map(|_| (*name).to_owned())
-            };
-            let known = |l: &&(&str, &[&str])| matches!(l.0, "rust" | "python");
-            LANGUAGES.iter().filter(known).filter_map(found).collect()
-        },
-        line: |languages| {
-            let test = match languages {
-                [one] if one == "python" => "pytest PATH::NAME",
-                _ => "cargo test NAME",
-            };
-            format!(
-                "- **If a test fails and its error does not show where the cause is,** run `undercar trace -- TEST COMMAND`, such as `undercar trace -- {test}`. It runs that test once and lists the functions that ran, the likeliest first."
-            )
-        },
-        needs: |language| {
-            (language == "rust").then_some(Need {
-                programs: &["cargo-llvm-cov"],
-                install: "rustup component add llvm-tools && undercar install tools",
-            })
-        },
-        advice: |files| {
-            let mut all = Vec::new();
-            if nearest(files, &["Cargo.toml"]).is_some() {
-                all.push("The first trace of a Rust test takes as long as a full build, and a second set of build files stays in target/undercar.".into());
-            }
-            if nearest(files, PYTHON).is_some() {
-                all.push(
-                    "Python tests need coverage 7.13 or newer in their own environment.".into(),
-                );
-            }
-            all
-        },
-        agent: None,
-    },
-    Tool {
-        name: "debugger",
-        what: "A separate agent that runs a failing test to a line and reads the values there",
-        fits: |files| {
-            let found = |(name, manifests): &(&str, &[&str])| {
-                nearest(files, manifests).map(|_| (*name).to_owned())
-            };
-            LANGUAGES.iter().filter_map(found).collect()
-        },
-        line: |_| {
-            "- **If a test fails and reading the code does not explain it,** ask the `debugger` agent why. Give it the command that fails and one question.".into()
-        },
-        needs: |language| {
-            let (programs, install): (&[&str], _) = match language {
-                "rust" => (
-                    &["gdb", "lldb"],
-                    "your system's package manager, package gdb or lldb",
-                ),
-                "go" => (
-                    &["dlv"],
-                    "go install github.com/go-delve/delve/cmd/dlv@latest",
-                ),
-                "python" => (&["python3", "python"], "python.org"),
-                _ => return None,
-            };
-            Some(Need { programs, install })
-        },
-        advice: |_| Vec::new(),
-        agent: Some(Agent {
-            description: "Finds out why a test fails or a value is wrong, by running the program to a line and reading the values there. Use it when reading the code did not explain a failure. Give it the command that fails and one question.",
-            body: |languages| {
-                let mut text = include_str!("templates/debugger.txt").to_owned();
-                for language in languages {
-                    if let Some((_, how)) = RECIPES.iter().find(|r| r.0 == language) {
-                        let _ = write!(text, "\n{how}");
-                    }
-                }
-                text
-            },
-        }),
     },
 ];
 
@@ -219,12 +126,6 @@ fn main_shape(files: &Snapshot) -> Vec<String> {
         .collect()
 }
 
-/// Languages with a debugger that can run to a line and print values in one command.
-const LANGUAGES: [(&str, &[&str]); 3] = [
-    ("rust", &["Cargo.toml"]),
-    ("python", PYTHON),
-    ("go", &["go.mod"]),
-];
 /// Claude Code's own language plugins.
 const PLUGINS: [(&str, &[&str]); 4] = [
     ("rust-analyzer-lsp", &["Cargo.toml"]),
@@ -233,42 +134,6 @@ const PLUGINS: [(&str, &[&str]); 4] = [
     ("gopls-lsp", &["go.mod"]),
 ];
 const PYTHON: &[&str] = &["pyproject.toml", "setup.py", "requirements.txt"];
-
-const RECIPES: [(&str, &str); 3] = [
-    (
-        "rust",
-        r#"## Rust
-
-`cargo test --no-run` builds the tests and prints the path of each test program. Use whichever debugger is installed:
-
-```sh
-rust-gdb --batch -ex 'break FILE.rs:LINE' -ex 'run TEST_NAME --test-threads=1' -ex 'info args' -ex 'info locals' -ex 'bt 5' TEST_PROGRAM 2>&1 | tail -40
-rust-lldb --batch -o 'breakpoint set --file FILE.rs --line LINE' -o 'run TEST_NAME --test-threads=1' -o 'frame variable' -o 'bt 5' -- TEST_PROGRAM 2>&1 | tail -40
-```
-"#,
-    ),
-    (
-        "python",
-        r#"## Python
-
-```sh
-printf 'a\np NAME, NAME\nc\n' | python3 -m pdb -c 'b PATH.py:LINE' -c c -m pytest -q TEST_FILE.py::TEST_NAME -s 2>&1 | head -60
-```
-
-Without pytest, put the script in place of `-m pytest ...`.
-"#,
-    ),
-    (
-        "go",
-        r#"## Go
-
-```sh
-printf 'break FILE.go:LINE\ncontinue\nargs\nlocals\nstack 5\nexit\n' > /tmp/dlv.txt
-dlv test ./PACKAGE --allow-non-terminal-interactive --init /tmp/dlv.txt -- -test.run '^TEST_NAME$' < /dev/null 2>&1 | tail -40
-```
-"#,
-    ),
-];
 
 /// The highest folder with one of these files, and that file's text.
 fn nearest<'a>(files: &'a Snapshot, names: &[&str]) -> Option<(&'a str, &'a str)> {
@@ -439,36 +304,6 @@ impl Tool {
             })
             .collect()
     }
-
-    /// The path and text of each file that a client needs for this tool.
-    pub fn files(&self, entries: &[String]) -> Vec<(&'static str, String, String)> {
-        let Some(agent) = &self.agent else {
-            return Vec::new();
-        };
-        let (name, about) = (self.name, agent.description);
-        let body = (agent.body)(entries);
-        // The body is a literal string in TOML, so it must not hold three single quotes.
-        vec![
-            (
-                "claude",
-                format!(".claude/agents/{name}.md"),
-                format!(
-                    "---\nname: {name}\ndescription: {about}\ntools: Bash, Read, Grep, Glob\n---\n<!-- {MARK} -->\n\n{body}"
-                ),
-            ),
-            (
-                "codex",
-                format!(".codex/agents/{name}.toml"),
-                format!(
-                    "# {MARK}\nname = \"{name}\"\ndescription = \"{about}\"\ndeveloper_instructions = '''\n{body}'''\n"
-                ),
-            ),
-        ]
-    }
-}
-
-pub fn is_ours(text: &str) -> bool {
-    text.contains(MARK)
 }
 
 pub fn find(name: &str) -> Option<&'static Tool> {

@@ -1,0 +1,4 @@
+# Tests run Undercar many times. Without this, an agent that runs them would fill its own log.
+[env]
+CLAUDE_CODE_SESSION_ID = { value = "", force = true }
+CODEX_THREAD_ID = { value = "", force = true }

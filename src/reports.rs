@@ -274,11 +274,12 @@ pub(crate) fn some<'a>(names: impl ExactSizeIterator<Item = &'a str>) -> String 
 
 /// A test in a report in the JUnit format.
 #[derive(Default)]
-struct Case {
-    name: String,
-    class: String,
-    file: String,
-    failed: bool,
+pub(crate) struct Case {
+    pub name: String,
+    pub class: String,
+    pub file: String,
+    pub failed: bool,
+    pub skipped: bool,
     /// It failed at first, and passed when it ran again.
     flaky: bool,
     message: String,
@@ -287,7 +288,7 @@ struct Case {
 
 /// The tests in a JUnit report. Tools differ in how they nest suites and in which attributes
 /// they write, so this takes only what it needs and asks for no fixed layout.
-fn cases(xml: &str) -> Result<Vec<Case>> {
+pub(crate) fn cases(xml: &str) -> Result<Vec<Case>> {
     let bad = || "it is not valid XML".to_owned();
     let mut reader = quick_xml::Reader::from_str(xml);
     let (mut out, mut open): (Vec<Case>, Option<Case>) = (Vec::new(), None);
@@ -319,6 +320,7 @@ fn cases(xml: &str) -> Result<Vec<Case>> {
                             false => open = Some(case),
                         }
                     }
+                    (b"skipped", Some(case)) => case.skipped = true,
                     (
                         kind @ (b"failure" | b"error" | b"flakyFailure" | b"flakyError"),
                         Some(case),
@@ -390,7 +392,7 @@ impl Case {
     }
 
     /// The first line that says what went wrong.
-    fn why(&self) -> &str {
+    pub fn why(&self) -> &str {
         // Rust says only where on that line, and the reason on the next one.
         let panic = self.text.split_once("panicked at ");
         let panic = panic.and_then(|(_, rest)| rest.split_once('\n'));

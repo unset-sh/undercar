@@ -1,0 +1,297 @@
+//! What is written down about agents, what stays out of it, and what leaves the machine.
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+};
+
+const NOTE: &str = "undercar/WA-01-01-01-220-001-slow.md";
+
+fn git(folder: &Path, args: &[&str]) -> String {
+    let user = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+    let mut git = Command::new("git");
+    let git = git.current_dir(folder).args(user);
+    let out = git.args(["-c", "commit.gpgsign=false"]).args(args).output();
+    let out = out.unwrap();
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{args:?} {error}");
+    String::from_utf8(out.stdout).unwrap()
+}
+
+/// One checkout with a home folder of its own, as on one machine.
+struct Machine {
+    folder: PathBuf,
+    home: PathBuf,
+}
+
+impl Machine {
+    fn clone(all: &Path, name: &str) -> Self {
+        let folder = all.join(name);
+        let origin = all.join("origin.git");
+        git(all, &["clone", "--quiet", origin.to_str().unwrap(), name]);
+        let home = all.join(format!("{name}-home"));
+        Self { folder, home }
+    }
+
+    fn run(&self, args: &[&str], session: Option<&str>, input: &str) -> (bool, String) {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_undercar"));
+        child.args(args).current_dir(&self.folder);
+        child.env("UNDERCAR_HOME", &self.home);
+        child.env_remove("CLAUDE_CODE_SESSION_ID");
+        if let Some(id) = session {
+            child.env("CLAUDE_CODE_SESSION_ID", id);
+        }
+        let pipes = child.stdin(Stdio::piped()).stdout(Stdio::piped());
+        let mut child = pipes.stderr(Stdio::piped()).spawn().unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(input.as_bytes()).unwrap();
+        drop(stdin);
+        let out = child.wait_with_output().unwrap();
+        let text = [out.stdout, out.stderr].concat();
+        (out.status.success(), String::from_utf8(text).unwrap())
+    }
+
+    fn good(&self, args: &[&str]) -> String {
+        let (good, text) = self.run(args, None, "");
+        assert!(good, "{args:?} {text}");
+        text
+    }
+
+    fn tool(&self, session: &str, name: &str, input: Value) {
+        let input = json!({
+            "hook_event_name": "PreToolUse", "session_id": session, "cwd": self.folder,
+            "tool_name": name, "tool_input": input, "transcript_path": "/x/.claude/projects/y.jsonl",
+        });
+        let (good, text) = self.run(&["hook"], None, &input.to_string());
+        assert!(good, "{text}");
+    }
+
+    fn csv(&self) -> String {
+        self.good(&["log", "--csv"])
+    }
+}
+
+/// An origin with two files and a rule about one of them, and a setting for the log.
+fn origin(share: &str) -> tempfile::TempDir {
+    let all = tempfile::tempdir().unwrap();
+    git(
+        all.path(),
+        &["init", "--quiet", "--bare", "-b", "main", "origin.git"],
+    );
+    let first = Machine::clone(all.path(), "first");
+    let write = |path: &str, text: &str| {
+        let path = first.folder.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    };
+    write("src/pump.rs", "fn start() {}\n");
+    write("src/valve.rs", "fn open() {}\n");
+    write(
+        NOTE,
+        "---\nid: 019b4794-4c05-7000-8000-000000000001\nata: WA-01-01-01-220-001\ntitle: Why slowly?\nscope: org/water\nstatus: current\n---\n\n# Why slowly?\n\nIt protects [the pump](../src/pump.rs).\n",
+    );
+    write(
+        ".undercar.toml",
+        &format!(
+            "name = \"org/water\"\nproduct = \"WA\"\nnotes = \"undercar\"\n\n[systems]\n01 = \"pumps\"\n\n[components]\n01-01-01 = {{ name = \"Pump\", holds = \"the pump\" }}\n{share}"
+        ),
+    );
+    git(&first.folder, &["checkout", "--quiet", "-B", "main"]);
+    git(&first.folder, &["add", "."]);
+    git(&first.folder, &["commit", "--quiet", "-m", "x"]);
+    git(&first.folder, &["push", "--quiet", "origin", "main"]);
+    all
+}
+
+#[test]
+fn the_log_names_files_notes_and_programs_and_nothing_else() {
+    let all = origin("");
+    let here = Machine::clone(all.path(), "here");
+    here.tool("s1", "Read", json!({ "file_path": "src/pump.rs" }));
+    here.tool(
+        "s1",
+        "Bash",
+        json!({ "command": "KEY=hunter2 git log --grep 'my secret' | cat && nosuchprogram src/valve.rs <<E\nhunter3\nE" }),
+    );
+    here.tool(
+        "s1",
+        "Edit",
+        json!({ "file_path": "src/valve.rs", "old_string": "hunter4" }),
+    );
+    let csv = here.csv();
+    let lines: Vec<_> = csv.lines().collect();
+    assert_eq!(
+        lines[0],
+        "time,session,repository,commit,agent,event,tool,target,result,ms,detail"
+    );
+    let has = |part: &str| csv.contains(part);
+    assert!(has(",start,claude,"), "{csv}");
+    assert!(has(",open,Read,src/pump.rs,"), "{csv}");
+    assert!(
+        has(&format!(",shown,Read,{NOTE},current,,src/pump.rs")),
+        "{csv}"
+    );
+    assert!(has(",run,Bash,git cat,"), "{csv}");
+    assert!(has(",change,Edit,src/valve.rs,"), "{csv}");
+    for secret in [
+        "hunter",
+        "secret",
+        "KEY",
+        "nosuchprogram",
+        "protects",
+        "fn ",
+    ] {
+        assert!(!has(secret), "{secret} in {csv}");
+    }
+    // A person who opens it in another repository's checkout sees that one's sessions only.
+    assert_eq!(here.good(&["log", "--csv", "--all"]), csv);
+}
+
+#[test]
+fn a_file_that_a_shell_command_changed_is_noticed_at_the_next_call() {
+    let all = origin("");
+    let here = Machine::clone(all.path(), "here");
+    here.tool("s1", "Read", json!({ "file_path": "src/pump.rs" }));
+    here.tool("s1", "Bash", json!({ "command": "true" }));
+    assert!(!here.csv().contains("change"));
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    fs::write(here.folder.join("src/pump.rs"), "fn stop() {}\n").unwrap();
+    here.tool("s1", "Bash", json!({ "command": "true" }));
+    here.tool("s1", "Bash", json!({ "command": "true" }));
+    let csv = here.csv();
+    assert_eq!(csv.matches(",change,,src/pump.rs,,").count(), 1, "{csv}");
+    let report = here.good(&["log"]);
+    let line = format!("- {NOTE}: shown in 1 session, file changed in 1\n");
+    assert!(report.contains(&line), "{report}");
+}
+
+#[test]
+fn only_calls_of_an_agent_are_logged_and_failures_keep_their_reason() {
+    let all = origin("");
+    let here = Machine::clone(all.path(), "here");
+    here.good(&["links", "src/pump.rs"]);
+    assert!(
+        here.good(&["log"])
+            .starts_with("No agent has used Undercar")
+    );
+    assert!(here.run(&["links", "src/pump.rs"], Some("s1"), "").0);
+    assert!(!here.run(&["links", "nowhere"], Some("s1"), "").0);
+    assert!(here.run(&["search", "hunter2"], Some("s1"), "").0);
+    fs::write(here.folder.join("undercar/x.md"), "[x](nowhere.md)\n").unwrap();
+    assert!(!here.run(&["check"], Some("s1"), "").0);
+    let csv = here.csv();
+    assert!(csv.contains(",call,links,src/pump.rs,ok,"), "{csv}");
+    assert!(csv.contains(",call,check,,problems,"), "{csv}");
+    assert!(csv.contains(",failed,links,,"), "{csv}");
+    assert!(!csv.contains("hunter2"), "{csv}");
+    let report = here.good(&["log"]);
+    assert!(report.contains("- links, 1 time: no file"), "{report}");
+    // Nobody knows which files this session opened, so nothing is said about notes.
+    let blind = "The hook did not run in 1 of them";
+    assert!(report.contains(blind), "{report}");
+    assert!(!report.contains("never shown"), "{report}");
+    here.tool("s2", "Read", json!({ "file_path": "src/valve.rs" }));
+    let report = here.good(&["log"]);
+    assert!(report.contains(blind), "{report}");
+    let quiet = format!("- {NOTE}: none of its files was opened\n");
+    assert!(report.contains(&quiet), "{report}");
+    // Without a terminal it has to end, or an agent would wait forever.
+    let live = here.good(&["watch"]);
+    assert!(
+        live.contains("asks      undercar links src/pump.rs ok"),
+        "{live}"
+    );
+}
+
+#[test]
+fn logs_of_two_machines_meet_on_a_branch_and_nothing_else_moves() {
+    let all = origin("\n[log]\nshare = \"origin\"\n");
+    let (a, b) = (
+        Machine::clone(all.path(), "a"),
+        Machine::clone(all.path(), "b"),
+    );
+    fs::write(a.folder.join("new-customer.rs"), "").unwrap();
+    git(&a.folder, &["add", "new-customer.rs"]);
+    a.tool("s1", "Read", json!({ "file_path": "src/pump.rs" }));
+    a.tool("s1", "Read", json!({ "file_path": "new-customer.rs" }));
+    assert!(!a.run(&["links", "hunter2"], Some("s1"), "").0);
+    b.tool("s2", "Read", json!({ "file_path": "src/valve.rs" }));
+
+    let before = git(&a.folder, &["status", "--porcelain=2", "--branch"]);
+    let branches = git(&a.folder, &["branch", "--list"]);
+    let text = a.good(&["sync", "--log"]);
+    assert_eq!(text, "shared 1 log with origin, branch undercar/logs\n");
+    assert!(b.good(&["sync", "--log"]).starts_with("shared 1 log"));
+    assert!(a.good(&["sync", "--log"]).starts_with("nothing new"));
+    assert_eq!(
+        git(&a.folder, &["status", "--porcelain=2", "--branch"]),
+        before
+    );
+    assert_eq!(git(&a.folder, &["branch", "--list"]), branches);
+
+    for machine in [&a, &b] {
+        let csv = machine.csv();
+        assert!(csv.contains("s1,") && csv.contains("s2,"), "{csv}");
+        let report = machine.good(&["log"]);
+        assert!(report.starts_with("org/water: 2 sessions"), "{report}");
+    }
+    let there = all.path().join("origin.git");
+    let shared = git(&there, &["log", "-p", "undercar/logs"]);
+    assert!(shared.contains("src/pump.rs") && shared.contains("failed,links"));
+    for secret in ["hunter2", "customer", "t@example.com"] {
+        assert!(!shared.contains(secret), "{secret} in {shared}");
+    }
+}
+
+#[test]
+fn a_repository_cannot_take_the_logs_of_another_by_using_its_name() {
+    let all = origin("\n[log]\nshare = \"origin\"\n");
+    let own = Machine::clone(all.path(), "own");
+    let mut other = Machine::clone(all.path(), "other");
+    other.home = own.home.clone();
+    own.tool("s1", "Read", json!({ "file_path": "src/pump.rs" }));
+    let text = other.good(&["sync", "--log"]);
+    assert_eq!(text, "no log of an agent to share yet\n");
+}
+
+#[test]
+fn nothing_is_shared_unless_the_repository_says_where() {
+    let all = origin("");
+    let here = Machine::clone(all.path(), "here");
+    here.tool("s1", "Bash", json!({ "command": "git push" }));
+    assert_eq!(here.good(&["sync", "--log"]), "");
+    let there = all.path().join("origin.git");
+    assert_eq!(git(&there, &["branch", "--list", "undercar/*"]), "");
+    assert!(!here.csv().contains(",share,"));
+}
+
+#[test]
+fn a_push_of_the_agent_shares_in_the_background_and_a_failure_is_reported() {
+    let all = origin("\n[log]\nshare = \"origin\"\n");
+    let here = Machine::clone(all.path(), "here");
+    let there = all.path().join("origin.git");
+    let wait = |done: &dyn Fn() -> bool| {
+        (0..200).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            done()
+        })
+    };
+    // The repository alone cannot decide this. Someone has to run sync once.
+    here.tool("s1", "Bash", json!({ "command": "git push origin x" }));
+    assert!(!here.csv().contains(",share,"));
+    git(&here.folder, &["config", "undercar.share", "origin"]);
+    here.tool("s1", "Bash", json!({ "command": "git push origin x" }));
+    assert!(wait(&|| !git(
+        &there,
+        &["branch", "--list", "undercar/logs"]
+    )
+    .is_empty()));
+    assert!(here.csv().contains(",share,"));
+    fs::rename(&there, all.path().join("gone.git")).unwrap();
+    here.tool("s1", "Bash", json!({ "command": "git push origin x" }));
+    assert!(wait(&|| here
+        .good(&["log"])
+        .contains("The last sharing of logs failed: origin:")));
+}

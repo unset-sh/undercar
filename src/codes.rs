@@ -226,6 +226,10 @@ pub struct Config {
     pub tools: BTreeMap<String, Vec<String>>,
     /// Whether an agent sees the notes about a file when it opens it.
     pub file_open: bool,
+    /// Whether the tests of touched rules run when an agent finishes.
+    pub finish: bool,
+    /// Where the logs of agents' sessions are collected: `origin` or an address.
+    pub share: Option<String>,
     /// Reports of tests and other tools that lie elsewhere than usual.
     pub reports: Vec<String>,
 }
@@ -359,14 +363,27 @@ impl Config {
                 tools.insert(name.to_owned(), list);
             }
         }
-        let mut file_open = true;
+        let (mut file_open, mut finish) = (true, true);
         if let Some(item) = doc.get("hooks") {
             let table = item.as_table_like().ok_or("hooks must be a table")?;
             for (name, item) in table.iter() {
-                file_open = match (name, item.as_bool()) {
-                    ("file_open", Some(on)) => on,
-                    _ => return Err("hooks takes only file_open = true or false. undercar hooks says where the others are".into()),
-                };
+                match (name, item.as_bool()) {
+                    ("file_open", Some(on)) => file_open = on,
+                    ("finish", Some(on)) => finish = on,
+                    _ => return Err("hooks takes only file_open and finish, each true or false. undercar hooks says where the others are".into()),
+                }
+            }
+        }
+        let mut share = None;
+        if let Some(item) = doc.get("log") {
+            let table = item.as_table_like().ok_or("log must be a table")?;
+            for (name, item) in table.iter() {
+                let place = item.as_str().filter(|_| name == "share");
+                let good = |p: &&str| *p == "origin" || crate::connect::address(p).is_some();
+                let place = place.filter(good).ok_or(
+                    "log takes only share = \"origin\" or share = \"github.com/OWNER/NAME\"",
+                )?;
+                share = Some(place.to_owned());
             }
         }
         let notes = doc.get("notes").and_then(|v| v.as_str());
@@ -379,6 +396,8 @@ impl Config {
             components,
             tools,
             file_open,
+            finish,
+            share,
             reports,
         })
     }

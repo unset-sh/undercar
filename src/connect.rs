@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     fs,
+    io::Write,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     rc::Rc,
@@ -122,8 +123,18 @@ impl Place {
 
 const MAIN: &str = "refs/remotes/origin/HEAD";
 
-/// Runs Git with the login and settings the person already has, and never asks a question.
 fn run_git(folder: &Path, args: &[&str]) -> Result<()> {
+    git(folder, args, &[], None).map(drop)
+}
+
+/// Runs Git with the login and settings the person already has, and never asks a question.
+/// Returns what it printed.
+pub(crate) fn git(
+    folder: &Path,
+    args: &[&str],
+    env: &[(&str, &str)],
+    input: Option<&str>,
+) -> Result<String> {
     let mut git = Command::new("git");
     // Inside a Git hook these name the repository of the hook.
     for (key, _) in std::env::vars_os() {
@@ -139,7 +150,7 @@ fn run_git(folder: &Path, args: &[&str]) -> Result<()> {
             git.env_remove(&key);
         }
     }
-    let out = git
+    let mut child = git
         .arg("-C")
         .arg(folder)
         // A hook would be code from the repository. A stalled server must not hold a job forever.
@@ -155,10 +166,20 @@ fn run_git(folder: &Path, args: &[&str]) -> Result<()> {
         .env("GIT_ASKPASS", "false")
         .env("SSH_ASKPASS", "false")
         .env("SSH_ASKPASS_REQUIRE", "force")
-        .stdin(Stdio::null())
-        .output()?;
+        .envs(env.iter().copied())
+        .stdin(match input {
+            Some(_) => Stdio::piped(),
+            None => Stdio::null(),
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    if let (Some(text), Some(mut stdin)) = (input, child.stdin.take()) {
+        stdin.write_all(text.as_bytes())?;
+    }
+    let out = child.wait_with_output()?;
     match out.status.success() {
-        true => Ok(()),
+        true => Ok(String::from_utf8_lossy(&out.stdout).trim_end().to_owned()),
         false => {
             let text = String::from_utf8_lossy(&out.stderr);
             let line = text.lines().rfind(|l| !l.trim().is_empty());
@@ -186,7 +207,7 @@ fn fetch(path: &Path, copy: bool) -> Result<()> {
 }
 
 /// The address of a repository, its `owner/name`, and a folder for its copy.
-fn address(raw: &str) -> Option<(String, String, PathBuf)> {
+pub(crate) fn address(raw: &str) -> Option<(String, String, PathBuf)> {
     let url = match raw.strip_prefix("github.com/") {
         Some(rest) => format!("https://github.com/{rest}"),
         None => raw.to_owned(),

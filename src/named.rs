@@ -1,0 +1,655 @@
+//! The single tests in a source file, and what they say when only they run. A test belongs to a
+//! note when it names the note's code, in a comment above it or inside it.
+use crate::{
+    Result, graph::family, links::Source, reports, snapshot::Snapshot, symbols::symbols, tools,
+};
+use serde_json::Value;
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::Path,
+    process::{Command, ExitStatus, Stdio},
+    time::{Duration, Instant},
+};
+
+/// How many bytes from the end of a program's output are kept.
+const TAIL: usize = 64 << 10;
+/// How long a program that was asked to stop may take to end.
+const GRACE: Duration = Duration::from_secs(5);
+
+#[derive(Clone, Debug)]
+pub struct Test {
+    pub path: String,
+    pub name: String,
+    /// With the comments and attributes above it.
+    pub text: String,
+}
+
+/// What a test said.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Said {
+    Passed,
+    Failed(String),
+    Skipped,
+    /// It should have run and did not, such as code that does not compile.
+    DidNotRun(String),
+    /// Undercar could not find out, which says nothing about the test.
+    Unknown(String),
+}
+
+/// Whether a line belongs to the function below it.
+fn above(line: &str) -> bool {
+    let line = line.trim_start();
+    ["#", "//", "/*", "*", "@"]
+        .iter()
+        .any(|s| line.starts_with(s))
+}
+
+/// The name of a test that starts here in JavaScript: `test('name', …)` or `it.skip("name", …)`.
+fn called(line: &str, next: &str) -> Option<String> {
+    let line = line.trim_start();
+    let rest = line.strip_prefix("test").or(line.strip_prefix("it"))?;
+    let (word, rest) = rest.split_once('(')?;
+    let plain = |c: char| c.is_alphanumeric() || c == '.';
+    if !(word.is_empty() || word.starts_with('.')) || !word.chars().all(plain) {
+        return None;
+    }
+    // The table of `test.each([…])(` comes first, if it is on the same line.
+    let rest = match word.ends_with(".each") {
+        true => rest.rsplit_once(")(")?.1,
+        false => rest,
+    };
+    let rest = if rest.trim().is_empty() { next } else { rest };
+    let rest = rest.trim_start();
+    let quote = rest.chars().next().filter(|c| "'\"`".contains(*c))?;
+    let mut name = String::new();
+    let mut rest = rest[1..].chars();
+    loop {
+        match rest.next()? {
+            '\\' => name.push(rest.next()?),
+            c if c == quote => return Some(name),
+            c => name.push(c),
+        }
+    }
+}
+
+/// The tests in a source file, in order. Tests that a macro writes are not seen.
+pub fn tests(path: &str, text: &str) -> Vec<Test> {
+    let lines: Vec<_> = text.lines().collect();
+    let up = |line: usize| {
+        let before = lines[..line].iter().rev();
+        line - before.take_while(|l| above(l)).count()
+    };
+    let test = |name: String, start: usize, end: usize| Test {
+        path: path.into(),
+        name,
+        text: lines[up(start)..end.min(lines.len())].join("\n"),
+    };
+    if !matches!(family(path), "rust" | "python") {
+        // Any other ending counts as JavaScript there.
+        if symbols(path, "").is_none() {
+            return Vec::new();
+        }
+        let next = |i: usize| lines.get(i + 1).copied().unwrap_or_default();
+        let found = (0..lines.len()).filter_map(|i| Some((i, called(lines[i], next(i))?)));
+        return found
+            .map(|(i, name)| {
+                let indent = |l: &str| l.len() - l.trim_start().len();
+                let closes =
+                    |l: &&str| indent(l) == indent(lines[i]) && l.trim().starts_with(['}', ')']);
+                let end = match lines[i].trim_end().ends_with(';') {
+                    true => Some(0),
+                    false => lines[i + 1..].iter().position(closes).map(|n| n + 1),
+                };
+                test(name, i, i + 1 + end.unwrap_or(0))
+            })
+            .collect();
+    }
+    let found = symbols(path, text).and_then(Result::ok).unwrap_or_default();
+    let found = found
+        .into_iter()
+        .filter(|s| s.kind != "class" && s.kind != "module");
+    let all = found.map(|s| test(s.name, s.lines.0 - 1, s.lines.1));
+    let marked = |t: &Test| {
+        let mut marks = t.text.lines().map(str::trim).take_while(|l| above(l));
+        marks.any(|l| l.starts_with("#[") && (l.contains("test]") || l.contains("test(")))
+    };
+    all.filter(|t| match family(path) {
+        "rust" => marked(t),
+        _ => t.name.starts_with("test"),
+    })
+    .collect()
+}
+
+/// How often a text says that a test should not count.
+pub fn skips(text: &str) -> usize {
+    const MARKS: [&str; 9] = [
+        "#[ignore",
+        ".skip(",
+        ".skipIf(",
+        ".todo(",
+        "mark.skip",
+        "mark.xfail",
+        "pytest.skip(",
+        "unittest.skip",
+        "skipTest(",
+    ];
+    MARKS.iter().map(|m| text.matches(m).count()).sum()
+}
+
+/// The folder and the words of a command. `None` if it needs a shell for more than a folder.
+fn words(command: &str) -> Option<(&str, Vec<&str>)> {
+    let inner = command
+        .strip_prefix("(cd ")
+        .and_then(|c| c.strip_suffix(')'));
+    let (folder, command) = match inner {
+        Some(inner) => inner.split_once(" && ")?,
+        None => ("", command),
+    };
+    let shell = |c: char| "&|;<>()$`'\"\\*".contains(c);
+    (!command.contains(shell)).then(|| (folder, command.split_whitespace().collect()))
+}
+
+/// This repository's commands: those that a person chose, then those that its files suggest.
+fn commands(files: &Snapshot) -> Vec<String> {
+    let own = files.config.as_ref().and_then(|c| c.tools.get("checks"));
+    let own = own.into_iter().flatten().cloned();
+    own.chain(tools::checks(files)).collect()
+}
+
+/// What each test said, by its place in the list. One run answers for all tests of a program.
+type Answers = Vec<(usize, Said)>;
+
+struct Run<'a> {
+    files: &'a Snapshot,
+    tests: &'a [Test],
+    until: Instant,
+}
+
+impl Run<'_> {
+    /// Runs a command in a folder of the checkout. The outer error says why it did not work.
+    fn start(&self, folder: &str, argv: &[String]) -> std::result::Result<(bool, String), String> {
+        let left = self.until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err("there was no time left".into());
+        }
+        let mut command = Command::new(&argv[0]);
+        command
+            .args(&argv[1..])
+            .current_dir(self.files.root().join(folder));
+        match watch(&mut command, Some(left)) {
+            Ok((Some(status), output)) => Ok((status.success(), output)),
+            Ok((None, _)) => Err("it took too long".into()),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    /// The tests of one crate.
+    fn rust(&self, folder: &str, which: &[usize]) -> std::result::Result<Answers, String> {
+        let own = commands(self.files);
+        let own = own.iter().filter_map(|c| words(c));
+        let mut own = own.filter(|(at, w)| {
+            *at == folder && w.starts_with(&["cargo", "test"]) && !w.contains(&"PACKAGE")
+        });
+        let base = own.next().map_or(vec!["cargo", "test"], |(_, w)| w);
+        let base = base.into_iter().take_while(|w| *w != "--");
+        let mut argv: Vec<_> = base.map(str::to_owned).collect();
+        argv.push("--no-fail-fast".into());
+        let inside = |path: &str| path[folder.len()..].trim_start_matches('/').to_owned();
+        let target = |i: &usize| {
+            let path = inside(&self.tests[*i].path);
+            let name = path.strip_prefix("tests/")?.strip_suffix(".rs")?.to_owned();
+            (!name.contains('/')).then_some(name)
+        };
+        // Other tests can be part of any program, so then all of them are asked.
+        if let Some(mut targets) = which.iter().map(target).collect::<Option<Vec<_>>>() {
+            targets.sort();
+            targets.dedup();
+            argv.extend(targets.into_iter().flat_map(|t| ["--test".into(), t]));
+        }
+        argv.extend(["--", "--format", "pretty"].map(str::to_owned));
+        argv.extend(which.iter().map(|i| self.tests[*i].name.clone()));
+        let (_, output) = self.start(folder, &argv)?;
+        let mut lines = Vec::new();
+        let mut file = "";
+        for line in output.lines().map(str::trim_start) {
+            if let Some(rest) = line.strip_prefix("Running ") {
+                let rest = rest.strip_prefix("unittests ").unwrap_or(rest);
+                file = rest.split(" (").next().unwrap_or(rest);
+            } else if let Some((name, said)) = line
+                .strip_prefix("test ")
+                .and_then(|l| l.rsplit_once(" ... "))
+            {
+                let name = name.split(" - ").next().unwrap_or(name);
+                lines.push((file, name, said));
+            }
+        }
+        if lines.is_empty() && !output.contains("running 0 tests") {
+            let error = output.lines().find(|l| l.starts_with("error"));
+            let error = error.unwrap_or("cargo test ran nothing").to_owned();
+            if output.contains("could not compile") {
+                let why = format!("the code does not compile, {error}");
+                return Ok(which
+                    .iter()
+                    .map(|i| (*i, Said::DidNotRun(why.clone())))
+                    .collect());
+            }
+            return Err(error);
+        }
+        Ok(self.answers(which, |test| {
+            let path = inside(&test.path);
+            let mine = lines.iter().filter(|(file, name, _)| {
+                let last = name.rsplit("::").next();
+                // A unit test is named by the program that it became part of.
+                last == Some(&test.name) && (*file == path || !path.starts_with("tests/"))
+            });
+            mine.map(|(_, name, said)| match *said {
+                "ok" => Said::Passed,
+                said if said.starts_with("ignored") => Said::Skipped,
+                _ => Said::Failed(panic(&output, name)),
+            })
+            .collect()
+        }))
+    }
+
+    /// The worst answer for each test, because one name can stand for several runs.
+    fn answers(&self, which: &[usize], find: impl Fn(&Test) -> Vec<Said>) -> Answers {
+        let rank = |s: &Said| match s {
+            Said::Failed(_) => 0,
+            Said::Skipped => 1,
+            _ => 2,
+        };
+        let worst = |i: &usize| {
+            let found = find(&self.tests[*i]).into_iter().min_by_key(rank);
+            (
+                *i,
+                found.unwrap_or_else(|| Said::DidNotRun("no test with this name ran".into())),
+            )
+        };
+        which.iter().map(worst).collect()
+    }
+
+    /// Runs a tool that writes a report, and reads it.
+    fn report(
+        &self,
+        folder: &str,
+        argv: impl FnOnce(&str) -> Vec<String>,
+    ) -> std::result::Result<String, String> {
+        let place = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let report = place.path().join("report");
+        let (_, output) = self.start(folder, &argv(&report.to_string_lossy()))?;
+        fs::read_to_string(&report).map_err(|_| {
+            let mut lines = output.lines().rev().map(str::trim);
+            let last = lines
+                .find(|l| !l.is_empty())
+                .unwrap_or("it wrote no report");
+            format!("it wrote no report: {last}")
+        })
+    }
+
+    fn cases(
+        &self,
+        which: &[usize],
+        report: &str,
+        same: impl Fn(&Test, &reports::Case) -> bool,
+    ) -> std::result::Result<Answers, String> {
+        let cases = reports::cases(report).map_err(|e| e.to_string())?;
+        Ok(self.answers(which, |test| {
+            let mine = cases.iter().filter(|c| same(test, c));
+            mine.map(|c| match () {
+                () if c.failed => Said::Failed(c.why().to_owned()),
+                () if c.skipped => Said::Skipped,
+                () => Said::Passed,
+            })
+            .collect()
+        }))
+    }
+
+    fn python(&self, which: &[usize]) -> std::result::Result<Answers, String> {
+        let all = commands(self.files);
+        let mut all = all.iter().filter_map(|c| words(c));
+        let found = all.find(|(_, w)| w.contains(&"pytest"));
+        let (folder, base) = found.ok_or("no pytest command is known here")?;
+        let paths = self.paths(folder, which)?;
+        let names: Vec<_> = which.iter().map(|i| self.tests[*i].name.as_str()).collect();
+        let report = self.report(folder, |report| {
+            // Folders that a person's command names would bring back every test.
+            let here = self.files.root().join(folder);
+            let base = base.iter().filter(|w| !here.join(w).exists());
+            let mut argv: Vec<_> = base.map(|w| (*w).to_owned()).collect();
+            argv.push(format!("--junitxml={report}"));
+            argv.extend(["-k".into(), names.join(" or ")]);
+            argv.extend(paths);
+            argv
+        })?;
+        self.cases(which, &report, |test, case| {
+            let stem = Path::new(&test.path).file_stem().unwrap_or_default();
+            let stem = stem.to_string_lossy();
+            // A file that cannot be loaded is one failed case with the module as its name.
+            case.name.split('[').next() == Some(&test.name)
+                && case.class.split('.').any(|part| part == stem)
+                || case.failed
+                    && case.class.is_empty()
+                    && case.name.rsplit('.').next() == Some(&stem)
+        })
+    }
+
+    /// The files of these tests as seen from a folder.
+    fn paths(&self, folder: &str, which: &[usize]) -> std::result::Result<Vec<String>, String> {
+        let mut paths = Vec::new();
+        for i in which {
+            let path = Path::new(&self.tests[*i].path).strip_prefix(folder);
+            let path = path.map_err(|_| format!("its command runs in {folder}"))?;
+            // `./` keeps a name that starts with a dash from being an option.
+            let path = format!("./{}", path.to_string_lossy());
+            if !paths.contains(&path) {
+                paths.push(path);
+            }
+        }
+        Ok(paths)
+    }
+
+    fn javascript(&self, which: &[usize]) -> std::result::Result<Answers, String> {
+        let all = commands(self.files);
+        let all: Vec<_> = all.iter().filter_map(|c| words(c)).collect();
+        let runner = |name: &str| {
+            all.iter().find_map(|(folder, words)| {
+                let at = words.iter().position(|w| *w == name)?;
+                Some((
+                    *folder,
+                    words[..=at]
+                        .iter()
+                        .map(|w| (*w).to_owned())
+                        .collect::<Vec<_>>(),
+                ))
+            })
+        };
+        let names = which.iter().map(|i| pattern(&self.tests[*i].name));
+        let names = names.collect::<Vec<_>>().join("|");
+        // Suites come before the name, in different ways.
+        let same = |test: &Test, name: &str| {
+            let fixed = fixed(&test.name);
+            match fixed == test.name {
+                true => name == fixed || name.ends_with(&format!(" > {fixed}")),
+                false => name.contains(fixed),
+            }
+        };
+        let file = |test: &Test, path: &str| {
+            Path::new(path).file_name() == Path::new(&test.path).file_name()
+        };
+        if let Some((folder, mut argv)) = runner("vitest") {
+            let paths = self.paths(folder, which)?;
+            let report = self.report(folder, |report| {
+                argv.push("run".into());
+                // vitest looks for this text in full paths.
+                argv.extend(paths.iter().map(|p| p[2..].to_owned()));
+                argv.extend(["-t".into(), names]);
+                argv.push("--reporter=junit".into());
+                argv.push(format!("--outputFile={report}"));
+                argv
+            })?;
+            return self.cases(which, &report, |t, c| file(t, &c.class) && same(t, &c.name));
+        }
+        if let Some((folder, mut argv)) = runner("jest") {
+            let paths = self.paths(folder, which)?;
+            let report = self.report(folder, |report| {
+                argv.extend(["--json".into(), format!("--outputFile={report}")]);
+                argv.push(format!("--testNamePattern={names}"));
+                argv.push("--runTestsByPath".into());
+                argv.extend(paths);
+                argv
+            })?;
+            let report: Value = serde_json::from_str(&report).map_err(|e| e.to_string())?;
+            let suites = report["testResults"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            return Ok(self.answers(which, |test| {
+                let mine = suites
+                    .iter()
+                    .filter(|s| s["name"].as_str().is_some_and(|name| file(test, name)));
+                let mut out = Vec::new();
+                for suite in mine {
+                    let cases = suite["assertionResults"].as_array();
+                    if cases.is_none_or(Vec::is_empty) && suite["status"] == "failed" {
+                        out.push(Said::Failed(first(&suite["message"])));
+                    }
+                    for case in cases.into_iter().flatten() {
+                        if same(test, case["title"].as_str().unwrap_or_default()) {
+                            out.push(match case["status"].as_str() {
+                                Some("passed") => Said::Passed,
+                                Some("failed") => Said::Failed(first(&case["failureMessages"][0])),
+                                _ => Said::Skipped,
+                            });
+                        }
+                    }
+                }
+                out
+            }));
+        }
+        // Node runs tests by itself, and the script says what it needs for TypeScript.
+        let mut folders = Path::new(&self.tests[which[0]].path).ancestors().skip(1);
+        let script = folders.find_map(|folder| {
+            let path = folder.join("package.json");
+            let manifest = self
+                .files
+                .text(&path.to_string_lossy().replace('\\', "/"))?;
+            let manifest: Value = serde_json::from_str(manifest).ok()?;
+            Some((
+                folder.to_str()?,
+                manifest["scripts"]["test"].as_str()?.to_owned(),
+            ))
+        });
+        let (folder, script) = script.ok_or("no command for single tests is known here")?;
+        let node = words(&script).map(|(_, words)| words);
+        let node = node.filter(|w| w[..].first() == Some(&"node") && w.contains(&"--test"));
+        let node = node.ok_or("only vitest, jest and node --test are known for JavaScript")?;
+        let paths = self.paths(folder, which)?;
+        let report = self.report(folder, |report| {
+            let own = node
+                .iter()
+                .filter(|w| w.starts_with('-') && !w.starts_with("--test-"));
+            let mut argv = vec!["node".to_owned()];
+            argv.extend(own.map(|w| (*w).to_owned()));
+            argv.push("--test-reporter=junit".into());
+            argv.push(format!("--test-reporter-destination={report}"));
+            argv.push(format!("--test-name-pattern={names}"));
+            argv.extend(paths);
+            argv
+        })?;
+        self.cases(which, &report, |t, c| {
+            // A file that cannot be loaded fails as a test with the name of the file.
+            // Node 22 writes a quotation mark with two levels of escapes.
+            same(t, &c.name.replace("&quot;", "\"")) || c.failed && file(t, &c.name)
+        })
+    }
+}
+
+fn first(text: &Value) -> String {
+    let mut lines = text.as_str().unwrap_or_default().lines().map(str::trim);
+    lines.find(|l| !l.is_empty()).unwrap_or_default().to_owned()
+}
+
+/// The name up to where a runner fills something in, such as `%s`.
+fn fixed(name: &str) -> &str {
+    name.split(['%', '$']).next().unwrap_or(name)
+}
+
+fn pattern(name: &str) -> String {
+    let mut out = String::new();
+    for c in fixed(name).chars() {
+        if r"\^$.|?*+()[]{}/".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// What a failed test of Rust printed first.
+fn panic(output: &str, name: &str) -> String {
+    let own = output.split_once(&format!("---- {name} stdout ----"));
+    let text = own.and_then(|(_, rest)| rest.split_once("panicked at "));
+    let text = text.map(|(_, rest)| rest.lines().skip(1).find(|l| !l.trim().is_empty()));
+    text.flatten().unwrap_or("it failed").trim().to_owned()
+}
+
+/// Runs these tests and no others, as far as their runner allows.
+pub fn run(files: &Snapshot, tests: &[Test], limit: Duration) -> Vec<Said> {
+    let run = Run {
+        files,
+        tests,
+        until: Instant::now() + limit,
+    };
+    let mut groups: BTreeMap<(&str, &str), Vec<usize>> = BTreeMap::new();
+    for (i, test) in tests.iter().enumerate() {
+        let family = family(&test.path);
+        let folder = match family {
+            "rust" => {
+                let mut folders = Path::new(&test.path).ancestors().skip(1);
+                let own = |f: &&Path| {
+                    let path = f.join("Cargo.toml");
+                    files.exists(&path.to_string_lossy().replace('\\', "/"))
+                };
+                folders.find(own).and_then(Path::to_str).unwrap_or_default()
+            }
+            _ => "",
+        };
+        groups.entry((family, folder)).or_default().push(i);
+    }
+    let mut out = vec![Said::Unknown(String::new()); tests.len()];
+    for ((family, folder), which) in groups {
+        let said = match family {
+            "rust" => run.rust(folder, &which),
+            "python" => run.python(&which),
+            _ => run.javascript(&which),
+        };
+        match said {
+            Ok(said) => said.into_iter().for_each(|(i, said)| out[i] = said),
+            Err(why) => which
+                .iter()
+                .for_each(|i| out[*i] = Said::Unknown(why.clone())),
+        }
+    }
+    out
+}
+
+/// Everything a program printed, and how it ended. `None` if it had to be stopped.
+fn watch(command: &mut Command, limit: Option<Duration>) -> Result<(Option<ExitStatus>, String)> {
+    let file = tempfile::NamedTempFile::new()?;
+    // One file for both keeps their order, and a full pipe cannot block the program.
+    command
+        .stdin(Stdio::null())
+        .stdout(file.as_file().try_clone()?)
+        .stderr(file.as_file().try_clone()?);
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(command, 0);
+    let name = command.get_program().to_string_lossy().into_owned();
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("cannot start {name}: {e}"))?;
+    let start = Instant::now();
+    let mut asked = false;
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break (!asked).then_some(status);
+        }
+        if let Some(limit) = limit {
+            let late = start.elapsed().checked_sub(limit);
+            // A recorder can still save what it has when it is asked to stop.
+            if late.is_some() && !asked {
+                asked = true;
+                stop(&mut child, "TERM");
+            } else if late.is_some_and(|l| l > GRACE) {
+                stop(&mut child, "KILL");
+                child.wait()?;
+                break None;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    if asked {
+        // Programs that the test started can outlive it.
+        stop(&mut child, "KILL");
+    }
+    let all = fs::read(file.path())?;
+    let text = String::from_utf8_lossy(&all[all.len().saturating_sub(TAIL)..]);
+    Ok((status, plain(&text)))
+}
+
+fn stop(child: &mut std::process::Child, signal: &str) {
+    if cfg!(unix) {
+        let group = format!("-{}", child.id());
+        let mut kill = Command::new("kill");
+        kill.args([&format!("-{signal}"), "--", &group]);
+        let _ = kill.stdout(Stdio::null()).stderr(Stdio::null()).status();
+    } else {
+        let _ = child.kill();
+    }
+}
+
+/// Text without the codes that color a terminal.
+fn plain(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once("\u{1b}[") {
+        out += before;
+        let end = after.find(|c: char| c.is_ascii_alphabetic());
+        rest = end.map_or("", |end| &after[end + 1..]);
+    }
+    out + rest
+}
+
+#[cfg(test)]
+mod unit {
+    use super::*;
+
+    #[test]
+    fn finds_tests_with_what_stands_above_them() {
+        let rust = "fn help() {}\n\n/// UN-1\n#[test]\n#[ignore]\nfn a() {\n}\nmod m {\n    #[tokio::test]\n    async fn b() {}\n}\n";
+        let python = "def helper(): pass\n\nclass TestX:\n    # UN-1\n    @mark.skip\n    def test_a(self):\n        assert 1\n";
+        let script = "// UN-1\ntest('it\\'s \"a\"', () => {\n  test_b();\n});\ndescribe('x', () => {\n  it.skip(\n    `b`, () => {\n  });\n  it.each([1])('c %i', f);\n  items.test('no');\n  testing('no');\n});\n";
+        for (path, text, names, first) in [
+            (
+                "a.rs",
+                rust,
+                "a b",
+                "/// UN-1\n#[test]\n#[ignore]\nfn a() {\n}",
+            ),
+            (
+                "a.py",
+                python,
+                "test_a",
+                "    # UN-1\n    @mark.skip\n    def test_a(self):\n        assert 1",
+            ),
+            (
+                "a.test.ts",
+                script,
+                "it's \"a\" b c %i",
+                "// UN-1\ntest('it\\'s \"a\"', () => {\n  test_b();\n});",
+            ),
+        ] {
+            let found = tests(path, text);
+            let all: Vec<_> = found.iter().map(|t| t.name.as_str()).collect();
+            assert_eq!(all.join(" "), names);
+            assert_eq!(found[0].text, first);
+        }
+        assert!(tests("a.md", "test('a', f);").is_empty());
+        assert_eq!(skips(rust) + skips(python) + skips(script), 3);
+    }
+
+    #[test]
+    fn a_command_is_split_only_if_it_needs_no_shell() {
+        assert_eq!(
+            words("uv run pytest -q"),
+            Some(("", vec!["uv", "run", "pytest", "-q"]))
+        );
+        assert_eq!(
+            words("(cd a/b && npm test)"),
+            Some(("a/b", vec!["npm", "test"]))
+        );
+        for no in ["make && pytest", "pytest $X", "pytest 'a b'", "(cd a; b)"] {
+            assert_eq!(words(no), None);
+        }
+    }
+}

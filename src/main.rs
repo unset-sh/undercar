@@ -1,5 +1,3 @@
-#[cfg(feature = "mcp")]
-mod mcp;
 mod notes;
 mod task;
 
@@ -7,7 +5,7 @@ use clap::{ArgAction, Command, arg};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::IsTerminal;
-use std::path::Path;
+use std::{path::Path, time::Duration};
 use tantivy::{
     Index, TantivyDocument, Term,
     collector::TopDocs,
@@ -19,21 +17,22 @@ use tantivy::{
 use undercar::{
     BUDGET, Result, check_commit,
     checkout::Checkout,
-    connect, find, graph, hook, hooks, import, install, passages,
+    connect, find, finish, graph, hook, hooks, import, install, log, passages,
     passages::Passage,
-    read_blob, report, setup,
+    read_blob, report, setup, share,
     snapshot::{self, Snapshot},
-    tools, trace,
+    tools, usage,
 };
 
 const MAX_HITS: usize = 3;
 
 /// Commands that work on the whole checkout. Searching keeps its own flags.
 const COMMANDS: [&str; 25] = [
+    "log",
+    "watch",
     "install",
     "import",
     "hooks",
-    "trace",
     "tools",
     "hook",
     "status",
@@ -45,7 +44,6 @@ const COMMANDS: [&str; 25] = [
     "overview",
     "search",
     "read",
-    "mcp",
     "new",
     "move",
     "codes",
@@ -70,6 +68,8 @@ fn is_id(id: &str) -> bool {
     undercar::codes::Code::parse(id).is_some()
 }
 
+/// How long the tests in a summary may run. They may have to be built first.
+const SUMMARY: Duration = Duration::from_secs(15 * 60);
 const REVIEW: &str = "Review it with git diff. Nothing is committed";
 
 /// Whether the person at the terminal agrees to what was just shown.
@@ -93,8 +93,7 @@ fn agreed(question: &str) -> Result<bool> {
 /// Says which programs are missing, and at a terminal asks to install them.
 /// `--yes` does not cover this, because it agreed to changes in the repository only.
 fn offer(yes: bool) -> Result<()> {
-    let config = Snapshot::worktree().ok().and_then(|files| files.config);
-    let Some(missing) = install::missing(config.as_ref())? else {
+    let Some(missing) = install::missing()? else {
         return Ok(());
     };
     println!("\nmissing on this machine, for agents to use:\n{missing}");
@@ -103,7 +102,7 @@ fn offer(yes: bool) -> Result<()> {
         && let Ok(mut person) = import::Person::new()
         && person.agrees("Install these from GitHub?")?
     {
-        print!("{}", install::install(config.as_ref())?);
+        print!("{}", install::install()?);
         return Ok(());
     }
     println!("undercar install tools gets them");
@@ -181,7 +180,11 @@ fn checkout_command() -> Command {
             Command::new("check")
                 .about("Find broken names and links, and citations whose text has changed")
                 .arg(arg!(--since <COMMIT> "Report only what is new since that commit"))
-                .arg(arg!(--at <COMMIT> "Read that commit instead of the checkout")),
+                .arg(arg!(--at <COMMIT> "Read that commit instead of the checkout"))
+                .arg(
+                    arg!(--summary "Run the tests that name a touched rule, and print one page for the review. Compares with the main branch, or with --since")
+                        .conflicts_with("at"),
+                ),
         )
         .subcommand(
             Command::new("overview").about("Show the topics with notes and how many are out of date"),
@@ -205,7 +208,13 @@ fn checkout_command() -> Command {
             Command::new("hook").about("Answer a hook of an agent's client. Reads its JSON from stdin"),
         )
         .subcommand(
-            Command::new("mcp").about("Serve search, links and check over stdio"),
+            Command::new("log")
+                .about("Show how agents used Undercar here, and what that says about the notes")
+                .arg(arg!(--csv "Print every event instead, as CSV"))
+                .arg(arg!(--all "With --csv, every repository").requires("csv")),
+        )
+        .subcommand(
+            Command::new("watch").about("Show what agents do in this repository as it happens"),
         )
         .subcommand(
             Command::new("connect")
@@ -228,8 +237,8 @@ fn checkout_command() -> Command {
         )
         .subcommand(
             Command::new("tools")
-                .about("List checks and a debugger that fit here, or set some up for agents")
-                .arg(arg!([TOOL] ... "Set these up, such as checks debugger"))
+                .about("List checks and code search that fit here, or set some up for agents")
+                .arg(arg!([TOOL] ... "Set these up, such as checks ast-grep"))
                 .arg(arg!(--yes "Do not ask"))
                 .arg(arg!(--remove "Take them out instead")),
         )
@@ -254,15 +263,9 @@ fn checkout_command() -> Command {
                 .arg(arg!(<REPOSITORY> "A folder, a connected OWNER/NAME, or github.com/OWNER/NAME")),
         )
         .subcommand(
-            Command::new("trace")
-                .about("Run a failing test, and show which functions ran that fit its error best")
-                .arg(arg!(--limit <N> "Functions to show").default_value("10").value_parser(clap::value_parser!(usize)))
-                .arg(arg!(--timeout <SECONDS> "How long the test may run, without building it").default_value("60").value_parser(clap::value_parser!(u64)))
-                .arg(arg!(<COMMAND> ... "The test's command, after --").last(true)),
-        )
-        .subcommand(
             Command::new("sync")
-                .about("Fetch connected repositories and GitHub texts, without touching branches or files"),
+                .about("Fetch connected repositories and GitHub texts, and share logs if [log] says where. Leaves your branches and files alone")
+                .arg(arg!(--log "Only share and fetch logs")),
         )
         .subcommand(
             Command::new("repin")
@@ -271,29 +274,53 @@ fn checkout_command() -> Command {
         )
 }
 
-fn run(args: &clap::ArgMatches) -> Result<()> {
-    let (name, args) = args.subcommand().unwrap();
-    if name == "mcp" {
-        #[cfg(feature = "mcp")]
-        return mcp::serve();
-        #[cfg(not(feature = "mcp"))]
-        return Err("this Undercar was built without its mcp feature".into());
-    }
-    if name == "trace" {
-        let command = args.get_many::<String>("COMMAND").into_iter().flatten();
-        let options = trace::Options {
-            limit: *args.get_one("limit").unwrap(),
-            timeout: std::time::Duration::from_secs(*args.get_one("timeout").unwrap()),
+/// Runs a command, and writes down which one an agent used.
+fn logged(args: &clap::ArgMatches) -> Result<bool> {
+    let start = std::time::Instant::now();
+    let (name, words) = args.subcommand().unwrap();
+    let done = run(args);
+    // The hook writes its own lines, and reading the log is not using Undercar.
+    let own = name == "sync" && words.get_flag("log");
+    if !own && !matches!(name, "hook" | "log" | "watch") {
+        let target = words.try_get_one::<String>("TARGET").ok().flatten();
+        let target = target.map_or("", String::as_str);
+        let why = done.as_ref().err().map(ToString::to_string);
+        // An address can hold a password.
+        let why = why.map(|w| match name {
+            "connect" | "disconnect" | "import" | "sync" | "search" => String::new(),
+            _ => w,
+        });
+        let result = match (&done, &why) {
+            (Ok(good), _) => Ok(*good),
+            (_, why) => Err(why.as_deref().unwrap_or_default()),
         };
-        let text = trace::run(&command.cloned().collect::<Vec<_>>(), &options)?;
-        print!("{text}");
-        return Ok(());
+        log::call(name, target, start, result);
+    }
+    done
+}
+
+/// Returns whether all was well. A check that found problems worked, but was not.
+fn run(args: &clap::ArgMatches) -> Result<bool> {
+    let (name, args) = args.subcommand().unwrap();
+    if name == "watch" {
+        usage::watch(&snapshot::here(Path::new("."))?)?;
+        return Ok(true);
+    }
+    if name == "log" {
+        let here = snapshot::here(Path::new("."))?;
+        let all = args.get_flag("all");
+        let (rows, bad) = usage::rows(&here.root, (!all).then_some(&here.name))?;
+        match args.get_flag("csv") {
+            true => print!("{}", log::write(&rows, true)?),
+            false => print!("{}", usage::report(&Snapshot::worktree()?, &rows, bad)),
+        }
+        return Ok(true);
     }
     if name == "hook" {
         if let Some(text) = hook::answer(&std::io::read_to_string(std::io::stdin())?)? {
             println!("{text}");
         }
-        return Ok(());
+        return Ok(true);
     }
     if matches!(
         name,
@@ -308,48 +335,47 @@ fn run(args: &clap::ArgMatches) -> Result<()> {
             "connect" => connect::connect(&here, word("REPOSITORY"))?,
             "disconnect" => connect::disconnect(&here, word("NAME"))?,
             _ => {
-                let (text, good) = connect::sync(&here)?;
-                print!("{text}");
-                std::process::exit(if good { 0 } else { 1 });
+                let mut good = true;
+                if !args.get_flag("log") {
+                    let (text, all) = connect::sync(&here)?;
+                    print!("{text}");
+                    good = all;
+                }
+                print!("{}", share::sync(here.root())?);
+                return Ok(good);
             }
         };
         print!("{text}");
-        return Ok(());
+        return Ok(true);
     }
     if name == "install" {
         if !args.contains_id("WHAT") {
             return Err("say what to install: undercar install tools".into());
         }
-        // It works outside a repository too, for a machine that has none yet.
-        let config = Snapshot::worktree().ok().and_then(|files| files.config);
-        let config = config.as_ref();
         let (out, yes) = (args.get_flag("remove"), args.get_flag("yes"));
         let (nothing, question) = match out {
             true => (!install::any()?, "Remove these?"),
-            false => (
-                install::missing(config)?.is_none(),
-                "Install these from GitHub?",
-            ),
+            false => (install::missing()?.is_none(), "Install these from GitHub?"),
         };
         if nothing || !yes {
             match out {
                 true => print!("{}", install::installed()?),
-                false => print!("{}", install::list(config)?),
+                false => print!("{}", install::list()?),
             }
         }
         if !nothing && (yes || agreed(question)?) {
             match out {
                 true => print!("{}", install::remove()?),
-                false => print!("{}", install::install(config)?),
+                false => print!("{}", install::install()?),
             }
         }
-        return Ok(());
+        return Ok(true);
     }
     if name == "import" {
         let word = |key: &str| args.get_one::<String>(key).unwrap();
         let here = Snapshot::worktree()?;
         print!("{}", import::run(&here, word("WHAT"), word("REPOSITORY"))?);
-        return Ok(());
+        return Ok(true);
     }
     if name == "status" {
         print!("{}", setup::status(&snapshot::root(Path::new("."))?));
@@ -358,7 +384,7 @@ fn run(args: &clap::ArgMatches) -> Result<()> {
             Ok(text) => print!("\n{text}"),
             Err(e) => println!("\nconnected repositories cannot be listed: {e}"),
         }
-        return Ok(());
+        return Ok(true);
     }
     if matches!(name, "init" | "remove" | "upgrade" | "tools" | "hooks") {
         let files = Snapshot::worktree()?;
@@ -370,7 +396,7 @@ fn run(args: &clap::ArgMatches) -> Result<()> {
             if names.is_empty() {
                 if args.get_flag("yes") || args.get_flag("remove") {
                     let such = if tools {
-                        "checks debugger"
+                        "checks ast-grep"
                     } else {
                         "pre_commit"
                     };
@@ -382,7 +408,7 @@ fn run(args: &clap::ArgMatches) -> Result<()> {
                     true => print!("{}", tools::list(&files, config)),
                     false => print!("{}", hooks::list(&files, config)?),
                 }
-                return Ok(());
+                return Ok(true);
             }
             let out = args.get_flag("remove");
             match tools {
@@ -408,7 +434,7 @@ fn run(args: &clap::ArgMatches) -> Result<()> {
         } else {
             print!("{}", plan.preview());
             if !agreed("Make these changes?")? {
-                return Ok(());
+                return Ok(true);
             }
             plan.apply()?;
             println!("Done. {REVIEW}");
@@ -416,7 +442,7 @@ fn run(args: &clap::ArgMatches) -> Result<()> {
         if name == "init" || name == "tools" {
             offer(yes)?;
         }
-        return Ok(());
+        return Ok(true);
     }
     let checkout = Checkout::open()?;
     let text = |key: &str| args.get_one::<String>(key).map(String::as_str);
@@ -446,10 +472,10 @@ fn run(args: &clap::ArgMatches) -> Result<()> {
         _ if args.get_flag("write") => checkout.write_codes()?,
         _ => print!("{}", checkout.config.list()),
     }
-    Ok(())
+    Ok(true)
 }
 
-fn inspect(name: &str, args: &clap::ArgMatches) -> Result<()> {
+fn inspect(name: &str, args: &clap::ArgMatches) -> Result<bool> {
     // Asking clap for an argument that a command does not have is a panic.
     let text = |key: &str| args.try_get_one::<String>(key).ok().flatten().cloned();
     let mut files = match text("at") {
@@ -489,14 +515,20 @@ fn inspect(name: &str, args: &clap::ArgMatches) -> Result<()> {
             let paths = args.get_many::<String>("PATH").into_iter().flatten();
             report::repin(&files, &paths.map(String::as_str).collect::<Vec<_>>())?
         }
+        _ if args.get_flag("summary") => {
+            let since = text("since");
+            let (text, good) = finish::summary(&files, since.as_deref(), SUMMARY)?;
+            print!("{text}");
+            return Ok(good);
+        }
         _ => {
             let result = report::check_since(&files, text("since").as_deref())?;
             print!("{}", result.text);
-            std::process::exit(i32::from(result.failed));
+            return Ok(!result.failed);
         }
     };
     print!("{answer}");
-    Ok(())
+    Ok(true)
 }
 
 fn main() -> Result<()> {
@@ -504,7 +536,10 @@ fn main() -> Result<()> {
         .nth(1)
         .is_some_and(|a| COMMANDS.contains(&a.as_str()))
     {
-        return run(&checkout_command().get_matches());
+        if !logged(&checkout_command().get_matches())? {
+            std::process::exit(1);
+        }
+        return Ok(());
     }
     let command = Command::new("undercar")
         .about("Search explicitly selected Markdown at a local Git commit")
@@ -581,7 +616,7 @@ fn main() -> Result<()> {
     )
 }
 
-// A CLI batch can reuse the index. Each MCP request asks for one result.
+// A batch can reuse the index.
 fn retrieve<'a>(
     args: &clap::ArgMatches,
     note_id: Option<&str>,

@@ -1,0 +1,13 @@
+{
+  "hooks": {
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "if command -v undercar >/dev/null; then undercar hook; fi", "timeout": 150 }] }
+    ],
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "sh \"$CLAUDE_PROJECT_DIR/scripts/cloud-start.sh\"" }] }
+    ],
+    "PreToolUse": [
+      { "matcher": "^(Read|Edit|Write|NotebookEdit|Bash|apply_patch)$|^mcp__serena__", "hooks": [{ "type": "command", "command": "if command -v undercar >/dev/null; then undercar hook; fi", "timeout": 20 }] }
+    ]
+  }
+}

@@ -1,0 +1,58 @@
+---
+id: 01a2a127-5c90-7238-bd6e-2d5885df4ab6
+ata: UN-04-02-01-040-002
+title: "How can someone see how agents use Undercar?"
+status: proposed
+scope: unset-sh/undercar
+related: [UN-04-01-01-040-003, UN-00-04-00-220-001]
+---
+
+# How can someone see how agents use Undercar?
+
+`undercar watch` shows what agents do as it happens, and `undercar log` counts it for an agent that improves the notes or Undercar. Both read one CSV file per session, which [the hook](UN-04-01-01-040-003-agent-see-without-asking.md) writes. Alex asked for this on 23 December 2026: to see what happens, as CSV, collected together. The other choices are an agent's.
+
+## What is written down
+
+| Event | Meaning |
+| --- | --- |
+| `start` | the first tool call of a session, with the client and Undercar's version |
+| `open`, `change` | a tool is about to read or change a file. `seen on disk` means that a file it knew had changed since, for example through a shell command |
+| `run` | a shell command, as the names of its installed programs |
+| `shown` | the agent was shown a note, for which file, and whether the note was out of date |
+| `call` | the agent called Undercar, such as `links`, and whether the answer was good |
+| `rule` | a test that names a touched rule ran when the agent finished, with its result |
+| `finish` | the agent wanted to finish, and was `held back` or `let go` |
+| `share` | the log was sent on |
+| `failed` | Undercar could not do its work, and why |
+
+Each line also has the time, session, repository, commit, subagent and how long Undercar took. So files can be joined, and each line stands for itself.
+
+- **Left out:** code, prompts, questions, whole commands, output, and everything a person runs. A program is named only if it is installed, so another word of a command does not get in.
+- **Kept for 90 days** in the folder `log` of Undercar's own folder, readable only by its owner. It also remembers what an agent was already told.
+- **`undercar watch` ends without a terminal**, so an agent cannot get stuck in it.
+
+## What an agent does with it
+
+`undercar log` lists the notes that were shown and whether the file then changed, rules that were never shown, files that several sessions changed without any rule, calls, failures and the hook's time. It says in how many sessions the hook did not run, because only the hook sees files and shows notes. These are counts, not causes. The agent then reads the sessions behind a number, and suggests a change as a pull request with that evidence. A person decides, because an agent that changes its own rules unseen could simply weaken them.
+
+## Collecting logs
+
+Off by default. With `share` under `[log]` in `.undercar.toml`, `undercar sync` adds this machine's files to the branch `undercar/logs` of that repository and fetches the others.
+
+- **A place of its own is possible,** because one branch cannot be private in a public repository. For this repository, Alex chose the public branch on 23 December 2026. Anyone can see when agents worked, on which files and which rules they were shown.
+- **The repository only suggests the place.** The first `undercar sync` on a machine agrees to it, and sends only what happened in that checkout. For cloud agents, put `undercar sync` or `git config --global undercar.share PLACE` in the setup script. In this repository, [cloud-start.sh](../../scripts/cloud-start.sh) does it for cloud containers. Otherwise a stranger's repository could collect what you do.
+- **After that it also runs by itself,** at most every 10 minutes during a session and when an agent runs `git push`. The disk of a cloud agent is deleted without warning, and nobody should have to remember this. It runs in the background, so no agent waits.
+- **Less leaves the machine than is written down.** Reasons of failures stay, because they can quote anything. So do names of files that the last local commit does not have.
+- **Your branches, staged changes and files stay as they are.** It uses an index of its own and never forces a push.
+- **A failure is shown in `undercar log`.**
+
+## Tradeoffs
+
+- A shown note may not have been read or followed. The log cannot tell.
+- A change on disk may come from a person, a formatter or another branch. A change after the last tool call is missed.
+- New files are missing until they exist. Reads through Claude Code's `Grep` are missing, because the hook does not run for it.
+- Results of commands are missing. The client's own session has them.
+- The name of Codex's variable, `CODEX_THREAD_ID`, was not tried.
+- What a cloud agent did after its last sharing is lost.
+- The name of a file in a local commit is shared before that commit is.
+- Old files on the branch are not summed up yet.

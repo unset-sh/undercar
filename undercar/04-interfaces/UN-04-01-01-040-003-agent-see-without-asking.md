@@ -13,25 +13,38 @@ What an earlier agent left unfinished, and the rules, decisions and planned work
 
 ## Approach
 
-`undercar init` adds one hook to `.claude/settings.json` and `.codex/hooks.json`. It runs `undercar hook` before a tool is used, which reads the client's JSON and answers in JSON.
+`undercar init` adds a hook to `.claude/settings.json` and `.codex/hooks.json`. It runs `undercar hook` before a tool is used and when the agent finishes, which reads the client's JSON and answers in JSON.
 
 | Moment | What the agent sees |
 | --- | --- |
 | The first tool call of a session | Up to 2 open handoffs from the last 30 days, each with its first sentences |
 | Before a file is read or changed | Up to 3 notes that link to the file, each with its status, title and first sentences |
+| The agent finishes | Nothing, unless a test that names a touched rule did not pass |
 
 - **Only what the code cannot show.** These are the types 120 (task), 210, 220 and 230 (rules), and 510 and 520 (decisions). `undercar links` lists the other notes about a file.
 - **Each note once per session**, however many of its files are opened. Opening the note itself counts too. A subagent sees it again, because it did not see what its parent saw.
 - **Silent without news.** Archived and superseded notes bring up nothing.
 - **A shell command counts too.** If it names a file that exists, such as `sed -n 1,20p src/lib.rs`, that file is being opened. Text after `<<` is data and is skipped.
 - **It cannot block a tool call.** The answer never contains a permission decision. If `undercar` is not installed, the hook does nothing.
-- **Nothing at the end.** CI and `undercar check` report broken links and outdated notes.
+- **CI and `undercar check` report broken links and outdated notes**, not the hook.
+
+## When an agent finishes
+
+A test belongs to a rule (210, 220 or 230) when it names the rule's code, in a comment above it or inside it. The note itself stores nothing, so test and code always move together. [finish.rs](../../src/finish.rs) finds the rules that the session touched: a changed file links to the rule or the rule links to it, or the rule or its test changed. [named.rs](../../src/named.rs) runs only their tests, for Rust, pytest, vitest, jest and `node --test`.
+
+- **It holds the agent back** if such a test fails, is skipped, did not run, or if no test names the rule any more. Each rule is said once per session, and never twice in a row. Then the agent may finish and explain.
+- **It stays silent** if everything passes, if no test names a touched rule, if the files are the same as last time, or if Undercar cannot run the test. The log says which.
+- **Two minutes at most.** A test that takes longer counts as one that Undercar could not run.
+
+`undercar check --summary` does the same for a whole branch and prints one page for the review: rules, tests and files that were edited, skipped or deleted, then the touched rules with and without tests, then new tests. A list ends after 8 lines and says how many are missing.
+
+A test that passes does not show that it would notice a broken rule. In a trial with 26 rules that were broken on purpose, the named test noticed 18.
 
 ## Handoffs
 
 A handoff is a note of type 140, written with `undercar new COMPONENT handoff TITLE`. It is a file in the repository, so an agent sees it only in a checkout that has it. `undercar archive` closes it. Its age is shown, because an old one may describe work that somebody finished.
 
-What the hook has said is kept outside the repository, under `sessions` in Undercar's own folder, for 14 days.
+What the hook has said is kept outside the repository, in [the log](UN-04-02-01-040-002-someone-see-agents-use-undercar.md) in Undercar's own folder, for 90 days.
 
 ## Differences between the clients
 
@@ -49,4 +62,6 @@ This comes from [the documentation of Claude Code](https://code.claude.com/docs/
 - The first tool call of a session takes about 0.4 seconds in a debug build here, and a call that names no new file 0.03 seconds. With 13,000 files the first one takes about 2 seconds.
 - A note appears only for a file that it names. A rule for many files has to link to each of them.
 - After a client shortens a long conversation, the notes are not shown again.
+- Tests inside a Rust macro such as `proptest!`, and helpers of tests, are not compared. A test that a rule needs has to be an ordinary one.
+- The check at the end was tried in Claude Code only as a separate trial script, and in Codex not at all.
 - Notes in connected repositories are not shown. `links` lists them.

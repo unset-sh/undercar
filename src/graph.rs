@@ -8,8 +8,7 @@ use crate::{
     report::{self, address, omission, resolve},
     reports, rules,
     snapshot::Snapshot,
-    symbols::{Symbol, Use, names},
-    trace::is_test,
+    symbols::{Symbol, Use, is_test, names},
 };
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
@@ -709,7 +708,7 @@ pub fn way(files: &Snapshot, from: &str, to: &str, tags: &Tags) -> Result<String
         let _ = writeln!(out, "\n{}", omission(&unclear(&graph, None)));
         return Ok(out);
     }
-    out += "No way is known. That does not prove that there is none: links from code miss calls through variables, callbacks and frameworks. undercar trace shows what a test really runs.\n";
+    out += "No way is known. That does not prove that there is none: links from code miss calls through variables, callbacks and frameworks.\n";
     let _ = writeln!(out, "\n{}", omission(&unclear(&graph, None)));
     Ok(out)
 }

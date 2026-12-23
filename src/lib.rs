@@ -2,6 +2,7 @@ pub mod checkout;
 pub mod codes;
 pub mod connect;
 pub mod find;
+pub mod finish;
 pub mod github;
 pub mod graph;
 pub mod header;
@@ -11,40 +12,72 @@ pub mod hooks;
 pub mod import;
 pub mod install;
 pub mod links;
+pub mod log;
+mod named;
 pub mod passages;
 mod related;
 pub mod report;
 pub mod reports;
 pub mod rules;
 pub mod setup;
+pub mod share;
 pub mod snapshot;
 pub mod symbols;
 pub mod tools;
-pub mod trace;
+pub mod usage;
 
-use std::process::Command as Git;
-/// What an agent should remember. The MCP server says it, and `undercar init` writes it.
-pub const HABIT: &str = "Where Undercar's hook runs, the rules, decisions and planned work about a file appear when you open it, and you \
-need no call for that. Use search for a question about why or how. Without the hook, call links before you change a \
-file. Call check before you finish a change. If a citation says changed or gone, trust the code and not the note.";
+use std::{
+    process::Command as Git,
+    sync::atomic::{AtomicBool, Ordering::Relaxed},
+};
+
 pub const BUDGET: usize = 8192;
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-pub fn git(args: &[&str]) -> Result<String> {
-    let output = Git::new("git")
-        .args([
-            "--no-lazy-fetch",
-            "--no-replace-objects",
-            "--literal-pathspecs",
-        ])
-        .args(args)
+/// Whether Git could fetch objects of this repository while it reads. A Git before 2.45 cannot
+/// be told not to, so there it has to be a repository that has all of its objects.
+fn may_fetch(args: &[&str]) -> Result<bool> {
+    let place = match args {
+        ["-C", _, ..] => &args[..2],
+        _ => &[],
+    };
+    let keys = r"^(remote\..*\.(promisor|partialclonefilter)|extensions\.partialclone)$";
+    let found = Git::new("git")
+        .args(place)
+        .args(["config", "--get-regexp", keys])
         .output()?;
-    if !output.status.success() {
-        let error = String::from_utf8_lossy(&output.stderr);
-        if error.starts_with("unknown option: --no-lazy-fetch") {
-            return Err("this Git is too old. Undercar needs 2.45 or newer for this".into());
+    // Git exits with 1 if no setting matches, and otherwise if it could not tell.
+    Ok(found.status.code() != Some(1))
+}
+
+pub fn git(args: &[&str]) -> Result<String> {
+    static OLD: AtomicBool = AtomicBool::new(false);
+    let run = |first: &[&str]| {
+        let mut git = Git::new("git");
+        git.args(first);
+        git.args(["--no-replace-objects", "--literal-pathspecs"]);
+        git.args(args).output()
+    };
+    let mut output = None;
+    if !OLD.load(Relaxed) {
+        let new = run(&["--no-lazy-fetch"])?;
+        let error = String::from_utf8_lossy(&new.stderr);
+        match error.starts_with("unknown option: --no-lazy-fetch") {
+            true => OLD.store(true, Relaxed),
+            false => output = Some(new),
         }
-        return Err(error.into_owned().into());
+    }
+    let output = match output {
+        Some(output) => output,
+        None if may_fetch(args)? => {
+            return Err(
+                "this is a partial clone, and Undercar needs Git 2.45 or newer for it".into(),
+            );
+        }
+        None => run(&[])?,
+    };
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).into_owned().into());
     }
     Ok(String::from_utf8(output.stdout)?)
 }

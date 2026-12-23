@@ -73,6 +73,37 @@ pub fn root(folder: &Path) -> Result<PathBuf> {
     Ok(std::fs::canonicalize(root)?)
 }
 
+/// The top folder, name and commit of a checkout, without reading its files.
+pub struct Here {
+    pub root: PathBuf,
+    pub name: String,
+    pub commit: String,
+    /// Where logs are collected, if `undercar sync` has agreed to that place on this machine.
+    pub share: Option<String>,
+}
+
+pub fn here(folder: &Path) -> Result<Here> {
+    let repo = open(folder)?;
+    let root = repo.workdir();
+    let root = root.ok_or("expected a checkout, not a bare repository")?;
+    let root = std::fs::canonicalize(root)?;
+    let config = std::fs::read_to_string(root.join(".undercar.toml")).ok();
+    let config = config.and_then(|raw| Config::parse(&raw).ok());
+    let folder = root.file_name().map(|n| n.to_string_lossy().into_owned());
+    let (name, share) = config.map(|c| (c.name, c.share)).unzip();
+    let name = name.or_else(|| remote_name(&repo));
+    Ok(Here {
+        // A repository can only suggest a place, because it may belong to a stranger.
+        share: share.flatten().filter(|place| {
+            let agreed = repo.config_snapshot().string("undercar.share");
+            agreed.is_some_and(|a| **a == *place.as_bytes())
+        }),
+        name: name.or(folder).unwrap_or_default(),
+        commit: repo.head_id().map(|c| c.to_string()).unwrap_or_default(),
+        root,
+    })
+}
+
 /// A new file that Git does not ignore yet can still hold a secret.
 fn looks_secret(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
@@ -244,6 +275,21 @@ impl Snapshot {
         let names = ["origin/HEAD", "origin/main", "origin/master"];
         let mut names = names.iter();
         names.find_map(|r| self.repo.rev_parse_single(*r).ok())
+    }
+
+    /// Where this work began: the last commit shared with a revision, or with the main branch.
+    pub fn base(&self, revision: Option<&str>) -> Result<String> {
+        let other = match revision {
+            Some(name) => self.repo.rev_parse_single(name).ok(),
+            None => self.main_id(),
+        };
+        let other = other.ok_or_else(|| match revision {
+            Some(name) => format!("no commit {name:?} in this repository"),
+            None => "no main branch was fetched here. Name a commit with --since".to_owned(),
+        })?;
+        let base = self.repo.merge_base(self.commit, other);
+        let base = base.ok().flatten();
+        Ok(base.ok_or("the two versions share no commit")?.to_string())
     }
 
     /// Whether the commit holds this path, whatever the checkout has there.
