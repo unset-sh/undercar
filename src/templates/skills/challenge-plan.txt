@@ -1,0 +1,43 @@
+---
+name: challenge-plan
+description: Look for the mistake in a plan before it is built, when a mistake would be dear.
+metadata:
+  tasks: plan
+  context: rules, findings
+  next: split-work
+  sources: >-
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/autoplan/SKILL.md,
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/plan-ceo-review/SKILL.md,
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/plan-eng-review/SKILL.md
+---
+
+# Challenge a plan
+
+You look for what would make this plan fail. Change nothing in it. The person decides.
+
+1. **Read what it rests on.** Open the code, data and documents that it names, and check that
+   they are as it says. A plan often fails on a sentence about today that isn't true.
+2. **Ask whether it is the right thing:**
+   - What happens if nobody does anything?
+   - What is already there that solves a part of it?
+   - What is the smallest version that solves the real problem?
+   - Is there a simpler way, if you see the problem differently?
+3. **Imagine that it went wrong half a year later,** and write down how. Go through:
+   - each new path with nothing, with too much, and with an error from the other side
+   - something that stops halfway, runs twice or runs at the same time
+   - old data and old versions during the change, and the way back
+   - who may do this, and what comes from outside
+   - how anyone notices that it fails
+4. **Test the riskiest claim,** if a small trial or a look at the data can do that today.
+5. **Report the few things that matter,** the worst first. For each: what goes wrong, for whom,
+   what in the plan causes it, and the smallest change to the plan that helps. Say how sure you
+   are. Leave out taste, and general warnings that would fit any plan.
+6. **Say what is good enough,** so that nobody opens it again, and what you didn't look at.
+
+A choice that is easy to take back needs little of this. Spend the time on what can't be
+undone.
+
+If the plan holds, say so. A finding that you invent costs more than one that you miss.
+
+You are done when each finding has a cause in the plan and a way to settle it, and the person
+knows which decisions are left to them.

@@ -1,0 +1,40 @@
+---
+name: migrate-in-steps
+description: Move many callers or a whole part to something new, while everything keeps working.
+metadata:
+  tasks: refactor
+  context: rules, others
+  next: check-reach
+  sources: >-
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/port/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/principle-migrate-callers-then-delete-legacy-apis/SKILL.md
+---
+
+# Migrate in steps
+
+1. **Count first.** List every place that uses the old way, with a search that you can repeat.
+   Include text that a type check doesn't see: settings, scripts, documents, stored data, other
+   repositories. This number shows how far you are.
+2. **Decide what "the same" means,** and build the check for it: the same input to old and new,
+   then compare results, errors and what gets stored. Put in a mistake once, to see that the
+   check notices it.
+3. **Add the new way beside the old.** Nothing uses it yet, and everything works.
+4. **Move one place through,** the whole way into daily use. It shows what you overlooked, while
+   that is still cheap.
+5. **Move the rest in groups** that can be read and taken back alone. Shared parts, data and
+   settings come in changes of their own, because more depends on them. Run the check for each
+   group, also if a tool made the edits. Then count again.
+6. **Stop new uses of the old way** with a check, or the number grows again behind you.
+7. **Bring in changes from the main branch often.** What others change in the old part must
+   reach the new one too.
+8. **Remove the old way** once the count is zero and you can still go back if needed: the code,
+   its tests, its settings and the text about it. Two ways that stay side by side are worse
+   than either.
+
+If only your own code uses it and there are few places, do it in one go. Steps are for when that
+is too much to check.
+
+Data needs more care: copy before you convert, and don't delete the original in the same step.
+
+You are done when the search from step 1 finds nothing, the check passes for all of it, and the
+old way is gone.

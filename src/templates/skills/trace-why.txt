@@ -1,0 +1,37 @@
+---
+name: trace-why
+description: Find out why something is the way it is, or who decided it, from the record and not by guessing.
+metadata:
+  tasks: understand
+  context: rules, changes, findings
+  next: settle-terms
+  sources: >-
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/why/SKILL.md
+---
+
+# Trace why it is so
+
+The code shows what happens, but seldom why. A likely reason that you made up is worse than
+none, because the next person takes it for a fact.
+
+1. **Name the exact thing** and the place: this limit, this extra check, this order.
+2. **Search the record,** and stop at the first that gives a reason:
+   - notes, decisions and rules about the file
+   - a comment beside the code, or the test that would fail without it
+   - the change that brought it in: `git log -S "TEXT" -- FILE` finds when a text came or went,
+     and `git log -L START,END:FILE` shows each change of these lines
+   - the pull request of that change with its discussion, and the issue that it names
+3. **Go back to where it began.** The last commit often only moved or formatted the line. Then
+   read forward: a later change may have removed the reason and left the line.
+4. **Look for the other side too:** what was tried before and taken back, and which way was
+   rejected. It keeps the next one from trying it again.
+5. **Keep three things apart in your answer:** what the authors wrote, with a link and date;
+   what you conclude from it; and what the record doesn't say.
+6. **Say whether the reason still holds.** Check it against today's code, versions and users. A
+   limit for a library that is gone can go too, but whoever changes it should know that this
+   was the reason.
+
+If nothing gives a reason, say so and name whom one could ask. Offer to write the reason down
+once someone knows it.
+
+You are done when each claim about "why" has a source or is marked as your conclusion.

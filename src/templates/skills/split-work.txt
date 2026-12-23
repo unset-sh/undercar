@@ -1,0 +1,40 @@
+---
+name: split-work
+description: Cut work that is too big for one pull request into parts that each work and can be checked alone.
+metadata:
+  tasks: plan
+  context: unfinished, others
+  next: build-feature
+  sources: >-
+    https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/engineering/to-tickets/SKILL.md,
+    https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/engineering/implement-spec/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/poteto-mode/playbooks/multi-phase-plan.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/principle-sequence-verifiable-units/SKILL.md
+---
+
+# Split the work
+
+1. **Check that it needs splitting.** If one person can read the change in one go, build it.
+2. **Cut along what a user can see, not along layers.** The first part goes through everything
+   once, but thin: one case, from the entry to the stored result. "All tables", then "all
+   screens" gives nothing that you can try until the end.
+3. **Put these first, if they are needed:** the part that is most likely to fail, because it
+   may change the plan; a cleanup that makes the rest easy; and the check that shows whether the
+   later parts work.
+4. **Treat a change to very many places differently.** Add the new form beside the old, move the
+   places over in groups, then remove the old. The program works after each step.
+5. **Write each part so that someone can start from it alone:**
+   - what works afterwards, seen from outside
+   - what it needs first, and only what it can't start without
+   - how one sees that it is done, as true or false
+   - which files it probably touches, if parts run at the same time
+6. **Check the cut.** Can each part be merged alone, and would it be fine if the next never
+   came? Do two parts that run together change the same files? Then join them or put them in
+   order. Is a part still too big for one go? Cut again.
+7. **Show the list with its order** to the person before you create issues or start, because the
+   cut decides what they get first.
+
+Leave the later parts rough. What you learn in the first will change them.
+
+You are done when the first part can start now, and each part names what it waits for and how
+it is checked.

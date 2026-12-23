@@ -1,0 +1,42 @@
+---
+name: question-plan
+description: Ask the person only what the notes, the code and the history can't answer, before a feature or about a repository.
+metadata:
+  tasks: idea, feature, improve
+  context: questions, rules, unfinished
+  next: write-spec, try-prototype
+  sources: >-
+    https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/productivity/grilling/SKILL.md,
+    https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/productivity/grill-me/SKILL.md,
+    https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/engineering/grill-with-docs/SKILL.md,
+    https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/in-progress/loop-me/SKILL.md,
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/office-hours/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/in-your-own-words/SKILL.md
+---
+
+# Ask what only the person knows
+
+Each question costs the person time, so it must earn an answer that changes something.
+
+1. **Say in two sentences what you understood:** what the person wants to reach, and which
+   problem it solves. If that is wrong, the rest is wasted.
+2. **List what is unclear.** Before a feature: who uses it, what happens at the edges, what it
+   leaves alone, how one sees that it works. About a repository: aims, limits and decisions
+   that nobody wrote down. Use a list of open questions if you were given one.
+3. **Answer all you can yourself.** Search the notes, the code and the history for each, and
+   cross it off with the place where you found it. Whatever a small trial can settle, try.
+   Left over are aim, taste, risk, and facts from outside the repository.
+4. **Drop what changes nothing.** If you would build the same thing after either answer, decide
+   it yourself and mention it.
+5. **Ask what most depends on first.** Put up to three questions together if none depends on
+   another, otherwise one. With each, give the answer that you suggest and its reason, so
+   that "yes" is enough. A concrete case helps more than a general question: "Two people edit
+   the same draft. Who wins?"
+6. **Take the answer as it is.** "Not now" and "doesn't matter" are answers, so don't ask again
+   without news. If an answer contradicts the code or an earlier decision, show both and ask
+   which holds. If the person says "just do it", go on with your suggestions.
+7. **Write down each decision** with the person's reason, in their words, and show it before
+   you save it. Then see which questions the answer has opened or closed.
+
+You are done when no open question would change what gets built or saved. Before you build, let
+the person confirm the summary in a few lines.

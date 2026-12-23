@@ -1,0 +1,37 @@
+---
+name: settle-terms
+description: Give each thing one name, when a word means two things or two words mean the same.
+metadata:
+  tasks: idea, understand
+  context: rules
+  next: write-spec
+  sources: >-
+    https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/engineering/domain-modeling/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/reframe/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/principle-model-the-domain/SKILL.md
+---
+
+# Settle the words
+
+Two meanings for one word become two behaviours in the code. Finding that in a talk is cheap.
+
+1. **Collect how the word is used today:** in the code, the notes, the screens and by the
+   person. Write each meaning down with a place.
+2. **Show the clash with a case,** not with a definition: "The code cancels the whole order.
+   You said that one item can be cancelled. Which should it be?" Cases at the edge show best
+   where two things part: empty, half finished, belonging to two people.
+3. **Look for the expert's word.** Others have often solved the same kind of problem and named
+   its parts. Such a word opens their documents and spares an invention. Check in a real
+   source that it means what you think.
+4. **Suggest one name for each thing.** Take the first that fits: the word that the users say,
+   the one that the code uses most, the expert's word. If a general word such as "status" or
+   "event" means two things here, add whose it is: "order status". The person decides, since
+   it is their language.
+5. **Write each name down in one sentence** where this repository keeps its terms: what it is,
+   what it isn't, and which words are no longer used for it. Leave out how it is built.
+6. **Use it from now on** in text, names and tests. Rename old code only if someone wants that.
+   Then it is a change of its own, and stored data and public names need care.
+
+Leave words alone that nobody confuses.
+
+You are done when each case from step 2 has one clear answer in the new words.

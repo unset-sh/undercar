@@ -1,0 +1,39 @@
+---
+name: build-feature
+description: Build something new that takes more than one step, so that it does what was asked and is checked.
+metadata:
+  tasks: feature
+  context: rules, unfinished, others
+  next: run-and-see, review-change
+  sources: >-
+    https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/engineering/implement/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/poteto-mode/playbooks/feature.md,
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/build-check/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/principle-outcome-oriented-execution/SKILL.md
+---
+
+# Build a feature
+
+1. **Say what will be true at the end,** in a few sentences that can be checked, from the words
+   of the person or the spec. If two readings would lead to different results, ask. Otherwise
+   take the likely one and say so.
+2. **Look at how the program does such things today.** Search for a similar feature and for
+   helpers that exist, and follow the path that yours will take. Build it the same way, unless
+   you have a reason not to.
+3. **Build one thin way through first,** from the entry to the result, for the normal case. Run
+   it. Then widen it step by step, and commit each step that works.
+4. **Write a test for each behaviour that someone could break,** through the entry that callers
+   use. Skip tests for code that only passes things on.
+5. **Go through the cases that the request doesn't mention** but the user will meet: nothing
+   there, wrong input, no permission, a slow or missing connection, twice in a row. Check input
+   from outside, never lose data silently, and keep it usable by keyboard and screen reader if
+   it has a screen.
+6. **When a check turns red, find the cause.** If it was green before you began, it is yours. Fix
+   the code and not the check. If a check itself is wrong, say so and correct it on its own. If
+   it fails for a missing key or service, report that instead of working around it.
+7. **Use the finished thing once** as the user would.
+8. **Compare with step 1, point by point.** Then take out what you no longer need: tries, output
+   for yourself, options that nobody asked for. Update text that has become untrue.
+
+You are done when each sentence from step 1 is true and you have seen it, all checks pass, and
+the change holds nothing that isn't needed for it.

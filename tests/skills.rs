@@ -20,7 +20,8 @@ const TASKS: [&str; 14] = [
     "improve",
 ];
 /// What Undercar can show with a skill about the files of the task.
-const CONTEXT: [&str; 7] = [
+const CONTEXT: [&str; 8] = [
+    "questions",
     "rules",
     "changes",
     "others",
