@@ -260,8 +260,10 @@ fn a_doubt_reaches_the_next_agent_until_the_words_change() {
         let text = place.good("c", args);
         assert!(text.contains("Seven works too."), "{args:?}: {text}");
     }
+    let text = place.good("c", &["search", "why five seal"]);
+    assert!(text.contains("Seven works too."), "{text}");
     // No answer takes a mark for a text about the code.
-    let text = place.good("c", &["search", "Seven works too"]);
+    let text = place.good("c", &["search", "useless words files about"]);
     assert!(!text.contains("marks/"), "{text}");
 
     // A check answers it, and a later doubt counts again.
@@ -279,7 +281,10 @@ fn a_doubt_reaches_the_next_agent_until_the_words_change() {
     std::thread::sleep(std::time::Duration::from_millis(1100));
     place.says("c", "u", &["mark", FINDING, "wrong", "It is the filter."]);
     let text = place.open("c", "v", "src/pump.rs");
-    assert!(text.contains("unchecked, doubted]"), "{text}");
+    assert!(
+        text.contains("  Doubted on 20") && text.contains("\"It is the filter.\""),
+        "{text}"
+    );
     // Another link or field changes nothing, and other words end it.
     place.swap("c", &at(FINDING), "by: agent", "by: agent\ntags: []");
     assert!(
@@ -389,6 +394,16 @@ fn a_mark_needs_a_target_a_place_and_a_harmless_reason() {
             .git("b/notes", &["status", "--short"])
             .contains(FINDING)
     );
+    for path in [
+        "./src/valve.rs",
+        place.at("b/src/pump.rs").to_str().unwrap(),
+    ] {
+        place.says(
+            "b",
+            "s",
+            &["mark", DECISION, "useless", "x", "--file", path],
+        );
+    }
     let log = place.good("b", &["log"]);
     assert!(
         log.contains("- git: useless on") && log.contains("- src/valve.rs: wrong on"),
@@ -520,4 +535,49 @@ fn a_handoff_says_what_main_got_since() {
         ),
         "{text}"
     );
+}
+
+/// Two calls at once are common, because agents run commands side by side.
+#[test]
+fn marks_and_notes_that_are_saved_at_the_same_time_all_arrive() {
+    let place = Place::new();
+    place.swap("b", &at(FINDING), "sticks", "hangs");
+    std::thread::scope(|scope| {
+        let place = &place;
+        scope.spawn(|| place.says("b", "s", &["save", "Clearer"]));
+        for (session, code) in [("s", RULE), ("s", DECISION), ("t", DECISION), ("u", RULE)] {
+            scope.spawn(move || place.says("b", session, &["mark", code, "wrong", "No."]));
+        }
+    });
+    let all = ["ls-tree", "-r", "--name-only", "undercar/notes"];
+    let all = place.git("hub.git", &all);
+    assert_eq!(all.matches("marks/").count(), 4, "{all}");
+    let note = ["grep", "-c", "hangs", "undercar/notes"];
+    assert!(place.git("hub.git", &note).contains(FINDING));
+    assert!(
+        !place
+            .git("b/notes", &["status", "--short"])
+            .contains("marks/")
+    );
+}
+
+#[test]
+fn what_an_agent_saves_hides_nothing_from_it_that_others_changed() {
+    let place = Place::new();
+    place.open("b", "s", "src/pump.rs");
+    place.swap("b", &at(FINDING), "The valve sticks.", "The filter sticks.");
+    place.says("b", "s", &["save", "Better"]);
+    assert_eq!(place.asks("b", "s"), "");
+    // Another agent goes on with the same note, and doubts one that the first has seen.
+    place.good("c", &["sync", "notes"]);
+    place.swap("c", &at(FINDING), "The filter sticks.", "The pump is old.");
+    place.says("c", "t", &["save", "Found it"]);
+    place.says("c", "t", &["mark", DECISION, "wrong", "Seven works too."]);
+    // Its own mark brings all of that along.
+    place.says("b", "s", &["mark", RULE, "wrong", "It leaks."]);
+    let text = place.asks("b", "s");
+    assert!(text.contains("The pump is old."), "{text}");
+    assert!(text.contains("\"Seven works too.\" Check it"), "{text}");
+    assert!(!text.contains(RULE), "its own mark is no news: {text}");
+    assert_eq!(place.asks("b", "s"), "", "once");
 }

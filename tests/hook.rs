@@ -212,7 +212,7 @@ fn a_finding_is_named_in_one_line() {
     let text = repo.hook("PreToolUse", sub("a"));
     assert_eq!(
         text,
-        "1 finding about src/pump.rs: Why does the pump start slowly? [by an agent, unchecked] Open it if it matters here: undercar read WA-01-01-01-410-003\nIf a note turns out wrong, or useless for this file, tell the next agent: undercar mark CODE wrong \"WHY\", or useless \"WHY\".\n"
+        "1 finding about src/pump.rs: Why does the pump start slowly? [by an agent, unchecked] Open it if it matters here: undercar read WA-01-01-01-410-003\nIf a note turns out wrong, or useless for this file, tell the next agent: undercar mark CODE wrong \"WHY\", or useless \"WHY\". It is shared at once, so leave out anything personal or secret.\n"
     );
     assert_eq!(repo.hook("PreToolUse", sub("a")), "", "once");
     // A task that names the file brings it too, and then the file does not.

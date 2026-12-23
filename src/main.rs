@@ -5,7 +5,7 @@ use undercar::{
     Result, branch,
     checkout::{Checkout, New},
     codes, connect, find, finish, graph, guides, hook, hooks, import, install, log, marks, report,
-    review, setup, since,
+    review, setup,
     snapshot::{self, Snapshot},
     sync, tools, usage,
 };
@@ -376,7 +376,7 @@ fn checkout_command() -> Command {
         )
         .subcommand(
             Command::new("mark")
-                .about("Tell the next agents that a note, guide or skill is wrong, useless or right, and share that")
+                .about("Tell the next agents that a note, guide or skill is wrong, useless or right. The reason is shared at once, like a note")
                 .arg(arg!(<TARGET> "A note's code, the name of a guide, or a path"))
                 .arg(arg!(<VERDICT> "What it was").value_parser(marks::Verdict::NAMES))
                 .arg(arg!(<WHY> "What is wrong, why it did not help, or how you checked it"))
@@ -494,7 +494,6 @@ fn run(args: &clap::ArgMatches) -> Result<bool> {
             WAIT,
         )?;
         print!("{text}");
-        since::saved(files.root());
         return Ok(good);
     }
     if name == "save" {
@@ -510,8 +509,7 @@ fn run(args: &clap::ArgMatches) -> Result<bool> {
         };
         let done = notes.save(&edits, WAIT)?;
         print!("{}", done.text);
-        log::lessons(&root, &done.lessons);
-        since::saved(&root);
+        log::saved(&root, &done);
         return Ok(done.good);
     }
     if matches!(name, "connect" | "disconnect") {

@@ -605,6 +605,11 @@ pub fn search(files: &Snapshot, question: &str, filter: &Filter) -> Result<Strin
             out += ", not committed";
         }
         out += "\n";
+        if let Ok((h, _)) = Header::parse(text)
+            && let Some(doubt) = Standing::of(there, text, &h).warning(&h.code)
+        {
+            let _ = writeln!(out, "   {doubt}");
+        }
         // A long line must not crowd out the other results.
         numbered(text, lines, (1_000, 400), &mut out);
     }

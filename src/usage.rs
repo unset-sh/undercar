@@ -511,6 +511,7 @@ fn line(row: &Row) -> String {
         Event::Lesson => ("learns", row.target.clone()),
         Event::Followed => ("follows", row.target.clone()),
         Event::Skill => ("loads", row.target.clone()),
+        Event::Saved => ("saves", row.target.clone()),
         Event::Seen => ("knows", "the newest of main and the notes".into()),
         Event::Failed => ("FAILED", format!("undercar {}: {}", row.tool, row.detail)),
         Event::Other => ("other", format!("{} {}", row.target, row.result)),

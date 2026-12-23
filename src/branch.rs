@@ -195,6 +195,8 @@ pub struct Report {
     pub good: bool,
     /// Guidance that got new corrections, and how many it holds now.
     pub lessons: Vec<(String, usize)>,
+    /// The notes that were saved, and what stands for the words that they had then.
+    pub saved: Vec<(String, String)>,
 }
 
 /// Ends a sentence about something that `send` holds back.
@@ -240,14 +242,19 @@ pub fn unguard(root: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Holds why the last fetch of the notes failed. All worktrees of a clone share it.
+/// Holds why the last fetch of the notes failed.
 fn trouble_file(root: &Path) -> Option<PathBuf> {
+    beside(root, "undercar-fetch-failed")
+}
+
+/// A file of Undercar in Git's folder, which all worktrees of a clone share.
+fn beside(root: &Path, name: &str) -> Option<PathBuf> {
     let git = Git {
         folder: root,
         index: None,
     };
     let args = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
-    Some(Path::new(&git.run(&args).ok()?).join("undercar-fetch-failed"))
+    Some(Path::new(&git.run(&args).ok()?).join(name))
 }
 
 /// Whether the folder is a working tree of its own.
@@ -540,12 +547,40 @@ impl<'a> Notes<'a> {
         };
     }
 
+    /// Waits until no other call saves or fetches the notes of this clone. Each one builds on the
+    /// newest commit, so of two at the same time one would undo the other.
+    fn alone(&self, limit: Duration) -> Result<Option<fs::File>> {
+        let begin = Instant::now();
+        let file = beside(self.root, "undercar-notes.lock").map(fs::File::create);
+        // Where nobody can write or lock, it works as well as it can.
+        let Some(Ok(file)) = file else {
+            return Ok(None);
+        };
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(Some(file)),
+                Err(fs::TryLockError::Error(_)) => return Ok(None),
+                Err(fs::TryLockError::WouldBlock) if begin.elapsed() < limit => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Err(fs::TryLockError::WouldBlock) => {
+                    return Err("another call of Undercar is still busy with the notes of this clone. Try again".into());
+                }
+            }
+        }
+    }
+
     /// Fetches the notes and shows the newest ones in the folder. Edits that are not saved stay.
     pub fn sync(&self, limit: Duration) -> Result<Report> {
         let begin = Instant::now();
+        let _alone = self.alone(limit)?;
         let mut out = String::new();
         let mut good = true;
-        match self.fetch(limit) {
+        match self.fetch(
+            limit
+                .saturating_sub(begin.elapsed())
+                .max(Duration::from_secs(1)),
+        ) {
             Ok(None) => {}
             Ok(Some(warning)) => {
                 good = false;
@@ -636,6 +671,7 @@ impl<'a> Notes<'a> {
             text: out,
             good,
             lessons: Vec::new(),
+            saved: Vec::new(),
         })
     }
 
@@ -1174,6 +1210,7 @@ impl<'a> Notes<'a> {
                 );
             }
         }
+        let _alone = self.alone(limit)?;
         self.keep()?;
         let mut out = String::new();
         let warning = self.fetch(limit);
@@ -1256,6 +1293,13 @@ impl<'a> Notes<'a> {
         // They are kept here even if the server refuses them, so they count now.
         let lessons: Vec<_> = lessons.collect();
 
+        // As this agent wrote them, before the edits of others join.
+        let saved = now.iter().filter_map(|e| {
+            let words = crate::marks::words(&self.read(&e.path)?);
+            Some((format!("{}/{}", self.config.notes, e.path), words))
+        });
+        let saved: Vec<_> = saved.collect();
+
         // Each reason once, in the order of the notes.
         let mut groups = Vec::<(&str, bool, Vec<String>)>::new();
         let order = edits.iter().filter_map(|e| e.why.as_deref());
@@ -1326,6 +1370,7 @@ impl<'a> Notes<'a> {
             // Whoever only had somebody else's draft here saved nothing.
             good: good && (left.is_empty() || !now.is_empty()),
             lessons,
+            saved,
         })
     }
 

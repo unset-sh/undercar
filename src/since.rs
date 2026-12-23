@@ -9,7 +9,7 @@ use crate::{
     hook::{binding, is_finding, line, shown},
     links::{Index, Source},
     log::{Event, Log, Row},
-    marks::words,
+    marks::{self, Standing, words},
     others::Others,
     report::{LEAD, count, short},
     snapshot::Snapshot,
@@ -104,27 +104,6 @@ fn row(log: &Log, tips: &Tips) -> Option<Row> {
         detail: tips.write(),
         ..log.row(Event::Seen)
     })
-}
-
-/// After this agent saved notes itself, which are no news to it. Like `log::call`, it never fails.
-pub fn saved(root: &Path) {
-    let Some(session) = crate::log::session() else {
-        return;
-    };
-    let Ok(here) = crate::snapshot::here(root) else {
-        return;
-    };
-    let Ok(log) = Log::open(&session, here) else {
-        return;
-    };
-    // Only the notes are known now. What the main branch has may still be news.
-    let last = log.rows.iter().rfind(|r| r.event == Event::Seen);
-    let Some(last) = last else { return };
-    let tips = Tips {
-        main: Tips::parse(&last.detail).main,
-        ..now(&log, None)
-    };
-    let _ = log.add(&row(&log, &tips).into_iter().collect::<Vec<_>>());
 }
 
 /// The files that differ between two commits in a folder. Empty if one of them is not known.
@@ -231,6 +210,17 @@ pub fn news(log: &Log, files: &Snapshot, index: &Index) -> Result<(String, Vec<R
     Ok((out, rows))
 }
 
+/// Which note another agent has marked as wrong in this file.
+fn doubt(path: &Path, log: &Log) -> Option<String> {
+    let name = path.file_name()?.to_str()?;
+    let inside = path.parent()?.file_name()? == "marks";
+    if !inside || name.ends_with(&marks::ending(log.session())) {
+        return None;
+    }
+    let mark: marks::Mark = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+    (mark.says == marks::Verdict::Wrong).then_some(mark.about)
+}
+
 /// The notes that this agent has seen or that are about a file it has seen, and that others changed.
 fn notes(
     log: &Log,
@@ -247,12 +237,14 @@ fn notes(
     // By code, because a note that was archived or renamed has another path.
     let mut changed: BTreeMap<String, bool> = BTreeMap::new();
     let mut before: BTreeMap<String, String> = BTreeMap::new();
+    let mut doubted: BTreeSet<String> = BTreeSet::new();
     let both = [
         (&old.notes, &new.notes, false),
         (&old.rules, &new.rules, true),
     ];
     for (was, is, rule) in both {
         for path in differ(&folder, was, is) {
+            doubted.extend(doubt(&folder.join(&path), log));
             // A rule in the wrong place counts for nobody.
             let Some(code) = Code::of_file(&path).filter(|_| config.needs_yes(&path) == rule)
             else {
@@ -266,18 +258,16 @@ fn notes(
             *changed.entry(code).or_default() |= rule;
         }
     }
-    if changed.is_empty() {
+    if changed.is_empty() && doubted.is_empty() {
         return Default::default();
     }
     let code = |p: &str| Code::of_file(p).map(|c| c.to_string());
     let known: BTreeSet<String> = seen.iter().filter_map(|p| code(p)).collect();
-    let mine = |c: &str| {
-        // A file that changed on disk may have been changed by the arrival of the note.
-        let own = |r: &&Row| r.event == Event::Change && r.detail.is_empty();
-        log.rows
-            .iter()
-            .filter(own)
-            .any(|r| code(&r.target).as_deref() == Some(c))
+    // As this agent saved it. If someone else changed it afterwards, the words or the place differ.
+    let mine = |path: &str, text: &str| {
+        let mut saved = log.rows.iter().filter(|r| r.event == Event::Saved);
+        let last = saved.rfind(|r| code(&r.target) == code(path));
+        last.is_some_and(|r| r.target == path && r.detail == words(text))
     };
     let paths: BTreeMap<String, &String> = files
         .files
@@ -285,7 +275,20 @@ fn notes(
         .filter(|p| p.ends_with(".md"))
         .filter_map(|p| Some((code(p)?, p)))
         .collect();
+    let mut newly = BTreeSet::new();
     let (mut out, mut rows, mut more) = (String::new(), Vec::new(), Vec::new());
+    for (code, path) in &paths {
+        let text = files.text(path).unwrap_or_default();
+        if let Ok((h, _)) = Header::parse(text)
+            && known.contains(code)
+            && doubted.contains(&h.id.to_string())
+            && Standing::of(files, text, &h).doubt.is_some()
+        {
+            // The words are the same, so only the doubt is new.
+            newly.insert(code.clone());
+            changed.entry(code.clone()).or_default();
+        }
+    }
     for (code, rule) in changed {
         let Some(path) = paths.get(&code) else {
             continue;
@@ -304,7 +307,10 @@ fn notes(
                     .any(|f| index.about(f).any(|l| l.from == **path))
         };
         // The agent wrote it, so only a yes to a rule is news.
-        if !gone && same || mine(&code) && !rule || !known.contains(&code) && (gone || !near()) {
+        let old_news = !gone && same
+            || mine(path, text) && !rule
+            || !known.contains(&code) && (gone || !near());
+        if old_news && !newly.contains(&code) {
             continue;
         }
         if rows.len() == NAMED {

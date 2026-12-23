@@ -64,7 +64,7 @@ const AGAIN: usize = 5;
 const CONFLICT: &str = "conflict";
 /// Said once to each agent, below the first notes about a file. Whoever has to look for a way to
 /// object will not do it.
-const OBJECT: &str = "If a note turns out wrong, or useless for this file, tell the next agent: undercar mark CODE wrong \"WHY\", or useless \"WHY\".\n";
+const OBJECT: &str = "If a note turns out wrong, or useless for this file, tell the next agent: undercar mark CODE wrong \"WHY\", or useless \"WHY\". It is shared at once, so leave out anything personal or secret.\n";
 /// How long tests may run when an agent finishes. The client gives up a little later.
 const TESTS: Duration = Duration::from_secs(120);
 
@@ -417,13 +417,11 @@ fn finding(
         "current" => "",
         status => &format!("{status}, "),
     };
-    let doubt = if known.doubt.is_some() {
-        ", doubted"
-    } else {
-        ""
-    };
+    let doubt = known
+        .warning(&h.code)
+        .map_or(String::new(), |d| format!("  {d}\n"));
     let line = format!(
-        "{} about {path}{which}: {} [{status}{}{doubt}{words}] Open it if it matters here: undercar read {}{rest}\n",
+        "{} about {path}{which}: {} [{status}{}{words}] Open it if it matters here: undercar read {}{rest}\n{doubt}",
         count(all.len(), "finding"),
         h.title,
         standing(files, index, note, h, &known),

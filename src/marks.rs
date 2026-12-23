@@ -230,6 +230,13 @@ fn target(files: &Snapshot, raw: &str) -> Result<(Target, String)> {
             return Err(format!("{code} is archived, so no agent is shown it").into());
         }
         if files.files[path].uncommitted {
+            if files
+                .notes
+                .as_ref()
+                .is_some_and(|n| n.proposed.contains_key(path))
+            {
+                return Err(format!("{code} is changed here and waits for a person's yes, so others see another text. Say what is wrong with it in its pull request").into());
+            }
             return Err(format!(
                 "{code} has edits here that nobody else has. Save or undo them first"
             )
@@ -249,7 +256,7 @@ fn target(files: &Snapshot, raw: &str) -> Result<(Target, String)> {
         Some(guide) => (guide.path.clone(), guide.shared()),
         None => {
             let file = files.files.get(raw).ok_or_else(|| {
-                format!("{raw} is no code of a note, no guide and no file of this repository")
+                format!("{raw} is no code of a note, no guide and no file of this repository. Name a skill by the path of its SKILL.md")
             })?;
             let text = file.text.as_deref();
             (
@@ -265,6 +272,11 @@ fn target(files: &Snapshot, raw: &str) -> Result<(Target, String)> {
         note: false,
     };
     Ok((found, path))
+}
+
+/// How the names of the marks of one agent end.
+pub fn ending(session: &str) -> String {
+    format!("{}.json", words(session))
 }
 
 /// Writes a mark down and shares it like a note. Returns what to say, and whether all went well.
@@ -298,6 +310,10 @@ pub fn mark(
         let place = file.map(str::to_owned).or(shown).ok_or(
             "say at which file it was useless, with --file PATH. Undercar did not show it here",
         )?;
+        let place = match std::path::Path::new(&place).strip_prefix(files.root()) {
+            Ok(inside) => inside.to_string_lossy().into_owned(),
+            Err(_) => place.strip_prefix("./").unwrap_or(&place).to_owned(),
+        };
         if !files.files.contains_key(&place) {
             return Err(format!("{place} is no file here").into());
         }
@@ -305,7 +321,7 @@ pub fn mark(
     }
     // One file for each session and note, so whoever changes their mind replaces their own word.
     let who = session.unwrap_or_else(|| uuid::Uuid::now_v7().to_string());
-    let name = format!("marks/{}-{}.json", words(&target.about), words(&who));
+    let name = format!("marks/{}-{}", words(&target.about), ending(&who));
     let at = files.root().join(&config.notes).join(&name);
     if let Ok(old) = fs::read_to_string(&at)
         && let Ok(old) = serde_json::from_str::<Mark>(&old)
