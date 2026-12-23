@@ -222,7 +222,7 @@ pub(crate) fn citations(files: &Snapshot, index: &Index, note: &str, path: &str)
     if stale(index, note, path) {
         ", cites code that has changed since"
     } else if index.from(note).any(unseen) {
-        ", cites code that is not here, so nobody knows whether it changed"
+        ", cites code that cannot be checked here"
     } else {
         ""
     }
@@ -1092,7 +1092,7 @@ fn stop(input: &Value, log: &Log) -> Result<(Option<String>, Vec<Row>)> {
         return Ok((None, Vec::new()));
     }
     let before = Snapshot::at_in(&log.here.root, &base)?;
-    // Tests that passed need not run again when only documents changed since.
+    // Tests that passed need not run again if nothing changed that they can read.
     let passed = |path: &str, print: &str| {
         let rows = log.rows.iter().filter(|r| r.event == Event::Rule);
         let mut rows = rows

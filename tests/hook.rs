@@ -340,7 +340,10 @@ fn old_code_is_named_on_every_way_to_a_note() {
     let missing = format!("{before}/blob/{}{}", "1".repeat(40), &rest[40..]);
     repo.write(note, &missing);
     for text in ways("c") {
-        assert!(text.contains(", cites code that is not here"), "{text}");
+        assert!(
+            text.contains(", cites code that cannot be checked here"),
+            "{text}"
+        );
     }
     // A file that a note cites as a whole may be gone on purpose.
     repo.write(
