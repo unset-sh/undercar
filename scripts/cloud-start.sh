@@ -3,9 +3,13 @@
 # It builds in the background, in the folder that the agent's own builds use too. Until it is
 # done, the hook does nothing. On a person's machine this script does nothing.
 [ "$CLAUDE_CODE_REMOTE" = true ] || exit 0
-command -v undercar >/dev/null && exit 0
-cargo=$(command -v cargo) || exit 0
 cd "$(dirname "$0")/.." || exit 0
+if command -v undercar >/dev/null; then
+    # A fresh checkout has not agreed yet, and its logs would stay here.
+    undercar sync --log >/dev/null 2>&1 </dev/null &
+    exit 0
+fi
+cargo=$(command -v cargo) || exit 0
 folder=$(dirname "$cargo")
 log=${TMPDIR:-/tmp}/undercar-cloud-start.log
 

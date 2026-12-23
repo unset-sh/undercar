@@ -867,6 +867,28 @@ fn counts(input: &Value, log: &Log) -> Vec<Row> {
         .collect()
 }
 
+/// What the session cost so far, by model.
+fn tokens(input: &Value, log: &Log) -> Vec<Row> {
+    let path = input["transcript_path"].as_str().unwrap_or_default();
+    let all = ["", "helpers"]
+        .into_iter()
+        .zip(client::tokens(Path::new(path)));
+    let rows = all.flat_map(|(agent, models)| {
+        models.into_iter().map(move |(model, used)| Row {
+            agent: agent.into(),
+            tool: model,
+            result: used.write(),
+            ..log.row(Event::Used)
+        })
+    });
+    let last = |new: &Row| {
+        let same = |r: &&Row| r.event == Event::Used && r.agent == new.agent && r.tool == new.tool;
+        log.rows.iter().rfind(same)
+    };
+    rows.filter(|new| last(new).is_none_or(|old| old.result != new.result))
+        .collect()
+}
+
 fn settings(root: &Path) -> Option<Config> {
     let raw = fs::read_to_string(root.join(".undercar.toml")).ok()?;
     Config::parse(&raw).ok()
@@ -884,21 +906,18 @@ fn fetch(log: &Log, rows: &mut Vec<Row>) {
     }
 }
 
-/// Sends the log on if the repository says where to: now and then, and when the agent pushes,
-/// because the machine of a cloud agent can be gone soon after that.
-fn share(input: &Value, log: &Log, rows: &mut Vec<Row>) {
+/// Whether to send the log on, if the repository says where to: now and then, and when the agent
+/// pushes or is done, because the machine of a cloud agent can be gone soon after that.
+fn shares(input: &Value, log: &Log, done: bool) -> bool {
     if log.here.share.is_none() {
-        return;
+        return false;
     }
     let command = input["tool_input"]["command"].as_str();
     let pushes = command.is_some_and(|c| c.contains("git push"));
     let mark = [Event::Share, Event::Start];
     let last = log.rows.iter().rfind(|r| mark.contains(&r.event));
     let age = last.and_then(|r| r.before(SystemTime::now()));
-    // Without the line about it, the next call would start it again.
-    if (age.is_some_and(|age| age > EVERY) || pushes) && start(&log.here.root).is_ok() {
-        rows.push(log.row(Event::Share));
-    }
+    done || pushes || age.is_some_and(|age| age > EVERY)
 }
 
 fn join(a: Option<String>, b: Option<String>) -> Option<String> {
@@ -976,6 +995,7 @@ pub fn answer(raw: &str, fallback: Option<&Path>) -> Result<Option<String>> {
             let (more, told) = conflicts(&input, &log)?;
             rows.extend(told);
             rows.extend(counts(&input, &log));
+            rows.extend(tokens(&input, &log));
             Ok((join(text, more), rows))
         }),
         "UserPromptSubmit" => asked(&input, cwd, &log),
@@ -992,9 +1012,17 @@ pub fn answer(raw: &str, fallback: Option<&Path>) -> Result<Option<String>> {
     if let Some(row) = rows.first_mut() {
         row.ms = Some(crate::log::ms(began));
     }
-    share(&input, &log, &mut rows);
     fetch(&log, &mut rows);
+    let shares = shares(&input, &log, stops && text.is_none());
+    if shares {
+        // Without the line about it, the next call would start it again.
+        rows.push(log.row(Event::Share));
+    }
     log.add(&rows)?;
+    if shares {
+        // It reads the file, so this has to come after the last line.
+        start(&log.here.root)?;
+    }
     Ok(join(trouble, text).map(|text| {
         if stops {
             return json!({ "decision": "block", "reason": text }).to_string();
