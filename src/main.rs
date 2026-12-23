@@ -4,7 +4,8 @@ use std::{path::Path, time::Duration};
 use undercar::{
     Result, branch,
     checkout::{Checkout, New},
-    codes, connect, find, finish, graph, hook, hooks, import, install, log, report, review, setup,
+    codes, connect, find, finish, graph, guides, hook, hooks, import, install, log, report, review,
+    setup,
     snapshot::{self, Snapshot},
     sync, tools, usage,
 };
@@ -32,6 +33,108 @@ fn agreed(question: &str) -> Result<bool> {
         println!("Nothing has changed");
     }
     Ok(agrees)
+}
+
+/// Finds out why each note changed: from the words of the call, from the change itself, or from
+/// the person at the terminal. `None` if nothing shall be saved.
+fn reasons(
+    notes: &branch::Notes,
+    config: &codes::Config,
+    words: &[String],
+) -> Result<Option<Vec<branch::Edit>>> {
+    if words.iter().any(|w| w.trim().is_empty()) {
+        return Err("say why the notes changed".into());
+    }
+    let mut edits = notes.edits()?;
+    if edits.is_empty() {
+        return Ok(Some(edits));
+    }
+    if !words.is_empty() {
+        branch::assign(&mut edits, words, &config.notes)?;
+        return Ok(Some(edits));
+    }
+    let person = match std::io::stdout().is_terminal() {
+        true => import::Person::new().ok(),
+        false => None,
+    };
+    let Some(mut person) = person else {
+        // A change that explains itself can still be part of somebody else's draft.
+        for edit in edits.iter_mut().filter(|e| e.draft) {
+            edit.why = None;
+        }
+        let open = |e: &&branch::Edit| e.why.is_none() && !e.draft;
+        let open: Vec<_> = edits.iter().filter(open).map(branch::Edit::label).collect();
+        let Some(first) = open.first() else {
+            return Ok(Some(edits));
+        };
+        let mine: Vec<_> = edits.into_iter().filter(|e| !e.draft).collect();
+        println!(
+            "Nothing was saved yet. Say why these changed:\n\n{}",
+            branch::table(&mine, false)
+        );
+        println!("One reason for all:  undercar save \"WHY\"");
+        if mine.len() > 1 {
+            println!(
+                "Different reasons:   undercar save {first} \"WHY\" CODE CODE \"WHY\" \"WHY for the rest\""
+            );
+        }
+        return Ok(None);
+    };
+
+    let rules = edits.iter().filter(|e| e.rule).count();
+    let free = edits.len() - rules;
+    let mut places = Vec::new();
+    if free > 0 {
+        places.push(match notes.send {
+            true => format!("{free} for everyone who can read {}", config.name),
+            false => format!("{free} for this machine only"),
+        });
+    }
+    if rules > 0 {
+        places.push(format!("{rules} for a person's yes first"));
+    }
+    person.show(&format!(
+        "{}\n\n{}",
+        places.join(", "),
+        branch::table(&edits, true)
+    ))?;
+    let mut open: Vec<_> = (0..edits.len())
+        .filter(|i| edits[*i].why.is_none())
+        .collect();
+    if open.is_empty() {
+        let yes = person.agrees("Save these?")?;
+        return Ok(yes.then_some(edits));
+    }
+    person.show(
+        "Why? One sentence for all, or for some: 1 3: reason. Enter alone leaves them unsaved",
+    )?;
+    let mut answered = false;
+    while !open.is_empty() {
+        let line = person.asks("> ")?;
+        if line.trim().is_empty() {
+            break;
+        }
+        match branch::answer(&line, edits.len()) {
+            Err(e) => person.show(&e)?,
+            Ok((which, why)) => {
+                // Without numbers it is for those that still need one.
+                let some = which.len() < edits.len() || line.trim() != why;
+                for i in which.into_iter().filter(|i| some || open.contains(i)) {
+                    edits[i].why = Some(why.clone());
+                }
+                answered = true;
+                open.retain(|i| edits[*i].why.is_none());
+                let left: Vec<_> = open.iter().map(|i| (i + 1).to_string()).collect();
+                if !left.is_empty() {
+                    person.show(&format!("And {}?", left.join(", ")))?;
+                }
+            }
+        }
+    }
+    if !answered {
+        println!("Nothing was saved");
+    }
+    Ok(answered.then_some(edits))
 }
 
 /// Asks a person about each changed rule that waits.
@@ -192,6 +295,11 @@ fn checkout_command() -> Command {
                 .arg(arg!(--history "List the earlier versions of a note instead, with the reason of each change")),
         )
         .subcommand(
+            Command::new("guide")
+                .about("List the guides for kinds of task, or print one with all that is added to it here")
+                .arg(arg!([TARGET] "The name of a guide, such as git")),
+        )
+        .subcommand(
             Command::new("hook")
                 .about("Answer a hook of an agent's client. Reads its JSON from stdin")
                 .arg(arg!([REPOSITORY] "The checkout to use when the client works in a folder without Undercar")),
@@ -263,8 +371,8 @@ fn checkout_command() -> Command {
         )
         .subcommand(
             Command::new("save")
-                .about("Share changed notes, and put changed rules on a branch for a pull request")
-                .arg(arg!(<WHY> "Why they changed, in one sentence. It stays in their history")),
+                .about("Share changed notes, and put changed rules on a branch for a pull request. Alone it shows what changed, and asks a person why")
+                .arg(arg!([WHY] ... "Why they changed, in one sentence. For different reasons, name notes before each: CODE CODE \"WHY\" CODE \"WHY\" \"WHY for the rest\"")),
         )
         .subcommand(
             Command::new("approve")
@@ -349,7 +457,7 @@ fn run(args: &clap::ArgMatches) -> Result<bool> {
     }
     if matches!(
         name,
-        "overview" | "list" | "search" | "read" | "links" | "check" | "repin"
+        "overview" | "guide" | "list" | "search" | "read" | "links" | "check" | "repin"
     ) {
         return inspect(name, args);
     }
@@ -370,7 +478,12 @@ fn run(args: &clap::ArgMatches) -> Result<bool> {
             .map_err(|_| "Undercar is not set up here. Run undercar init")?;
         let config = codes::Config::parse(&raw)?;
         let notes = branch::Notes::new(&root, &config)?;
-        let done = notes.save(args.get_one::<String>("WHY").unwrap(), WAIT)?;
+        let words = args.get_many::<String>("WHY").unwrap_or_default();
+        let words: Vec<_> = words.cloned().collect();
+        let Some(edits) = reasons(&notes, &config, &words)? else {
+            return Ok(false);
+        };
+        let done = notes.save(&edits, WAIT)?;
         print!("{}", done.text);
         log::lessons(&root, &done.lessons);
         return Ok(done.good);
@@ -536,6 +649,7 @@ fn inspect(name: &str, args: &clap::ArgMatches) -> Result<bool> {
     let target = text("TARGET").unwrap_or_default();
     let answer = match name {
         "overview" => find::overview(&files)?,
+        "guide" => guides::read(&files, args.get_one::<String>("TARGET").map(String::as_str))?,
         "read" if args.get_flag("history") => find::versions(&files, &target)?,
         "read" => find::read(&files, &target)?,
         "links" => {

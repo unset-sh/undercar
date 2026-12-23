@@ -220,6 +220,30 @@ pub fn about(files: &Snapshot, path: &str, name: Option<&str>) -> Result<(Vec<St
     Ok((out, pulls))
 }
 
+/// Why a commit was made. A merge by GitHub names only its number in the first line and the title
+/// of the pull request below, and one by `undercar approve` has the reason in what it approved.
+fn reason(repo: &Repository, commit: &gix::Commit) -> Result<String> {
+    let message = commit.message()?;
+    let first = message.summary().to_string();
+    if let Some(rest) = first.strip_prefix("Merge pull request ") {
+        let number = rest.split(' ').next().unwrap_or_default();
+        let body = message.body().map(|b| b.without_trailer().to_string());
+        let title = body.and_then(|b| {
+            b.lines()
+                .map(str::trim)
+                .find(|l| !l.is_empty())
+                .map(str::to_owned)
+        });
+        return Ok(title.map_or(first.clone(), |t| format!("{t} ({number})")));
+    }
+    if first == crate::branch::APPROVED
+        && let Some(change) = commit.parent_ids().nth(1)
+    {
+        return Ok(repo.find_commit(change)?.message()?.summary().to_string());
+    }
+    Ok(first)
+}
+
 /// Every version of a note, newest first: when it changed, why, and how it answered then.
 /// `CODE@COMMIT` reads one of them in full.
 pub fn versions(files: &Snapshot, path: &str) -> Result<String> {
@@ -264,7 +288,7 @@ pub fn versions(files: &Snapshot, path: &str) -> Result<String> {
         let day = commit
             .time()?
             .format_or_unix(gix::date::time::format::SHORT);
-        let why = commit.message()?.summary().to_string();
+        let why = reason(repo, &commit)?;
         pending = Some((day, id.to_string()[..7].to_owned(), why));
         cut = oldest.as_ref().is_some_and(|all| all.contains(&id));
         next = match cut {
@@ -278,7 +302,7 @@ pub fn versions(files: &Snapshot, path: &str) -> Result<String> {
         report::count(all.len(), "version")
     );
     if files.files.get(path).is_some_and(|f| f.uncommitted) {
-        out += "It is also edited here, and that is not saved yet\n";
+        out += "It is also edited here, and that does not count yet\n";
     }
     for (i, (day, commit, why, lead)) in all.iter().enumerate() {
         let _ = writeln!(out, "\n{day} {commit} {why}");

@@ -8,6 +8,7 @@ use crate::{
     client,
     codes::{self, Code, Config},
     finish,
+    guides::{self, Guide},
     header::Header,
     history::{self, Revert},
     links::{Index, Link, Origin, Source, Trust},
@@ -40,6 +41,10 @@ const NOTES: usize = 3;
 pub(crate) const RELATED: usize = 2;
 /// Files that one tool call can bring up. More than this is a listing, not reading.
 const FILES: usize = 3;
+/// What guides may take of one answer. Claude Code cuts one that is longer than 10,000 characters.
+const GUIDES: usize = 5_000;
+/// Guides named at the start.
+const CHOICE: usize = 12;
 /// How long the first tool call of a session may wait for the notes.
 const ARRIVE: Duration = Duration::from_secs(10);
 
@@ -552,6 +557,56 @@ fn age(old: bool) -> &'static str {
     if old { "outdated" } else { "current" }
 }
 
+/// The guides that nothing brings up, so that an agent knows which one to ask for.
+fn choice(files: &Snapshot) -> Option<String> {
+    let mut all = guides::all(files);
+    all.retain(Guide::quiet);
+    if all.is_empty() {
+        return None;
+    }
+    let mut out =
+        "Guides for a kind of task. Read the one that fits before you start, with undercar guide NAME:\n"
+            .to_owned();
+    for guide in all.iter().take(CHOICE) {
+        let _ = writeln!(out, "- {}: when {}", guide.name, short(&guide.when, LEAD));
+    }
+    if all.len() > CHOICE {
+        let _ = writeln!(out, "{} more: undercar guide", all.len() - CHOICE);
+    }
+    Some(out)
+}
+
+/// The guides for files that are being opened and for a command, without those that `seen`
+/// knows. Returns their paths with the file or command that brought each up.
+fn guiding(
+    files: &Snapshot,
+    paths: &[&String],
+    command: Option<&str>,
+    seen: impl Fn(&str) -> bool,
+) -> (String, Vec<(String, String)>) {
+    let mut found = Vec::new();
+    for guide in guides::all(files) {
+        let file = paths.iter().find(|p| guide.about(p));
+        let by = file.map(|p| (*p).clone());
+        let by = by.or_else(|| Some(guide.called(command?)?.to_owned()));
+        if let Some(by) = by.filter(|_| !seen(&guide.path)) {
+            found.push((guide, by));
+        }
+    }
+    let mut out = String::new();
+    for (guide, _) in &found {
+        let text = guide.text(files, Some(guides::MAX));
+        if out.len() + text.len() <= GUIDES {
+            out += &text;
+        } else {
+            let name = &guide.name;
+            let _ = writeln!(out, "Another guide fits too: undercar guide {name}");
+        }
+    }
+    let told = found.into_iter().map(|(guide, by)| (guide.path, by));
+    (out, told.collect())
+}
+
 /// What to say when a person gives the agent a task, before it does anything.
 fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Row>)> {
     const TOOL: &str = "task";
@@ -607,6 +662,9 @@ fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
             );
         }
     }
+    if first {
+        text += &choice(&files).unwrap_or_default();
+    }
     if first && !off(&files) {
         text += &no_search(&files, &index).unwrap_or_default();
     }
@@ -621,10 +679,17 @@ fn again(log: &Log) -> Result<(Option<String>, Vec<Row>)> {
     let mine: Vec<_> = log.rows.iter().filter(|r| r.agent.is_empty()).collect();
     let told = mine.iter().filter(|r| r.event == Event::Shown);
     let (rules, others): (Vec<&Row>, Vec<&Row>) = told.partition(|r| is_rule(&r.target));
+    let settings = settings(&log.here.root);
+    let guide = |p: &str| settings.as_ref().is_some_and(|c| c.is_guide(p));
+    let (guides, others): (Vec<&Row>, Vec<&Row>) = others.iter().partition(|r| guide(&r.target));
+    let guides: BTreeSet<_> = guides
+        .iter()
+        .filter_map(|r| r.target.rsplit('/').next())
+        .collect();
     // The task itself was named, so no file brought it up.
     let tasks = others.iter().filter(|r| r.detail.is_empty());
     let tasks: BTreeSet<_> = tasks.map(|r| r.target.as_str()).collect();
-    if rules.is_empty() && tasks.is_empty() {
+    if rules.is_empty() && tasks.is_empty() && guides.is_empty() {
         return Ok((None, Vec::new()));
     }
     let files = Snapshot::worktree_in(&log.here.root)?;
@@ -652,6 +717,13 @@ fn again(log: &Log) -> Result<(Option<String>, Vec<Row>)> {
     }
     for task in tasks {
         text += &open_requirements(&files, task).unwrap_or_default();
+    }
+    for guide in guides {
+        let name = guide.trim_end_matches(".md");
+        let _ = writeln!(
+            text,
+            "You got the guide {name} before the history was shortened. undercar guide {name} prints it again."
+        );
     }
     Ok(((!text.is_empty()).then_some(text), rows))
 }
@@ -681,7 +753,19 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
         });
     }
     let command = input["tool_input"]["command"].as_str();
-    if let Some(command) = command.filter(|c| !c.contains("*** Begin Patch")) {
+    let command = command.filter(|c| !c.contains("*** Begin Patch"));
+    // An agent that asked for a guide itself has read it.
+    let asked = |path: &str| {
+        let mut mine = log.rows.iter().filter(|r| r.agent == agent);
+        mine.any(|r| {
+            r.event == Event::Call
+                && r.tool == "guide"
+                && path.ends_with(&format!("/{}.md", r.target))
+        })
+    };
+    let mut guided = command.map_or(Vec::new(), |c| guides::called(&log.here.root, c));
+    guided.retain(|p| !seen.contains(p.as_str()) && !asked(p));
+    if let Some(command) = command {
         rows.push(row(Event::Run, &programs(command).join(" ")));
     }
     let event = match changes(tool) {
@@ -691,7 +775,7 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
     // A file beyond the first few does not count as seen, so it can still bring up its notes.
     let counts = |p: &&String| seen.contains(p.as_str()) || new.contains(p);
     rows.extend(paths.iter().filter(counts).map(|p| row(event, p)));
-    if new.is_empty() && !first {
+    if new.is_empty() && guided.is_empty() && !first {
         return Ok((None, rows));
     }
     let files = Snapshot::worktree_in(&log.here.root)?;
@@ -716,6 +800,9 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
         text += &words;
         rows.extend(told.iter().map(|n| row(Event::Shown, n)));
     }
+    if first {
+        text += &choice(&files).unwrap_or_default();
+    }
     for path in &new {
         let known = |note: &str| seen.contains(note) || rows.iter().any(|r| r.file() == Some(note));
         let both = [
@@ -733,6 +820,13 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
             }));
         }
     }
+    let known = |p: &str| seen.contains(p) || asked(p);
+    let (words, told) = guiding(&files, &new, command, known);
+    text += &words;
+    rows.extend(told.into_iter().map(|(guide, by)| Row {
+        detail: by,
+        ..row(Event::Shown, &guide)
+    }));
     let code = new.iter().filter(|p| Code::of_file(p).is_none());
     let code: Vec<_> = code.map(|p| p.as_str()).collect();
     if !code.is_empty() {
@@ -995,6 +1089,8 @@ fn notes_first(input: &Value, log: &Log) -> Option<String> {
     };
     let notes = Notes::new(root, &config).ok()?;
     if log.starts() {
+        // Before the newest notes arrive. Without it the agent only gets no warning about drafts.
+        let _ = notes.begin(input["session_id"].as_str().unwrap_or_default());
         let mode = match sync::mode(root, Some(&config), "notes") {
             Ok(mode) => mode,
             Err(e) => return warn(e),

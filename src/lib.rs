@@ -8,6 +8,7 @@ pub mod find;
 pub mod finish;
 pub mod github;
 pub mod graph;
+pub mod guides;
 pub mod header;
 pub mod history;
 pub mod hook;

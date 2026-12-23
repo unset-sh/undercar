@@ -280,7 +280,10 @@ pub fn call(tool: &str, target: &str, start: Instant, result: std::result::Resul
     };
     // A target can also be words that the agent chose, which stay out.
     let file = target.split([':', '#', '@']).next().unwrap_or_default();
-    let known = crate::codes::Code::parse(target).is_some() || here.root.join(file).is_file();
+    // The name of a guide is known to be one once it was answered.
+    let guide = tool == "guide" && result.is_ok();
+    let known =
+        guide || crate::codes::Code::parse(target).is_some() || here.root.join(file).is_file();
     let target = if known { target } else { "" };
     let Ok(log) = Log::open(&session, here) else {
         return;
