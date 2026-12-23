@@ -67,7 +67,37 @@ The hook writes one CSV file per session, on your machine. It names files, notes
 share = "github.com/OWNER/PRIVATE-REPOSITORY"      # or "origin", which everyone can read if this repository is public
 ```
 
-They go to the branch `undercar/logs` there, after `undercar sync` ran once on that machine. [This note](https://github.com/unset-sh/undercar/blob/undercar/notes/04-interfaces/UN-04-02-01-010-002-usage-log.md) says exactly what is in them.
+They go to the branch `undercar/logs` there. `undercar sync` asks you once in each clone before the first log leaves it. A script agrees with `undercar sync logs --yes`. [This note](https://github.com/unset-sh/undercar/blob/undercar/notes/04-interfaces/UN-04-02-01-010-002-usage-log.md) says exactly what is in them.
+
+## Choose what is sent and fetched
+
+```sh
+undercar sync                     # everything that is on
+undercar sync notes repos         # only these. The parts are notes, repos, github and logs
+undercar sync --fetch             # send nothing
+undercar sync --dry-run           # list what would be sent and fetched, and where. Asks no server
+```
+
+Set the defaults for everyone in `.undercar.toml`. They also hold for what the hook does by itself. These are the values without the section:
+
+```toml
+[sync]
+notes = "both"                    # or "fetch", or "off"
+logs = "both"                     # only if [log] names a place and you agreed
+repos = "fetch"                   # or "off"
+github = "fetch"
+```
+
+One machine can do less than that, never more. Add `--global` for all your clones:
+
+```sh
+git config undercar.sync.logs off
+git config undercar.sync.notes fetch    # undercar save then keeps notes here too
+```
+
+The `.undercar.toml` of the checked-out branch counts, so an old branch can say something else. The Git settings hold on every branch.
+
+If you name a part that is off, it is fetched once, and still nothing is sent.
 
 ## See what a file is linked to
 

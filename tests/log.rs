@@ -221,10 +221,16 @@ fn logs_of_two_machines_meet_on_a_branch_and_nothing_else_moves() {
 
     let before = git(&a.folder, &["status", "--porcelain=2", "--branch"]);
     let branches = git(&a.folder, &["branch", "--list"]);
-    let text = a.good(&["sync", "--log"]);
+    let text = a.good(&["sync", "logs", "--yes"]);
     assert_eq!(text, "shared 1 log with origin, branch undercar/logs\n");
-    assert!(b.good(&["sync", "--log"]).starts_with("shared 1 log"));
-    assert!(a.good(&["sync", "--log"]).starts_with("nothing new"));
+    assert!(
+        b.good(&["sync", "logs", "--yes"])
+            .starts_with("shared 1 log")
+    );
+    assert!(
+        a.good(&["sync", "logs", "--yes"])
+            .starts_with("nothing new")
+    );
     assert_eq!(
         git(&a.folder, &["status", "--porcelain=2", "--branch"]),
         before
@@ -252,7 +258,7 @@ fn a_repository_cannot_take_the_logs_of_another_by_using_its_name() {
     let mut other = Machine::clone(all.path(), "other");
     other.home = own.home.clone();
     own.tool("s1", "Read", json!({ "file_path": "src/pump.rs" }));
-    let text = other.good(&["sync", "--log"]);
+    let text = other.good(&["sync", "logs", "--yes"]);
     assert_eq!(text, "no log of an agent to share yet\n");
 }
 
@@ -261,7 +267,10 @@ fn nothing_is_shared_unless_the_repository_says_where() {
     let all = origin("");
     let here = Machine::clone(all.path(), "here");
     here.tool("s1", "Bash", json!({ "command": "git push" }));
-    assert_eq!(here.good(&["sync", "--log"]), "");
+    assert!(
+        here.good(&["sync", "logs", "--yes"])
+            .starts_with("logs stay on this machine")
+    );
     let there = all.path().join("origin.git");
     assert_eq!(git(&there, &["branch", "--list", "undercar/*"]), "");
     assert!(!here.csv().contains(",share,"));
@@ -278,7 +287,7 @@ fn a_push_of_the_agent_shares_in_the_background_and_a_failure_is_reported() {
             done()
         })
     };
-    // The repository alone cannot decide this. Someone has to run sync once.
+    // The repository alone cannot decide this. Someone has to agree once.
     here.tool("s1", "Bash", json!({ "command": "git push origin x" }));
     assert!(!here.csv().contains(",share,"));
     git(&here.folder, &["config", "undercar.share", "origin"]);
@@ -335,7 +344,7 @@ fn numbers_of_a_session_are_logged_and_shared_without_its_text() {
         "{report}"
     );
 
-    here.good(&["sync", "--log"]);
+    here.good(&["sync", "logs", "--yes"]);
     let there = all.path().join("origin.git");
     let shared = git(&there, &["log", "-p", "undercar/logs"]);
     assert!(shared.contains(",count,missing programs,,1,"), "{shared}");
@@ -352,7 +361,7 @@ fn the_end_shares_the_models_and_tokens_of_a_session() {
         json!({ "message": { "id": id, "model": model, "content": [{ "text": "hunter2" }], "usage": { "input_tokens": 1, "output_tokens": 2, "cache_read_input_tokens": 3, "cache_creation_input_tokens": 4 } } }).to_string() + "\n"
     };
     here.tool("s1", "Read", json!({ "file_path": "src/pump.rs" }));
-    here.good(&["sync", "--log"]);
+    here.good(&["sync", "logs", "--yes"]);
     fs::write(&own, answer("1", "opus") + &answer("2", "opus")).unwrap();
     let helpers = all.path().join("session/subagents");
     fs::create_dir_all(&helpers).unwrap();
@@ -400,4 +409,204 @@ fn the_report_says_how_often_the_same_correction_came() {
     let report = here.good(&["log"]);
     let line = format!("- {note}: corrected 2 times, shown in 1 session\n");
     assert!(report.contains(&line), "{report}");
+}
+
+/// Whether the shared place has a log.
+fn arrived(all: &Path) -> bool {
+    !git(
+        &all.join("origin.git"),
+        &["branch", "--list", "undercar/logs"],
+    )
+    .is_empty()
+}
+
+#[test]
+fn logs_leave_only_after_a_yes_and_never_where_a_machine_or_the_repository_says_less() {
+    let share = "\n[log]\nshare = \"origin\"\n";
+    let all = origin(share);
+    let here = Machine::clone(all.path(), "here");
+    here.tool("s1", "Read", json!({ "file_path": "src/pump.rs" }));
+    for args in [
+        &["sync"][..],
+        &["sync", "logs"],
+        &["sync", "logs", "--fetch"],
+    ] {
+        here.good(args);
+        assert!(!arrived(all.path()), "{args:?}");
+    }
+    git(
+        &here.folder,
+        &[
+            "config",
+            "remote.origin.pushurl",
+            "https://me:hunter2@example.com/a/b",
+        ],
+    );
+    let text = here.good(&["sync", "--dry-run"]);
+    assert!(
+        text.contains("origin (https://example.com/a/b), branch"),
+        "{text}"
+    );
+    git(
+        &here.folder,
+        &["config", "--unset", "remote.origin.pushurl"],
+    );
+    let text = here.good(&["sync", "--dry-run"]);
+    assert!(
+        text.contains("logs: send, once a person agrees, to origin (")
+            && text.contains(".csv, 5 lines"),
+        "{text}"
+    );
+    assert!(!arrived(all.path()));
+
+    // Neither a yes nor an earlier one counts on a machine that keeps its logs.
+    git(&here.folder, &["config", "undercar.sync.logs", "fetch"]);
+    let text = here.good(&["sync", "logs", "--yes"]);
+    assert!(text.starts_with("no logs at origin yet"), "{text}");
+    git(&here.folder, &["config", "undercar.share", "origin"]);
+    here.tool("s1", "Bash", json!({ "command": "git push origin x" }));
+    assert!(!here.csv().contains(",share,"));
+    git(&here.folder, &["config", "undercar.sync.logs", "of"]);
+    let (good, text) = here.run(&["sync", "logs"], None, "");
+    assert!(!good && text.contains("undercar.sync.logs"), "{text}");
+    here.tool("s1", "Bash", json!({ "command": "git push origin x" }));
+    assert!(!here.csv().contains(",share,") && !arrived(all.path()));
+    git(&here.folder, &["config", "--unset", "undercar.sync.logs"]);
+    assert!(here.good(&["sync", "logs"]).starts_with("shared 1 log"));
+    assert!(!here.good(&["sync", "--dry-run"]).contains(".csv"));
+
+    // A machine cannot send more than the repository says.
+    let all = origin(&format!("{share}\n[sync]\nlogs = \"fetch\"\n"));
+    let here = Machine::clone(all.path(), "here");
+    git(&here.folder, &["config", "undercar.sync.logs", "both"]);
+    here.tool("s1", "Read", json!({ "file_path": "src/pump.rs" }));
+    here.good(&["sync", "logs", "--yes"]);
+    assert!(!arrived(all.path()));
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn a_person_is_asked_once_about_logs() {
+    let all = origin("\n[log]\nshare = \"origin\"\n");
+    let here = Machine::clone(all.path(), "here");
+    here.tool("s1", "Read", json!({ "file_path": "src/pump.rs" }));
+    let ask = |args: &str, answer: &str| {
+        let program = format!("{} {args}", env!("CARGO_BIN_EXE_undercar"));
+        let mut script = Command::new("script");
+        for key in [
+            "CLAUDECODE",
+            "CODEX_THREAD_ID",
+            "CODEX_SANDBOX_NETWORK_DISABLED",
+            "CURSOR_AGENT",
+            "GEMINI_CLI",
+        ] {
+            script.env_remove(key);
+        }
+        script.current_dir(&here.folder);
+        script.env("UNDERCAR_HOME", &here.home);
+        // The input stays open until the end, because `script` waits longer once it closes.
+        let (input, mut keyboard) = std::io::pipe().unwrap();
+        keyboard.write_all(answer.as_bytes()).unwrap();
+        script.args(["-qec", &program, "/dev/null"]).stdin(input);
+        String::from_utf8_lossy(&script.output().unwrap().stdout).into_owned()
+    };
+    let question = "Share them from now on?";
+    assert!(ask("sync", "n\n").contains(question));
+    let text = ask("sync", "y\n");
+    assert!(
+        !text.contains(question) && text.contains("as you chose"),
+        "{text}"
+    );
+    assert!(!arrived(all.path()));
+    assert!(ask("sync logs", "y\n").contains(question));
+    assert!(arrived(all.path()));
+    assert!(!ask("sync logs", "").contains(question));
+}
+
+/// The rows of a push, a save and an end tell what became of the work.
+#[test]
+fn a_session_tells_its_branch_its_corrections_and_how_much_it_was_told() {
+    let all = origin("\n[log]\nshare = \"origin\"\n");
+    let here = Machine::clone(all.path(), "here");
+    let there = all.path().join("origin.git");
+    let folder = &here.folder;
+    let work = |branch: &str| {
+        git(
+            folder,
+            &["checkout", "--quiet", "-B", branch, "origin/main"],
+        );
+        fs::write(folder.join("src/valve.rs"), format!("fn {branch}() {{}}\n")).unwrap();
+        git(folder, &["commit", "--quiet", "-am", branch]);
+        here.tool("s1", "Bash", json!({ "command": "git push origin HEAD" }));
+        here.tool("s1", "Bash", json!({ "command": "git push origin HEAD" }));
+    };
+    here.tool("s1", "Read", json!({ "file_path": "src/pump.rs" }));
+    here.tool("s1", "Bash", json!({ "command": "git push" }));
+    assert!(!here.csv().contains(",branch,"), "main is not logged");
+    work("draft");
+    git(folder, &["push", "--quiet", "origin", "draft"]);
+    work("hunter2");
+    work("wide");
+    git(folder, &["checkout", "--quiet", "main"]);
+    let subject = "Merge pull request #7 from org/wide";
+    git(
+        folder,
+        &["merge", "--quiet", "--no-ff", "wide", "-m", subject],
+    );
+    git(folder, &["push", "--quiet", "origin", "main", "wide"]);
+    let csv = here.csv();
+    assert_eq!(csv.matches(",branch,,wide,").count(), 1, "{csv}");
+    assert!(csv.contains(",told,PreToolUse,,"), "{csv}");
+
+    let report = here.good(&["log"]);
+    assert!(
+        report.contains("- wide: merged as pull request 7, in s1\n"),
+        "{report}"
+    );
+    assert!(
+        report.contains("- draft: no merge seen, in s1\n"),
+        "{report}"
+    );
+    assert!(report.contains(" characters in 1 session, "), "{report}");
+    // A session on the same name that did nothing yet has no part in that.
+    git(folder, &["checkout", "--quiet", "-B", "wide", "main"]);
+    here.tool("s2", "Bash", json!({ "command": "git push" }));
+    let report = here.good(&["log"]);
+    assert!(
+        report.contains("- wide: no merge seen, in s2\n"),
+        "{report}"
+    );
+    git(folder, &["checkout", "--quiet", "main"]);
+    git(folder, &["revert", "--no-edit", "-m", "1", "HEAD"]);
+    git(folder, &["push", "--quiet", "origin", "main"]);
+    let report = here.good(&["log"]);
+    assert!(
+        report.contains("- wide: merged as pull request 7, then reverted"),
+        "{report}"
+    );
+
+    here.good(&["sync", "logs", "--yes"]);
+    let shared = git(&there, &["log", "-p", "undercar/logs"]);
+    assert!(shared.contains(",branch,,draft,"), "{shared}");
+    // Its name stays after the merge, when the branch is gone.
+    git(folder, &["push", "--quiet", "origin", "--delete", "wide"]);
+    here.tool("s1", "Read", json!({ "file_path": "src/valve.rs" }));
+    here.good(&["sync", "logs", "--yes"]);
+    let now = git(&there, &["ls-tree", "-r", "--name-only", "undercar/logs"]);
+    let now = git(
+        &there,
+        &[
+            "show",
+            &format!(
+                "undercar/logs:{}",
+                now.lines().find(|l| l.contains("s1")).unwrap()
+            ),
+        ],
+    );
+    assert!(now.contains(",branch,,wide,"), "{now}");
+    // Nobody else knows this branch yet.
+    assert!(
+        shared.contains(",branch,,,") && !shared.contains("hunter2"),
+        "{shared}"
+    );
 }

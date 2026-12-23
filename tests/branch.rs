@@ -975,3 +975,144 @@ fn a_push_that_goes_around_undercar_is_stopped_and_told_what_to_do() {
     place.good("a", &["sync"]);
     assert!(place.read("a", ".git/hooks/pre-push").contains("# mine"));
 }
+
+#[test]
+fn a_machine_can_keep_its_notes_and_still_get_those_of_others() {
+    let place = Place::new();
+    place.clone("b");
+    place.clone("c");
+    let there = || {
+        let refs = ["for-each-ref", "refs/heads/undercar"];
+        place.git("hub.git", &refs)
+    };
+    place.git("b", &["config", "undercar.sync.notes", "fetch"]);
+    let before = there();
+    place.swap("b", FREE, "Run cargo.", "Run cargo twice.");
+    place.swap("b", RULE, "never leak", "leak a little");
+    let text = place.good("b", &["save", "Twice is better"]);
+    assert!(
+        text.contains("Saved on this machine only")
+            && text.contains("The changed rules stay on this machine only"),
+        "{text}"
+    );
+    assert_eq!(there(), before);
+    let text = place.good("b", &["sync", "--dry-run"]);
+    assert!(
+        text.contains("notes: keep on this machine only:\n  00-common/XX-00-03-00-110-001"),
+        "{text}"
+    );
+
+    // Someone else goes on, and both texts are in the folder.
+    let design = "notes/00-common/XX-00-03-00-010-001-plan.md";
+    place.swap("c", design, "It should be fast.", "It is fast.");
+    place.good("c", &["save", "It is"]);
+    let before = there();
+    for _ in 0..2 {
+        // The rule would keep the notes from moving, so it goes back first.
+        place.swap("b", RULE, "leak a little", "never leak");
+        let text = place.good("b", &["sync"]);
+        assert!(text.contains("Some saved notes stay"), "{text}");
+        place.hook("b", "s", "{\"command\":\"ls\"}");
+        assert!(place.read("b", design).contains("It is fast."));
+        assert!(place.read("b", FREE).contains("twice"));
+        place.swap("b", RULE, "never leak", "leak a little");
+    }
+    assert_eq!(there(), before);
+
+    // Neither the folder nor the clone's settings can lose what was saved.
+    fs::remove_dir_all(place.at("b").join("notes")).unwrap();
+    place.good("b", &["sync"]);
+    assert!(place.read("b", FREE).contains("twice"));
+
+    // Both changed the same line. That can be settled here too.
+    place.swap("c", FREE, "Run cargo.", "Run cargo once.");
+    place.good("c", &["save", "Once"]);
+    let before = there();
+    assert!(!place.run("b", &["sync"]).status.success());
+    let text = place.says("b", &["save", "Join"]);
+    assert!(text.contains("Write one text"), "{text}");
+    let both = place.read("b", FREE);
+    let start = both.find("<<<<<<<").unwrap();
+    let end = both.rfind(">>>>>>>").unwrap();
+    let end = end + both[end..].find('\n').unwrap();
+    let one = both.replace(&both[start..end], "Run cargo twice.");
+    place.write("b", FREE, &one);
+    place.good("b", &["save", "Twice after all"]);
+    assert_eq!(there(), before);
+
+    // A wrong word sends nothing, and edits are still kept from a command that deletes them.
+    place.git("b", &["config", "undercar.sync.notes", "of"]);
+    place.swap("b", FREE, "twice", "thrice");
+    place.hook("b", "s", "{\"command\":\"git clean -fdx\"}");
+    let kept = place.git("b", &["for-each-ref", "refs/undercar/unsaved"]);
+    assert_eq!(kept.lines().count(), 2, "{kept}");
+    assert!(place.says("b", &["status"]).contains("undercar.sync.notes"));
+    place.swap("b", FREE, "thrice", "twice");
+
+    // Once it may send again, nothing is missing.
+    place.git("b", &["config", "--unset", "undercar.sync.notes"]);
+    place.good("b", &["sync", "notes", "--fetch"]);
+    assert_eq!(there(), before);
+    assert!(place.good("b", &["sync"]).contains("Shared the notes"));
+    place.swap("b", RULE, "never leak", "leak a little");
+    place.good("b", &["save", "Allow a little"]);
+    assert!(there().contains("undercar/change/XX-00-04-00-220-001"));
+}
+
+#[test]
+fn a_repository_can_keep_the_hook_from_fetching_notes() {
+    let place = Place::new();
+    let config = place.read("a", ".undercar.toml") + "\n[sync]\nnotes = \"off\"\n";
+    place.write("a", ".undercar.toml", &config);
+    place.commit("a", "No notes by themselves");
+    place.git("a", &["push", "--quiet", "origin", "main"]);
+    let hub = format!("file://{}", place.at("hub.git").display());
+    place.git("", &["clone", "--quiet", &hub, "b"]);
+    assert!(
+        place
+            .good("b", &["sync"])
+            .contains("undercar sync notes does")
+    );
+    let text = place.hook("b", "s", "{\"command\":\"ls\"}");
+    assert!(text.contains("undercar sync notes does"), "{text}");
+    assert!(!place.at("b").join("notes").exists());
+    place.good("b", &["sync", "notes"]);
+    assert!(place.read("b", FREE).contains("Run cargo."));
+
+    for wrong in ["notes = true", "repos = \"both\"", "note = \"off\""] {
+        let config = config.replace("notes = \"off\"", wrong);
+        place.write("b", ".undercar.toml", &config);
+        assert!(place.says("b", &["sync"]).contains("sync takes notes"));
+    }
+}
+
+/// Only the count and the note go in the log, not what the person said.
+#[test]
+fn saved_corrections_are_logged_once() {
+    let place = Place::new();
+    place.clone("b");
+    let path = "notes/00-common/XX-00-03-00-530-001-build.md";
+    let save = |learned: &str| {
+        let body = format!("Build first.\n\n**Learned from:**\n\n{learned}");
+        let text = note("XX-00-03-00-530-001", 31, "When to build?", &body);
+        let text = text.replacen("current\n", "current\nfiles: [src/pump.rs]\n", 1);
+        place.write("b", path, &text);
+        let mut run = place.command("b", env!("CARGO_BIN_EXE_undercar"));
+        run.env("CLAUDE_CODE_SESSION_ID", "s1");
+        let out = run.args(["save", "Hunter2"]).output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+    };
+    save("- 2026-12-01, hunter2\n");
+    save("- 2026-12-01, hunter3\n");
+    save("- 2026-12-01, hunter3\n- 2026-12-02, again\n");
+    let csv = place.good("b", &["log", "--csv"]);
+    let rows: Vec<_> = csv.lines().filter(|l| l.contains(",lesson,")).collect();
+    assert_eq!(rows.len(), 2, "{csv}");
+    assert!(rows[1].contains(&format!(",lesson,,{path},2,")), "{csv}");
+    assert!(!csv.to_lowercase().contains("hunter"), "{csv}");
+    let report = place.good("b", &["log"]);
+    assert!(
+        report.contains(&format!("- {path}: now 2 times, in s1\n")),
+        "{report}"
+    );
+}
