@@ -4,13 +4,13 @@ code: UN-04-02-01-040-002
 title: "How can someone see how agents use Undercar?"
 status: proposed
 by: agent
-based_on: [UN-04-01-01-040-003, UN-00-04-00-220-001]
+based_on: [UN-04-01-01-010-002, UN-00-04-00-220-001]
 tags: [security, network]
 ---
 
 # How can someone see how agents use Undercar?
 
-`undercar watch` shows what agents do as it happens, and `undercar log` counts it for an agent that improves the notes or Undercar. Both read one CSV file per session, which [the hook](UN-04-01-01-040-003-agent-see-without-asking.md) writes. Alex asked for this on 23 December 2026: to see what happens, as CSV, collected together. The other choices are an agent's.
+`undercar watch` shows what agents do as it happens, and `undercar log` counts it for an agent that improves the notes or Undercar. Both read one CSV file per session, which [the hook](UN-04-01-01-010-002-agent-see-without-asking.md) writes. Alex asked for this on 23 December 2026: to see what happens, as CSV, collected together. The other choices are an agent's.
 
 ## What is written down
 
@@ -49,7 +49,7 @@ This decides whether Undercar should shorten output, step in when an agent is st
 
 ## What an agent does with it
 
-`undercar log` lists the notes that were shown and whether the file then changed, rules that were never shown, files that several sessions changed without any rule, calls, failures and the hook's time. It says in how many sessions the hook did not run, because only the hook sees files and shows notes. These are counts, not causes. The agent then reads the sessions behind a number, and suggests a change as a pull request with that evidence. A person decides, because an agent that changes its own rules unseen could simply weaken them.
+`undercar log` lists the notes that were shown and whether the file then changed, guidance from corrections and how often each correction came, rules that were never shown, files that several sessions changed without any rule, calls, failures and the hook's time. It says in how many sessions the hook did not run, because only the hook sees files and shows notes. These are counts, not causes. The agent then reads the sessions behind a number, and suggests a change as a pull request with that evidence. A person decides, because an agent that changes its own rules unseen could simply weaken them.
 
 ## Collecting logs
 

@@ -787,7 +787,7 @@ pub fn remove(files: &Snapshot, notes: bool) -> Result<Plan> {
     if let Some((config, _)) = config.as_ref().filter(|(c, _)| c.branch.is_some()) {
         let prefix = config.branch.as_deref().unwrap_or_default();
         plan.says.push(format!(
-            "The notes stay on the branches {prefix}/records and {prefix}/rules. Once they are saved, git worktree remove --force {} takes the folder away.",
+            "The notes stay on the branches {prefix}/notes and {prefix}/rules. Once they are saved, git worktree remove --force {} takes the folder away.",
             config.notes
         ));
         for (path, line) in [(".gitignore", "/"), (".ignore", "!/")] {

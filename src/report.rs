@@ -107,6 +107,15 @@ pub(crate) fn rejected(note: &str) -> Vec<String> {
     names.filter(|n| !n.is_empty()).collect()
 }
 
+/// What a person corrected, from under `**Learned from:**`, one entry for each time. A note with
+/// this label is guidance: an agent may do otherwise.
+pub(crate) fn learned(note: &str) -> Vec<String> {
+    let (text, items) = after_label(note, "Learned from").unwrap_or_default();
+    let items = items.into_iter().map(|(_, text)| text);
+    let all = std::iter::once(text).chain(items);
+    all.filter(|t| !t.is_empty()).collect()
+}
+
 /// The requirements that a task lists under `**Done when:**` and that are not ticked off.
 pub(crate) fn requirements(note: &str) -> Vec<String> {
     let (_, items) = after_label(note, "Done when").unwrap_or_default();
@@ -528,7 +537,7 @@ fn elsewhere(files: &Snapshot, index: &Index) -> (Vec<String>, Vec<String>) {
 /// Everything that must stop a merge: broken identity, wrong names and links to nothing.
 pub fn problems(files: &Snapshot, index: &Index) -> Vec<String> {
     let mut out = Vec::new();
-    if files.notes.as_ref().is_some_and(|n| n.records.is_none()) {
+    if files.notes.as_ref().is_some_and(|n| n.free.is_none()) {
         return vec![
             "the notes are not here, so nothing about them can be checked. Run undercar sync"
                 .into(),

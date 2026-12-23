@@ -4,14 +4,14 @@ code: UN-01-03-01-040-003
 title: "How can MCP expose commit-pinned code references?"
 status: archived
 archived: {from: proposed}
-replaced_by: UN-04-01-01-040-002
+replaced_by: UN-04-01-01-010-001
 by: agent
 based_on: [UN-01-03-01-040-002, UN-04-01-01-040-001]
 ---
 
 # How can MCP expose commit-pinned code references?
 
-Replaced by [five calls without path lists](../04-interfaces/UN-04-01-01-040-002-agents-ask-undercar.md).
+Replaced by [five calls without path lists](../04-interfaces/UN-04-01-01-010-001-agents-ask-undercar.md).
 
 ## Approach
 

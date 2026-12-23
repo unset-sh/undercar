@@ -52,7 +52,7 @@ pub struct Snapshot {
 /// The commits of the notes' own branches.
 #[derive(Default)]
 pub struct Notes {
-    pub records: Option<gix::ObjectId>,
+    pub free: Option<gix::ObjectId>,
     /// Holds exactly the rules that a person approved.
     pub rules: Option<gix::ObjectId>,
     /// Rules whose text is not approved. The flag says whether an approved version exists.
@@ -183,17 +183,17 @@ impl Snapshot {
             }
         };
         let mut notes = Notes {
-            records: find(crate::branch::RECORDS, "records"),
+            free: find(crate::branch::FREE, "notes"),
             rules: find(crate::branch::RULES, "rules"),
             proposed: BTreeMap::new(),
         };
         let folder = self.root().join(&config.notes);
         let there = self.worktree && crate::branch::mounted(self.root(), &config);
-        let mut free = match (there, notes.records) {
+        let mut free = match (there, notes.free) {
             (true, _) => {
                 let repo = open(&folder)?;
                 let commit = repo.head_id()?.detach();
-                notes.records = Some(commit);
+                notes.free = Some(commit);
                 let (files, _, withheld) = on_disk(&repo, &folder, commit)?;
                 self.withheld += withheld;
                 files
@@ -201,7 +201,7 @@ impl Snapshot {
             (_, Some(commit)) => committed(&self.repo, commit)?,
             _ => {
                 self.notices.push(format!(
-                    "WARNING: the notes of this repository are not here, so its rules are unknown. Run undercar sync. They are on the branches {prefix}/records and {prefix}/rules"
+                    "WARNING: the notes of this repository are not here, so its rules are unknown. Run undercar sync. They are on the branches {prefix}/notes and {prefix}/rules"
                 ));
                 self.notes = Some(notes);
                 return Ok(());
@@ -264,7 +264,7 @@ impl Snapshot {
         let inside = self.config.as_ref().and_then(|c| c.on_branch(path));
         let found = inside.zip(self.notes.as_ref()).and_then(|(inside, notes)| {
             let rule = self.config.as_ref().is_some_and(|c| c.needs_yes(inside));
-            let commit = if rule { notes.rules } else { notes.records };
+            let commit = if rule { notes.rules } else { notes.free };
             Some((commit?, inside))
         });
         found.unwrap_or((self.commit, path))
@@ -432,7 +432,7 @@ impl Snapshot {
         };
         let mut out = format!("{} @ {commit}, {state}", self.name);
         if let Some(notes) = &self.notes {
-            for (name, id) in [("notes", notes.records), ("rules", notes.rules)] {
+            for (name, id) in [("notes", notes.free), ("rules", notes.rules)] {
                 if let Some(id) = id {
                     out += &format!(", {name} @ {}", &id.to_string()[..7]);
                 }

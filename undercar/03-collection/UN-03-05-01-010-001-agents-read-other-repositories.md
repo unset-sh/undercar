@@ -1,6 +1,7 @@
 ---
 id: 01a29fde-6ebc-75c0-a01b-3cccac3fb131
-code: UN-03-05-01-040-001
+code: UN-03-05-01-010-001
+was: [UN-03-05-01-040-001]
 title: "How do agents read other repositories?"
 status: current
 by: agent

@@ -5,7 +5,7 @@ use crate::{
     Result,
     codes::Code,
     finish::{Finish, list, look, plain},
-    hook::binding,
+    hook::{RELATED, binding, guidance, related},
     links::{Index, Origin, Source, Trust},
     report::{LEAD, count, lead, rejected},
     snapshot::Snapshot,
@@ -99,6 +99,8 @@ fn decisions(now: &Snapshot, changed: &[&str]) -> Vec<String> {
         let all = index.from(path).filter(|l| l.origin == Origin::Files);
         (all.count(), *path)
     });
+    // What is on the page needs no second mention.
+    let mut listed: BTreeSet<_> = notes.iter().map(|(path, _)| *path).collect();
     let line = |(path, old): (&str, bool)| {
         let text = now.text(path)?;
         let mut out = plain(&lead(text, LEAD)?);
@@ -107,6 +109,17 @@ fn decisions(now: &Snapshot, changed: &[&str]) -> Vec<String> {
             out += ", cites code that has changed since";
         }
         out.push(')');
+        if guidance(now, path) {
+            out += " This is guidance from a correction. To do otherwise for a stated reason is no fault.";
+            let mut others = related(now, &index, path);
+            others.retain(|p| !listed.contains(*p));
+            for other in others.into_iter().take(RELATED) {
+                if let Some(lead) = now.text(other).and_then(|t| lead(t, LEAD)) {
+                    let _ = write!(out, " In another situation: {} ({other})", plain(&lead));
+                    listed.insert(other);
+                }
+            }
+        }
         let rejected = rejected(text);
         if !rejected.is_empty() {
             let _ = write!(out, " Rejected before: {}", plain(&rejected.join("; ")));

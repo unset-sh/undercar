@@ -5,12 +5,12 @@ title: "Why is there no MCP server, trace or debugger?"
 status: proposed
 by: [Alex, agent]
 files: [Cargo.toml, src/main.rs]
-based_on: [UN-04-01-01-040-002, UN-00-06-00-520-001]
+based_on: [UN-04-01-01-010-001, UN-00-06-00-520-001]
 ---
 
 # Why is there no MCP server, trace or debugger?
 
-**A person decided on 23 December 2026 to take them out before the first version reaches `main`.** Agents run `undercar search`, `links` and `check` as commands, and read the rest from [the hook](UN-04-01-01-040-003-agent-see-without-asking.md).
+**A person decided on 23 December 2026 to take them out before the first version reaches `main`.** Agents run `undercar search`, `links` and `check` as commands, and read the rest from [the hook](UN-04-01-01-010-002-agent-see-without-asking.md).
 
 In [16 sessions on 8 real bugs](https://claude.ai/artifact/PbA71cmoJhC2So7WGU7LBA) in Django and Nushell, agents fixed every bug with and without Undercar. The 8 that had `undercar trace` and the debugging agent never used either.
 
