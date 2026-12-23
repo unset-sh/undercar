@@ -75,8 +75,11 @@ impl ServerHandler for Server {
 
 /// Every call reads the files again, so an answer is never older than the last edit.
 async fn answer(
+    call: &'static str,
+    target: String,
     work: impl FnOnce(Snapshot) -> undercar::Result<String> + Send + 'static,
 ) -> CallToolResult {
+    let start = std::time::Instant::now();
     let work = move || {
         let mut files = Snapshot::worktree().map_err(|e| e.to_string())?;
         connect::attach(&mut files).map_err(|e| e.to_string())?;
@@ -84,7 +87,24 @@ async fn answer(
     };
     // The agent can only correct an error that it sees, so errors are answers too.
     let done = tokio::task::spawn_blocking(work).await;
-    match done.unwrap_or_else(|_| Err("Undercar failed. This is a bug in Undercar".to_owned())) {
+    let done =
+        done.unwrap_or_else(|_| Err("Undercar failed. This is a bug in Undercar".to_owned()));
+    // A reason can quote the question, which stays out of the log.
+    let why = |why: &String| {
+        if call == "search" {
+            String::new()
+        } else {
+            why.clone()
+        }
+    };
+    let result = done.as_ref().map(|_| true).map_err(why);
+    undercar::log::call(
+        call,
+        &target,
+        start,
+        result.as_ref().copied().map_err(|w| &**w),
+    );
+    match done {
         Ok(text) => CallToolResult::success(vec![ContentBlock::text(text)]),
         Err(text) => CallToolResult::error(vec![ContentBlock::text(text)]),
     }
@@ -95,7 +115,7 @@ impl Server {
     /// Finds notes, documents and code about a question. Returns short excerpts with their paths. The command undercar read prints a file of a connected repository.
     #[tool(annotations(read_only_hint = true, open_world_hint = false))]
     async fn search(&self, Parameters(q): Parameters<Question>) -> CallToolResult {
-        answer(move |files| {
+        answer("search", String::new(), move |files| {
             let filter = Filter {
                 component: q.component,
                 kind: q.kind,
@@ -110,13 +130,16 @@ impl Server {
     /// Lists the decisions, tests and notes about a file, lines or function, what it links to, its last changes, and which tests run it or fail in it, and what lint or security tools found. Call it before you change a file.
     #[tool(annotations(read_only_hint = true, open_world_hint = false))]
     async fn links(&self, Parameters(t): Parameters<Target>) -> CallToolResult {
-        answer(move |files| links(&files, &t)).await
+        answer("links", t.target.clone(), move |files| links(&files, &t)).await
     }
 
     /// Lists notes that your change made out of date, and broken links. Call it before you finish, with since.
     #[tool(annotations(read_only_hint = true, open_world_hint = false))]
     async fn check(&self, Parameters(s): Parameters<Since>) -> CallToolResult {
-        answer(move |files| report::check_since(&files, s.since.as_deref()).map(|c| c.text)).await
+        answer("check", String::new(), move |files| {
+            report::check_since(&files, s.since.as_deref()).map(|c| c.text)
+        })
+        .await
     }
 }
 

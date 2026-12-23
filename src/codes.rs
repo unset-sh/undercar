@@ -207,6 +207,8 @@ pub struct Config {
     pub tools: BTreeMap<String, Vec<String>>,
     /// Whether an agent sees the notes about a file when it opens it.
     pub file_open: bool,
+    /// Where the logs of agents' sessions are collected: `origin` or an address.
+    pub share: Option<String>,
     /// Reports of tests and other tools that lie elsewhere than usual.
     pub reports: Vec<String>,
 }
@@ -350,6 +352,18 @@ impl Config {
                 };
             }
         }
+        let mut share = None;
+        if let Some(item) = doc.get("log") {
+            let table = item.as_table_like().ok_or("log must be a table")?;
+            for (name, item) in table.iter() {
+                let place = item.as_str().filter(|_| name == "share");
+                let good = |p: &&str| *p == "origin" || crate::connect::address(p).is_some();
+                let place = place.filter(good).ok_or(
+                    "log takes only share = \"origin\" or share = \"github.com/OWNER/NAME\"",
+                )?;
+                share = Some(place.to_owned());
+            }
+        }
         let notes = doc.get("notes").and_then(|v| v.as_str());
         Ok(Self {
             name: text("name")?,
@@ -360,6 +374,7 @@ impl Config {
             components,
             tools,
             file_open,
+            share,
             reports,
         })
     }

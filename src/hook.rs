@@ -3,21 +3,20 @@
 use crate::{
     Result,
     codes::Code,
-    connect::home,
     header::Header,
     links::{Index, Source, Trust},
+    log::{Event, Log, Row},
     report::{LEAD, Role, count, lead, role},
+    share::{EVERY, start},
     snapshot::{self, Snapshot},
 };
 use serde_json::{Value, json};
 use std::{
-    collections::{BTreeMap, BTreeSet, HashSet},
+    collections::{BTreeMap, HashSet},
     fmt::Write as _,
     fs,
-    hash::{DefaultHasher, Hash, Hasher},
-    io::Write as _,
-    path::{Path, PathBuf},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    path::Path,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 /// The types of a rule: specification, invariant and standard. A pattern is only advice.
@@ -26,54 +25,8 @@ const RULES: [&str; 3] = ["210", "220", "230"];
 const NOTES: usize = 3;
 /// Files that one tool call can bring up. More than this is a listing, not reading.
 const FILES: usize = 3;
-/// Files of sessions that ended are deleted after this time.
-const KEEP: Duration = Duration::from_secs(14 * 24 * 60 * 60);
-
 /// Handoffs older than this are more likely forgotten than useful.
 const HANDOFF_DAYS: u64 = 30;
-
-fn hash(value: impl Hash) -> String {
-    let mut hasher = DefaultHasher::new();
-    value.hash(&mut hasher);
-    format!("{:016x}", hasher.finish())
-}
-
-/// What one session has been told. One fact per line, because tool calls that run together all
-/// append to it.
-struct Session {
-    path: PathBuf,
-    lines: HashSet<String>,
-}
-
-impl Session {
-    fn open(id: &str, root: &Path) -> Result<Self> {
-        let path = home()?.join("sessions").join(hash((id, root)));
-        let raw = match fs::read_to_string(&path) {
-            Ok(raw) => raw,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(e) => return Err(format!("cannot read {}: {e}", path.display()).into()),
-        };
-        let lines = raw.lines().map(str::to_owned).collect();
-        Ok(Self { path, lines })
-    }
-
-    fn add(&self, lines: impl IntoIterator<Item = String>) -> Result<()> {
-        let folder = self.path.parent().ok_or("expected a folder")?;
-        if !self.path.exists() {
-            fs::create_dir_all(folder)?;
-            for old in fs::read_dir(folder)?.flatten() {
-                let age = old.metadata().and_then(|m| m.modified()).ok();
-                if age.is_some_and(|t| t.elapsed().is_ok_and(|t| t > KEEP)) {
-                    let _ = fs::remove_file(old.path());
-                }
-            }
-        }
-        let text: String = lines.into_iter().map(|l| l + "\n").collect();
-        let mut file = fs::OpenOptions::new();
-        let mut file = file.create(true).append(true).open(&self.path)?;
-        Ok(file.write_all(text.as_bytes())?)
-    }
-}
 
 /// The files that a tool call names and that exist here, as paths from the root.
 fn named(input: &Value, cwd: &Path, root: &Path) -> Vec<String> {
@@ -111,20 +64,21 @@ fn named(input: &Value, cwd: &Path, root: &Path) -> Vec<String> {
 
 /// Whether a note says something that the code cannot show: a rule, a decision or planned work.
 /// A description of code is wrong as soon as the code changes, so an agent has to ask for it.
-fn binding(files: &Snapshot, path: &str) -> bool {
+pub(crate) fn binding(files: &Snapshot, path: &str) -> bool {
     let kind = Code::of_file(path).map(|c| c.kind);
     let kind = kind.is_some_and(|k| k == "120" || k.starts_with('5') || RULES.contains(&k));
     kind && role(files, path) == Role::Note
 }
 
 /// The rules, decisions and planned work about a file, without those that `seen` knows. Returns
-/// a few lines and the notes in them. `None` if there is nothing to say.
+/// a few lines, and the notes in them with whether each is out of date. `None` if there is
+/// nothing to say.
 fn about(
     files: &Snapshot,
     index: &Index,
     path: &str,
     seen: impl Fn(&str) -> bool,
-) -> Option<(String, Vec<String>)> {
+) -> Option<(String, Vec<(String, bool)>)> {
     // Opening a note is already reading it.
     if Code::of_file(path).is_some() {
         return None;
@@ -153,13 +107,13 @@ fn about(
         let old = links
             .iter()
             .any(|l| matches!(l.trust, Trust::Changed | Trust::Gone));
-        let old = if old {
+        let words = if old {
             ", cites code that has changed since"
         } else {
             ""
         };
-        let _ = writeln!(out, " ({from}{old})");
-        told.push((*from).to_owned());
+        let _ = writeln!(out, " ({from}{words})");
+        told.push(((*from).to_owned(), old));
     }
     if notes.len() > NOTES {
         let more = notes.len() - NOTES;
@@ -169,7 +123,7 @@ fn about(
 }
 
 /// The newest unfinished handoffs, which an agent wrote for the next one.
-fn handoffs(files: &Snapshot) -> Option<String> {
+fn handoffs(files: &Snapshot) -> Option<(String, Vec<String>)> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
     let mut found = Vec::new();
     for (path, text) in files.texts() {
@@ -201,45 +155,149 @@ fn handoffs(files: &Snapshot) -> Option<String> {
     if found.len() > 2 {
         let _ = writeln!(out, "{} more in the notes of type 140", found.len() - 2);
     }
-    Some(out)
+    let told = found.iter().take(2).map(|f| f.2.to_owned()).collect();
+    Some((out, told))
 }
 
-fn before(input: &Value, cwd: &Path, root: &Path, session: &Session) -> Result<Option<String>> {
-    // A subagent has not seen what its parent was told.
-    let agent = input["agent_id"].as_str().unwrap_or_default();
-    let seen = |path: &str| format!("seen {}", hash((agent, path)));
-    let mut paths = named(&input["tool_input"], cwd, root);
-    paths.retain(|p| !session.lines.contains(&seen(p)));
-    paths.truncate(FILES);
-    let first = session.lines.is_empty();
-    if paths.is_empty() && !first {
-        return Ok(None);
-    }
-    let files = Snapshot::worktree_in(root)?;
-    if files.config.as_ref().is_some_and(|c| !c.file_open) {
-        return Ok(None);
-    }
-    let index = Index::build(&files);
-    let mut lines: BTreeSet<_> = paths.iter().map(|p| seen(p)).collect();
-    // Nothing else marks a session whose first call names no file.
-    lines.insert("began".into());
-    let mut text = if first { handoffs(&files) } else { None }.unwrap_or_default();
-    for path in &paths {
-        let known = |note: &str| {
-            let key = seen(note);
-            session.lines.contains(&key) || lines.contains(&key)
+/// Whether a tool changes the files that it names. A shell command may, and is not counted.
+fn changes(tool: &str) -> bool {
+    let own = ["Edit", "Write", "NotebookEdit", "apply_patch"];
+    let serena = ["replace", "insert", "rename", "create", "delete"];
+    own.contains(&tool) || tool.starts_with("mcp__") && serena.iter().any(|w| tool.contains(w))
+}
+
+/// The programs that a shell command starts. Only names of programs that are installed here
+/// count, so no other word of the command ends up in the log.
+fn programs(command: &str) -> Vec<&str> {
+    let command = command.split("<<").next().unwrap_or_default();
+    let mut out = Vec::new();
+    for part in command.split(['|', ';', '&', '\n', '(', ')']) {
+        // Variables can come first, as in A=1 cargo test.
+        let mut words = part.split_whitespace();
+        let Some(word) = words.find(|w| !w.contains('=')) else {
+            continue;
         };
-        if let Some((words, told)) = about(&files, &index, path, known) {
-            text += &words;
-            lines.extend(told.iter().map(|n| seen(n)));
+        if !word.contains(['/', '\\']) && !out.contains(&word) && crate::tools::on_path(word) {
+            out.push(word);
         }
     }
-    session.add(lines)?;
-    Ok((!text.is_empty()).then_some(text))
+    out
+}
+
+/// Files that changed since their last line in the log. A shell command can change a file in any
+/// way, so only the disk tells. It does not tell who did it.
+fn changed_on_disk(log: &Log) -> Vec<Row> {
+    let last: BTreeMap<_, _> = log
+        .rows
+        .iter()
+        .filter_map(|r| Some((r.file()?, r)))
+        .collect();
+    let later = |(path, row): &(&str, &Row)| {
+        let time = fs::metadata(log.here.root.join(path)).and_then(|m| m.modified());
+        let after = time.ok().and_then(|time| row.before(time));
+        // A tool that was logged as changing the file did so a moment after its line.
+        let own = Duration::from_secs(if row.event == Event::Change { 60 } else { 0 });
+        after.is_some_and(|after| after > own)
+    };
+    let rows = last.into_iter().filter(later);
+    rows.map(|(path, row)| Row {
+        agent: row.agent.clone(),
+        target: path.into(),
+        detail: "seen on disk".into(),
+        ..log.row(Event::Change)
+    })
+    .collect()
+}
+
+/// What to say before a tool runs, and what to write down about it.
+fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Row>)> {
+    // A subagent has not seen what its parent was told.
+    let agent = input["agent_id"].as_str().unwrap_or_default();
+    let tool = input["tool_name"].as_str().unwrap_or_default();
+    let row = |event, target: &str| Row {
+        agent: agent.into(),
+        tool: tool.into(),
+        target: target.into(),
+        ..log.row(event)
+    };
+    let mine = log.rows.iter().filter(|r| r.agent == agent);
+    let seen: HashSet<&str> = mine.filter_map(Row::file).collect();
+    let paths = named(&input["tool_input"], cwd, &log.here.root);
+    let new = paths.iter().filter(|p| !seen.contains(p.as_str()));
+    let new: Vec<_> = new.take(FILES).collect();
+    let mut rows = changed_on_disk(log);
+    let first = !log.rows.iter().any(|r| r.event == Event::Start);
+    if first {
+        // Each client keeps its sessions in a folder of its own.
+        let client = match input["transcript_path"].as_str().unwrap_or_default() {
+            p if p.contains(".codex") => "codex",
+            p if p.contains(".claude") => "claude",
+            _ => "",
+        };
+        rows.push(Row {
+            tool: client.into(),
+            detail: format!("undercar {}", env!("CARGO_PKG_VERSION")),
+            ..row(Event::Start, "")
+        });
+    }
+    let command = input["tool_input"]["command"].as_str();
+    if let Some(command) = command.filter(|c| !c.contains("*** Begin Patch")) {
+        rows.push(row(Event::Run, &programs(command).join(" ")));
+    }
+    let event = match changes(tool) {
+        true => Event::Change,
+        false => Event::Open,
+    };
+    // A file beyond the first few does not count as seen, so it can still bring up its notes.
+    let counts = |p: &&String| seen.contains(p.as_str()) || new.contains(p);
+    rows.extend(paths.iter().filter(counts).map(|p| row(event, p)));
+    if new.is_empty() && !first {
+        return Ok((None, rows));
+    }
+    let files = Snapshot::worktree_in(&log.here.root)?;
+    if files.config.as_ref().is_some_and(|c| !c.file_open) {
+        return Ok((None, rows));
+    }
+    let index = Index::build(&files);
+    let mut text = String::new();
+    if first && let Some((words, told)) = handoffs(&files) {
+        text += &words;
+        rows.extend(told.iter().map(|n| row(Event::Shown, n)));
+    }
+    for path in new {
+        let known = |note: &str| seen.contains(note) || rows.iter().any(|r| r.file() == Some(note));
+        if let Some((words, told)) = about(&files, &index, path, known) {
+            text += &words;
+            rows.extend(told.into_iter().map(|(note, old)| Row {
+                result: if old { "outdated" } else { "current" }.into(),
+                detail: path.clone(),
+                ..row(Event::Shown, &note)
+            }));
+        }
+    }
+    Ok(((!text.is_empty()).then_some(text), rows))
+}
+
+/// Sends the log on if the repository says where to: now and then, and when the agent pushes,
+/// because the machine of a cloud agent can be gone soon after that.
+fn share(input: &Value, log: &Log, rows: &mut Vec<Row>) {
+    if log.here.share.is_none() {
+        return;
+    }
+    let command = input["tool_input"]["command"].as_str();
+    let pushes = command.is_some_and(|c| c.contains("git push"));
+    let mark = [Event::Share, Event::Start];
+    let last = log.rows.iter().rfind(|r| mark.contains(&r.event));
+    let age = last.and_then(|r| r.before(SystemTime::now()));
+    // Without the line about it, the next call would start it again.
+    if (age.is_some_and(|age| age > EVERY) || pushes) && start(&log.here.root).is_ok() {
+        rows.push(log.row(Event::Share));
+    }
 }
 
 /// Answers one event of Claude Code or Codex, which use the same fields. `None` says nothing.
 pub fn answer(raw: &str) -> Result<Option<String>> {
+    let began = Instant::now();
     let input: Value = serde_json::from_str(raw).map_err(|_| "expected the JSON of a hook")?;
     let field = |key: &str| {
         let value = input[key].as_str().filter(|v| !v.is_empty());
@@ -250,17 +308,28 @@ pub fn answer(raw: &str) -> Result<Option<String>> {
         field("session_id")?,
         Path::new(field("cwd")?),
     );
-    let Ok(root) = snapshot::root(cwd) else {
+    if event != "PreToolUse" || input["tool_target_is_remote"] == true {
+        return Ok(None);
+    }
+    let Ok(here) = snapshot::here(cwd) else {
         // An agent can work in a folder without Git.
         return Ok(None);
     };
-    let session = Session::open(id, &root)?;
-    let out = match event {
-        "PreToolUse" if input["tool_target_is_remote"] == true => None,
-        "PreToolUse" => before(&input, cwd, &root, &session)?.map(|text| {
-            json!({ "hookSpecificOutput": { "hookEventName": event, "additionalContext": text } })
-        }),
-        _ => None,
+    let log = Log::open(id, here)?;
+    let (text, mut rows) = match before(&input, cwd, &log) {
+        Ok(done) => done,
+        Err(e) => {
+            log.failed("hook", &e.to_string(), began)?;
+            return Err(e);
+        }
     };
-    Ok(out.map(|v| v.to_string()))
+    if let Some(row) = rows.first_mut() {
+        row.ms = Some(crate::log::ms(began));
+    }
+    share(&input, &log, &mut rows);
+    log.add(&rows)?;
+    Ok(text.map(|text| {
+        json!({ "hookSpecificOutput": { "hookEventName": event, "additionalContext": text } })
+            .to_string()
+    }))
 }

@@ -1,0 +1,321 @@
+//! Reads the logs of agents' sessions: live for a person, and as counts with their evidence for
+//! an agent that wants to improve the notes or Undercar.
+use crate::{
+    Result,
+    codes::Code,
+    hook,
+    links::{Index, Source},
+    log::{self, Event, Row},
+    report::count,
+    share,
+    snapshot::{Here, Snapshot},
+};
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap},
+    fmt::Write as _,
+    fs,
+    io::{IsTerminal, Write},
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+/// Entries of each list. The CSV has all of them.
+const LIST: usize = 10;
+/// Lines that `watch` starts with.
+const RECENT: usize = 20;
+
+/// The rows of every session, oldest first, and how many lines could not be read. They come from
+/// this machine and from the copy of the shared branch in the checkout at `root`.
+pub fn rows(root: &Path, repository: Option<&str>) -> Result<(Vec<Row>, usize)> {
+    // A session's own machine has every line and every reason, so its file wins.
+    let mut found: BTreeMap<_, _> = share::fetched(root).into_iter().collect();
+    for path in log::files(&log::folder()?) {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        found.insert(name.into_owned(), fs::read_to_string(&path)?);
+    }
+    let (mut all, mut bad) = (Vec::new(), 0);
+    for raw in found.values() {
+        let (rows, lost) = log::parse(raw);
+        bad += lost;
+        let wanted = |r: &Row| repository.is_none_or(|name| r.repository == name);
+        all.extend(rows.into_iter().filter(wanted));
+    }
+    all.sort_by(|a, b| a.time.cmp(&b.time));
+    Ok((all, bad))
+}
+
+fn list<T>(out: &mut String, head: &str, items: &[T], line: impl Fn(&T) -> String) {
+    if items.is_empty() {
+        return;
+    }
+    let _ = writeln!(out, "\n{head}");
+    for item in items.iter().take(LIST) {
+        let _ = writeln!(out, "- {}", line(item));
+    }
+    if items.len() > LIST {
+        let _ = writeln!(out, "{} more", items.len() - LIST);
+    }
+}
+
+fn middle(mut times: Vec<u64>) -> u64 {
+    times.sort_unstable();
+    times.get(times.len() / 2).copied().unwrap_or_default()
+}
+
+/// What the logs say about this repository, for the agent that improves it.
+pub fn report(here: &Snapshot, rows: &[Row], bad: usize) -> String {
+    let mut out = String::new();
+    let of = |event: Event| rows.iter().filter(move |r| r.event == event);
+    let sessions: BTreeSet<&str> = rows.iter().map(|r| &*r.session).collect();
+    let (Some(first), Some(last)) = (rows.first(), rows.last()) else {
+        return format!(
+            "No agent has used Undercar in {} yet, as far as the logs on this machine say.\n",
+            here.name
+        );
+    };
+    let day = |r: &Row| r.time.get(..10).unwrap_or_default().to_owned();
+    let _ = writeln!(
+        out,
+        "{}: {}, {} to {}",
+        here.name,
+        count(sessions.len(), "session"),
+        day(first),
+        day(last)
+    );
+    if bad > 0 {
+        let _ = writeln!(out, "{} could not be read", count(bad, "line"));
+    }
+    if let Some(why) = share::failure() {
+        let _ = writeln!(out, "The last sharing of logs failed: {why}");
+    }
+
+    // In how many sessions each file was opened or changed, and changed.
+    let mut used: BTreeMap<&str, (BTreeSet<&str>, BTreeSet<&str>)> = BTreeMap::new();
+    for row in rows {
+        if matches!(row.event, Event::Open | Event::Change) && Code::of_file(&row.target).is_none()
+        {
+            let (opened, changed) = used.entry(&row.target).or_default();
+            opened.insert(&row.session);
+            if row.event == Event::Change {
+                changed.insert(&row.session);
+            }
+        }
+    }
+    let changed =
+        |file: &str, session: &str| used.get(file).is_some_and(|(_, c)| c.contains(session));
+
+    let mut shown: BTreeMap<&str, Vec<&Row>> = BTreeMap::new();
+    for row in of(Event::Shown) {
+        shown.entry(&row.target).or_default().push(row);
+    }
+    let mut notes: Vec<_> = shown
+        .iter()
+        .map(|(note, rows)| {
+            let sessions: BTreeSet<_> = rows.iter().map(|r| &*r.session).collect();
+            let hits = rows.iter().filter(|r| changed(&r.detail, &r.session));
+            let hits: BTreeSet<_> = hits.map(|r| &*r.session).collect();
+            let old = rows.iter().any(|r| r.result == "outdated");
+            (*note, sessions.len(), hits.len(), old)
+        })
+        .collect();
+    notes.sort_by_key(|n| (std::cmp::Reverse(n.1), n.0));
+    let head = "Notes shown, and in how many of those sessions the agent then or already changed the file:";
+    list(&mut out, head, &notes, |(note, sessions, hits, old)| {
+        let old = if *old {
+            ", cited code that had changed"
+        } else {
+            ""
+        };
+        format!(
+            "{note}: shown in {}, file changed in {hits}{old}",
+            count(*sessions, "session")
+        )
+    });
+
+    let index = Index::build(here);
+    let about = |file: &str| index.to(file).any(|l| hook::binding(here, &l.from));
+    let quiet = here.texts().map(|(p, _)| p);
+    let quiet: Vec<_> = quiet
+        .filter(|p| hook::binding(here, p) && !shown.contains_key(p))
+        .collect();
+    list(
+        &mut out,
+        "Rules, decisions and tasks that were never shown:",
+        &quiet,
+        |p| {
+            let links = index.from(p).filter(|l| Code::of_file(&l.to).is_none());
+            match links.count() {
+                0 => format!("{p}: links to no file, so it cannot be"),
+                _ => format!("{p}: none of its files was opened"),
+            }
+        },
+    );
+
+    let mut bare: Vec<_> = used
+        .iter()
+        .filter(|(file, (_, changed))| changed.len() > 1 && !about(file))
+        .map(|(file, (_, changed))| (*file, changed.len()))
+        .collect();
+    bare.sort_by_key(|f| (std::cmp::Reverse(f.1), f.0));
+    let head = "Files that several sessions changed, without a rule, decision or task about them:";
+    list(&mut out, head, &bare, |(file, n)| {
+        format!("{file}: changed in {n} sessions")
+    });
+
+    let mut calls: BTreeMap<&str, Vec<&Row>> = BTreeMap::new();
+    for row in of(Event::Call) {
+        calls.entry(&row.tool).or_default().push(row);
+    }
+    let calls: Vec<_> = calls.into_iter().collect();
+    list(
+        &mut out,
+        "Calls that agents made to Undercar:",
+        &calls,
+        |(tool, rows)| {
+            let time = middle(rows.iter().filter_map(|r| r.ms).collect());
+            let sessions: BTreeSet<_> = rows.iter().map(|r| &r.session).collect();
+            format!(
+                "{tool}: {} in {}, usually {time} ms",
+                count(rows.len(), "time"),
+                count(sessions.len(), "session")
+            )
+        },
+    );
+
+    let mut failed: BTreeMap<(&str, &str), Vec<&Row>> = BTreeMap::new();
+    for row in of(Event::Failed) {
+        failed
+            .entry((&row.tool, &row.detail))
+            .or_default()
+            .push(row);
+    }
+    let mut failed: Vec<_> = failed.into_iter().collect();
+    failed.sort_by_key(|f| std::cmp::Reverse(f.1.len()));
+    list(
+        &mut out,
+        "What failed in Undercar:",
+        &failed,
+        |((tool, why), rows)| {
+            format!(
+                "{tool}, {}: {}",
+                count(rows.len(), "time"),
+                if why.is_empty() {
+                    "no reason logged"
+                } else {
+                    why
+                }
+            )
+        },
+    );
+
+    let hook = [Event::Start, Event::Run, Event::Open, Event::Change];
+    let hook = rows.iter().filter(|r| hook.contains(&r.event));
+    let hook: Vec<u64> = hook.filter_map(|r| r.ms).collect();
+    if let Some(most) = hook.iter().max() {
+        let _ = writeln!(
+            out,
+            "\nThe hook ran {}, usually {} ms, at most {most} ms.",
+            count(hook.len(), "time"),
+            middle(hook.clone())
+        );
+    }
+
+    // The newest sessions are the ones whose full text most likely still exists.
+    let mut latest: HashMap<&str, &str> = HashMap::new();
+    for row in rows {
+        latest.insert(&row.session, &row.time);
+    }
+    let mut latest: Vec<_> = latest.into_iter().collect();
+    latest.sort_by_key(|(id, time)| std::cmp::Reverse((*time, *id)));
+    let latest: Vec<_> = latest.iter().take(3).map(|(id, _)| *id).collect();
+    let _ = writeln!(
+        out,
+        "\nThese are counts, not causes. A note that was shown may not have been read or followed. \
+         Before you suggest a change, look at what happened in the sessions behind a number: \
+         undercar log --csv lists every event, and the client keeps the whole session, for Claude \
+         Code in ~/.claude/projects/*/SESSION.jsonl and for Codex under ~/.codex/sessions. \
+         Suggest it as a pull request with that evidence, once it happened in several sessions. \
+         A person decides.\nNewest sessions: {}",
+        latest.join(", ")
+    );
+    out
+}
+
+/// One event as a line for a person.
+fn line(row: &Row) -> String {
+    let time = row.time.parse::<jiff::Timestamp>().ok();
+    let time = time.map(|t| t.to_zoned_datetime(jiff::tz::TimeZone::system()));
+    let time = time.map_or_else(String::new, |t| t.strftime("%H:%M:%S").to_string());
+    let session: String = row.session.chars().take(4).collect();
+    let agent = if row.agent.is_empty() { "" } else { "+" };
+    let (what, about) = match row.event {
+        Event::Start => ("starts", format!("{} {}", row.tool, row.detail)),
+        Event::Open => ("opens", row.target.clone()),
+        Event::Change => ("changes", row.target.clone()),
+        Event::Run => ("runs", row.target.clone()),
+        Event::Shown => {
+            let name = row.target.rsplit('/').next().unwrap_or_default();
+            let old = if row.result == "outdated" {
+                ", out of date"
+            } else {
+                ""
+            };
+            ("is shown", format!("{name}{old}"))
+        }
+        Event::Call => (
+            "asks",
+            format!("undercar {} {} {}", row.tool, row.target, row.result),
+        ),
+        Event::Share => ("shares", "its log".into()),
+        Event::Failed => ("FAILED", format!("undercar {}: {}", row.tool, row.detail)),
+        Event::Other => ("other", format!("{} {}", row.target, row.result)),
+    };
+    // Names of files come from the repository, and could hold codes that control a terminal.
+    let about = about.trim().replace(char::is_control, " ");
+    format!("{time}  {session}{agent:1}  {what:8}  {about}")
+}
+
+/// Prints what agents do in this repository as it happens. Without a terminal it stops after
+/// the newest events, so that an agent cannot get stuck in it.
+pub fn watch(here: &Here) -> Result<()> {
+    let repository = &*here.name;
+    let folder = log::folder()?;
+    let (all, _) = rows(&here.root, Some(repository))?;
+    let mut out = std::io::stdout();
+    for row in &all[all.len().saturating_sub(RECENT)..] {
+        writeln!(out, "{}", line(row))?;
+    }
+    if !out.is_terminal() {
+        return Ok(());
+    }
+    writeln!(out, "Waiting for agents in {repository}. Ctrl-C ends this")?;
+    // A session's rows only grow, so their number says what is new.
+    let mut done: HashMap<PathBuf, (u64, usize)> = HashMap::new();
+    let mut started = false;
+    loop {
+        let mut new = Vec::new();
+        for path in log::files(&folder) {
+            let size = fs::metadata(&path).map_or(0, |m| m.len());
+            let (old, told) = done.get(&path).copied().unwrap_or_default();
+            if size == old {
+                continue;
+            }
+            let Ok(raw) = fs::read_to_string(&path) else {
+                continue;
+            };
+            // The last line may still be on its way.
+            let raw = &raw[..raw.rfind('\n').map_or(0, |n| n + 1)];
+            let (rows, _) = log::parse(raw);
+            done.insert(path, (raw.len() as u64, rows.len()));
+            new.extend(rows.into_iter().skip(told));
+        }
+        new.sort_by(|a, b| a.time.cmp(&b.time));
+        if started {
+            for row in new.iter().filter(|r| r.repository == repository) {
+                writeln!(out, "{}", line(row))?;
+            }
+        }
+        started = true;
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}

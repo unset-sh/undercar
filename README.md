@@ -53,6 +53,24 @@ They need no setup or path list, and they include uncommitted files. [The design
 
 An agent rarely has to call anything. A hook that `undercar init` adds shows the rules, decisions and planned work about a file when an agent first opens it. [This note](undercar/04-interfaces/UN-04-01-01-040-003-agent-see-without-asking.md) says when it stays silent.
 
+## See what agents do, and improve it
+
+```sh
+undercar watch                                     # what agents do here, as it happens
+undercar log                                       # which notes they were shown, what they lacked, what failed
+undercar log --csv                                 # every event, for a spreadsheet or another program
+undercar sync                                      # also collects the logs of other machines, once that is on
+```
+
+The hook writes one CSV file per session, on your machine. It names files, notes and programs, and leaves out code, prompts, whole commands and output. To collect the logs of several machines and of agents in the cloud, add this to `.undercar.toml`. It is off by default:
+
+```toml
+[log]
+share = "github.com/OWNER/PRIVATE-REPOSITORY"      # or "origin", which everyone can read if this repository is public
+```
+
+They go to the branch `undercar/logs` there, after `undercar sync` ran once on that machine. [This note](undercar/04-interfaces/UN-04-02-01-040-002-someone-see-agents-use-undercar.md) says exactly what is in them.
+
 ## See what a file is linked to
 
 From any folder of a Git repository, with no setup:

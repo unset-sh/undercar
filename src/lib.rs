@@ -11,16 +11,19 @@ pub mod hooks;
 pub mod import;
 pub mod install;
 pub mod links;
+pub mod log;
 pub mod passages;
 mod related;
 pub mod report;
 pub mod reports;
 pub mod rules;
 pub mod setup;
+pub mod share;
 pub mod snapshot;
 pub mod symbols;
 pub mod tools;
 pub mod trace;
+pub mod usage;
 
 use std::process::Command as Git;
 /// What an agent should remember. The MCP server says it, and `undercar init` writes it.
