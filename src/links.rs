@@ -766,7 +766,9 @@ impl Index {
 
     /// The notes about a file, by their `files`. A note that only mentions it is not among them.
     pub fn about(&self, path: &str) -> impl Iterator<Item = &Link> {
-        self.to(path).filter(|l| l.origin == Origin::Files)
+        // Whoever changes a test has to know the rule that it guards.
+        let about = [Origin::Files, Origin::Checks];
+        self.to(path).filter(move |l| about.contains(&l.origin))
     }
 
     pub fn to(&self, path: &str) -> impl Iterator<Item = &Link> {

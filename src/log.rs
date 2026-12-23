@@ -154,6 +154,8 @@ pub struct Log {
     pub rows: Vec<Row>,
     session: String,
     path: PathBuf,
+    /// Held until this call is written down.
+    turn: std::cell::OnceCell<fs::File>,
 }
 
 impl Log {
@@ -169,7 +171,22 @@ impl Log {
             rows: parse(&raw).0,
             session: session.into(),
             path,
+            turn: std::cell::OnceCell::new(),
         })
+    }
+
+    /// Waits for calls that run at the same time, and returns what is in the log then. Without
+    /// this, each of them would show the same note.
+    pub fn turn(&self) -> Result<Vec<Row>> {
+        if !self.path.exists() {
+            create(&self.path)?;
+        }
+        // Not the log itself, because some systems let nobody write to a locked file.
+        let file = fs::File::create(self.path.with_extension("lock"))?;
+        // Where a file cannot be locked, a note that comes twice is better than none.
+        let _ = file.lock();
+        let _ = self.turn.set(file);
+        Ok(parse(&fs::read_to_string(&self.path)?).0)
     }
 
     /// Whether the hook has not run in this session yet.

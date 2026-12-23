@@ -649,3 +649,42 @@ fn a_task_that_names_two_related_notes_shows_each_once() {
     assert_eq!(said.matches("Five steps").count(), 2, "{said}");
     assert!(!said.contains("In another situation"), "{said}");
 }
+
+/// Clients run several calls of one answer together.
+#[test]
+fn calls_at_the_same_time_bring_a_note_once() {
+    let repo = Repo::new();
+    let note = "undercar/WA-01-01-01-220-001-slow.md";
+    let text = fs::read_to_string(repo.0.path().join(note)).unwrap();
+    let files = "files: [src/pump.rs, src/valve.rs]";
+    repo.write(note, &text.replace("files: [src/pump.rs]", files));
+    let calls = ["src/pump.rs", "src/valve.rs", "src/pump.rs"];
+    let texts = std::thread::scope(|scope| {
+        let open = |at: &'static str| {
+            let repo = &repo;
+            scope.spawn(move || repo.tool(json!({ "file_path": repo.0.path().join(at) })))
+        };
+        let all = calls.map(open);
+        all.map(|call| call.join().unwrap()).concat()
+    });
+    assert_eq!(texts.matches("[current]").count(), 1, "{texts}");
+}
+
+/// An agent that changes a test has to know which rule it guards.
+#[test]
+fn a_test_brings_the_rule_that_it_guards() {
+    let repo = Repo::new();
+    repo.write("tests/pump.rs", "#[test]\nfn it_starts_slowly() {}\n");
+    repo.write("tests/valve.rs", "#[test]\nfn it_opens() {}\n");
+    let note = "undercar/WA-01-01-01-220-001-slow.md";
+    let text = fs::read_to_string(repo.0.path().join(note)).unwrap();
+    let files = "files: [src/pump.rs]\nchecked_by: [\"tests/pump.rs#it_starts_slowly\"]";
+    repo.write(note, &text.replace("files: [src/pump.rs]", files));
+    let open = |at: &str| repo.tool(json!({ "file_path": repo.0.path().join(at) }));
+    let text = open("tests/pump.rs");
+    assert!(
+        text.contains("1 Undercar note about tests/pump.rs") && !text.contains("no rule"),
+        "{text}"
+    );
+    assert!(open("tests/valve.rs").contains("no rule"));
+}
