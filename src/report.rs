@@ -4,6 +4,7 @@ use crate::{
     codes::{Code, TYPES},
     fields,
     graph::{self, Tags},
+    guides,
     header::{Header, declared},
     history,
     links::{
@@ -553,7 +554,10 @@ pub fn problems(files: &Snapshot, index: &Index) -> Vec<String> {
         let place = matches!(l.origin, Origin::Files | Origin::Checks);
         place && role(files, &l.from) == Role::Record
     };
-    for l in missing.filter(|l| !past(l)) {
+    let is_guide = |p: &str| files.config.as_ref().is_some_and(|c| c.is_guide(p));
+    // A guide can wait for files that this repository does not have yet.
+    let waits = |l: &Link| is_guide(&l.from) && l.to.contains(['*', '?', '[']);
+    for l in missing.filter(|l| !past(l) && !waits(l)) {
         out.push(match l.origin {
             Origin::Header => format!("{}: based_on {} does not exist", l.from, l.to),
             Origin::Replaced => format!("{}: replaced_by {} does not exist", l.from, l.to),
@@ -564,7 +568,8 @@ pub fn problems(files: &Snapshot, index: &Index) -> Vec<String> {
             _ => format!("{}: link to {} leads nowhere", l.from, l.to),
         });
     }
-    for path in &index.unreadable {
+    out.extend(guides::problems(files));
+    for path in index.unreadable.iter().filter(|p| !is_guide(p)) {
         out.push(format!(
             "{path}: the header is not valid, so its links are unknown"
         ));

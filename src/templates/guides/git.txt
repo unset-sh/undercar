@@ -1,0 +1,26 @@
+---
+title: "Git"
+status: current
+when: "you commit, branch, merge or open a pull request"
+commands: [git add, git commit, git switch, git checkout -b, git merge, git rebase, git worktree add, gh pr create]
+---
+
+# Git
+
+History is how the next person or agent learns why the code is the way it is.
+
+- **See first whether it is already being done.** Look at open pull requests, branches and
+  recent commits.
+- **One commit, one purpose.** Keep moves, renames and formatting apart from changes in
+  behavior, so that each can be read and undone alone.
+- **The message says why.** The change itself shows what. Write it like the latest commits here.
+- **Know what goes in.** Read the change before you commit it, and add files by name. Other
+  people's edits, secrets and leftovers get in unnoticed otherwise.
+- **Keep a pull request small enough to read in one go.** If one part could be merged without
+  the other, make two.
+- **What others have seen stays.** Undo it with a new commit. Rewrite history only on a branch
+  that is yours alone.
+- **What you didn't make isn't yours to discard.** Look at what would be lost before you
+  reset, clean, overwrite or delete. Use your own worktree when others work here too.
+- **In a conflict, find out what both sides wanted.** Picking one side often loses a fix.
+- **If a check stops you, fix the reason** and leave the check on.

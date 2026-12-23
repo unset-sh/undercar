@@ -102,21 +102,24 @@ pub fn declared(text: &str) -> bool {
     })
 }
 
+/// The YAML at the start of a note or guide, with the opening delimiter.
+pub fn yaml(text: &str) -> Result<&str> {
+    let mut events =
+        Parser::new_ext(text, Options::ENABLE_YAML_STYLE_METADATA_BLOCKS).into_offset_iter();
+    let Some((Event::Start(Tag::MetadataBlock(_)), span)) = events.next() else {
+        return Err("expected note front matter".into());
+    };
+    if span.start != 0 {
+        return Err("expected opening note header".into());
+    }
+    let raw = text[span].trim_end().strip_suffix("---");
+    Ok(raw.ok_or("unclosed note header")?)
+}
+
 impl Header {
     /// Returns the header and the length of its YAML, which stops before the closing delimiter.
     pub fn parse(text: &str) -> Result<(Self, usize)> {
-        let mut events =
-            Parser::new_ext(text, Options::ENABLE_YAML_STYLE_METADATA_BLOCKS).into_offset_iter();
-        let Some((Event::Start(Tag::MetadataBlock(_)), span)) = events.next() else {
-            return Err("expected note front matter".into());
-        };
-        if span.start != 0 {
-            return Err("expected opening note header".into());
-        }
-        let raw = text[span]
-            .trim_end()
-            .strip_suffix("---")
-            .ok_or("unclosed note header")?;
+        let raw = yaml(text)?;
         // The parser quotes the note in its message, so keep only a fixed text.
         let mut header: Self = serde_saphyr::from_str(raw).map_err(|_| "invalid note YAML")?;
         // What old commits call it.

@@ -115,6 +115,7 @@ impl Place {
         let mut command = Command::new(program);
         command.current_dir(self.at(clone));
         command.env("UNDERCAR_HOME", self.at("home"));
+        command.env("XDG_CONFIG_HOME", self.at("home/config"));
         for who in ["AUTHOR", "COMMITTER"] {
             command.env(format!("GIT_{who}_NAME"), "t");
             command.env(format!("GIT_{who}_EMAIL"), "t@example.com");
@@ -696,6 +697,45 @@ fn guidance_is_shared_at_once_and_a_template_is_not() {
     let text = place.good("b", &["save", "Own template"]);
     assert!(text.contains("a person's yes"), "{text}");
     assert!(change(&text).contains("change/templates-"), "{text}");
+}
+
+#[test]
+fn a_guide_needs_a_yes_and_keeps_its_history() {
+    let place = Place::new();
+    place.clone("b");
+    let path = "notes/guides/git.md";
+    let add = r#""tool_name":"Bash","tool_input":{"command":"git add ."}"#;
+    let gets = |clone: &str, session: &str| place.event("PreToolUse", clone, session, add);
+    place.write("b", path, "- Name branches after the issue.\n");
+    let text = place.good("b", &["save", "Branch names of this project"]);
+    assert!(text.contains("a person's yes"), "{text}");
+    let branch = change(&text);
+    assert!(branch.contains("change/guides-"), "{text}");
+    // Until then others get the general text alone, and this clone says how things stand.
+    place.good("a", &["sync"]);
+    let text = gets("a", "one");
+    assert!(
+        text.contains("One commit") && !text.contains("after the issue"),
+        "{text}"
+    );
+    let text = gets("b", "one");
+    assert!(text.contains("not approved yet"), "{text}");
+
+    merge(&place, &branch);
+    place.good("a", &["sync"]);
+    assert!(gets("a", "two").contains("after the issue"));
+    place.write("a", path, "- Name branches after the person.\n");
+    let text = place.good("a", &["save", "Issues are gone"]);
+    // The last approved version counts, and a change to it is shown to its author only.
+    let read = place.good("a", &["guide", "git"]);
+    assert!(read.contains("changed here and not approved yet"), "{read}");
+    merge(&place, &change(&text));
+    place.good("a", &["sync"]);
+    let text = place.good("a", &["read", path, "--history"]);
+    assert!(
+        text.contains("Issues are gone") && text.contains("Branch names of this project"),
+        "{text}"
+    );
 }
 
 /// Runs a command where a person can answer.
