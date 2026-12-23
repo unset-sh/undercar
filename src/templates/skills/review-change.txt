@@ -16,9 +16,9 @@ metadata:
 
 # Review a change
 
-If you wrote the change, commit it and give steps 1 to 5 to someone who starts fresh. Hand over
-the task in the person's own words and the commit, but not your opinion. Then do step 6. If
-someone else wrote it, do steps 1 to 5 and report.
+If you wrote the change, commit it and give steps 1 to 5 to someone who starts fresh, with the
+task in the person's own words and not your opinion. Then do step 6. If someone else wrote it,
+do steps 1 to 5 and report.
 
 1. **Get the whole change.** Compare with the point where the branch began, and include edits
    and new files that aren't committed.
@@ -28,8 +28,7 @@ someone else wrote it, do steps 1 to 5 and report.
 3. **Ask separately whether the rules are kept,** those of the repository that touch these
    files. Leave out what a formatter, linter or compiler already checks.
 4. **Then look for what goes wrong.** With the callers in view, try:
-   - empty, missing and zero input, and the values just below, at and above each limit
-   - as much data and as many users as this program really has, and not a million by habit
+   - empty and missing input, values around each limit, and the load it really gets
    - a new value or state, in every place that lists or compares its neighbours
    - an early return or error that skips a step which must still happen
    - two runs at the same time, or one that stops halfway
