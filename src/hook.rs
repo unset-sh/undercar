@@ -587,11 +587,11 @@ fn age(old: bool) -> &'static str {
 /// which one to ask for. Also returns the paths of the guides that it shows.
 fn choice(files: &Snapshot) -> (String, Vec<String>) {
     let (all, others): (Vec<_>, Vec<_>) = guides::all(files).into_iter().partition(Guide::quiet);
-    let (mut out, mut told) = (String::new(), Vec::new());
-    for guide in others.into_iter().filter(|g| g.at_task) {
-        out += &guide.brief(files);
-        told.push(guide.path);
-    }
+    let mut others: Vec<_> = others.into_iter().filter(|g| g.at_task).collect();
+    // The rest of the notes makes sense only with this one, so it is never the one left out.
+    others.sort_by_key(|g| g.name != "start");
+    let mut out = briefs(files, &others);
+    let told = others.into_iter().map(|g| g.path).collect();
     let kinds = skills::kinds(files);
     let skills = match kinds.is_empty() {
         true => String::new(),
@@ -612,6 +612,21 @@ fn choice(files: &Snapshot) -> (String, Vec<String>) {
     (out + &skills, told)
 }
 
+/// What an agent gets of these guides without asking, and only the names of those that are too much.
+fn briefs<'a>(files: &Snapshot, guides: impl IntoIterator<Item = &'a Guide>) -> String {
+    let mut out = String::new();
+    for guide in guides {
+        let text = guide.brief(files);
+        if out.len() + text.len() <= GUIDES {
+            out += &text;
+        } else {
+            let name = &guide.name;
+            let _ = writeln!(out, "Another guide fits too: undercar guide {name}");
+        }
+    }
+    out
+}
+
 /// The guides for files that are being opened and for a command, without those that `seen`
 /// knows. Returns their paths with the file or command that brought each up.
 fn guiding(
@@ -629,16 +644,7 @@ fn guiding(
             found.push((guide, by));
         }
     }
-    let mut out = String::new();
-    for (guide, _) in &found {
-        let text = guide.brief(files);
-        if out.len() + text.len() <= GUIDES {
-            out += &text;
-        } else {
-            let name = &guide.name;
-            let _ = writeln!(out, "Another guide fits too: undercar guide {name}");
-        }
-    }
+    let out = briefs(files, found.iter().map(|(guide, _)| guide));
     let told = found.into_iter().map(|(guide, by)| (guide.path, by));
     (out, told.collect())
 }
@@ -865,7 +871,7 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
             }));
         }
     }
-    let known = |p: &str| seen.contains(p) || asked(p);
+    let known = |p: &str| seen.contains(p) || asked(p) || rows.iter().any(|r| r.file() == Some(p));
     let opened: Vec<_> = new.iter().copied().chain(&fresh).collect();
     let (words, told) = guiding(&files, &opened, command, known);
     text += &words;

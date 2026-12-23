@@ -2,6 +2,6 @@
 
 The rules, decisions, guides and skills of this repository are in `{notes}/`.
 
-- **Run `undercar guide start` before you begin a task,** unless its text already appeared. A helper that only searches or reviews doesn't need it.
+- **Run `undercar guide start` before you begin a task,** unless its text already appeared. A helper that only searches or reviews doesn't need it. If there is no such guide, Undercar is too old, so tell the person to install it again.
 - **If nothing from Undercar appears when you open a file,** run `undercar links PATH` before you change it.
 {branch}{tools}

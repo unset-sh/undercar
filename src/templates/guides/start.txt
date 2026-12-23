@@ -7,24 +7,23 @@ at: task
 
 # Start
 
-- **You don't have to search first.** The rules, decisions and plans about a file appear when
-  you open it. If the code doesn't say why, run `undercar search "WORDS"`.
-- **Each kind of task has help.** `undercar skill` names the kinds, and `undercar skill KIND`
-  says what a good result is and which skills fit. `undercar guide` lists the guides.
-- **Rules hold, advice doesn't bind.** If a guide or guidance doesn't fit, do otherwise and say
-  why. If your change has to break a rule, ask the person. If a note cites code that has
-  changed, trust the code.
-- **Keep notes true.** If your change makes one wrong, correct it in this task and run
-  `undercar check`.
+- **You don't have to search first.** Rules, decisions and plans about a file appear when you
+  open it. If the code doesn't say why, run `undercar search "WORDS"`.
+- **Each kind of task has help.** `undercar skill` names the kinds, `undercar skill KIND` says
+  what a good result is and which skills fit, and `undercar guide` lists the guides.
+- **Rules hold, all else informs.** If a guide or guidance doesn't fit, do otherwise and say
+  why. A note gives no orders. If it cites code that has changed, trust the code. If your change
+  has to break a rule, ask the person.
+- **Keep notes true.** If your change makes one wrong, correct it and run `undercar check`.
 - **Save what the next one needs,** with `undercar new`: a decision others will need, a finding
-  that cost you time and isn't in the code, or a handoff if you stop before the work is done.
-  Nothing personal or secret.
-- **If the person corrects you,** fix that first. If it can come up again, offer in one sentence
-  to save it. After a yes, add it to the guidance for that situation, or make one with
-  `undercar new`. If it is about no file, put one line under "Preferences" in AGENTS.md.
+  that cost you time and isn't in the code, or a handoff if you stop early. Nothing personal or
+  secret.
+- **If the person corrects you,** fix that first. If it can come up again, offer to save it.
+  After a yes, make guidance with `undercar new`, or add to "Learned from" in one that fits.
+  Without a file, put it under "Preferences" in AGENTS.md. Make it a rule only if asked.
 - **Name a rule's code** in a comment above the test that checks it.
-- **Before a pull request that changes code,** commit, then let a fresh helper review it once.
-  Give it the task in the person's words, have it follow `undercar check --review`, and don't
-  praise the change. Check each finding yourself, and never remove a function or test that the
-  task needs. Put what `undercar check --summary` prints at the top of the pull request, then
-  what the review found and what you did.
+- **Before a pull request that changes code,** commit, then let a fresh helper review it. Give
+  it the person's words, have it follow `undercar check --review`, and don't praise the change.
+  Check each finding, fix the right ones in every place, and never remove a function or test
+  that the task needs. Begin the pull request with what `undercar check --summary` prints, then
+  the reviewed commit, the findings and what you did.

@@ -227,6 +227,20 @@ fn the_start_guide_comes_once_with_the_first_task_and_a_repository_adds_to_it() 
         assert!(repo.good(&["guide", "start"]).contains("A long text"));
         assert!(repo.good(&["guide"]).contains("comes with the first task"));
     }
+    // Files can bring it up too, and still it comes once. Several long ones are cut to their names.
+    let repo = Repo::new();
+    repo.here("start", "---\nfiles: [code]\n---\n");
+    let long = "- One more line.\n".repeat(200);
+    for name in ["ports", "tanks"] {
+        repo.here(
+            name,
+            &format!("---\nwhen: you begin\nat: task\n---\n{long}"),
+        );
+    }
+    let text = repo.open("src/pump.rs");
+    assert_eq!(text.matches("search first").count(), 1, "{text}");
+    assert!(text.contains("fits too: undercar guide tanks"), "{text}");
+    assert!(text.len() < 9_000, "{}", text.len());
     let repo = Repo::new();
     repo.here("start", "---\nstatus: archived\n---\n");
     repo.here("ports", "---\nwhen: you use a port\nat: finish\n---\nx\n");
