@@ -143,7 +143,7 @@ fn init_and_remove_leave_no_trace() {
             repo.read(".undercar.toml")
                 .contains("name = \"org/water-works\"\nproduct = \"WW\"")
         );
-        assert!(repo.read("AGENTS.md").contains("undercar links"));
+        assert!(repo.read("AGENTS.md").contains("`undercar links PATH`"));
         assert!(repo.read("CLAUDE.md").contains("\n@AGENTS.md\n"));
         for path in [".claude/settings.json", ".codex/hooks.json"] {
             let json: serde_json::Value = serde_json::from_str(&repo.read(path)).unwrap();
@@ -306,6 +306,7 @@ fn upgrade_replaces_only_the_old_section() {
     assert_eq!(same, "This setup is already up to date.\n");
     let agents = repo.read("AGENTS.md");
     let old = agents.replace("undercar search", "undercar nothing");
+    assert_ne!(old, agents);
     repo.write("AGENTS.md", &old);
     repo.write("undercar/CODES.md", "old\n");
     let status = repo.good(&["status"]);
@@ -319,9 +320,7 @@ fn upgrade_replaces_only_the_old_section() {
     );
     let out = repo.good(&["upgrade"]);
     assert!(
-        out.contains(
-            "  - - **For a question about why or how,** run `undercar nothing \"QUESTION\"`."
-        ),
+        out.contains("  - - **If the code") && out.contains("run `undercar nothing"),
         "{out}"
     );
     assert_eq!(repo.read("AGENTS.md"), old);
@@ -332,6 +331,29 @@ fn upgrade_replaces_only_the_old_section() {
     repo.write("AGENTS.md", SETTINGS[0].1);
     repo.good(&["upgrade", "--yes"]);
     assert_eq!(repo.read("AGENTS.md"), SETTINGS[0].1);
+}
+
+#[test]
+fn upgrade_adds_a_hook_that_is_new() {
+    let repo = Repo::new(&[]);
+    repo.good(&["init", "--yes"]);
+    let path = ".claude/settings.json";
+    let new: serde_json::Value = serde_json::from_str(&repo.read(path)).unwrap();
+    // As an earlier version wrote it.
+    let mut old = new.clone();
+    let events = old["hooks"].as_object_mut().unwrap();
+    events.retain(|name, _| name == "PreToolUse");
+    repo.write(path, &serde_json::to_string_pretty(&old).unwrap());
+    repo.good(&["upgrade", "--yes"]);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&repo.read(path)).unwrap(),
+        new
+    );
+    assert_eq!(new["hooks"].as_object().unwrap().len(), 4);
+    // Who took the hooks out keeps them out.
+    repo.write(path, "{}\n");
+    repo.good(&["upgrade", "--yes"]);
+    assert_eq!(repo.read(path), "{}\n");
 }
 
 #[test]

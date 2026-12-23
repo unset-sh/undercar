@@ -140,7 +140,6 @@ fn every_way_to_name_a_file_works_and_the_rest_is_silent() {
         json!({ "command": "cargo test" }),
         json!({ "command": "cat > new.txt <<EOF\nsrc/pump.rs\nEOF" }),
         json!({ "command": "*** Begin Patch\n*** Add File: b\n+src/pump.rs\n*** End Patch" }),
-        json!({ "file_path": "src/valve.rs" }),
         json!({ "file_path": "src/missing.rs" }),
         json!({ "file_path": "/etc/hostname" }),
         json!({ "file_path": "undercar/WA-01-01-01-220-001-slow.md" }),
@@ -222,4 +221,228 @@ fn an_open_handoff_comes_with_the_first_call() {
         "{text}"
     );
     assert_eq!(repo.tool(json!({ "command": "true" })), "");
+}
+
+const OPEN: &str = "undercar/WA-01-01-01-220-001-slow.md";
+
+impl Repo {
+    fn commit(&self, message: &str) {
+        self.git(&["add", "."]);
+        self.git(&["commit", "--quiet", "-m", message]);
+    }
+
+    fn task(&self, prompt: &str) -> String {
+        self.hook("UserPromptSubmit", json!({ "prompt": prompt }))
+    }
+
+    fn compact(&self) -> String {
+        self.hook("SessionStart", json!({ "source": "compact" }))
+    }
+
+    /// A note of a type and number, with this text after its header.
+    fn note(&self, code: &str, text: &str) -> String {
+        let id = uuid::Uuid::now_v7();
+        let path = format!("undercar/{code}-x.md");
+        self.write(&path, &format!("---\nid: {id}\nata: {code}\ntitle: What is it?\nscope: org/water\nstatus: current\n---\n\n{text}\n"));
+        path
+    }
+}
+
+#[test]
+fn a_task_brings_what_it_names_and_ends_the_search() {
+    let line = "Undercar has 1 rule or decision about files of this repository. You see them when you open such a file, so there is no need to search for them.\n";
+    let repo = Repo::new();
+    assert_eq!(repo.task("Please make it faster."), line);
+    // An answer names nothing, and what was said is not said again.
+    assert_eq!(repo.task("yes, go on. e.g. now"), "");
+    for prompt in [
+        "The bug is in src/pump.rs:2.",
+        "see @src/pump.rs#L2",
+        "(`pump.rs`)",
+        "Error at \"./src/pump.rs:12:5\": bad",
+        "Follow WA-01-01-01-220-001, please",
+    ] {
+        let repo = Repo::new();
+        let text = repo.task(prompt);
+        assert!(
+            text.contains("- WA-01-01-01-220-001 [current]"),
+            "{prompt}: {text}"
+        );
+        assert!(text.ends_with(line), "{text}");
+        assert_eq!(repo.task(prompt), "", "{prompt}");
+        assert_eq!(
+            repo.tool(json!({ "file_path": "src/pump.rs" })),
+            "",
+            "{prompt}"
+        );
+    }
+    for prompt in [
+        "the pump",
+        "src/nothing.rs",
+        "https://example.com/src/pump.rs",
+        "WA-01-01-01-220-009",
+        "/etc/hostname",
+    ] {
+        assert_eq!(Repo::new().task(prompt), line, "{prompt}");
+    }
+    // Two files have this name, so it is not certain which one is meant.
+    let repo = Repo::new();
+    repo.write("old/pump.rs", "fn a() {}\n");
+    assert_eq!(repo.task("pump.rs is slow"), line);
+}
+
+#[test]
+fn the_log_holds_no_words_of_a_task() {
+    let repo = Repo::new();
+    repo.task("The hunter2 bug is in src/pump.rs and in src/secret.rs");
+    let log = fs::read_dir(repo.0.path().join(".git/home/log")).unwrap();
+    let log = fs::read_to_string(log.flatten().next().unwrap().path()).unwrap();
+    assert!(
+        log.contains(&format!(",shown,task,{OPEN},current,,src/pump.rs")),
+        "{log}"
+    );
+    for word in ["hunter2", "bug", "secret"] {
+        assert!(!log.contains(word), "{log}");
+    }
+}
+
+#[test]
+fn a_task_note_comes_with_what_is_still_open() {
+    let repo = Repo::new();
+    let list = "Make it quiet.\n\n**Done when:**\n\n- [x] It turns.\n- [ ] It is *quiet*, below\n  `40` dB.\n- **Size:** it fits.\n\nMore.\n\n- Not this\n";
+    let path = repo.note("WA-00-00-00-120-001", list);
+    let end =
+        format!("The task is done when ({path}):\n- It is quiet, below 40 dB.\n- Size: it fits.\n");
+    let text = repo.task("Do WA-00-00-00-120-001");
+    assert!(
+        text.starts_with("- WA-00-00-00-120-001 [current] What is it? Make it quiet."),
+        "{text}"
+    );
+    assert!(text.ends_with(&end), "{text}");
+    // They come back after the history was shortened, without what is done by then.
+    repo.note("WA-00-00-00-120-001", &list.replace("[ ]", "[x]"));
+    assert_eq!(
+        repo.compact(),
+        format!("The task is done when ({path}):\n- Size: it fits.\n")
+    );
+}
+
+#[test]
+fn rules_come_back_after_the_history_was_shortened() {
+    let repo = Repo::new();
+    assert_eq!(repo.compact(), "");
+    repo.cite(2, "current", "520");
+    repo.tool(json!({ "file_path": "src/pump.rs" }));
+    let text = repo.compact();
+    assert!(
+        text.starts_with(
+            "Rules that you saw before the history was shortened:\n- WA-01-01-01-220-001 "
+        ),
+        "{text}"
+    );
+    assert_eq!(text.lines().count(), 2, "{text}");
+    assert_eq!(repo.compact(), text);
+    assert_eq!(
+        repo.hook("SessionStart", json!({ "source": "startup" })),
+        ""
+    );
+    repo.write(
+        ".undercar.toml",
+        "name = \"org/water\"\nproduct = \"WA\"\n[hooks]\nfile_open = false\n",
+    );
+    assert_eq!(repo.compact(), "");
+}
+
+#[test]
+fn a_task_can_be_kept_silent() {
+    let repo = Repo::new();
+    let head = "name = \"org/water\"\nproduct = \"WA\"\n[hooks]\n";
+    repo.write(".undercar.toml", &format!("{head}task = false\n"));
+    assert_eq!(repo.task("src/pump.rs"), "");
+    repo.write(".undercar.toml", &format!("{head}file_open = false\n"));
+    let text = repo.task("src/pump.rs");
+    // Nothing would appear later, so nothing says that it does.
+    assert!(
+        text.contains("220-001") && !text.contains("no need"),
+        "{text}"
+    );
+    // Without notes there is nothing to say.
+    let repo = Repo::new();
+    fs::remove_file(repo.0.path().join(OPEN)).unwrap();
+    assert_eq!(repo.task("src/pump.rs"), "");
+    assert_eq!(repo.tool(json!({ "file_path": "src/pump.rs" })), "");
+}
+
+#[test]
+fn a_file_without_notes_says_so_once_and_only_what_is_certain() {
+    let open = json!({ "file_path": "src/valve.rs" });
+    let repo = Repo::new();
+    let none = "src/valve.rs: no rule, decision or planned work links to it";
+    assert_eq!(
+        repo.tool(open.clone()),
+        format!("{none}, and no revert in 12 months.\n")
+    );
+    assert_eq!(repo.tool(open.clone()), "");
+    repo.write("notes.txt", "x\n");
+    assert_eq!(
+        repo.tool(json!({ "file_path": "notes.txt" })),
+        "",
+        "no code"
+    );
+
+    let repo = Repo::new();
+    repo.write("src/valve.rs", "fn open() { fast() }\n");
+    repo.commit("Open the valve fast (#7)");
+    repo.git(&["revert", "--no-edit", "HEAD"]);
+    let commit = repo.git(&["rev-parse", "HEAD"]);
+    let text = repo.tool(open.clone());
+    assert!(text.starts_with("Reverted in src/valve.rs on 20"), "{text}");
+    let end = format!(
+        ": \"Open the valve fast (#7)\". Why: git show {}\n",
+        &commit[..7]
+    );
+    assert!(text.ends_with(&end), "{text}");
+    // It came back, so neither "reverted" nor "no revert" would be true.
+    repo.git(&["revert", "--no-edit", "HEAD"]);
+    let other = json!({ "agent_id": "a", "tool_input": open.clone() });
+    assert_eq!(repo.hook("PreToolUse", other), format!("{none}.\n"));
+    // A shallow clone can't tell.
+    let head = repo.git(&["rev-parse", "HEAD"]);
+    repo.write(".git/shallow", &head);
+    let other = json!({ "agent_id": "b", "tool_input": open });
+    assert_eq!(repo.hook("PreToolUse", other), format!("{none}.\n"));
+}
+
+#[test]
+fn a_decision_names_what_was_rejected_and_a_handoff_what_failed() {
+    let repo = Repo::new();
+    repo.cite(2, "current", "520");
+    let note = "undercar/WA-01-01-01-520-002-slow.md";
+    let text = fs::read_to_string(repo.0.path().join(note)).unwrap();
+    let list = "\n**Instead of:**\n\n- **Two pumps:** too loud.\n- **A `big` pump.** Too dear.\n- no name\n";
+    repo.write(note, &(text + list));
+    repo.note(
+        "WA-00-00-00-140-001",
+        "The seal.\n\n**Did not work:** Glue, because it\nmelts.",
+    );
+    let text = repo.tool(json!({ "file_path": "src/pump.rs" }));
+    assert!(
+        text.contains("today)\n  Did not work: Glue, because it melts.\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains(".md)\n  Rejected before: Two pumps; A big pump\n"),
+        "{text}"
+    );
+    // Once the code has changed, only the title of a decision is certain. A rule still holds.
+    repo.write("src/pump.rs", "// pump\nfn start() { run(1) }\n");
+    let sub = json!({ "agent_id": "a", "tool_input": { "file_path": "src/pump.rs" } });
+    let text = repo.hook("PreToolUse", sub);
+    let lines: Vec<_> = text.lines().collect();
+    assert!(
+        lines[1].contains("220-001") && lines[1].contains("Five steps"),
+        "{text}"
+    );
+    assert!(lines[2].ends_with("start slowly? (undercar/WA-01-01-01-520-002-slow.md, cites code that has changed since)"), "{text}");
+    assert_eq!(lines.len(), 3, "{text}");
 }

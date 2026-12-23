@@ -19,9 +19,9 @@ related: [UN-04-01-01-040-002, UN-00-04-00-220-001, UN-00-06-00-520-001]
 | --- | --- |
 | `.undercar.toml` | created, with the repository's name and two letters taken from it |
 | `undercar/CODES.md` | created, the list of topics |
-| `AGENTS.md` | a short section on when to call Undercar |
+| `AGENTS.md` | a short section on what Undercar shows and when to call it |
 | `CLAUDE.md` | a line that loads `AGENTS.md` |
-| `.claude/settings.json`, `.codex/hooks.json` | [a hook](../04-interfaces/UN-04-01-01-040-003-agent-see-without-asking.md) that shows an agent the rules, decisions and planned work about a file, and runs the tests of touched rules at the end |
+| `.claude/settings.json`, `.codex/hooks.json` | [a hook](../04-interfaces/UN-04-01-01-040-003-agent-see-without-asking.md) that shows an agent unfinished work, the rules for its task and for a file, and runs the tests of touched rules at the end |
 
 - **It refuses where Undercar is already set up.** It never changes a line that it did not write. If it cannot add an entry safely, it prints the entry instead.
 - **It does not invent topics.** The common ones in system 00 are enough to begin with. An agent proposes others after reading the code, and a person approves them.

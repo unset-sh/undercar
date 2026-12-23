@@ -76,19 +76,111 @@ pub(crate) fn lead(note: &str, max: usize) -> Option<String> {
             _ => {}
         }
     }
-    if text.len() > max {
-        let cut = text.floor_char_boundary(max);
-        text.truncate(cut);
-        // A short first sentence often needs the next one, so end at the last that fits.
-        match text.rfind(". ") {
-            Some(end) => text.truncate(end + 1),
-            None => {
-                text.truncate(text.rfind(' ').unwrap_or(cut));
-                text += " …";
-            }
+    (!text.is_empty()).then(|| short(&text, max))
+}
+
+/// The sentences of a text that fit.
+pub(crate) fn short(text: &str, max: usize) -> String {
+    if text.len() <= max {
+        return text.to_owned();
+    }
+    let text = &text[..text.floor_char_boundary(max)];
+    // A short first sentence often needs the next one, so end at the last that fits.
+    match text.rfind(". ") {
+        Some(end) => text[..=end].to_owned(),
+        None => format!("{} …", &text[..text.rfind(' ').unwrap_or(text.len())]),
+    }
+}
+
+/// The words after a label in bold at the start of a paragraph, such as `**Did not work:** ...`.
+/// Labels only help to show a note, so one that is missing is no error.
+pub(crate) fn labelled(note: &str, label: &str) -> Option<String> {
+    let (text, _) = after_label(note, label)?;
+    (!text.is_empty()).then_some(text)
+}
+
+/// The short names of the options that a decision lists under `**Instead of:**`.
+pub(crate) fn rejected(note: &str) -> Vec<String> {
+    let (_, items) = after_label(note, "Instead of").unwrap_or_default();
+    let names = items.into_iter().map(|(name, _)| name);
+    names.filter(|n| !n.is_empty()).collect()
+}
+
+/// The requirements that a task lists under `**Done when:**` and that are not ticked off.
+pub(crate) fn requirements(note: &str) -> Vec<String> {
+    let (_, items) = after_label(note, "Done when").unwrap_or_default();
+    let open = items.into_iter().map(|(_, text)| text);
+    open.filter(|t| !t.starts_with("[x]") && !t.starts_with("[X]"))
+        .map(|t| t.trim_start_matches("[ ]").trim().to_owned())
+        .collect()
+}
+
+/// The rest of the paragraph that a label starts, and each item of a list right after it: the
+/// bold text at its start and all of its text.
+fn after_label(note: &str, label: &str) -> Option<(String, Vec<(String, String)>)> {
+    let (_, header) = Header::parse(note).ok()?;
+    let body = note[header..].strip_prefix("---").unwrap_or_default();
+    let mut events = Parser::new(body);
+    loop {
+        // The label has to be all of the bold text, and the first thing in its paragraph.
+        events.find(|e| matches!(e, Event::Start(Tag::Paragraph)))?;
+        if events.next()? != Event::Start(Tag::Strong) {
+            continue;
+        }
+        let Event::Text(found) = events.next()? else {
+            continue;
+        };
+        if found.trim_end_matches(':') == label && events.next()? == Event::End(TagEnd::Strong) {
+            break;
         }
     }
-    (!text.is_empty()).then_some(text)
+    let mut text = String::new();
+    for event in events.by_ref() {
+        match event {
+            Event::End(TagEnd::Paragraph) => break,
+            Event::Text(t) | Event::Code(t) => text += &t,
+            Event::SoftBreak | Event::HardBreak => text.push(' '),
+            _ => {}
+        }
+    }
+    let text = text.trim_start_matches(':').trim().to_owned();
+    let mut items = Vec::<(String, String)>::new();
+    let mut events = events.peekable();
+    let (mut depth, mut bold) = (0, false);
+    while let Some(event) = events.next() {
+        match event {
+            Event::Start(Tag::List(_)) => depth += 1,
+            Event::End(TagEnd::List(_)) => depth -= 1,
+            Event::Start(Tag::Item) if depth == 1 => {
+                events.next_if_eq(&Event::Start(Tag::Paragraph));
+                bold = events.next_if_eq(&Event::Start(Tag::Strong)).is_some();
+                items.push(Default::default());
+            }
+            Event::Start(Tag::Item | Tag::Paragraph) | Event::SoftBreak | Event::HardBreak => {
+                if let Some((_, all)) = items.last_mut() {
+                    all.push(' ');
+                }
+            }
+            Event::End(TagEnd::Strong) => bold = false,
+            Event::Text(t) | Event::Code(t) => {
+                if let Some((name, all)) = items.last_mut() {
+                    *all += &t;
+                    if bold {
+                        *name += &t;
+                    }
+                }
+            }
+            _ => {}
+        }
+        // Without a list right after the label, this ends at once.
+        if depth == 0 {
+            break;
+        }
+    }
+    for (name, _) in &mut items {
+        name.truncate(name.trim_end_matches([':', '.']).len());
+    }
+    Some((text, items))
 }
 
 /// The code, status and title of a note, or the path of any other file.

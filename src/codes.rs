@@ -205,6 +205,8 @@ pub struct Config {
     pub components: BTreeMap<String, Component>,
     /// Existing tools that agents are told about, and what each uses here.
     pub tools: BTreeMap<String, Vec<String>>,
+    /// Whether an agent is told about unfinished work and rules when it gets a task.
+    pub task: bool,
     /// Whether an agent sees the notes about a file when it opens it.
     pub file_open: bool,
     /// Whether the tests of touched rules run when an agent finishes.
@@ -344,14 +346,15 @@ impl Config {
                 tools.insert(name.to_owned(), list);
             }
         }
-        let (mut file_open, mut finish) = (true, true);
+        let (mut task, mut file_open, mut finish) = (true, true, true);
         if let Some(item) = doc.get("hooks") {
             let table = item.as_table_like().ok_or("hooks must be a table")?;
             for (name, item) in table.iter() {
                 match (name, item.as_bool()) {
+                    ("task", Some(on)) => task = on,
                     ("file_open", Some(on)) => file_open = on,
                     ("finish", Some(on)) => finish = on,
-                    _ => return Err("hooks takes only file_open and finish, each true or false. undercar hooks says where the others are".into()),
+                    _ => return Err("hooks takes only task, file_open and finish, each true or false. undercar hooks says where the others are".into()),
                 }
             }
         }
@@ -376,6 +379,7 @@ impl Config {
             related,
             components,
             tools,
+            task,
             file_open,
             finish,
             share,

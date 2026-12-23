@@ -20,6 +20,19 @@ related: [UN-04-01-01-040-003]
 
 [The first 16 sessions](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/05-evaluation/UN-05-01-01-320-001-did-first-16-agent-sessions.md) had already shown no gain from the calls. So the hook has not been shown to help either, and it stays only if a fair test in another repository shows that.
 
+## A little text at the start
+
+**A person asked on 23 December 2026 for a short list that arrives with the task, so that an agent does not have to run tools for it.** An agent then proposed to say only what is certain. This takes effect when a person merges it. Agents had called Undercar often because `AGENTS.md` told them to, also where there were no notes. So `AGENTS.md` now asks for no call in an ordinary change, and one line at the start says that rules come by themselves.
+
+**Instead of:**
+
+- **The likely file:** right in 169 of 400 past changes, and in 245 if three were named.
+- **The likely test:** right in 62 of 229 fixes when the file had to be guessed too.
+- **A similar earlier change:** right in 113 of 400.
+- **A helper to reuse:** right in none of 24.
+
+No test with agents has shown yet that the text at the start helps.
+
 ## Consequences
 
 - A description of code never appears by itself, because it is wrong as soon as the code changes. `undercar links` lists it.

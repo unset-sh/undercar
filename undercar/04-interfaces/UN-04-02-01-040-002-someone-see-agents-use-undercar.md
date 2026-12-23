@@ -15,10 +15,10 @@ related: [UN-04-01-01-040-003, UN-00-04-00-220-001]
 
 | Event | Meaning |
 | --- | --- |
-| `start` | the first tool call of a session, with the client and Undercar's version |
+| `start` | the first task or tool call of a session, with the client and Undercar's version |
 | `open`, `change` | a tool is about to read or change a file. `seen on disk` means that a file it knew had changed since, for example through a shell command |
 | `run` | a shell command, as the names of its installed programs |
-| `shown` | the agent was shown a note, for which file, and whether the note was out of date |
+| `shown` | the agent was shown a note, for which file, and whether the note was out of date. As tool it has `task` or `compact` if no tool call brought it up |
 | `call` | the agent called Undercar, such as `links`, and whether the answer was good |
 | `rule` | a test that names a touched rule ran when the agent finished, with its result |
 | `finish` | the agent wanted to finish, and was `held back` or `let go` |

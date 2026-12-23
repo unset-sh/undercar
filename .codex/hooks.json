@@ -1,5 +1,11 @@
 {
   "hooks": {
+    "SessionStart": [
+      { "matcher": "^compact$", "hooks": [{ "type": "command", "command": "if command -v undercar >/dev/null; then undercar hook; fi", "timeout": 20 }] }
+    ],
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "if command -v undercar >/dev/null; then undercar hook; fi", "timeout": 20 }] }
+    ],
     "Stop": [
       { "hooks": [{ "type": "command", "command": "if command -v undercar >/dev/null; then undercar hook; fi", "timeout": 150 }] }
     ],
