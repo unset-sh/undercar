@@ -81,3 +81,46 @@ time,session,repository,commit,agent,event,tool,target,result,ms,detail
 2026-12-23T21:01:45.174Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,share,,,,,
 2026-12-23T21:01:54.496Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,used,claude-opus-5-6,,input=46 output=43021 cache_read=4949289 cache_write=222089,663,
 2026-12-23T21:01:54.497Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,share,,,,,
+2026-12-23T21:07:52.891Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,run,Bash,git gh,,237,
+2026-12-23T21:08:14.061Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,run,Bash,sed echo undercar head git ls,,890,
+2026-12-23T21:08:14.061Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,open,Bash,src/setup.rs,,,
+2026-12-23T21:08:14.061Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,open,Bash,src/branch.rs,,,
+2026-12-23T21:08:14.713Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,elsewhere,Bash,src/setup.rs,branch,,
+2026-12-23T21:08:14.714Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,told,PreToolUse,,530,,
+2026-12-23T21:08:16.037Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,call,links,src/setup.rs,ok,235,
+2026-12-23T21:08:16.129Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,run,Bash,undercar head grep,,515,
+2026-12-23T21:08:16.129Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,open,Bash,tests/setup.rs,,,
+2026-12-23T21:08:16.129Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,open,Bash,tests/branch.rs,,,
+2026-12-23T21:08:16.129Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,open,Bash,README.md,,,
+2026-12-23T21:08:16.641Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,elsewhere,Bash,tests/setup.rs,branch,,
+2026-12-23T21:08:16.641Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,elsewhere,Bash,tests/branch.rs,branch,,
+2026-12-23T21:08:16.642Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,told,PreToolUse,,818,,
+2026-12-23T21:08:16.823Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,call,read,,ok,136,
+2026-12-23T21:08:29.209Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,run,Bash,git undercar tail sed grep head cat cargo,,242,
+2026-12-23T21:08:29.209Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,open,Bash,src/setup.rs,,,
+2026-12-23T21:08:29.209Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,open,Bash,README.md,,,
+2026-12-23T21:08:29.209Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,open,Bash,tests/setup.rs,,,
+2026-12-23T21:08:33.587Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,call,sync,,ok,2161,
+2026-12-23T21:08:48.582Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,change,,README.md,,766,seen on disk
+2026-12-23T21:08:48.582Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,change,,src/branch.rs,,,seen on disk
+2026-12-23T21:08:48.582Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,change,,src/hook.rs,,,seen on disk
+2026-12-23T21:08:48.582Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,change,,src/lib.rs,,,seen on disk
+2026-12-23T21:08:48.582Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,change,,src/setup.rs,,,seen on disk
+2026-12-23T21:08:48.582Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,change,,tests/branch.rs,,,seen on disk
+2026-12-23T21:08:48.583Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,run,Bash,sed grep head tail,,,
+2026-12-23T21:08:48.583Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,open,Bash,src/branch.rs,,,
+2026-12-23T21:08:48.583Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,open,Bash,src/report.rs,,,
+2026-12-23T21:08:48.583Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,open,Bash,src/log.rs,,,
+2026-12-23T21:08:48.583Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,open,Bash,src/others.rs,,,
+2026-12-23T21:08:48.583Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,open,Bash,tests/branch.rs,,,
+2026-12-23T21:08:48.771Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,shown,Bash,undercar/01-notes/UN-01-03-01-410-001-notes-go-stale.md,current,,src/report.rs
+2026-12-23T21:08:48.771Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,shown,Bash,undercar/04-interfaces/UN-04-01-01-410-001-exit-status-misleads.md,current,,src/log.rs
+2026-12-23T21:08:49.346Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,elsewhere,Bash,src/report.rs,branch,,
+2026-12-23T21:08:49.346Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,elsewhere,Bash,src/log.rs,branch,,
+2026-12-23T21:08:49.347Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,told,PreToolUse,,990,,
+2026-12-23T21:09:10.534Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,run,Bash,git sed python3,,410,
+2026-12-23T21:09:10.534Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,open,Bash,src/branch.rs,,,
+2026-12-23T21:09:33.281Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,change,,src/branch.rs,,388,seen on disk
+2026-12-23T21:09:33.281Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,run,Bash,python3,,,
+2026-12-23T21:13:56.678Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,fetch,,,,,
+2026-12-23T21:13:56.678Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,share,,,,,
