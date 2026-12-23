@@ -399,3 +399,14 @@ time,session,repository,commit,agent,event,tool,target,result,ms,detail
 2026-12-23T20:16:38.021Z,aba37911-fee9-5db0-8236-07ae168a2b56,unset-sh/undercar,fcf1e7fe35e575112cf0ea3391955aa1f77af133,,open,Bash,src/hook.rs,,,
 2026-12-23T20:17:07.829Z,aba37911-fee9-5db0-8236-07ae168a2b56,unset-sh/undercar,fcf1e7fe35e575112cf0ea3391955aa1f77af133,,run,Bash,python3,,212,
 2026-12-23T20:17:07.829Z,aba37911-fee9-5db0-8236-07ae168a2b56,unset-sh/undercar,fcf1e7fe35e575112cf0ea3391955aa1f77af133,,share,,,,,
+2026-12-23T20:17:16.080Z,aba37911-fee9-5db0-8236-07ae168a2b56,unset-sh/undercar,fcf1e7fe35e575112cf0ea3391955aa1f77af133,afe30573f37c7447e,change,,src/guides.rs,,187,seen on disk
+2026-12-23T20:17:16.080Z,aba37911-fee9-5db0-8236-07ae168a2b56,unset-sh/undercar,fcf1e7fe35e575112cf0ea3391955aa1f77af133,,change,,src/hook.rs,,,seen on disk
+2026-12-23T20:17:16.080Z,aba37911-fee9-5db0-8236-07ae168a2b56,unset-sh/undercar,fcf1e7fe35e575112cf0ea3391955aa1f77af133,,change,,src/log.rs,,,seen on disk
+2026-12-23T20:17:16.080Z,aba37911-fee9-5db0-8236-07ae168a2b56,unset-sh/undercar,fcf1e7fe35e575112cf0ea3391955aa1f77af133,afe30573f37c7447e,change,,tests/guides.rs,,,seen on disk
+2026-12-23T20:17:16.081Z,aba37911-fee9-5db0-8236-07ae168a2b56,unset-sh/undercar,fcf1e7fe35e575112cf0ea3391955aa1f77af133,,run,Bash,cat cargo tail git curl grep cut echo,,,
+2026-12-23T20:17:16.081Z,aba37911-fee9-5db0-8236-07ae168a2b56,unset-sh/undercar,fcf1e7fe35e575112cf0ea3391955aa1f77af133,,open,Bash,AGENTS.md,,,
+2026-12-23T20:17:22.418Z,aba37911-fee9-5db0-8236-07ae168a2b56,unset-sh/undercar,fcf1e7fe35e575112cf0ea3391955aa1f77af133,,call,upgrade,,ok,532,
+2026-12-23T20:19:12.754Z,aba37911-fee9-5db0-8236-07ae168a2b56,unset-sh/undercar,fcf1e7fe35e575112cf0ea3391955aa1f77af133,,change,,AGENTS.md,,201,seen on disk
+2026-12-23T20:19:12.754Z,aba37911-fee9-5db0-8236-07ae168a2b56,unset-sh/undercar,fcf1e7fe35e575112cf0ea3391955aa1f77af133,afe30573f37c7447e,change,,,,,seen on disk
+2026-12-23T20:19:12.755Z,aba37911-fee9-5db0-8236-07ae168a2b56,unset-sh/undercar,fcf1e7fe35e575112cf0ea3391955aa1f77af133,,run,Bash,git head grep cat gh ls tail,,,
+2026-12-23T20:19:12.755Z,aba37911-fee9-5db0-8236-07ae168a2b56,unset-sh/undercar,fcf1e7fe35e575112cf0ea3391955aa1f77af133,,share,,,,,
