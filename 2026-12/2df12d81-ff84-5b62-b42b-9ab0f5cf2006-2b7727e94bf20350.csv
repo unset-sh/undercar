@@ -115,3 +115,6 @@ time,session,repository,commit,agent,event,tool,target,result,ms,detail
 2026-12-23T22:45:46.976Z,2df12d81-ff84-5b62-b42b-9ab0f5cf2006,unset-sh/undercar,12b26699ba1505f524051cd30607fb005178fcc1,,count,commands,,42,131,
 2026-12-23T22:45:46.983Z,2df12d81-ff84-5b62-b42b-9ab0f5cf2006,unset-sh/undercar,12b26699ba1505f524051cd30607fb005178fcc1,,used,claude-opus-5-6,,input=71 output=48091 cache_read=8648851 cache_write=485380,,
 2026-12-23T22:45:46.988Z,2df12d81-ff84-5b62-b42b-9ab0f5cf2006,unset-sh/undercar,12b26699ba1505f524051cd30607fb005178fcc1,,share,,,,,
+2026-12-23T22:50:48.355Z,2df12d81-ff84-5b62-b42b-9ab0f5cf2006,unset-sh/undercar,12b26699ba1505f524051cd30607fb005178fcc1,,count,failed a connector: other,,2,139,
+2026-12-23T22:50:48.362Z,2df12d81-ff84-5b62-b42b-9ab0f5cf2006,unset-sh/undercar,12b26699ba1505f524051cd30607fb005178fcc1,,used,claude-opus-5-6,,input=75 output=51107 cache_read=9110606 cache_write=491002,,
+2026-12-23T22:50:48.364Z,2df12d81-ff84-5b62-b42b-9ab0f5cf2006,unset-sh/undercar,12b26699ba1505f524051cd30607fb005178fcc1,,share,,,,,
