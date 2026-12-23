@@ -1,0 +1,38 @@
+time,session,repository,commit,agent,event,tool,target,result,ms,detail
+2026-12-23T21:16:28.168Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,start,claude,,,7304,undercar 0.1.0 81f6c8b11a
+2026-12-23T21:16:28.170Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,run,Bash,node head sed grep cat,,,
+2026-12-23T21:16:29.409Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,fetch,,,,,
+2026-12-23T21:16:29.409Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,told,PreToolUse,,221,,
+2026-12-23T21:17:08.506Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,run,Bash,git grep head sed wc,,562,
+2026-12-23T21:17:09.402Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,run,Bash,cat sed git wc,,1978,
+2026-12-23T21:17:09.402Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,open,Bash,guidance/contract.md,,,
+2026-12-23T21:17:09.402Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,open,Bash,guidance/router.md,,,
+2026-12-23T21:17:13.016Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,shown,task,undercar/04-interfaces/UN-04-01-01-410-003-instruction-files.md,current,1120,CLAUDE.md
+2026-12-23T21:17:13.017Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,told,UserPromptSubmit,,179,,
+2026-12-23T21:17:28.214Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,run,Bash,grep head,,1617,
+2026-12-23T21:17:28.214Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,open,Bash,src/review.rs,,,
+2026-12-23T21:17:29.700Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,elsewhere,Bash,src/review.rs,branch,,
+2026-12-23T21:17:29.702Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,told,PreToolUse,,346,,
+2026-12-23T21:17:33.015Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,run,Bash,sed git,,2268,
+2026-12-23T21:17:33.015Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,open,Bash,src/hook.rs,,,
+2026-12-23T21:17:34.197Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,shown,Bash,undercar/00-common/UN-00-00-00-120-001-build-order.md,current,,src/hook.rs
+2026-12-23T21:17:34.197Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,shown,Bash,undercar/04-interfaces/UN-04-01-01-520-001-hook-stays-quiet.md,current,,src/hook.rs
+2026-12-23T21:17:34.197Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,shown,Bash,undercar/04-interfaces/UN-04-01-01-520-003-corrections-become-guidance.md,current,,src/hook.rs
+2026-12-23T21:17:34.197Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,shown,Bash,undercar/04-interfaces/UN-04-01-01-410-002-unchecked-names.md,current,,src/hook.rs
+2026-12-23T21:17:34.785Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,elsewhere,Bash,src/hook.rs,branch,,
+2026-12-23T21:17:34.787Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,told,PreToolUse,,1883,,
+2026-12-23T21:18:38.444Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,count,commands,,20,1168,
+2026-12-23T21:18:38.445Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,count,long outputs,,11,,
+2026-12-23T21:18:38.445Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,count,long outputs of a test or build,,0,,
+2026-12-23T21:18:38.445Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,count,errors seen in 3 commands or more,,0,,
+2026-12-23T21:18:38.445Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,count,lookups in a library,,0,,
+2026-12-23T21:18:38.445Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,count,searches,,0,,
+2026-12-23T21:18:38.445Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,count,"searches, results of all",,0,,
+2026-12-23T21:18:38.445Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,count,searches without a result,,0,,
+2026-12-23T21:18:38.445Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,count,searches with a result that one of the next 5 calls opened,,0,,
+2026-12-23T21:18:38.445Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,count,searches with another one in the next 5 calls instead,,0,,
+2026-12-23T21:18:38.445Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,count,missing programs,,0,,
+2026-12-23T21:18:38.497Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,used,claude-opus-5-6,,input=21 output=15425 cache_read=2466907 cache_write=231639,,
+2026-12-23T21:18:38.497Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,helpers,used,claude-haiku-5-5,,input=8 output=12440 cache_read=15061 cache_write=53915,,
+2026-12-23T21:18:38.499Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,branch,,claude/project-thread-7zdg0b,,,
+2026-12-23T21:18:38.499Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,81f6c8b11ac63c3881dfba0aeeb2bcfe5a6b311b,,share,,,,,
