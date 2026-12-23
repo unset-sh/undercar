@@ -1,6 +1,5 @@
 //! Which other repositories an agent may read from here, and how fresh their copies are.
-//! `connect` with an address, `sync` and `import` are the only parts of Undercar that use the
-//! network.
+//! The note UN-00-04-00-220-001 lists every part of Undercar that uses the network.
 use crate::{Result, github::Pages, snapshot::Snapshot};
 use serde::{Deserialize, Serialize};
 use std::{

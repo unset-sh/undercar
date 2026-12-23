@@ -79,6 +79,8 @@ impl Repo {
             // A hook also runs when the client was started in another folder.
             .current_dir(std::env::temp_dir())
             .env("UNDERCAR_HOME", self.0.path().join(".git/home"))
+            // The address of its origin is made up.
+            .env("GIT_ALLOW_PROTOCOL", "file")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()

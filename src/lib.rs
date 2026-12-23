@@ -1,5 +1,6 @@
 pub mod branch;
 pub mod checkout;
+mod client;
 pub mod codes;
 pub mod connect;
 pub mod find;
@@ -15,6 +16,7 @@ pub mod install;
 pub mod links;
 pub mod log;
 mod named;
+mod others;
 pub mod passages;
 mod related;
 pub mod report;
@@ -29,7 +31,7 @@ pub mod tools;
 pub mod usage;
 
 use std::{
-    process::Command as Git,
+    process::{Command as Git, Output},
     sync::atomic::{AtomicBool, Ordering::Relaxed},
 };
 
@@ -53,6 +55,15 @@ fn may_fetch(args: &[&str]) -> Result<bool> {
 }
 
 pub fn git(args: &[&str]) -> Result<String> {
+    let output = git_output(args)?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).into_owned().into());
+    }
+    Ok(String::from_utf8(output.stdout)?)
+}
+
+/// What Git answered, for commands whose exit code is part of the answer. It never fetches.
+pub(crate) fn git_output(args: &[&str]) -> Result<Output> {
     static OLD: AtomicBool = AtomicBool::new(false);
     let run = |first: &[&str]| {
         let mut git = Git::new("git");
@@ -69,19 +80,13 @@ pub fn git(args: &[&str]) -> Result<String> {
             false => output = Some(new),
         }
     }
-    let output = match output {
-        Some(output) => output,
+    match output {
+        Some(output) => Ok(output),
         None if may_fetch(args)? => {
-            return Err(
-                "this is a partial clone, and Undercar needs Git 2.45 or newer for it".into(),
-            );
+            Err("this is a partial clone, and Undercar needs Git 2.45 or newer for it".into())
         }
-        None => run(&[])?,
-    };
-    if !output.status.success() {
-        return Err(String::from_utf8_lossy(&output.stderr).into_owned().into());
+        None => Ok(run(&[])?),
     }
-    Ok(String::from_utf8(output.stdout)?)
 }
 
 pub fn read_blob(commit: &str, path: &str, code: bool) -> Result<String> {

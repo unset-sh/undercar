@@ -198,6 +198,30 @@ pub fn report(here: &Snapshot, rows: &[Row], bad: usize) -> String {
         },
     );
 
+    // A line replaces the one before it of the same session.
+    let mut counts: BTreeMap<&str, BTreeMap<&str, (usize, &str)>> = BTreeMap::new();
+    for row in of(Event::Count) {
+        let n = row.result.parse().unwrap_or_default();
+        let sessions = counts.entry(&row.tool).or_default();
+        sessions.insert(&row.session, (n, &row.detail));
+    }
+    let counts: Vec<_> = counts.into_iter().collect();
+    let head = "What happened in the sessions, as their own files say:";
+    list(&mut out, head, &counts, |(what, sessions)| {
+        let all: usize = sessions.values().map(|(n, _)| n).sum();
+        let some = sessions.values().filter(|(n, _)| *n > 0).count();
+        let names: BTreeSet<_> = sessions.values().flat_map(|(_, d)| d.split(' ')).collect();
+        let names: Vec<_> = names.into_iter().filter(|n| !n.is_empty()).collect();
+        let names = match names.is_empty() {
+            true => String::new(),
+            false => format!(" ({})", names.join(", ")),
+        };
+        format!(
+            "{what}: {all}, in {some} of {}{names}",
+            count(sessions.len(), "session")
+        )
+    });
+
     let mut failed: BTreeMap<(&str, &str), Vec<&Row>> = BTreeMap::new();
     for row in of(Event::Failed) {
         failed
@@ -285,6 +309,9 @@ fn line(row: &Row) -> String {
         Event::Rule => ("tests", format!("{} {}", row.target, row.result)),
         Event::Finish => ("finishes", row.result.clone()),
         Event::Share => ("shares", "its log".into()),
+        Event::Elsewhere => ("is told", format!("{} {}", row.target, row.result)),
+        Event::Fetch => ("fetches", "the branches of others".into()),
+        Event::Count => ("counts", format!("{} {}", row.result, row.tool)),
         Event::Failed => ("FAILED", format!("undercar {}: {}", row.tool, row.detail)),
         Event::Other => ("other", format!("{} {}", row.target, row.result)),
     };
