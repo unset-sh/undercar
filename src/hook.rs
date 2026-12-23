@@ -524,7 +524,11 @@ fn start_row(input: &Value, log: &Log) -> Row {
     };
     Row {
         tool: client.into(),
-        detail: format!("undercar {}", env!("CARGO_PKG_VERSION")),
+        // The number changes rarely, so a build can also name its commit.
+        detail: match option_env!("UNDERCAR_COMMIT").filter(|c| !c.is_empty()) {
+            Some(commit) => format!("undercar {} {commit}", env!("CARGO_PKG_VERSION")),
+            None => format!("undercar {}", env!("CARGO_PKG_VERSION")),
+        },
         ..log.row(Event::Start)
     }
 }
@@ -853,7 +857,7 @@ fn counts(input: &Value, log: &Log) -> Vec<Row> {
         return Vec::new();
     };
     let counts = counts.list().into_iter().map(|(what, n, names)| Row {
-        tool: what.into(),
+        tool: what,
         result: n.to_string(),
         detail: names,
         ..log.row(Event::Count)
@@ -865,6 +869,18 @@ fn counts(input: &Value, log: &Log) -> Vec<Row> {
     counts
         .filter(|new| last(new).is_none_or(|old| old.result != new.result))
         .collect()
+}
+
+/// The branch that the agent works on, if it was not logged at this commit yet.
+fn branch(log: &Log) -> Option<Row> {
+    let repo = snapshot::open(&log.here.root).ok()?;
+    let name = repo.head_name().ok()??.shorten().to_string();
+    let last = log.rows.iter().rfind(|r| r.event == Event::Branch);
+    let known = last.is_some_and(|r| r.target == name && r.commit == log.here.commit);
+    (!known && !matches!(name.as_str(), "main" | "master")).then(|| Row {
+        target: name,
+        ..log.row(Event::Branch)
+    })
 }
 
 /// What the session cost so far, by model.
@@ -908,12 +924,10 @@ fn fetch(log: &Log, rows: &mut Vec<Row>) {
 
 /// Whether to send the log on, if the repository says where to: now and then, and when the agent
 /// pushes or is done, because the machine of a cloud agent can be gone soon after that.
-fn shares(input: &Value, log: &Log, done: bool) -> bool {
+fn shares(log: &Log, pushes: bool, done: bool) -> bool {
     if log.here.share.is_none() {
         return false;
     }
-    let command = input["tool_input"]["command"].as_str();
-    let pushes = command.is_some_and(|c| c.contains("git push"));
     let mark = [Event::Share, Event::Start];
     let last = log.rows.iter().rfind(|r| mark.contains(&r.event));
     let age = last.and_then(|r| r.before(SystemTime::now()));
@@ -1013,7 +1027,20 @@ pub fn answer(raw: &str, fallback: Option<&Path>) -> Result<Option<String>> {
         row.ms = Some(crate::log::ms(began));
     }
     fetch(&log, &mut rows);
-    let shares = shares(&input, &log, stops && text.is_none());
+    let command = input["tool_input"]["command"].as_str();
+    let pushes = command.is_some_and(|c| c.contains("git push"));
+    if stops || pushes {
+        rows.extend(branch(&log));
+    }
+    let said = join(trouble, text);
+    if let Some(said) = &said {
+        rows.push(Row {
+            tool: event.into(),
+            result: said.chars().count().to_string(),
+            ..log.row(Event::Told)
+        });
+    }
+    let shares = shares(&log, pushes, stops && said.is_none());
     if shares {
         // Without the line about it, the next call would start it again.
         rows.push(log.row(Event::Share));
@@ -1023,7 +1050,7 @@ pub fn answer(raw: &str, fallback: Option<&Path>) -> Result<Option<String>> {
         // It reads the file, so this has to come after the last line.
         start(&log.here.root)?;
     }
-    Ok(join(trouble, text).map(|text| {
+    Ok(said.map(|text| {
         if stops {
             return json!({ "decision": "block", "reason": text }).to_string();
         }

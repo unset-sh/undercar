@@ -803,3 +803,34 @@ fn a_push_that_goes_around_undercar_is_stopped_and_told_what_to_do() {
     place.good("a", &["sync"]);
     assert!(place.read("a", ".git/hooks/pre-push").contains("# mine"));
 }
+
+/// Only the count and the note go in the log, not what the person said.
+#[test]
+fn saved_corrections_are_logged_once() {
+    let place = Place::new();
+    place.clone("b");
+    let path = "notes/00-common/XX-00-03-00-530-001-build.md";
+    let save = |learned: &str| {
+        let body = format!("Build first.\n\n**Learned from:**\n\n{learned}");
+        let text = note("XX-00-03-00-530-001", 31, "When to build?", &body);
+        let text = text.replacen("current\n", "current\nfiles: [src/pump.rs]\n", 1);
+        place.write("b", path, &text);
+        let mut run = place.command("b", env!("CARGO_BIN_EXE_undercar"));
+        run.env("CLAUDE_CODE_SESSION_ID", "s1");
+        let out = run.args(["save", "Hunter2"]).output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+    };
+    save("- 2026-12-01, hunter2\n");
+    save("- 2026-12-01, hunter3\n");
+    save("- 2026-12-01, hunter3\n- 2026-12-02, again\n");
+    let csv = place.good("b", &["log", "--csv"]);
+    let rows: Vec<_> = csv.lines().filter(|l| l.contains(",lesson,")).collect();
+    assert_eq!(rows.len(), 2, "{csv}");
+    assert!(rows[1].contains(&format!(",lesson,,{path},2,")), "{csv}");
+    assert!(!csv.to_lowercase().contains("hunter"), "{csv}");
+    let report = place.good("b", &["log"]);
+    assert!(
+        report.contains(&format!("- {path}: now 2 times, in s1\n")),
+        "{report}"
+    );
+}

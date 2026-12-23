@@ -59,7 +59,7 @@ pub struct Notes {
     pub proposed: BTreeMap<String, bool>,
 }
 
-fn open(folder: &Path) -> Result<gix::Repository> {
+pub(crate) fn open(folder: &Path) -> Result<gix::Repository> {
     let open =
         |options: gix::open::Options, _| options.config_overrides(["core.useReplaceRefs=false"]);
     let repo = gix::ThreadSafeRepository::discover_opts(folder, Default::default(), open)?;

@@ -401,3 +401,91 @@ fn the_report_says_how_often_the_same_correction_came() {
     let line = format!("- {note}: corrected 2 times, shown in 1 session\n");
     assert!(report.contains(&line), "{report}");
 }
+
+/// The rows of a push, a save and an end tell what became of the work.
+#[test]
+fn a_session_tells_its_branch_its_corrections_and_how_much_it_was_told() {
+    let all = origin("\n[log]\nshare = \"origin\"\n");
+    let here = Machine::clone(all.path(), "here");
+    let there = all.path().join("origin.git");
+    let folder = &here.folder;
+    let work = |branch: &str| {
+        git(
+            folder,
+            &["checkout", "--quiet", "-B", branch, "origin/main"],
+        );
+        fs::write(folder.join("src/valve.rs"), format!("fn {branch}() {{}}\n")).unwrap();
+        git(folder, &["commit", "--quiet", "-am", branch]);
+        here.tool("s1", "Bash", json!({ "command": "git push origin HEAD" }));
+        here.tool("s1", "Bash", json!({ "command": "git push origin HEAD" }));
+    };
+    here.tool("s1", "Read", json!({ "file_path": "src/pump.rs" }));
+    here.tool("s1", "Bash", json!({ "command": "git push" }));
+    assert!(!here.csv().contains(",branch,"), "main is not logged");
+    work("draft");
+    git(folder, &["push", "--quiet", "origin", "draft"]);
+    work("hunter2");
+    work("wide");
+    git(folder, &["checkout", "--quiet", "main"]);
+    let subject = "Merge pull request #7 from org/wide";
+    git(
+        folder,
+        &["merge", "--quiet", "--no-ff", "wide", "-m", subject],
+    );
+    git(folder, &["push", "--quiet", "origin", "main", "wide"]);
+    let csv = here.csv();
+    assert_eq!(csv.matches(",branch,,wide,").count(), 1, "{csv}");
+    assert!(csv.contains(",told,PreToolUse,,"), "{csv}");
+
+    let report = here.good(&["log"]);
+    assert!(
+        report.contains("- wide: merged as pull request 7, in s1\n"),
+        "{report}"
+    );
+    assert!(
+        report.contains("- draft: no merge seen, in s1\n"),
+        "{report}"
+    );
+    assert!(report.contains(" characters in 1 session, "), "{report}");
+    // A session on the same name that did nothing yet has no part in that.
+    git(folder, &["checkout", "--quiet", "-B", "wide", "main"]);
+    here.tool("s2", "Bash", json!({ "command": "git push" }));
+    let report = here.good(&["log"]);
+    assert!(
+        report.contains("- wide: no merge seen, in s2\n"),
+        "{report}"
+    );
+    git(folder, &["checkout", "--quiet", "main"]);
+    git(folder, &["revert", "--no-edit", "-m", "1", "HEAD"]);
+    git(folder, &["push", "--quiet", "origin", "main"]);
+    let report = here.good(&["log"]);
+    assert!(
+        report.contains("- wide: merged as pull request 7, then reverted"),
+        "{report}"
+    );
+
+    here.good(&["sync", "--log"]);
+    let shared = git(&there, &["log", "-p", "undercar/logs"]);
+    assert!(shared.contains(",branch,,draft,"), "{shared}");
+    // Its name stays after the merge, when the branch is gone.
+    git(folder, &["push", "--quiet", "origin", "--delete", "wide"]);
+    here.tool("s1", "Read", json!({ "file_path": "src/valve.rs" }));
+    here.good(&["sync", "--log"]);
+    let now = git(&there, &["ls-tree", "-r", "--name-only", "undercar/logs"]);
+    let now = git(
+        &there,
+        &[
+            "show",
+            &format!(
+                "undercar/logs:{}",
+                now.lines().find(|l| l.contains("s1")).unwrap()
+            ),
+        ],
+    );
+    assert!(now.contains(",branch,,wide,"), "{now}");
+    // Nobody else knows this branch yet.
+    assert!(
+        shared.contains(",branch,,,") && !shared.contains("hunter2"),
+        "{shared}"
+    );
+}
