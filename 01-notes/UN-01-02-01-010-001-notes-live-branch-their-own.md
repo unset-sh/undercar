@@ -37,6 +37,13 @@ Everything works on one machine, with another server or with none.
 
 An agent with a shell can still get around `undercar approve` with Git commands of its own. It keeps a mistake out, not an attack.
 
+## Sending less
+
+- **`undercar sync notes --fetch` sends nothing once.** `notes = "fetch"` or `"off"` under `[sync]` in `.undercar.toml` holds for everyone, and `git config undercar.sync.notes fetch` for one machine. A machine can only do less than the file says, never more.
+- **`save` then keeps notes on this machine,** under a name of their own in Git, so they survive when the folder is deleted. It still joins them with the notes of others. Changed rules stay as edits.
+- **The file of the checked-out branch counts,** so an old branch can allow more. The Git setting holds on every branch.
+- **With `"off"`, nothing fetches by itself.** A clone without notes says so. A clone with old notes shows them without a warning.
+
 ## What an agent notices
 
 - **The first task or tool call of a session fetches the notes,** for at most 10 seconds. If they cannot be fetched, it says how old they are. If there are none, it warns that the rules are unknown, and `check` fails.
