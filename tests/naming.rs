@@ -98,6 +98,10 @@ fn new_fills_the_template_of_its_type() {
     let note = ["01-01-01", "520", "Second"];
     let second = new(dir, &[&note[..], &place, &by].concat());
     let text = fs::read_to_string(dir.join(second)).unwrap();
+    let named = new(dir, &[&note[..], &["--name", "Hook stays-quiet"]].concat());
+    assert!(named.ends_with("-002-hook-stays-quiet.md"), "{named}");
+    let long = [&["new"], &note[..], &["--name", "a b c d e"]].concat();
+    assert!(!run(dir, &long).status.success());
     for line in [
         "status: current",
         "by: [\"Kim\",\"agent\"]",

@@ -87,6 +87,7 @@ fn checkout_command() -> Command {
                 .arg(arg!(<COMPONENT> "Component from CODES.md, such as 01-02-01"))
                 .arg(arg!(<TYPE> "Type number or name, such as 040 or design"))
                 .arg(arg!(<TITLE> "The question or claim the note answers"))
+                .arg(arg!(--name <WORDS> "Two to four words for the file name, such as hook-stays-quiet"))
                 .arg(
                     arg!(--file <PLACE> "Where it applies: a path, a folder, a pattern or PATH#function")
                         .action(ArgAction::Append),
@@ -103,7 +104,7 @@ fn checkout_command() -> Command {
         )
         .subcommand(
             Command::new("archive")
-                .about("Put a note away, so that search leaves it out")
+                .about("Put a note away in archive/, so that search leaves it out")
                 .arg(arg!(<CODE> "The note's code"))
                 .arg(arg!(--reason <TEXT> "Why it no longer applies"))
                 .arg(arg!(--"replaced-by" <CODE> "The note that took over all of it")),
@@ -497,6 +498,7 @@ fn run(args: &clap::ArgMatches) -> Result<bool> {
                 component,
                 kind,
                 title,
+                name: text("name"),
                 files: list("file"),
                 based_on: list("based-on"),
                 by: list("by"),
