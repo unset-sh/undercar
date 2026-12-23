@@ -21,6 +21,8 @@ based_on: [UN-04-01-01-010-002]
 
 **On the same day an agent proposed a fourth addition, which takes effect when a person merges it:** the first part of the code guide, once, when an agent first opens a file with code, and one line at the first task that names the kinds of task for `undercar skill`. Alex had asked to put the key points of Ponytail to use. In the first shared logs, two sessions ran a program with guides, both got the Git guide by itself, and neither opened the code guide, which was only named. That is little evidence, so the log records each time that the guide is shown.
 
+**On the same day an agent proposed a fifth addition, which takes effect when a person merges it:** a guide with the header `at: task` appears once, with the first task. The only general one is `start`, with at most 300 words on how to work with the notes. This text is not new to an agent. It stood in `AGENTS.md`, which had 1,097 words here and now has 302, and Alex had asked to move it into `undercar/`. `AGENTS.md` asks for one call, `undercar guide start`, only where that text did not appear. After the client shortens its history, the hook names the guide again. No session has shown yet whether agents follow the text there as well as they did in `AGENTS.md`.
+
 [Eight sessions with agents](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/05-evaluation/UN-05-01-01-320-002-did-8-agent-sessions-hook.md) used a hook that said more. It did not help, and most of what it showed was in the way:
 
 - It showed 38 notes, 10 of them repeats, and most had nothing to do with the task. Applied to the same sessions, the present rules leave 7.
@@ -30,7 +32,7 @@ based_on: [UN-04-01-01-010-002]
 
 ## A little text at the start
 
-**A person asked on 23 December 2026 for a short list that arrives with the task, so that an agent does not have to run tools for it.** An agent then proposed to say only what is certain. This takes effect when a person merges it. Agents had called Undercar often because `AGENTS.md` told them to, also where there were no notes. So `AGENTS.md` now asks for no call in an ordinary change, and one line at the start says that rules come by themselves.
+**A person asked on 23 December 2026 for a short list that arrives with the task, so that an agent does not have to run tools for it.** An agent then proposed to say only what is certain. This takes effect when a person merges it. Agents had called Undercar often because `AGENTS.md` told them to, also where there were no notes. So `AGENTS.md` asks for no other call in an ordinary change, and the start guide says that rules come by themselves.
 
 **Instead of:**
 
