@@ -330,6 +330,29 @@ fn a_push_of_the_agent_shares_in_the_background_and_a_failure_is_reported() {
 }
 
 #[test]
+fn a_yes_ends_when_git_leads_the_address_somewhere_else() {
+    let all = origin("\n[log]\nshare = \"github.com/o/n\"\n");
+    let here = Machine::clone(all.path(), "here");
+    here.tool("s1", "Read", json!({ "file_path": "src/pump.rs" }));
+    git(
+        &here.folder,
+        &["config", "undercar.share", "github.com/o/n"],
+    );
+    let plan = here.good(&["sync", "--dry-run"]);
+    assert!(plan.contains("logs: send to github.com/o/n"), "{plan}");
+    for key in ["insteadOf", "pushInsteadOf"] {
+        let key = format!("url.https://{key}.example.com/.{key}");
+        git(&here.folder, &["config", &key, "https://github.com/"]);
+        let plan = here.good(&["sync", "--dry-run"]);
+        let asks = "logs: send, once a person agrees, to github.com/o/n (https://";
+        assert!(plan.contains(asks), "{plan}");
+        // The server of a pushInsteadOf goes before the other one.
+        let server = key.split('/').nth(2).unwrap().to_lowercase();
+        assert!(plan.to_lowercase().contains(&server), "{plan}");
+    }
+}
+
+#[test]
 fn numbers_of_a_session_are_logged_and_shared_without_its_text() {
     let all = origin("\n[log]\nshare = \"origin\"\n");
     let here = Machine::clone(all.path(), "a");

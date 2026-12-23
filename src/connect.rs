@@ -472,10 +472,47 @@ pub fn list(here: &mut Snapshot) -> Result<String> {
     Ok(out)
 }
 
+/// An address without a password.
+fn clean(url: &str) -> String {
+    match url.split_once("://") {
+        Some((kind, rest)) => {
+            let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+            let host = host.rsplit('@').next().unwrap_or(host);
+            format!("{kind}://{host}/{path}")
+        }
+        None => url.to_owned(),
+    }
+}
+
+/// Where Git sends what is pushed to an address.
+fn pushed(root: &Path, url: &str) -> String {
+    let all = ["config", "--get-regexp", r"^url\..*\.pushinsteadof$"];
+    let all = git(root, &all, &[], None).unwrap_or_default();
+    let fits = all.lines().filter_map(|line| {
+        let (key, start) = line.split_once(' ')?;
+        let to = key.strip_prefix("url.")?.rsplit_once('.')?.0;
+        Some((start.len(), format!("{to}{}", url.strip_prefix(start)?)))
+    });
+    // The longest one counts, and goes before `insteadOf`.
+    if let Some((_, real)) = fits.max_by_key(|(length, _)| *length) {
+        return real;
+    }
+    let real = git(root, &["ls-remote", "--get-url", url], &[], None);
+    real.map_or_else(|_| url.to_owned(), |real| real.trim().to_owned())
+}
+
 /// A place for a person to read. An address in Git's settings can hold a password.
 pub fn shown(root: &Path, place: &str, send: bool) -> String {
     if place != "origin" {
-        return place.to_owned();
+        // Git's settings can lead an address to another one.
+        let Some((url, ..)) = address(place).filter(|_| send) else {
+            return place.to_owned();
+        };
+        let real = pushed(root, &url);
+        return match real == url {
+            true => place.to_owned(),
+            false => format!("{place} ({})", clean(&real)),
+        };
     }
     // Git can send to another address than it fetches from, and to several at once.
     let args: &[_] = match send {
@@ -483,14 +520,6 @@ pub fn shown(root: &Path, place: &str, send: bool) -> String {
         false => &["remote", "get-url", "origin"],
     };
     let urls = git(root, args, &[], None).unwrap_or_default();
-    let clean = |url: &str| match url.split_once("://") {
-        Some((kind, rest)) => {
-            let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
-            let host = host.rsplit('@').next().unwrap_or(host);
-            format!("{kind}://{host}/{path}")
-        }
-        None => url.to_owned(),
-    };
     let urls: Vec<_> = urls.lines().map(|u| clean(u.trim())).collect();
     format!("origin ({})", urls.join(" and "))
 }
