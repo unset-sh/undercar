@@ -304,7 +304,7 @@ fn checkout_command() -> Command {
                 .arg(arg!(--since <COMMIT> "Report only what is new since that commit"))
                 .arg(arg!(--at <COMMIT> "Read that commit instead of the checkout"))
                 .arg(
-                    arg!(--summary "Run the tests that name a touched rule, and print one page for the review. Compares with the main branch, or with --since")
+                    arg!(--summary "Run the tests that name a touched rule, and print one page for the review. Compares with the main branch, or with --since. Ends with 3 if a test could not run")
                         .conflicts_with("at"),
                 )
                 .arg(
