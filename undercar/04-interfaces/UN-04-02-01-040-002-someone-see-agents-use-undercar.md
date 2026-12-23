@@ -31,7 +31,7 @@ Each line also has the time, session, repository, commit, subagent and how long 
 
 ## What an agent does with it
 
-`undercar log` lists the notes that were shown and whether the file then changed, rules that were never shown, files that several sessions changed without any rule, calls, failures and the hook's time. These are counts, not causes. The agent then reads the sessions behind a number, and suggests a change as a pull request with that evidence. A person decides, because an agent that changes its own rules unseen could simply weaken them.
+`undercar log` lists the notes that were shown and whether the file then changed, rules that were never shown, files that several sessions changed without any rule, calls, failures and the hook's time. It says in how many sessions the hook did not run, because only the hook sees files and shows notes. These are counts, not causes. The agent then reads the sessions behind a number, and suggests a change as a pull request with that evidence. A person decides, because an agent that changes its own rules unseen could simply weaken them.
 
 ## Collecting logs
 
