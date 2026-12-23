@@ -311,6 +311,22 @@ fn a_person_can_stop_and_a_number_without_an_option_is_an_answer() {
 }
 
 #[test]
+fn a_person_can_change_the_last_answer_and_arrow_keys_are_not_words() {
+    let repo = Repo::new();
+    repo.question(1, "How many?", "");
+    repo.question(2, "Which motor?", "");
+    let text = repo.read(1).replace("**Today:**", "**Known:**");
+    repo.write(&Repo::path("540", 1), &text);
+    let seen = repo.talk("2\nback\nTwo\u{1b}[D\nTwo of them\nThe small one\n");
+    assert!(repo.read(1).contains("**Answer:** Two of them (Kim, 20"));
+    assert!(!repo.read(1).contains("Slow: it takes longer. (Kim"));
+    assert!(repo.read(2).contains("**Answer:** The small one (Kim, 20"));
+    assert!(seen.contains("cannot be read"), "{seen}");
+    assert!(seen.contains("Written down for 2 questions."), "{seen}");
+    assert_eq!(seen.matches("Today:     It runs.").count(), 4, "{seen}");
+}
+
+#[test]
 fn a_decision_on_lost_ground_is_named_with_its_condition() {
     let repo = Repo::new();
     let body = "Slow, because of the seal.\n\n**Change it when:** the seal is gone.";
