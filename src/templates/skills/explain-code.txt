@@ -22,8 +22,9 @@ metadata:
    leaves. Reading files one after the other shows you parts, but not how they work together.
 3. **Note on the way:** which data changes hands and where it is kept, who may change it, where
    it branches, and what happens on an error.
-4. **Check what you believe.** Run the case, or a test of it, and look whether the path is the
-   one that you read. Names and comments may be older than the code.
+4. **Check what you believe.** Run a test of the case, or the case with made-up data where it
+   can't send, change or delete anything real, and look whether it takes the path that you read.
+   Names and comments may be older than the code.
 5. **Explain from the whole to the detail:**
    - what it is and which problem it solves, in one or two sentences
    - the path of the one case, step by step, with file and line

@@ -24,8 +24,8 @@ metadata:
 5. **Look for the other side.** Search for what speaks against your first answer: known faults,
    people who moved away, a newer version. If two good sources disagree, find out why, such as
    another version or another measure.
-6. **Try what you can try.** One small run in the real setting says more than three pages about
-   it.
+6. **Try what you can try,** apart from real data and services. One small run with your version
+   says more than three pages about it.
 7. **Stop when another source would no longer change the answer,** or when the time that the
    question is worth is used up. Then say what is still open.
 8. **Write it down once,** where this repository keeps such findings: the answer first, how sure

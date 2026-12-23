@@ -17,7 +17,8 @@ metadata:
 1. **Say what will be true at the end,** in a few sentences that can be checked, from the words
    of the person or the spec. If two readings would lead to different results, ask. Otherwise
    take the likely one and say so.
-2. **Look at how the program does such things today.** Search for a similar feature and for
+2. **Look at how the program does such things today.** Run the checks once before you change
+   anything, so that you know what was red already. Search for a similar feature and for
    helpers that exist, and follow the path that yours will take. Build it the same way, unless
    you have a reason not to.
 3. **Build one thin way through first,** from the entry to the result, for the normal case. Run
@@ -35,5 +36,6 @@ metadata:
 8. **Compare with step 1, point by point.** Then take out what you no longer need: tries, output
    for yourself, options that nobody asked for. Update text that has become untrue.
 
-You are done when each sentence from step 1 is true and you have seen it, all checks pass, and
-the change holds nothing that isn't needed for it.
+You are done when each sentence from step 1 is true and you have seen it, no check is red
+because of you, you have named those that are red for another reason, and the change holds
+nothing extra.

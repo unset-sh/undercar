@@ -32,11 +32,12 @@ such as a script or a run by hand, and say so.
 Replace with a stand-in only what lies outside: other people's services, time, chance. Copy its
 answers from the real one, or the test proves something about a service that doesn't exist.
 
-**Judge each test with two thoughts.** If someone broke the behaviour, would it fail? If someone
-rebuilt the inside and kept the behaviour, would it still pass? Drop a test that fails one of
-them.
+**Check each new test from both sides.** Break the behaviour for a moment, and it has to turn red.
+Then think of a cleanup inside, such as another helper. If that would turn it red too, test
+further outside.
 
-Don't loosen an old test to make it pass. If the expected behaviour really changed, say why.
+Don't loosen or remove an old test to make it pass. If the expected behaviour really changed,
+say why.
 
 You are done when each behaviour that was asked for has a test that you have seen fail and then
 pass.

@@ -36,6 +36,8 @@ The one who builds it wasn't there when it was decided. What isn't written, they
 5. **Think as the expert would:** what would they add that nobody asked for, such as moving
    existing data or a way back? Offer it, but don't slip it in.
 6. **Cut it.** Keep what would change what gets built.
+7. **Let the person confirm it,** and put it where this repository keeps such texts, so that the
+   one who builds it finds it.
 
 You are done when someone who only has this text could build it, and would ask nothing that you
 already know.

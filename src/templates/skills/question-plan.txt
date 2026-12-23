@@ -30,13 +30,13 @@ Each question costs the person time, so it must earn an answer that changes some
    it yourself and mention it.
 5. **Ask what most depends on first.** Put up to three questions together if none depends on
    another, otherwise one. With each, give the answer that you suggest and its reason, so
-   that "yes" is enough. A concrete case helps more than a general question: "Two people edit
-   the same draft. Who wins?"
+   that "yes" is enough. Ask about a case that can happen: "Two people edit the same draft. Who
+   wins?"
 6. **Take the answer as it is.** "Not now" and "doesn't matter" are answers, so don't ask again
    without news. If an answer contradicts the code or an earlier decision, show both and ask
    which holds. If the person says "just do it", go on with your suggestions.
 7. **Write down each decision** with the person's reason, in their words, and show it before
    you save it. Then see which questions the answer has opened or closed.
 
-You are done when no open question would change what gets built or saved. Before you build, let
-the person confirm the summary in a few lines.
+You are done when no open question would change what gets built or saved. Before you build, show
+the summary in a few lines and wait for a yes, unless the person told you to go on.

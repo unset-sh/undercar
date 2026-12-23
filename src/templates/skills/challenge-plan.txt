@@ -18,16 +18,16 @@ You look for what would make this plan fail. Change nothing in it. The person de
 1. **Read what it rests on.** Open the code, data and documents that it names, and check that
    they are as it says. A plan often fails on a sentence about today that isn't true.
 2. **Ask whether it is the right thing:**
-   - What happens if nobody does anything?
-   - What is already there that solves a part of it?
-   - What is the smallest version that solves the real problem?
-   - Is there a simpler way, if you see the problem differently?
+   - Who is worse off without it, and how much?
+   - What does the program, or a tool in use here, do of it already?
+   - Which part could be left out, and the problem would still be solved?
+   - Which other way did nobody compare it with?
 3. **Imagine that it went wrong half a year later,** and write down how. Go through:
    - each new path with nothing, with too much, and with an error from the other side
    - something that stops halfway, runs twice or runs at the same time
    - old data and old versions during the change, and the way back
    - who may do this, and what comes from outside
-   - how anyone notices that it fails
+   - how anyone notices that it fails, and which test or trial shows before that it works
 4. **Test the riskiest claim,** if a small trial or a look at the data can do that today.
 5. **Report the few things that matter,** the worst first. For each: what goes wrong, for whom,
    what in the plan causes it, and the smallest change to the plan that helps. Say how sure you

@@ -21,12 +21,13 @@ none, because the next person takes it for a fact.
    - the change that brought it in: `git log -S "TEXT" -- FILE` finds when a text came or went,
      and `git log -L START,END:FILE` shows each change of these lines
    - the pull request of that change with its discussion, and the issue that it names
-3. **Go back to where it began.** The last commit often only moved or formatted the line. Then
-   read forward: a later change may have removed the reason and left the line.
+3. **Go back to where it began.** The last commit often only moved or formatted the line. If the
+   text came from another file, search again without `-- FILE`. Then read forward: a later
+   change may have removed the reason and left the line.
 4. **Look for the other side too:** what was tried before and taken back, and which way was
    rejected. It keeps the next one from trying it again.
-5. **Keep three things apart in your answer:** what the authors wrote, with a link and date;
-   what you conclude from it; and what the record doesn't say.
+5. **Let the reader see how firm each reason is.** Give a link and date for a reason that you
+   read, write "probably" for one that you worked out, and name what you looked for in vain.
 6. **Say whether the reason still holds.** Check it against today's code, versions and users. A
    limit for a library that is gone can go too, but whoever changes it should know that this
    was the reason.

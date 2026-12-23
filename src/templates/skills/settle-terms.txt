@@ -17,16 +17,16 @@ Two meanings for one word become two behaviours in the code. Finding that in a t
 
 1. **Collect how the word is used today:** in the code, the notes, the screens and by the
    person. Write each meaning down with a place.
-2. **Show the clash with a case,** not with a definition: "The code cancels the whole order.
-   You said that one item can be cancelled. Which should it be?" Cases at the edge show best
-   where two things part: empty, half finished, belonging to two people.
+2. **Show the clash with a case,** not with a definition: "The report counts someone on a free
+   trial as a customer, the invoice doesn't. Are they one?" Cases at the edge show best where
+   two things part: empty, half finished, belonging to two people.
 3. **Look for the expert's word.** Others have often solved the same kind of problem and named
    its parts. Such a word opens their documents and spares an invention. Check in a real
    source that it means what you think.
 4. **Suggest one name for each thing.** Take the first that fits: the word that the users say,
-   the one that the code uses most, the expert's word. If a general word such as "status" or
-   "event" means two things here, add whose it is: "order status". The person decides, since
-   it is their language.
+   the one that the code uses most, the expert's word. If one short word has to serve for two
+   things, make both longer, such as "sign-in session" and "training session". The person
+   decides, since it is their language.
 5. **Write each name down in one sentence** where this repository keeps its terms: what it is,
    what it isn't, and which words are no longer used for it. Leave out how it is built.
 6. **Use it from now on** in text, names and tests. Rename old code only if someone wants that.

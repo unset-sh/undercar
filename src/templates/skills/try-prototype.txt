@@ -23,8 +23,9 @@ Here speed counts, and the quality of the code doesn't. What you keep is the ans
      sees the whole state after each step.
    - "How should it look or feel?" Several clearly different versions on one page, with a
      switch between them. Three colours of the same layout are one version.
-3. **Keep it apart and mark it as throwaway,** in the name too. It starts with one command, uses
-   made-up data and stores nothing, unless storing is the question.
+3. **Keep it apart and mark it as throwaway,** in the name too. It starts with one command
+   and uses made-up data. If storing is the question, give it a database of its own. What would
+   send, pay or change something real only shows that it would.
 4. **Leave out the rest:** tests, error handling, clean structure.
 5. **Look at it yourself first,** the way that fits the question: measure, print, or take
    pictures. A fault in the prototype can look like an answer.

@@ -34,8 +34,8 @@ clear, and you keep a page that shows where things stand.
    taken, so that two don't work on the same.
 6. **After each answer, correct the page.** Write the decision once, in its own place, and link
    it. See what became clear enough to ask, what no longer matters, and what now looks wrong.
-7. **Don't start building here.** The wish to build usually means that this part is clear. Then
-   hand it over as its own work.
+7. **Keep building out of it.** As soon as a part could be built, make it a task of its own, and
+   go on with what is still unclear.
 
 You are done when nothing foggy is left between today and the goal, and someone could plan the
 work without a new decision.

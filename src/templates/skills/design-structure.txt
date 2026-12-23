@@ -24,14 +24,13 @@ metadata:
 2. **Start with the data.** Choose a form in which wrong states can't be written down. One
    value with named states is better than three switches that must agree. Give two things that
    look alike but mean different things, such as two kinds of id, types of their own.
-3. **Sketch two different shapes,** only with types, names and who calls whom. The first idea is
-   seldom compared with anything. Take the one where:
-   - callers must know the least: not only parameters, but also order, errors and settings
-   - each piece of state has one owner, and each decision is made in one place
-   - the next likely change touches one part
-4. **Test each part by removing it in your mind.** If its work would spread over many callers,
-   it is worth its place. If it only passes things on, leave it out. Add an exchangeable part
-   only when two real versions exist. A stand-in for tests counts as one.
+3. **Compare at least one other way,** on paper: types, names, who calls whom. Write the code of
+   one caller for each. The better one is where that caller is short and can do little wrong,
+   where you can point to the one place that changes a value, and where the next likely
+   change stays in one part. Order, errors and settings that a caller has to know count too.
+4. **Ask of each part what it saves the others.** A part that only hands things on saves nothing,
+   so leave it out. The same goes for a slot for other versions, as long as there is only one
+   and tests don't need a second.
 5. **Check input once, where it comes in** from a user, a file, a network or another program,
    and turn it into your own types there. Inside, rely on them.
 6. **Ask what happens if it runs twice, stops halfway or runs beside another.** Give each writer

@@ -22,15 +22,15 @@ metadata:
    may change the plan; a cleanup that makes the rest easy; and the check that shows whether the
    later parts work.
 4. **Treat a change to very many places differently.** Add the new form beside the old, move the
-   places over in groups, then remove the old. The program works after each step.
+   places over in groups, then remove the old. The last part belongs to it, or both stay.
 5. **Write each part so that someone can start from it alone:**
    - what works afterwards, seen from outside
    - what it needs first, and only what it can't start without
    - how one sees that it is done, as true or false
    - which files it probably touches, if parts run at the same time
-6. **Check the cut.** Can each part be merged alone, and would it be fine if the next never
-   came? Do two parts that run together change the same files? Then join them or put them in
-   order. Is a part still too big for one go? Cut again.
+6. **Check the cut.** Can each part be merged alone, and does the program work while the next
+   one is still missing? Do two parts that run together change the same files? Then join them or
+   put them in order. Is a part still too big for one go? Cut again.
 7. **Show the list with its order** to the person before you create issues or start, because the
    cut decides what they get first.
 

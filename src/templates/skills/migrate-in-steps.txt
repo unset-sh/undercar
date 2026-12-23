@@ -15,6 +15,8 @@ metadata:
 1. **Count first.** List every place that uses the old way, with a search that you can repeat.
    Include text that a type check doesn't see: settings, scripts, documents, stored data, other
    repositories. This number shows how far you are.
+   If people outside use it, no search finds them. Then announce the end with a date, and let
+   the person decide when the old way goes.
 2. **Decide what "the same" means,** and build the check for it: the same input to old and new,
    then compare results, errors and what gets stored. Put in a mistake once, to see that the
    check notices it.
@@ -27,9 +29,9 @@ metadata:
 6. **Stop new uses of the old way** with a check, or the number grows again behind you.
 7. **Bring in changes from the main branch often.** What others change in the old part must
    reach the new one too.
-8. **Remove the old way** once the count is zero and you can still go back if needed: the code,
-   its tests, its settings and the text about it. Two ways that stay side by side are worse
-   than either.
+8. **Remove the old way** once the count is zero, users outside had their time, and you can still
+   go back: the code, its tests, its settings and the text about it. Two ways that stay side by
+   side are worse than either.
 
 If only your own code uses it and there are few places, do it in one go. Steps are for when that
 is too much to check.
