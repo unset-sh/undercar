@@ -317,7 +317,7 @@ fn an_open_handoff_comes_with_the_first_call() {
     note(3, format!("{ID}3"), "current");
     let text = repo.tool(json!({ "relative_path": "src/pump.rs" }));
     assert!(
-        text.starts_with("Unfinished work that an earlier agent handed over:\n- WA-00-00-00-140-001 What is left of job 1? The seal is done. The valve is next. (undercar/WA-00-00-00-140-001-x.md, today)\n1 Undercar note"),
+        text.starts_with("Unfinished work that an earlier agent handed over:\n- WA-00-00-00-140-001 What is left of job 1? The seal is done. The valve is next. (undercar/WA-00-00-00-140-001-x.md, today)\nOnce it is done, run undercar archive CODE.\n1 Undercar note"),
         "{text}"
     );
     assert_eq!(repo.tool(json!({ "command": "true" })), "");

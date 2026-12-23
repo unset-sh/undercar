@@ -17,10 +17,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const GENERAL: [(&str, &str); 3] = [
+const GENERAL: [(&str, &str); 4] = [
     ("code", include_str!("templates/guides/code.txt")),
     ("git", include_str!("templates/guides/git.txt")),
     ("research", include_str!("templates/guides/research.txt")),
+    ("start", include_str!("templates/guides/start.txt")),
 ];
 /// What an agent gets of one guide by itself. The general texts take about half of it.
 pub const MAX: usize = 3_500;
@@ -29,8 +30,8 @@ pub(crate) const CODE: &str = "code";
 const ENDINGS: &str = "astro bash bat c cc cjs clj cljs cpp cs css cts cxx dart erl ex exs fs fsx go \
     gradle groovy h hh hpp hrl hs htm html hxx java jl js jsx kt kts less lua m mjs ml mli mm mts nim \
     php pl pm proto ps1 py pyi r rb rs sass scala scss sh sol sql svelte swift tf ts tsx vb vue zig zsh";
-const FIELDS: [&str; 7] = [
-    "title", "status", "when", "files", "commands", "tags", "replaces",
+const FIELDS: [&str; 8] = [
+    "title", "status", "when", "at", "files", "commands", "tags", "replaces",
 ];
 
 /// The header of one layer. Each field that it has goes before that of the layer below.
@@ -43,6 +44,8 @@ struct Head {
     when: Option<String>,
     files: Option<Vec<String>>,
     commands: Option<Vec<String>>,
+    /// `task` if it comes with the first task of a session.
+    at: Option<String>,
     #[serde(rename = "tags")]
     _tags: Vec<String>,
     /// Whether the general text is left out.
@@ -70,6 +73,9 @@ fn split(text: &str) -> Result<(Head, &str)> {
             let known = |s: &str| ["current", "archived"].contains(&s);
             if !head.status.as_deref().is_none_or(known) {
                 return Err("status must be current or archived".into());
+            }
+            if head.at.as_deref().is_some_and(|at| at != "task") {
+                return Err("at must be task".into());
             }
             (head, text[raw.len()..].trim_start_matches("---"))
         }
@@ -103,14 +109,16 @@ pub struct Guide {
     pub when: String,
     files: Vec<String>,
     commands: Vec<String>,
+    /// Whether it comes with the first task of a session.
+    pub at_task: bool,
     pub(crate) on: bool,
     pub(crate) parts: Vec<(From, String)>,
 }
 
 impl Guide {
-    /// Whether no file and no command brings it up, so that an agent has to ask for it.
+    /// Whether nothing brings it up, so that an agent has to ask for it.
     pub fn quiet(&self) -> bool {
-        self.files.is_empty() && self.commands.is_empty()
+        !self.at_task && self.files.is_empty() && self.commands.is_empty()
     }
 
     /// The first of its commands that a shell command runs.
@@ -178,6 +186,7 @@ impl Guide {
         }
         self.files = head.files.unwrap_or(std::mem::take(&mut self.files));
         self.commands = head.commands.unwrap_or(std::mem::take(&mut self.commands));
+        self.at_task |= head.at.is_some();
         // What the repository says stays, also for a person who replaces the general text.
         if head.replaces {
             self.parts.retain(|(from, _)| *from != From::Program);
@@ -359,6 +368,7 @@ pub(crate) fn join(
                 when: String::new(),
                 files: Vec::new(),
                 commands: Vec::new(),
+                at_task: false,
                 on: true,
                 parts: Vec::new(),
             });
@@ -429,6 +439,9 @@ pub fn read(files: &Snapshot, wanted: Option<&str>) -> Result<String> {
     for guide in &all {
         let _ = writeln!(out, "{}: when {}", guide.name, short(&guide.when, 240));
         let mut comes = Vec::new();
+        if guide.at_task {
+            comes.push("the first task".to_owned());
+        }
         for (what, list) in [("files", &guide.files), ("commands", &guide.commands)] {
             if !list.is_empty() {
                 comes.push(format!("{what} {}", list.join(", ")));
@@ -529,7 +542,9 @@ mod tests {
             assert!(head.when.is_some(), "{name}");
             assert!(body.len() <= MAX, "{name}");
             assert!(body.split_whitespace().count() <= 300, "{name}");
-            assert!(!body.to_lowercase().contains("undercar"), "{name}");
+            // Only the one that says how to use Undercar names it.
+            let named = body.to_lowercase().contains("undercar");
+            assert_eq!(named, name == "start", "{name}");
         }
     }
 }

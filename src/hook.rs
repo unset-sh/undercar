@@ -488,6 +488,7 @@ pub(crate) fn handoffs(files: &Snapshot) -> Option<(String, Vec<String>)> {
             let _ = writeln!(out, "  Did not work: {}", short(&failed, LEAD));
         }
     }
+    out += "Once it is done, run undercar archive CODE.\n";
     if found.len() > 2 {
         let _ = writeln!(out, "{} more in the notes of type 140", found.len() - 2);
     }
@@ -582,10 +583,15 @@ fn age(old: bool) -> &'static str {
     if old { "outdated" } else { "current" }
 }
 
-/// The guides that nothing brings up, so that an agent knows which one to ask for.
-fn choice(files: &Snapshot) -> Option<String> {
-    let mut all = guides::all(files);
-    all.retain(Guide::quiet);
+/// The guides for any task, and the names of those that nothing brings up, so that an agent knows
+/// which one to ask for. Also returns the paths of the guides that it shows.
+fn choice(files: &Snapshot) -> (String, Vec<String>) {
+    let (all, others): (Vec<_>, Vec<_>) = guides::all(files).into_iter().partition(Guide::quiet);
+    let mut others: Vec<_> = others.into_iter().filter(|g| g.at_task).collect();
+    // The rest of the notes makes sense only with this one, so it is never the one left out.
+    others.sort_by_key(|g| g.name != "start");
+    let mut out = briefs(files, &others);
+    let told = others.into_iter().map(|g| g.path).collect();
     let kinds = skills::kinds(files);
     let skills = match kinds.is_empty() {
         true => String::new(),
@@ -594,19 +600,31 @@ fn choice(files: &Snapshot) -> Option<String> {
             kinds.join(", ")
         ),
     };
-    if all.is_empty() {
-        return Some(skills).filter(|s| !s.is_empty());
+    if !all.is_empty() {
+        out += "Guides for a kind of task. Read the one that fits before you start, with undercar guide NAME:\n";
     }
-    let mut out =
-        "Guides for a kind of task. Read the one that fits before you start, with undercar guide NAME:\n"
-            .to_owned();
     for guide in all.iter().take(CHOICE) {
         let _ = writeln!(out, "- {}: when {}", guide.name, short(&guide.when, LEAD));
     }
     if all.len() > CHOICE {
         let _ = writeln!(out, "{} more: undercar guide", all.len() - CHOICE);
     }
-    Some(out + &skills)
+    (out + &skills, told)
+}
+
+/// What an agent gets of these guides without asking, and only the names of those that are too much.
+fn briefs<'a>(files: &Snapshot, guides: impl IntoIterator<Item = &'a Guide>) -> String {
+    let mut out = String::new();
+    for guide in guides {
+        let text = guide.brief(files);
+        if out.len() + text.len() <= GUIDES {
+            out += &text;
+        } else {
+            let name = &guide.name;
+            let _ = writeln!(out, "Another guide fits too: undercar guide {name}");
+        }
+    }
+    out
 }
 
 /// The guides for files that are being opened and for a command, without those that `seen`
@@ -626,16 +644,7 @@ fn guiding(
             found.push((guide, by));
         }
     }
-    let mut out = String::new();
-    for (guide, _) in &found {
-        let text = guide.brief(files);
-        if out.len() + text.len() <= GUIDES {
-            out += &text;
-        } else {
-            let name = &guide.name;
-            let _ = writeln!(out, "Another guide fits too: undercar guide {name}");
-        }
-    }
+    let out = briefs(files, found.iter().map(|(guide, _)| guide));
     let told = found.into_iter().map(|(guide, by)| (guide.path, by));
     (out, told.collect())
 }
@@ -696,7 +705,9 @@ fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
         }
     }
     if first {
-        text += &choice(&files).unwrap_or_default();
+        let (words, told) = choice(&files);
+        text += &words;
+        rows.extend(told.iter().map(|g| shown(log, TOOL, g, "", "")));
     }
     if first && !off(&files) {
         text += &no_search(&files, &index).unwrap_or_default();
@@ -839,7 +850,9 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
         rows.extend(told.iter().map(|n| row(Event::Shown, n)));
     }
     if first {
-        text += &choice(&files).unwrap_or_default();
+        let (words, told) = choice(&files);
+        text += &words;
+        rows.extend(told.iter().map(|g| row(Event::Shown, g)));
     }
     for path in &new {
         let known = |note: &str| seen.contains(note) || rows.iter().any(|r| r.file() == Some(note));
@@ -858,7 +871,7 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
             }));
         }
     }
-    let known = |p: &str| seen.contains(p) || asked(p);
+    let known = |p: &str| seen.contains(p) || asked(p) || rows.iter().any(|r| r.file() == Some(p));
     let opened: Vec<_> = new.iter().copied().chain(&fresh).collect();
     let (words, told) = guiding(&files, &opened, command, known);
     text += &words;

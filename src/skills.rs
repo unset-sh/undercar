@@ -210,7 +210,7 @@ fn load(files: &Snapshot, config: &Config) -> All {
 }
 
 impl All {
-    /// The skills for a kind of task, best first, and how many of them are shown at first.
+    /// The skills for a kind of task, first those of which it is the main one, and how many of them are shown at first.
     fn of(&self, files: &Snapshot, config: &Config, kind: &str) -> (Vec<&Skill>, usize) {
         let mut all: Vec<_> = self.skills.iter().filter(|s| s.on()).collect();
         all.retain(|s| s.list("tasks").contains(&kind) && s.fits(files));
@@ -328,7 +328,7 @@ fn of_kind(files: &Snapshot, config: &Config, all: &All, kind: &Guide, whole: bo
         out += "\nThere is no skill for it here.\n";
         return out;
     }
-    out += "\nSkills for it, the best first. Read one only if it fits, with undercar skill NAME PATH...\n";
+    out += "\nSkills for it, first those that are made for it. Read one only if it fits, with undercar skill NAME PATH...\n";
     let shown = if whole { found.len() } else { shown };
     for skill in &found[..shown] {
         let _ = writeln!(out, "- {}: {}", skill.name, short(&skill.description, 240));
