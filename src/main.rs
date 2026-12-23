@@ -192,7 +192,9 @@ fn checkout_command() -> Command {
                 .arg(arg!(--history "List the earlier versions of a note instead, with the reason of each change")),
         )
         .subcommand(
-            Command::new("hook").about("Answer a hook of an agent's client. Reads its JSON from stdin"),
+            Command::new("hook")
+                .about("Answer a hook of an agent's client. Reads its JSON from stdin")
+                .arg(arg!([REPOSITORY] "The checkout to use when the client works in a folder without Undercar")),
         )
         .subcommand(
             Command::new("log")
@@ -318,7 +320,9 @@ fn run(args: &clap::ArgMatches) -> Result<bool> {
         return Ok(true);
     }
     if name == "hook" {
-        if let Some(text) = hook::answer(&std::io::read_to_string(std::io::stdin())?)? {
+        let raw = std::io::read_to_string(std::io::stdin())?;
+        let fallback = args.get_one::<String>("REPOSITORY").map(Path::new);
+        if let Some(text) = hook::answer(&raw, fallback)? {
             println!("{text}");
         }
         return Ok(true);
