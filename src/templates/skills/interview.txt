@@ -16,30 +16,29 @@ metadata:
 
 # Ask what only the person knows
 
-Each question costs the person time, so its answer must change something.
+Each question costs the person time, so it must change something.
 
-1. **Say in two sentences what you understood:** the aim, and the problem behind it.
+1. **Say in two sentences what you understood,** the aim and the problem behind it.
 2. **List what is open.** Before a feature: who uses it, what happens at the edges, what it
-   leaves alone, how one sees that it works. About a repository: aims and limits that nobody
-   wrote down, and decisions whose reason may no longer hold. If you
-   were given a list, start there.
-3. **Answer all you can yourself.** Search the notes, the code and the history, and try out what
-   a small trial can settle.
+   leaves alone, how one sees it work. About a repository: aims, limits and decisions
+   that nobody wrote down. For both: decisions whose reason may no longer hold. Look first
+   for a list of an earlier round.
+3. **Answer all you can yourself** from the notes, the code, the history or a small trial, and
+   say where you found it.
 4. **Decide what is easy to undo,** or changes nothing, and tell the person what you chose.
-   Left over are aim, taste, risk and outside facts.
-5. **Ask what most depends on first,** up to three together if they are independent. Use a case
+   Aim, risk, outside facts and taste that users will notice stay with the person.
+5. **Ask what most depends on first,** up to three independent ones together. Use a case
    that can happen: "Two people edit the same draft. Who wins?" Suggest an answer with its
-   reason, so that "yes" is enough. If the choice is hard to undo, add the best reason
-   against your suggestion.
+   reason, so that "yes" is enough. If the choice is hard to undo, add the best reason against it.
 6. **For taste, show two real examples.** Ask which is better and why, and record the why.
 7. **Take the answer as it is.** "Not now" and "doesn't matter" are answers, so don't ask again
    without news. If one contradicts the code or an earlier decision, show both and ask which
-   holds. If the person says "just do it", follow your suggestions.
-8. **Write down each decision** at once, with the person's reason, in the note that covers it or in
-   a new one. Then see which questions it has opened or closed.
-9. **Stop after about five questions,** or when the person wants to. Save what is still open, so
-   that the next round begins there.
+   holds. After "just do it", follow your suggestions.
+8. **Write down each decision** at once, with the reason in the person's words, in the note that
+   covers it or a new one, and show what you wrote. See which questions it opened.
+9. **Stop after about five questions,** or when the person wants. Save what is still open
+   beside the decisions, for the next round.
 
 You are done when no open question would change your next step, or the round is over and the rest
-is saved. Before you build, show the decisions in a few lines and wait for a yes, unless told
-to go on.
+saved. A pause is no permission: before you build, show the decisions and wait for a yes,
+unless told to go on.
