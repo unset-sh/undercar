@@ -215,3 +215,38 @@ time,session,repository,commit,agent,event,tool,target,result,ms,detail
 2026-12-23T19:35:18.030Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,,share,,,,,
 2026-12-23T19:35:49.986Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,,run,Bash,cp tail git head python3,,368,
 2026-12-23T19:35:49.986Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,,open,Bash,,,,
+2026-12-23T19:36:02.106Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,,call,sync,,ok,5158,
+2026-12-23T19:36:26.704Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,,call,save,,ok,24347,
+2026-12-23T19:36:38.076Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,a82a556af7a2aa50c,change,,undercar/00-common/UN-00-01-00-230-001-naming-standard.md,,1728,seen on disk
+2026-12-23T19:36:38.076Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,a82a556af7a2aa50c,change,,undercar/00-common/UN-00-04-00-220-001-limits.md,,,seen on disk
+2026-12-23T19:36:38.076Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,,change,,undercar/01-notes/UN-01-02-01-010-001-notes-live-branch-their-own.md,,,seen on disk
+2026-12-23T19:36:38.076Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,,change,,undercar/CODES.md,,,seen on disk
+2026-12-23T19:36:38.076Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,,run,Bash,grep git head cat,,,
+2026-12-23T19:36:47.326Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,,run,Bash,grep python3,,6,
+2026-12-23T19:37:07.983Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,,run,Bash,git,,1868,
+2026-12-23T19:37:15.604Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,,run,Bash,head,,7,
+2026-12-23T19:37:39.564Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,,rule,,undercar/00-common/UN-00-01-00-230-001-naming-standard.md,passed,12009,
+2026-12-23T19:37:39.564Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,,rule,,undercar/00-common/UN-00-04-00-220-001-limits.md,passed,,
+2026-12-23T19:37:39.564Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,,rule,,undercar/00-common/UN-00-04-00-220-001-limits.md,passed,,
+2026-12-23T19:37:39.564Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,,rule,,undercar/00-common/UN-00-04-00-220-001-limits.md,passed,,
+2026-12-23T19:37:39.564Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,,rule,,undercar/00-common/UN-00-04-00-220-001-limits.md,passed,,
+2026-12-23T19:37:39.564Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,,rule,,undercar/00-common/UN-00-04-00-220-001-limits.md,passed,,
+2026-12-23T19:37:39.564Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,,rule,,undercar/00-common/UN-00-04-00-220-001-limits.md,passed,,
+2026-12-23T19:37:39.564Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,,rule,,undercar/00-common/UN-00-04-00-220-001-limits.md,passed,,
+2026-12-23T19:37:39.564Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,,rule,,undercar/00-common/UN-00-04-00-220-001-limits.md,passed,,
+2026-12-23T19:37:39.564Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,,finish,,,let go,,
+2026-12-23T19:37:39.718Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,,count,commands,,43,,
+2026-12-23T19:37:39.725Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,,fetch,,,,,
+2026-12-23T19:40:11.916Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,,run,Bash,gh,,19,
+2026-12-23T19:40:18.845Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,,count,commands,,44,914,
+2026-12-23T19:44:58.874Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,,run,Bash,git head tail gh,,1671,
+2026-12-23T19:45:07.144Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,a82a556af7a2aa50c,change,,README.md,,1692,seen on disk
+2026-12-23T19:45:07.144Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,,change,,src/branch.rs,,,seen on disk
+2026-12-23T19:45:07.144Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,,change,,src/codes.rs,,,seen on disk
+2026-12-23T19:45:07.144Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,a82a556af7a2aa50c,change,,src/hook.rs,,,seen on disk
+2026-12-23T19:45:07.144Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,a82a556af7a2aa50c,change,,src/snapshot.rs,,,seen on disk
+2026-12-23T19:45:07.144Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,a82a556af7a2aa50c,change,,tests/branch.rs,,,seen on disk
+2026-12-23T19:45:07.144Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,,run,Bash,python3,,,
+2026-12-23T19:47:37.473Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,,change,,,,1987,seen on disk
+2026-12-23T19:47:37.476Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,,run,Bash,git tail sleep gh,,,
+2026-12-23T19:47:37.476Z,47ecb1eb-3095-504e-83ec-260616fd0ef1,unset-sh/undercar,4b77d7097faab1dab9094527a24c017c33ff056f,,share,,,,,
