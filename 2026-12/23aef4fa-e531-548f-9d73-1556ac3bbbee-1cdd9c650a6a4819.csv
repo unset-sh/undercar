@@ -229,3 +229,20 @@ time,session,repository,commit,agent,event,tool,target,result,ms,detail
 2026-12-23T21:16:48.957Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,792f9b3188f1fe01d5b562fb00a6bb8ab454450e,,elsewhere,Bash,src/main.rs,branch,,
 2026-12-23T21:16:48.959Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,792f9b3188f1fe01d5b562fb00a6bb8ab454450e,,told,PreToolUse,,819,,
 2026-12-23T21:16:48.959Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,792f9b3188f1fe01d5b562fb00a6bb8ab454450e,,share,,,,,
+2026-12-23T21:16:54.941Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,792f9b3188f1fe01d5b562fb00a6bb8ab454450e,,call,sync,,ok,2113,
+2026-12-23T21:16:55.310Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,792f9b3188f1fe01d5b562fb00a6bb8ab454450e,,call,new,,ok,360,
+2026-12-23T21:16:57.506Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,792f9b3188f1fe01d5b562fb00a6bb8ab454450e,,call,check,,ok,1501,
+2026-12-23T21:16:59.084Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,792f9b3188f1fe01d5b562fb00a6bb8ab454450e,,call,status,,ok,1507,
+2026-12-23T21:17:06.692Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,792f9b3188f1fe01d5b562fb00a6bb8ab454450e,a198ca3d8d1a06440,change,,undercar/04-interfaces/UN-04-02-01-010-002-usage-log.md,,279,seen on disk
+2026-12-23T21:17:06.692Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,792f9b3188f1fe01d5b562fb00a6bb8ab454450e,,change,,undercar/CODES.md,,,seen on disk
+2026-12-23T21:17:06.692Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,792f9b3188f1fe01d5b562fb00a6bb8ab454450e,,run,Bash,python3,,,
+2026-12-23T21:17:15.869Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,792f9b3188f1fe01d5b562fb00a6bb8ab454450e,,call,save,,ok,6108,
+2026-12-23T21:17:37.243Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,792f9b3188f1fe01d5b562fb00a6bb8ab454450e,,run,Bash,gh git wc tail,,261,
+2026-12-23T21:17:45.451Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,e60d377fe1b87472cd60938c5e02f5d3f1de4977,,change,,AGENTS.md,,257,seen on disk
+2026-12-23T21:17:45.451Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,e60d377fe1b87472cd60938c5e02f5d3f1de4977,,change,,src/branch.rs,,,seen on disk
+2026-12-23T21:17:45.451Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,e60d377fe1b87472cd60938c5e02f5d3f1de4977,,change,,src/hook.rs,,,seen on disk
+2026-12-23T21:17:45.451Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,e60d377fe1b87472cd60938c5e02f5d3f1de4977,,change,,src/main.rs,,,seen on disk
+2026-12-23T21:17:45.452Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,e60d377fe1b87472cd60938c5e02f5d3f1de4977,,run,Bash,undercar tail cargo echo grep git head python3,,,
+2026-12-23T21:17:45.452Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,e60d377fe1b87472cd60938c5e02f5d3f1de4977,,open,Bash,,,,
+2026-12-23T21:17:45.452Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,e60d377fe1b87472cd60938c5e02f5d3f1de4977,,branch,,claude/project-thread-lf486b,,,
+2026-12-23T21:17:45.452Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,e60d377fe1b87472cd60938c5e02f5d3f1de4977,,share,,,,,
