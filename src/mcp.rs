@@ -89,7 +89,7 @@ impl Server {
         .await
     }
 
-    /// Lists the decisions, tests and notes about a file, lines or function, and what it links to. Call it before you change a file.
+    /// Lists the decisions, tests and notes about a file, lines or function, what it links to, and its last changes. Call it before you change a file.
     #[tool(annotations(read_only_hint = true, open_world_hint = false))]
     async fn links(&self, Parameters(t): Parameters<Target>) -> CallToolResult {
         answer(move |files| report::links(&files, &t.target)).await

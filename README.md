@@ -161,7 +161,7 @@ undercar move UN-02-03-01-040-001 02-00-00
 undercar codes --write
 ```
 
-- `new` creates a proposed note with the next free number and the headings for its type. `--cite` pins committed lines to `HEAD` and refuses lines that differ in the checkout. `--related` needs the code of an existing note.
+- `new` creates a proposed note with the next free number and the headings for its type. `--cite` pins committed lines, or a function as `PATH#NAME`, to `HEAD` and refuses lines that differ in the checkout. `--related` needs the code of an existing note.
 - `move` gives a note a new code, renames its files and updates every mention. Links to old commits and recorded CSV or JSON data stay as they are, and the command lists what it left.
 - `codes` prints the list. Use `--write` after changing `.undercar.toml`.
 

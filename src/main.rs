@@ -79,7 +79,7 @@ fn checkout_command() -> Command {
                 .arg(arg!(<TITLE> "The question or claim the note answers"))
                 .arg(arg!(--related <CODE> "Code of a related note").action(ArgAction::Append))
                 .arg(
-                    arg!(--cite <LINES> "PATH:START-END, pinned to a commit with that text")
+                    arg!(--cite <LINES> "PATH:START-END or PATH#function, pinned to a commit with that text")
                         .action(ArgAction::Append),
                 ),
         )
@@ -127,7 +127,7 @@ fn checkout_command() -> Command {
         )
         .subcommand(
             Command::new("links")
-                .about("Show what cites a file, lines, function or note, and what it cites")
+                .about("Show what cites a file, lines, function or note, what it cites, and when it changed")
                 .arg(arg!(<TARGET> "PATH, PATH:START-END, PATH#function or a note's code"))
                 .arg(arg!(--at <COMMIT> "Read that commit instead of the checkout")),
         )

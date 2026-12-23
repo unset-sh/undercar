@@ -210,6 +210,10 @@ impl Snapshot {
         self.repo.workdir().unwrap_or(self.repo.git_dir())
     }
 
+    pub(crate) fn repository(&self) -> &gix::Repository {
+        &self.repo
+    }
+
     /// The folder that holds the history. All worktrees of one clone share it.
     pub fn git_folder(&self) -> Result<PathBuf> {
         Ok(std::fs::canonicalize(self.repo.common_dir())?)
@@ -230,6 +234,14 @@ impl Snapshot {
         let names = ["origin/HEAD", "origin/main", "origin/master"];
         let mut names = names.iter();
         names.find_map(|r| self.repo.rev_parse_single(*r).ok())
+    }
+
+    /// Whether the commit holds this path, whatever the checkout has there.
+    pub fn committed(&self, path: &str) -> bool {
+        !matches!(
+            self.read_pinned(&self.commit.to_string(), path),
+            None | Some(Pinned::NoFile)
+        )
     }
 
     fn read_pinned(&self, commit: &str, path: &str) -> Option<Pinned> {

@@ -3,6 +3,7 @@ use crate::{
     Result,
     codes::Code,
     header::Header,
+    history,
     links::{
         Index, Lines, Link, Origin, Pin, Pinned, Reference, Source, Target, Trust, abroad, extract,
         parse_lines,
@@ -123,6 +124,27 @@ pub(crate) fn resolve<'a, 'r>(
     }
 }
 
+/// The lines of a function or type by its name, and what it is.
+pub(crate) fn function(path: &str, text: &str, name: &str) -> Result<(Lines, String)> {
+    let Some(found) = symbols(path, text) else {
+        return Err(format!("cannot find functions in {path}. Use {path}:START-END").into());
+    };
+    let found: Vec<_> = found?.into_iter().filter(|s| s.name == name).collect();
+    match &found[..] {
+        [only] => Ok((only.lines, format!("{} {name}", only.kind))),
+        [] => Err(format!("{path} defines no {name:?}").into()),
+        many => {
+            let list = many.iter().map(|s| place(path, Some(s.lines)));
+            let list: Vec<_> = list.collect();
+            Err(format!(
+                "{path} defines {name:?} more than once: {}",
+                list.join(", ")
+            )
+            .into())
+        }
+    }
+}
+
 pub(crate) fn address(files: &Snapshot, index: &Index, raw: &str) -> Result<Address> {
     let whole = |path: &str| Address {
         path: path.to_owned(),
@@ -143,27 +165,12 @@ pub(crate) fn address(files: &Snapshot, index: &Index, raw: &str) -> Result<Addr
     if let Some((path, name)) = raw.rsplit_once('#')
         && let Some(text) = files.text(path)
     {
-        let Some(found) = symbols(path, text) else {
-            return Err(format!("cannot find functions in {path}. Use {path}:START-END").into());
-        };
-        let found: Vec<_> = found?.into_iter().filter(|s| s.name == name).collect();
-        return match &found[..] {
-            [only] => Ok(Address {
-                path: path.to_owned(),
-                lines: Some(only.lines),
-                name: Some(format!("{} {name}", only.kind)),
-            }),
-            [] => Err(format!("{path} defines no {name:?}").into()),
-            many => {
-                let list = many.iter().map(|s| place(path, Some(s.lines)));
-                let list: Vec<_> = list.collect();
-                Err(format!(
-                    "{path} defines {name:?} more than once: {}",
-                    list.join(", ")
-                )
-                .into())
-            }
-        };
+        let (lines, name) = function(path, text, name)?;
+        return Ok(Address {
+            path: path.to_owned(),
+            lines: Some(lines),
+            name: Some(name),
+        });
     }
     if let Some((path, lines)) = parse_lines(raw)
         && let Some(file) = files.files.get(path)
@@ -271,6 +278,23 @@ fn list(
     groups.len().saturating_sub(MAX_FILES)
 }
 
+/// What tools can tell about a place. No note repeats it, because it changes with the code.
+fn facts(files: &Snapshot, target: &Address) -> Vec<String> {
+    // An uncommitted file has no history.
+    if files.files[&target.path].uncommitted && !files.committed(&target.path) {
+        return Vec::new();
+    }
+    let name = target.name.as_ref().and_then(|n| n.rsplit(' ').next());
+    let mut out = match history::about(files, &target.path, name) {
+        Ok(lines) => lines,
+        Err(e) => vec![format!("its history cannot be read: {e}")],
+    };
+    if target.lines.is_some() && name.is_none() {
+        out[0] = format!("the whole file {}", out[0]);
+    }
+    out
+}
+
 /// Answers what points to a file, lines, function or note, and where it points itself.
 pub fn links(here: &Snapshot, raw: &str) -> Result<String> {
     let (files, raw) = resolve(here, raw)?;
@@ -293,7 +317,7 @@ pub fn links(here: &Snapshot, raw: &str) -> Result<String> {
     if away {
         let _ = write!(out, " in {}", files.state());
     }
-    if let Some(name) = target.name {
+    if let Some(name) = &target.name {
         let _ = write!(out, " ({name})");
     }
     let mut omitted = Vec::new();
@@ -318,6 +342,13 @@ pub fn links(here: &Snapshot, raw: &str) -> Result<String> {
     let more = list(files, &index, &out_of, |l| &l.to, false, &mut out);
     if more > 0 {
         omitted.push(count(more, "more file") + " this links to");
+    }
+    let facts = facts(files, &target);
+    if !facts.is_empty() {
+        out += "FACTS from Git\n";
+        for fact in facts {
+            let _ = writeln!(out, "  {fact}");
+        }
     }
     let elsewhere = other.len() + rest.len();
     if elsewhere > 0 {

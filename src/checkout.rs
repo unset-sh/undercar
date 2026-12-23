@@ -6,6 +6,7 @@ use crate::{
     git,
     header::Header,
     links::{decode, join},
+    report,
     snapshot::Snapshot,
 };
 use pulldown_cmark::{Event, Parser, Tag};
@@ -273,7 +274,19 @@ impl Checkout {
 
     /// Pins lines to a commit. The checkout must show the same text as `HEAD` there.
     fn cite(&self, files: &Snapshot, raw: &str) -> Result<(String, String, usize, usize)> {
-        let wrong = || format!("expected --cite PATH:START-END, got {raw:?}");
+        let wrong = || format!("expected --cite PATH:START-END or PATH#function, got {raw:?}");
+        let named = raw
+            .rsplit_once('#')
+            .and_then(|(path, name)| Some((path, self.read(path)?, name)));
+        let found;
+        let raw = match named {
+            Some((path, text, name)) => {
+                let ((start, end), _) = report::function(path, &text, name)?;
+                found = format!("{path}:{start}-{end}");
+                &found
+            }
+            None => raw,
+        };
         let (path, range) = raw.rsplit_once(':').ok_or_else(wrong)?;
         let (start, end) = range.split_once('-').unwrap_or((range, range));
         let (start, end): (usize, usize) = (

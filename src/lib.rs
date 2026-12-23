@@ -3,6 +3,7 @@ pub mod codes;
 pub mod connect;
 pub mod find;
 pub mod header;
+pub mod history;
 pub mod hook;
 pub mod hooks;
 pub mod import;
