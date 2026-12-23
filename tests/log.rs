@@ -188,6 +188,15 @@ fn only_calls_of_an_agent_are_logged_and_failures_keep_their_reason() {
     assert!(!csv.contains("hunter2"), "{csv}");
     let report = here.good(&["log"]);
     assert!(report.contains("- links, 1 time: no file"), "{report}");
+    // Nobody knows which files this session opened, so nothing is said about notes.
+    let blind = "The hook did not run in 1 of them";
+    assert!(report.contains(blind), "{report}");
+    assert!(!report.contains("never shown"), "{report}");
+    here.tool("s2", "Read", json!({ "file_path": "src/valve.rs" }));
+    let report = here.good(&["log"]);
+    assert!(report.contains(blind), "{report}");
+    let quiet = format!("- {NOTE}: none of its files was opened\n");
+    assert!(report.contains(&quiet), "{report}");
     // Without a terminal it has to end, or an agent would wait forever.
     let live = here.good(&["watch"]);
     assert!(

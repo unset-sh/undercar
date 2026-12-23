@@ -41,4 +41,4 @@ related: [UN-04-01-01-040-002, UN-00-04-00-220-001, UN-00-06-00-520-001]
 
 - The clients start a program named `undercar`, so it has to be on the PATH of everyone who uses the repository.
 - Codex reads the project's settings only if the project is trusted, and runs the hook after a person approves it with `/hooks`. The hook was tried in both. Without that approval, Codex skips it.
-- Undercar's own repository has the instructions but not the client settings, because its rules leave those to a person.
+- Undercar's own repository uses the hook too. In a cloud container, [a script](../../scripts/cloud-start.sh) builds the program in the background when a session starts, which takes about a minute. Files that an agent opens before that bring up nothing. A session that adds this repository only after it started does not load the hook, so its agent has to run `undercar links`.
