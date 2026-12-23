@@ -17,7 +17,7 @@ use crate::{
     report::{LEAD, Role, count, labelled, lead, rejected, requirements, role, short},
     share::{EVERY, start},
     snapshot::{self, Snapshot},
-    symbols,
+    symbols, sync,
 };
 use serde_json::{Value, json};
 use std::{
@@ -932,14 +932,26 @@ fn join(a: Option<String>, b: Option<String>) -> Option<String> {
 fn notes_first(input: &Value, log: &Log) -> Option<String> {
     let root = &log.here.root;
     let config = settings(root)?;
-    let notes = Notes::new(root, &config).ok()?;
+    config.branch.as_ref()?;
+    let warn = |e: Box<dyn std::error::Error>| {
+        Some(format!(
+            "WARNING: {e}. Tell the person you work for before you change anything.\n"
+        ))
+    };
+    let notes = match Notes::new(root, &config) {
+        Ok(notes) => notes,
+        Err(e) => return log.starts().then(|| warn(e)).flatten(),
+    };
     if log.starts() {
+        let mode = sync::mode(root, Some(&config), "notes");
+        if mode.is_ok_and(|m| m == sync::Mode::Off) {
+            let there = root.join(&config.notes).join("CODES.md").is_file();
+            return (!there).then(|| "The notes of this repository are not here, and nothing fetches them by itself. undercar sync notes does\n".into());
+        }
         return match notes.sync(ARRIVE) {
             Ok(done) if done.good => None,
             Ok(done) => Some(done.text),
-            Err(e) => Some(format!(
-                "WARNING: {e}. Tell the person you work for before you change anything.\n"
-            )),
+            Err(e) => warn(e),
         };
     }
     let command = input["tool_input"]["command"].as_str().unwrap_or_default();

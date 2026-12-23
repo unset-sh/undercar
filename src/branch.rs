@@ -10,6 +10,7 @@ use crate::{
     links::Source,
     report,
     snapshot::Snapshot,
+    sync,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -168,6 +169,8 @@ pub struct Notes<'a> {
     config: &'a Config,
     prefix: &'a str,
     folder: PathBuf,
+    /// Whether notes may leave this machine.
+    pub send: bool,
 }
 
 /// What a command did, and whether all of it worked.
@@ -175,6 +178,9 @@ pub struct Report {
     pub text: String,
     pub good: bool,
 }
+
+/// Ends a sentence about something that `send` holds back.
+const KEPT: &str = "on this machine only, because sending notes is off here. git config undercar.sync.notes and [sync] in .undercar.toml decide that";
 
 const GUARD: &str = include_str!("templates/pre-push.txt");
 
@@ -270,6 +276,7 @@ impl<'a> Notes<'a> {
             config,
             prefix,
             folder,
+            send: sync::mode(root, Some(config), "notes")? == sync::Mode::Both,
         })
     }
 
@@ -470,6 +477,9 @@ impl<'a> Notes<'a> {
                     false => Some("the notes could not be fetched. The next undercar sync or session tries again".into()),
                 };
                 match why {
+                    None if !self.send => {
+                        let _ = writeln!(out, "Some saved notes stay {KEPT}");
+                    }
                     None => out.push_str("Shared the notes that were saved only on this machine\n"),
                     Some(why) => {
                         good = false;
@@ -508,6 +518,20 @@ impl<'a> Notes<'a> {
             );
         }
         Ok(Report { text: out, good })
+    }
+
+    /// Notes that were saved here and are not on the server, as far as this machine knows.
+    pub fn unsent(&self) -> Result<Vec<String>> {
+        let git = self.git();
+        if !mounted(self.root, self.config) {
+            return Ok(Vec::new());
+        }
+        let (Some(head), Some(target)) = (git.id("HEAD"), git.id(FREE)) else {
+            return Ok(Vec::new());
+        };
+        let range = format!("{target}...{head}");
+        let out = git.run(&["diff", "--name-only", "--no-renames", "-z", &range])?;
+        Ok(out.split_terminator('\0').map(str::to_owned).collect())
     }
 
     /// Puts a Git hook in this clone that stops a push to these branches without Undercar. Git
@@ -1017,6 +1041,10 @@ impl<'a> Notes<'a> {
                 self.show(&target)?;
                 return Ok(true);
             }
+            if !self.send {
+                let _ = writeln!(out, "Saved {KEPT}");
+                return Ok(true);
+            }
             if let Some(base) = self.same_numbers(&head, &target)? {
                 let range = format!("{base}..{head}");
                 let messages = git.run(&["log", "--reverse", "--format=%B", &range])?;
@@ -1109,6 +1137,11 @@ impl<'a> Notes<'a> {
                 git.commit(&tree, &[target], &self.messages(head, target)?)?
             }
         };
+        if !self.send {
+            // The newest notes of others still have to be in the folder.
+            self.show(&commit)?;
+            return Ok(None);
+        }
         if self.code().run(&["config", "remote.origin.url"]).is_ok() {
             let to = format!("{commit}:refs/heads/{}/notes", self.prefix);
             if let Err(e) = git.bytes(&["push", "--quiet", "origin", &to], Some(limit)) {
@@ -1264,6 +1297,11 @@ impl<'a> Notes<'a> {
         };
         let tree_of = |t: &String| git.run(&["rev-parse", &format!("{t}^{{tree}}")]).ok();
         if tip.as_ref().and_then(tree_of).as_ref() != Some(&tree) {
+            if !self.send {
+                // Not even a branch, or a later save would take it for one that was sent.
+                let _ = writeln!(out, "The changed rules stay {KEPT}");
+                return Ok(true);
+            }
             let parents = match (&tip, &base) {
                 (Some(t), Some(b)) if !git.has(b, t) => vec![t.as_str(), b.as_str()],
                 (Some(t), _) => vec![t.as_str()],
@@ -1328,6 +1366,9 @@ impl Notes<'_> {
                 "changed rules are approved by merging their pull requests into {}/rules: {place}/pulls",
                 self.prefix
             ).into());
+        }
+        if !self.send {
+            return Err(format!("an approved rule goes to everyone, but notes stay {KEPT}").into());
         }
         if let Some(warning) = self.fetch(limit)? {
             return Err(warning.into());

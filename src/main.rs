@@ -5,9 +5,8 @@ use undercar::{
     Result, branch,
     checkout::{Checkout, New},
     codes, connect, find, finish, graph, hook, hooks, import, install, log, report, review, setup,
-    share,
     snapshot::{self, Snapshot},
-    tools, usage,
+    sync, tools, usage,
 };
 
 /// How long a person or agent waits for a server.
@@ -253,8 +252,13 @@ fn checkout_command() -> Command {
         )
         .subcommand(
             Command::new("sync")
-                .about("Fetch the notes, connected repositories and GitHub texts, and share logs if [log] says where. Leaves your branches and files alone")
-                .arg(arg!(--log "Only share and fetch logs")),
+                .about("Fetch the notes, connected repositories and GitHub texts, and share saved notes and logs. [sync] in .undercar.toml and git config undercar.sync.PART can do less. Leaves your branches and files alone")
+                .arg(arg!([PART] ... "Only these. Otherwise all that are on").value_parser(sync::PARTS))
+                .arg(arg!(--fetch "Send nothing"))
+                .arg(arg!(--"dry-run" "Only list what would be sent and fetched, and where"))
+                .arg(arg!(--yes "Agree to share logs, for a script that nobody can answer").conflicts_with_all(["fetch", "dry-run"]))
+                // Scripts of older branches call it. It always agreed.
+                .arg(arg!(--log "sync logs --yes").hide(true).conflicts_with_all(["PART", "fetch", "dry-run"])),
         )
         .subcommand(
             Command::new("save")
@@ -277,13 +281,28 @@ fn checkout_command() -> Command {
         )
 }
 
+/// What the words after `undercar sync` ask for.
+fn asks(words: &clap::ArgMatches) -> sync::Call {
+    let log = words.get_flag("log");
+    let parts = words.get_many::<String>("PART").unwrap_or_default();
+    sync::Call {
+        parts: match log {
+            true => vec!["logs".into()],
+            false => parts.cloned().collect(),
+        },
+        fetch: words.get_flag("fetch"),
+        dry: words.get_flag("dry-run"),
+        yes: log || words.get_flag("yes"),
+    }
+}
+
 /// Runs a command, and writes down which one an agent used.
 fn logged(args: &clap::ArgMatches) -> Result<bool> {
     let start = std::time::Instant::now();
     let (name, words) = args.subcommand().unwrap();
     let done = run(args);
     // The hook writes its own lines, and reading the log is not using Undercar.
-    let own = name == "sync" && words.get_flag("log");
+    let own = name == "sync" && asks(words).parts == ["logs"];
     if !own && !matches!(name, "hook" | "log" | "watch") {
         let target = words.try_get_one::<String>("TARGET").ok().flatten();
         let target = target.map_or("", String::as_str);
@@ -341,43 +360,25 @@ fn run(args: &clap::ArgMatches) -> Result<bool> {
     if name == "approve" {
         return approve();
     }
-    let mut fresh = true;
-    if name == "save" || name == "sync" && !args.get_flag("log") {
-        let root = snapshot::root(Path::new("."))?;
-        let raw = std::fs::read_to_string(root.join(".undercar.toml")).ok();
-        let config = raw.map(|r| codes::Config::parse(&r)).transpose()?;
-        let config = config.filter(|c| name == "save" || c.branch.is_some());
-        if let Some(config) = config {
-            let notes = branch::Notes::new(&root, &config)?;
-            let done = match name {
-                "save" => notes.save(args.get_one::<String>("WHY").unwrap(), WAIT)?,
-                _ => notes.sync(WAIT)?,
-            };
-            print!("{}", done.text);
-            fresh = done.good;
-        } else if name == "save" {
-            return Err("Undercar is not set up here. Run undercar init".into());
-        }
-        if name == "save" {
-            return Ok(fresh);
-        }
+    if name == "sync" {
+        return asks(args).run(WAIT);
     }
-    if matches!(name, "connect" | "disconnect" | "sync") {
+    if name == "save" {
+        let root = snapshot::root(Path::new("."))?;
+        let raw = std::fs::read_to_string(root.join(".undercar.toml"))
+            .map_err(|_| "Undercar is not set up here. Run undercar init")?;
+        let config = codes::Config::parse(&raw)?;
+        let notes = branch::Notes::new(&root, &config)?;
+        let done = notes.save(args.get_one::<String>("WHY").unwrap(), WAIT)?;
+        print!("{}", done.text);
+        return Ok(done.good);
+    }
+    if matches!(name, "connect" | "disconnect") {
         let here = Snapshot::worktree()?;
         let word = |key: &str| args.get_one::<String>(key).unwrap().as_str();
         let text = match name {
             "connect" => connect::connect(&here, word("REPOSITORY"))?,
-            "disconnect" => connect::disconnect(&here, word("NAME"))?,
-            _ => {
-                let mut good = fresh;
-                if !args.get_flag("log") {
-                    let (text, all) = connect::sync(&here)?;
-                    print!("{text}");
-                    good &= all;
-                }
-                print!("{}", share::sync(here.root())?);
-                return Ok(good);
-            }
+            _ => connect::disconnect(&here, word("NAME"))?,
         };
         print!("{text}");
         return Ok(true);
