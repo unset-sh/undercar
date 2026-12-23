@@ -34,7 +34,7 @@ struct Agent {
 /// Shows that `undercar tools` wrote a file.
 const MARK: &str = "Written by `undercar tools`.";
 
-pub const TOOLS: [Tool; 3] = [
+pub const TOOLS: [Tool; 4] = [
     Tool {
         name: "checks",
         what: "Compiler errors, lints and tests, once before an agent finishes",
@@ -70,6 +70,35 @@ pub const TOOLS: [Tool; 3] = [
             }));
             all
         },
+        agent: None,
+    },
+    Tool {
+        name: "ast-grep",
+        what: "Finds and rewrites code by its shape, also where it spans lines",
+        fits: main_shape,
+        line: |languages| {
+            let main = languages.first().map_or("", String::as_str);
+            let pattern = match main {
+                // By itself, Go could read the pattern as a conversion.
+                "go" => "-l go --selector call_expression -p 'func _() { $X.Save($$$) }'",
+                "php" => "-p '$X->save($$$)'",
+                _ => "-p '$X.save($$$)'",
+            };
+            let macros = match main {
+                "rust" => " It does not see into macros such as `println!`.",
+                _ => "",
+            };
+            format!(
+                "- **To find or change code by its shape,** such as calls or error handlers that span lines, run `ast-grep run {pattern}`. `$X` is one part and `$$$` any number. Add `--files-with-matches` for a short answer, `-r 'NEW CODE'` to see a rewrite, and `-U` to apply it. Text search is better for names and comments. No match can also mean a wrong pattern, so try it on code that must match.{macros}"
+            )
+        },
+        needs: |_| {
+            Some(Need {
+                programs: &["ast-grep"],
+                install: "cargo install ast-grep --locked, npm install --global @ast-grep/cli, or pip install ast-grep-cli",
+            })
+        },
+        advice: |_| Vec::new(),
         agent: None,
     },
     Tool {
@@ -153,6 +182,42 @@ pub const TOOLS: [Tool; 3] = [
         }),
     },
 ];
+
+/// Names of languages in ast-grep, and the endings of their files. Each was tried with the
+/// pattern that agents are shown.
+const SHAPES: [(&str, &[&str]); 15] = [
+    ("python", &["py"]),
+    ("rust", &["rs"]),
+    ("ts", &["ts", "mts", "cts"]),
+    ("tsx", &["tsx"]),
+    ("js", &["js", "mjs", "cjs", "jsx"]),
+    ("go", &["go"]),
+    ("java", &["java"]),
+    ("kotlin", &["kt"]),
+    ("ruby", &["rb"]),
+    ("php", &["php"]),
+    ("cs", &["cs"]),
+    ("swift", &["swift"]),
+    ("scala", &["scala"]),
+    ("c", &["c"]),
+    ("cpp", &["cc", "cpp", "cxx"]),
+];
+
+/// The language of most files, if ast-grep knows it.
+fn main_shape(files: &Snapshot) -> Vec<String> {
+    let counts = SHAPES.map(|(name, endings)| {
+        let ending = |path: &&String| {
+            path.rsplit_once('.')
+                .is_some_and(|p| endings.contains(&p.1))
+        };
+        (files.files.keys().filter(ending).count(), name)
+    });
+    let most = counts.iter().rev().max_by_key(|(count, _)| *count);
+    let most = most.filter(|(count, _)| *count > 0);
+    most.map(|(_, name)| (*name).to_owned())
+        .into_iter()
+        .collect()
+}
 
 /// Languages with a debugger that can run to a line and print values in one command.
 const LANGUAGES: [(&str, &[&str]); 3] = [

@@ -18,7 +18,7 @@ undercar init                      # in your repository: shows what it would cha
 undercar init --write              # makes the changes, and commits nothing
 undercar status                    # whether everything works
 undercar upgrade                   # shows what a new version of Undercar would update
-undercar tools                     # checks, traces and a debugger that fit, for agents to use
+undercar tools                     # checks, code search, traces and a debugger, for agents to use
 undercar remove                    # shows what takes it out again. The notes stay
 ```
 

@@ -452,7 +452,7 @@ fn tools_fit_what_the_repository_holds() {
                 ("pyproject.toml", "[project]\n"),
                 ("app.py", "x = 1\n"),
             ],
-            &["python", "python"],
+            &["python", "python", "python"],
         ),
         (&[], &[]),
     ];
@@ -502,6 +502,25 @@ fn tools_go_in_and_out_without_a_trace() {
         "tools", "debugger", "checks", "trace", "--remove", "--write",
     ]);
     assert!(before == repo.tree());
+}
+
+#[test]
+fn agents_see_a_pattern_that_works_in_the_main_language() {
+    let cases = [
+        ("a.py", "run `ast-grep run -p '$X.save($$$)'`", false),
+        ("a.rs", "run `ast-grep run -p '$X.save($$$)'`", true),
+        ("a.go", "--selector call_expression", false),
+        ("a.php", "-p '$X->save($$$)'", false),
+    ];
+    for (path, want, macros) in cases {
+        let repo = Repo::new(&[(path, "x")]);
+        repo.good(&["init", "--write"]);
+        repo.good(&["tools", "ast-grep", "--write"]);
+        let agents = repo.read("AGENTS.md");
+        assert!(agents.contains(want), "{agents}");
+        assert_eq!(agents.contains("into macros"), macros, "{agents}");
+        assert!(repo.good(&["upgrade"]).contains("already up to date"));
+    }
 }
 
 #[test]

@@ -9,17 +9,18 @@ related: [UN-04-02-01-040-001]
 
 # How does Undercar offer existing tools to agents?
 
-`undercar tools` lists the tools that fit a repository, and `undercar tools NAME --write` tells agents about them. **Undercar neither runs nor installs these tools.** It writes a line in `AGENTS.md`, and for some tools a file for each client. It offers checks, a debugger and its own `undercar trace`, [the one exception](UN-00-06-00-520-002-undercar-trace-run-test.md).
+`undercar tools` lists the tools that fit a repository, and `undercar tools NAME --write` tells agents about them. **Undercar neither runs nor installs these tools.** It writes a line in `AGENTS.md`, and for some tools a file for each client. It offers checks, ast-grep, a debugger and its own `undercar trace`, [the one exception](UN-00-06-00-520-002-undercar-trace-run-test.md).
 
 A person asked on 23 December 2026 to bring existing tools in without rebuilding them. The choices below are an agent's, and a person has not reviewed them.
 
 ## Choices
 
-- **A tool is one entry in [tools.rs](../../src/tools.rs)**: how to see that it fits, what an agent is told, which program it needs, and optionally the instructions of a separate agent. Bug finders, library documentation, structural search, logs and issue history can follow in the same form. One that needs its own MCP server needs an addition.
+- **A tool is one entry in [tools.rs](../../src/tools.rs)**: how to see that it fits, what an agent is told, which program it needs, and optionally the instructions of a separate agent. Bug finders, library documentation, logs and issue history can follow in the same form. One that needs its own MCP server needs an addition.
 - **`.undercar.toml` holds the result**, under `[tools]`. A person changes a command there and runs `undercar upgrade`. Setting a tool up again keeps that change.
 - **Nothing is on by default.** `undercar init` only mentions the command, because each line in `AGENTS.md` costs every agent something.
 - **Checks run once, when a change is complete.** In the middle of a change they report what the agent already knows. Commands that the repository names elsewhere come first.
 - **Clippy is suggested only where the repository already runs it.** In a repository without it, ripgrep, it printed 271 lines of old warnings, and an agent cannot tell those from its own.
+- **ast-grep is offered beside text search and not in its place.** It finds calls and handlers that span lines, which text search in single lines misses. In Django, ast-grep found 28 calls of `warnings.warn` with a `category=`, and a search for both words on one line found 6. For a call on one line, both find the same. A wrong pattern looks like no match, and in Rust it does not see into macros, so agents are told both.
 - **The debugger is a separate agent with one question.** In [Debug2Fix](https://arxiv.org/abs/2602.18571), a debugging agent helped all three models. Giving the main agent the debugger's own tools helped none of them clearly and made one worse. [A second study](https://arxiv.org/abs/2611.08666) found a shell alone better than a debugger alone.
 - **It uses the debuggers that languages already have**, each in one command that ends by itself. `gdb`, `lldb`, `pdb` and `dlv` all stopped at a line and printed the values that way, so a debugger server adds nothing yet. JavaScript has no such command and is left out.
 - **Affected tests come from the test runner**, such as `vitest related`, `jest --findRelatedTests`, `cargo test -p` and Go's own cache. `cargo-affected` would be more exact for Rust, but [its author](https://github.com/max-sixty/cargo-affected) advises others against using it yet.
