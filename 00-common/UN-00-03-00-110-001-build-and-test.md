@@ -32,6 +32,11 @@ cargo test --locked
 - After a change to `.undercar.toml` or to the types, run `cargo run -- codes --write`.
 - To see whether tests notice a broken line, run [cargo-mutants](https://mutants.rs) with `--copy-vcs true`, because tests here read the Git history.
 
+## If it fails or takes long
+
+- **Many unrelated tests fail at once:** look at the free space first with `df -h .`. A full disk looks like broken tests, because each test writes a repository of its own. `cargo clean` frees the most.
+- **`tests/branch.rs` takes minutes** in a debug build, 4 of them on 23 December 2026, because it starts Git very often. While you work, run only the tests of what you changed, such as `cargo test --locked --test hook`, and everything once at the end.
+
 ## In CI
 
 [The workflow](../../.github/workflows/ci.yml) runs these commands and `undercar check` on every pull request. Broken names and links fail it. Notes that the change made out of date bring up a warning and are listed in the run's summary. Run the commands yourself first, because that is faster.

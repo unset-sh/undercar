@@ -23,6 +23,7 @@ tags: [network]
 - **Two branches, because a server protects whole branches.** On a shared branch, any agent that may save a note could also change a rule.
 - **Approval is a place, not a field.** A rule counts as approved only if its text is on `undercar/rules`. An agent can write any header, but not that. A rule that someone pushes to `undercar/notes` is ignored.
 - **A template needs a yes too,** because it shapes every note that comes after it.
+- **No branch can be called just `undercar`.** Git keeps `undercar/notes` as a path, so a branch `undercar` and these branches exclude each other. The error is "cannot lock ref".
 - **Undercar decides by type, not the agent.** `approve = ["220", "230"]` in `.undercar.toml` changes the list. That file is code, so a pull request shows it.
 - **`undercar/` is a linked working tree of Git,** ignored on the branches of the code. A line in `.ignore` keeps it visible for ripgrep. `CODES.md` is generated and never saved.
 - **Undercar follows references of its own,** `refs/undercar/notes` and `refs/undercar/rules`, which only move forward. If someone overwrites the history on the server, `sync` says so and keeps the old one.

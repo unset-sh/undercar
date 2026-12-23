@@ -67,6 +67,7 @@ UNDERCAR_HOME="$(mktemp -d)" ANTHROPIC_BASE_URL=http://127.0.0.1:8399 ANTHROPIC_
 **If it fails:**
 
 - **No note in `sent.jsonl`:** Claude Code 2.1.357 ignores the hooks of a folder that nobody trusted. `--settings` passes them anyway.
+- **A second tool call never runs:** give every answer a message id of its own, such as `m1` and `m2`. Claude Code joins answers with the same id into one. The script above asks for one call only, so `m` is enough there. Check that a scripted command really ran before you trust the result.
 - **To test a shortened history,** the server has to answer `/compact` with a `<summary>` block.
 
 This shows what the client passes on. It does not show what a model does with it.
