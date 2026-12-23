@@ -49,7 +49,7 @@ After the code, a file name has up to four words that say what the note is about
 | `title` | One question or claim, and the same words as the heading | all |
 | `status` | `current` if it holds. `proposed` for a design or task without a yes yet, and in a few older decisions. `undercar archive` writes `archived` | all |
 | `by` | Who wrote it, or who decided. A person's name, `agent`, or both | all |
-| `files` | Where the note applies: paths, folders, patterns such as `src/*.rs`, or `PATH#function`. The hook shows a rule, decision or task only there | 030, 120, 220, 230, 410, 520 |
+| `files` | Where the note applies: paths, folders, patterns such as `src/*.rs`, or `PATH#function`. The hook shows a rule, decision, task or open question only there | 030, 120, 220, 230, 410, 520, 530 |
 | `checked_by` | The tests that fail when someone breaks it, as `PATH` or `PATH#test` | |
 | `based_on` | Earlier notes that it rests on. Only the later note names the earlier one | |
 | `issue` | The issue or pull request of the work | |
