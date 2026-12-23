@@ -328,7 +328,7 @@ fn upgrade_replaces_only_the_old_section() {
     let same = repo.good(&["upgrade", "--yes"]);
     assert_eq!(same, "This setup is already up to date.\n");
     let agents = repo.read("AGENTS.md");
-    let old = agents.replace("undercar search", "undercar nothing");
+    let old = agents.replace("undercar links", "undercar nothing");
     assert_ne!(old, agents);
     repo.write("AGENTS.md", &old);
     repo.write("undercar/CODES.md", "old\n");
@@ -343,7 +343,7 @@ fn upgrade_replaces_only_the_old_section() {
     );
     let out = repo.good(&["upgrade"]);
     assert!(
-        out.contains("  - - **If the code") && out.contains("run `undercar nothing"),
+        out.contains("  - - **If nothing from") && out.contains("run `undercar nothing"),
         "{out}"
     );
     assert_eq!(repo.read("AGENTS.md"), old);
