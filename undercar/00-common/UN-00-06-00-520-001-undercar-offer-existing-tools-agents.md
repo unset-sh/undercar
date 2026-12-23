@@ -1,10 +1,12 @@
 ---
 id: 01a2a047-fb32-7083-8ba1-6036a255a916
-ata: UN-00-06-00-520-001
+code: UN-00-06-00-520-001
 title: "How does Undercar offer existing tools to agents?"
 status: proposed
-scope: unset-sh/undercar
-related: [UN-04-02-01-040-001]
+by: agent
+files: [src/tools.rs, src/rules.rs]
+checked_by: [tests/rules.rs]
+based_on: [UN-04-02-01-040-001]
 ---
 
 # How does Undercar offer existing tools to agents?

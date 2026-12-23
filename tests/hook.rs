@@ -36,7 +36,7 @@ impl Repo {
         self.write(
             &format!("undercar/{code}-slow.md"),
             &format!(
-                "---\nid: {ID}{n}\nata: {code}\ntitle: Why does the pump start slowly?\nscope: org/water\nstatus: {status}\nsources:\n  - id: S1\n    url: \"https://github.com/org/water/blob/{commit}/src/pump.rs#L2\"\n---\n\n# Why?\n\n**Five** steps protect the [seal](https://example.com/x). More text.\n\nSecond paragraph.\n"
+                "---\nid: {ID}{n}\ncode: {code}\ntitle: Why does the pump start slowly?\nby: agent\nstatus: {status}\nfiles: [src/pump.rs]\nsources:\n  - id: S1\n    url: \"https://github.com/org/water/blob/{commit}/src/pump.rs#L2\"\n---\n\n# Why?\n\n**Five** steps protect the [seal](https://example.com/x). More text.\n\nSecond paragraph.\n"
             ),
         );
     }
@@ -157,20 +157,20 @@ fn every_way_to_name_a_file_works_and_the_rest_is_silent() {
 #[test]
 fn only_rules_decisions_and_planned_work_are_shown() {
     let repo = Repo::new();
-    for (n, kind) in (2..).zip(["040", "030", "110", "140", "240", "320", "410"]) {
+    for (n, kind) in (2..).zip(["010", "040", "110", "140", "330", "410"]) {
         repo.cite(n, "current", kind);
     }
     fs::remove_file(repo.0.path().join("undercar/WA-01-01-01-220-001-slow.md")).unwrap();
     let open = json!({ "relative_path": "src/pump.rs" });
     assert_eq!(repo.tool(open.clone()), "");
-    for kind in ["120", "210", "220", "230", "510", "520"] {
+    for kind in ["120", "220", "230", "520"] {
         let repo = Repo::new();
         fs::remove_file(repo.0.path().join("undercar/WA-01-01-01-220-001-slow.md")).unwrap();
         repo.cite(1, "current", kind);
         assert!(repo.tool(open.clone()).contains(kind), "{kind}");
     }
     let repo = Repo::new();
-    repo.cite(1, "superseded", "220");
+    repo.cite(1, "archived", "220");
     assert_eq!(repo.tool(open), "");
 }
 
@@ -179,7 +179,10 @@ fn a_note_about_two_files_comes_once() {
     let repo = Repo::new();
     let note = "undercar/WA-01-01-01-220-001-slow.md";
     let text = fs::read_to_string(repo.0.path().join(note)).unwrap();
-    repo.write(note, &(text + "\n[The valve](../src/valve.rs) too.\n"));
+    repo.write(
+        note,
+        &text.replace("[src/pump.rs]", "[src/pump.rs, src/valve.rs]"),
+    );
     let valve = json!({ "relative_path": "src/valve.rs" });
     let both = repo.tool(json!({ "command": "cat src/pump.rs src/valve.rs" }));
     assert_eq!(both.matches("WA-01-01-01-220-001 ").count(), 1, "{both}");
@@ -211,11 +214,11 @@ fn an_open_handoff_comes_with_the_first_call() {
         let code = format!("WA-00-00-00-140-00{n}");
         repo.write(
             &format!("undercar/{code}-x.md"),
-            &format!("---\nid: {id}\nata: {code}\ntitle: What is left of job {n}?\nscope: org/water\nstatus: {status}\n---\n\n# What?\n\nThe seal is done. The valve is next.\n"),
+            &format!("---\nid: {id}\ncode: {code}\ntitle: What is left of job {n}?\nby: agent\nstatus: {status}\n---\n\n# What?\n\nThe seal is done. The valve is next.\n"),
         );
     };
     note(1, uuid::Uuid::now_v7().to_string(), "proposed");
-    note(2, uuid::Uuid::now_v7().to_string(), "historical");
+    note(2, uuid::Uuid::now_v7().to_string(), "archived");
     note(3, format!("{ID}3"), "current");
     let text = repo.tool(json!({ "relative_path": "src/pump.rs" }));
     assert!(
@@ -245,7 +248,7 @@ impl Repo {
     fn note(&self, code: &str, text: &str) -> String {
         let id = uuid::Uuid::now_v7();
         let path = format!("undercar/{code}-x.md");
-        self.write(&path, &format!("---\nid: {id}\nata: {code}\ntitle: What is it?\nscope: org/water\nstatus: current\n---\n\n{text}\n"));
+        self.write(&path, &format!("---\nid: {id}\ncode: {code}\ntitle: What is it?\nby: agent\nstatus: current\n---\n\n{text}\n"));
         path
     }
 }
@@ -379,7 +382,7 @@ fn a_task_can_be_kept_silent() {
 fn a_file_without_notes_says_so_once_and_only_what_is_certain() {
     let open = json!({ "file_path": "src/valve.rs" });
     let repo = Repo::new();
-    let none = "src/valve.rs: no rule, decision or planned work links to it";
+    let none = "src/valve.rs: no rule, decision or planned work is about it";
     assert_eq!(
         repo.tool(open.clone()),
         format!("{none}, and no revert in 12 months.\n")

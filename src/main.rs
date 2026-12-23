@@ -16,7 +16,7 @@ use tantivy::{
 };
 use undercar::{
     BUDGET, Result, branch, check_commit,
-    checkout::Checkout,
+    checkout::{Checkout, New},
     codes, connect, find, finish, graph, hook, hooks, import, install, log, passages,
     passages::Passage,
     read_blob, report, review, setup, share,
@@ -29,7 +29,8 @@ const MAX_HITS: usize = 3;
 const WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Commands that work on the whole checkout. Searching keeps its own flags.
-const COMMANDS: [&str; 27] = [
+const COMMANDS: [&str; 28] = [
+    "list",
     "log",
     "watch",
     "branch",
@@ -66,6 +67,11 @@ fn header<'a>(front_matter: &'a str, key: &str) -> Option<&'a str> {
         .filter_map(|line| line.strip_prefix(key).map(str::trim));
     let value = fields.next()?;
     (!value.is_empty() && fields.next().is_none()).then_some(value)
+}
+
+/// A note's code, which old commits call `ata`.
+fn name(front_matter: &str) -> Option<&str> {
+    header(front_matter, "code: ").or_else(|| header(front_matter, "ata: "))
 }
 
 fn is_id(id: &str) -> bool {
@@ -118,15 +124,16 @@ fn checkout_command() -> Command {
         .subcommand_required(true)
         .subcommand(
             Command::new("new")
-                .about("Create a proposed note and print its code and path")
+                .about("Create a note from the template of its type, and print its code and path")
                 .arg(arg!(<COMPONENT> "Component from CODES.md, such as 01-02-01"))
                 .arg(arg!(<TYPE> "Type number or name, such as 040 or design"))
                 .arg(arg!(<TITLE> "The question or claim the note answers"))
-                .arg(arg!(--related <CODE> "Code of a related note").action(ArgAction::Append))
                 .arg(
-                    arg!(--cite <LINES> "PATH:START-END or PATH#function, pinned to a commit with that text")
+                    arg!(--file <PLACE> "Where it applies: a path, a folder, a pattern or PATH#function")
                         .action(ArgAction::Append),
-                ),
+                )
+                .arg(arg!(--"based-on" <CODE> "An earlier note that it rests on").action(ArgAction::Append))
+                .arg(arg!(--by <NAME> "Who decided or asked for it, if not whoever runs this").action(ArgAction::Append)),
         )
         .subcommand(
             Command::new("move")
@@ -137,9 +144,10 @@ fn checkout_command() -> Command {
         )
         .subcommand(
             Command::new("archive")
-                .about("Mark a note historical, so that search leaves it out")
+                .about("Put a note away, so that search leaves it out")
                 .arg(arg!(<CODE> "The note's code"))
-                .arg(arg!(--reason <TEXT> "Why it no longer applies")),
+                .arg(arg!(--reason <TEXT> "Why it no longer applies"))
+                .arg(arg!(--"replaced-by" <CODE> "The note that took over all of it")),
         )
         .subcommand(
             Command::new("restore")
@@ -205,7 +213,17 @@ fn checkout_command() -> Command {
                 .arg(arg!(--component <CODE> "Only notes of this component, such as 02-03-01 or 02"))
                 .arg(arg!(--kind <KIND> "Only code, document, or a note type such as design"))
                 .arg(arg!(--status <STATUS> "Only notes with this status"))
+                .arg(arg!(--tag <TAG> "Only notes with this tag from .undercar.toml"))
                 .arg(arg!(--repository <NAME> "Only this repository, as OWNER/NAME")),
+        )
+        .subcommand(
+            Command::new("list")
+                .about("List the notes, all or only some of them")
+                .arg(arg!(--tag <TAG> "Only notes with this tag from .undercar.toml"))
+                .arg(arg!(--type <TYPE> "Only this type, such as 220 or invariant").id("kind"))
+                .arg(arg!(--status <STATUS> "Only notes with this status"))
+                .arg(arg!(--component <CODE> "Only notes of this component, such as 02-03-01 or 02"))
+                .arg(arg!(--at <COMMIT> "Read that commit instead of the checkout")),
         )
         .subcommand(
             Command::new("read")
@@ -343,7 +361,7 @@ fn run(args: &clap::ArgMatches) -> Result<bool> {
     }
     if matches!(
         name,
-        "overview" | "search" | "read" | "links" | "check" | "repin"
+        "overview" | "list" | "search" | "read" | "links" | "check" | "repin"
     ) {
         return inspect(name, args);
     }
@@ -499,8 +517,14 @@ fn run(args: &clap::ArgMatches) -> Result<bool> {
     match name {
         "new" => {
             let (component, kind, title) = (must("COMPONENT"), must("TYPE"), must("TITLE"));
-            let (code, path) =
-                checkout.create(component, kind, title, &list("related"), &list("cite"))?;
+            let (code, path) = checkout.create(&New {
+                component,
+                kind,
+                title,
+                files: list("file"),
+                based_on: list("based-on"),
+                by: list("by"),
+            })?;
             println!("{code} {path}");
             if kind.starts_with('2') && checkout.has_rules() {
                 println!(
@@ -512,7 +536,10 @@ fn run(args: &clap::ArgMatches) -> Result<bool> {
             "{}",
             checkout.relocate(must("CODE"), must("COMPONENT"), text("TYPE"))?
         ),
-        "archive" => print!("{}", checkout.archive(must("CODE"), text("reason"))?),
+        "archive" => print!(
+            "{}",
+            checkout.archive(must("CODE"), text("reason"), text("replaced-by"))?
+        ),
         "restore" => print!("{}", checkout.restore(must("CODE"))?),
         _ if args.get_flag("write") => checkout.write_codes()?,
         _ => print!("{}", checkout.config.list()),
@@ -548,14 +575,18 @@ fn inspect(name: &str, args: &clap::ArgMatches) -> Result<bool> {
                 (at, None, false) => report::links(&files, at, &tags)?,
             }
         }
-        "search" => {
+        "search" | "list" => {
             let filter = find::Filter {
                 component: text("component"),
                 kind: text("kind"),
                 status: text("status"),
+                tag: text("tag"),
                 repository: text("repository"),
             };
-            find::search(&files, &text("QUESTION").unwrap_or_default(), &filter)?
+            match name {
+                "list" => find::list(&files, &filter)?,
+                _ => find::search(&files, &text("QUESTION").unwrap_or_default(), &filter)?,
+            }
         }
         "repin" => {
             let paths = args.get_many::<String>("PATH").into_iter().flatten();
@@ -591,7 +622,7 @@ fn main() -> Result<()> {
     let command = Command::new("undercar")
         .about("Search explicitly selected Markdown at a local Git commit")
         .after_help(
-            "For this checkout: undercar overview, search, read, links, check, mcp, repin, new, move, archive, restore, codes, init, remove, status, upgrade, connect, disconnect and sync. Each has --help",
+            "For this checkout: undercar overview, list, search, read, links, check, repin, new, move, archive, restore, codes, init, remove, status, upgrade, connect, disconnect and sync. Each has --help",
         )
         .arg(arg!(--repo <NAME> "Repository label for citations").required(true))
         .arg(arg!(--commit <SHA> "Full local Git commit").required(true))
@@ -608,7 +639,7 @@ fn main() -> Result<()> {
             arg!(--"include-status" <STATUS> "Also admit this note status")
                 .requires("note-mode")
                 .action(ArgAction::Append)
-                .value_parser(["proposed", "historical", "superseded"]),
+                .value_parser(["proposed", "archived"]),
         )
         .arg(arg!(--structured "Rank eligible notes and return the best note and its direct links"))
         .arg(arg!(--unified "Rank headerless Markdown and eligible structured notes together"))
@@ -705,7 +736,7 @@ fn retrieve<'a>(
             }
         } else if structured || unified || note_id.is_some() {
             let note = notes::Note::parse(path, source)?;
-            if records.insert(note.header.ata.clone(), note).is_some() {
+            if records.insert(note.header.code.clone(), note).is_some() {
                 return Err("duplicate note ID".into());
             }
         } else {
@@ -772,7 +803,7 @@ fn retrieve<'a>(
                 || is_id(question));
         if ordinary {
             for p in &passages {
-                let id = header(&notes[p.path.as_str()], "ata: ");
+                let id = name(&notes[p.path.as_str()]);
                 if p.path == question || id == Some(question) {
                     ranked.push((1.0, p));
                 }
@@ -804,7 +835,7 @@ fn retrieve<'a>(
                     ids_by_path.get(path).is_some_and(|id| {
                         matches!(
                             records[*id].header.kind(),
-                            "evaluation" | "architecture-decision" | "design-decision" | "research"
+                            "research" | "decision" | "evaluation" | "architecture-decision"
                         )
                     })
                 });
@@ -847,7 +878,7 @@ fn retrieve<'a>(
             let note = &notes[p.path.as_str()];
             hits.push(
                 json!({"path":p.path, "start":p.start, "end":p.end, "text":p.text,
-                "id":header(note,"ata: "), "status":header(note,"status: ")}),
+                "id":name(note), "status":header(note,"status: ")}),
             );
             remaining -= p.bytes;
             if hits.len() == MAX_HITS {
@@ -864,14 +895,14 @@ fn retrieve<'a>(
 
 #[test]
 fn unclosed_front_matter_cannot_supply_metadata() {
-    let source = "---\nata: UN-00-00-00-040-555\nstatus: accepted\n# Body\n";
+    let source = "---\ncode: UN-00-00-00-040-555\nstatus: accepted\n# Body\n";
     let (_, metadata) = passages::split("note.md", source);
-    assert_eq!(header(metadata, "ata: "), None);
+    assert_eq!(name(metadata), None);
     assert_eq!(header(metadata, "status: "), None);
     let (_, metadata) = passages::split(
         "note.md",
         "---\nata: UN-00-00-00-040-001\n---\nstatus: accepted\n",
     );
-    assert_eq!(header(metadata, "ata: "), Some("UN-00-00-00-040-001"));
+    assert_eq!(name(metadata), Some("UN-00-00-00-040-001"));
     assert_eq!(header(metadata, "status: "), None);
 }

@@ -28,7 +28,7 @@ impl Repo {
         repo.write(TESTS, GOOD);
         repo.write(
             NOTE,
-            &format!("---\nid: 019b4794-4c05-7000-8000-000000000001\nata: {RULE}\ntitle: How fast?\nscope: org/water\nstatus: current\n---\n\n# How fast?\n\nIt starts with 5 steps. [The pump](../src/lib.rs) does.\n"),
+            &format!("---\nid: 019b4794-4c05-7000-8000-000000000001\ncode: {RULE}\ntitle: How fast?\nby: agent\nstatus: current\nfiles: [src/lib.rs]\n---\n\n# How fast?\n\nIt starts with 5 steps. [The pump](../src/lib.rs) does.\n"),
         );
         repo.write(
             ".undercar.toml",
@@ -251,6 +251,22 @@ fn the_summary_lists_what_a_reviewer_should_see() {
 }
 
 #[test]
+fn a_test_counts_that_only_the_rule_names() {
+    let repo = Repo::new();
+    let note = fs::read_to_string(repo.0.path().join(NOTE)).unwrap();
+    let guard = format!("checked_by: [\"{TESTS}#other\"]\nfiles:");
+    repo.write(NOTE, &note.replace("files:", &guard));
+    repo.write(TESTS, &GOOD.replace("// WA-01-01-01-220-001\n", ""));
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "--quiet", "-m", "y"]);
+    repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    repo.git(&["checkout", "--quiet", "-b", "work"]);
+    repo.write("src/lib.rs", "pub fn start() -> u8 {\n    12\n}\n");
+    let (good, page) = repo.summary();
+    assert!(!good && page.contains("#other` failed"), "{page}");
+}
+
+#[test]
 fn node_runs_one_test_by_its_name() {
     let repo = Repo::new();
     for path in ["Cargo.toml", TESTS] {
@@ -285,7 +301,7 @@ fn a_reviewer_gets_the_change_its_rules_and_what_looks_wrong() {
     // A decision about two files, with an option that was rejected.
     let decision = "undercar/WA-01-01-01-520-001-valve.md";
     repo.write("src/valve.rs", "pub fn open() {}\n\npub fn close() {}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn shuts() {}\n}\n");
-    repo.write(decision, "---\nid: 019b4794-4c05-7000-8000-000000000003\nata: WA-01-01-01-520-001\ntitle: Why one valve?\nscope: org/water\nstatus: current\n---\n\n# Why one valve?\n\nOne is enough for [the valve](../src/valve.rs).\n\n**Instead of:**\n\n- **Two valves:** they leak.\n");
+    repo.write(decision, "---\nid: 019b4794-4c05-7000-8000-000000000003\ncode: WA-01-01-01-520-001\ntitle: Why one valve?\nstatus: current\nby: agent\nfiles: [src/valve.rs]\n---\n\n# Why one valve?\n\nOne is enough for [the valve](../src/valve.rs).\n\n**Instead of:**\n\n- **Two valves:** they leak.\n");
     repo.git(&["add", "."]);
     repo.git(&["commit", "--quiet", "-m", "x"]);
     repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);

@@ -6,7 +6,7 @@ use crate::{
     codes::Code,
     finish::{Finish, list, look, plain},
     hook::binding,
-    links::{Index, Source, Trust},
+    links::{Index, Origin, Source, Trust},
     report::{LEAD, count, lead, rejected},
     snapshot::Snapshot,
     symbols::{is_test, symbols},
@@ -81,15 +81,24 @@ fn gone(now: &Snapshot, before: &Snapshot, changed: &[&str]) -> Vec<String> {
 fn decisions(now: &Snapshot, changed: &[&str]) -> Vec<String> {
     let index = Index::build(now);
     let mut notes: BTreeMap<&str, bool> = BTreeMap::new();
-    for link in changed.iter().flat_map(|p| index.to(p)) {
-        let decision = Code::of_file(&link.from).is_some_and(|c| c.kind.starts_with('5'));
-        if decision && binding(now, &link.from) {
-            let lines = link.pin.as_ref().is_some_and(|p| p.lines.is_some());
-            *notes.entry(&link.from).or_default() |= lines && link.trust == Trust::Changed;
+    for path in changed {
+        for link in index.about(path) {
+            let decision = Code::of_file(&link.from).is_some_and(|c| c.kind.starts_with('5'));
+            if decision && binding(now, &link.from) {
+                // Only a citation in its text names lines.
+                let old = index.from(&link.from).filter(|l| l.to == *path).any(|l| {
+                    let lines = l.pin.as_ref().is_some_and(|p| p.lines.is_some());
+                    lines && l.trust == Trust::Changed
+                });
+                *notes.entry(&link.from).or_default() |= old;
+            }
         }
     }
     let mut notes: Vec<_> = notes.into_iter().collect();
-    notes.sort_by_key(|(path, _)| (index.from(path).count(), *path));
+    notes.sort_by_key(|(path, _)| {
+        let all = index.from(path).filter(|l| l.origin == Origin::Files);
+        (all.count(), *path)
+    });
     let line = |(path, old): (&str, bool)| {
         let text = now.text(path)?;
         let mut out = plain(&lead(text, LEAD)?);

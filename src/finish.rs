@@ -4,7 +4,7 @@ use crate::{
     Result,
     header::Header,
     hook::RULES,
-    links::{Index, Source},
+    links::{Index, Origin, Source},
     named::{Said, Test, run, skips, tests},
     report::{LEAD, Role, count, lead, role},
     snapshot::Snapshot,
@@ -97,6 +97,21 @@ fn naming(files: &Snapshot, codes: &[&String]) -> Vec<Test> {
     all.filter(|t| names(&t.text)).collect()
 }
 
+/// The tests of a rule: those that name it, and those that it names under `checked_by`.
+fn guards(files: &Snapshot, rule: &Header, codes: &[&String]) -> Vec<Test> {
+    let mut all = naming(files, codes);
+    for entry in &rule.checked_by {
+        let Some((path, name)) = entry.rsplit_once('#') else {
+            continue;
+        };
+        let found = tests(path, files.text(path).unwrap_or_default());
+        let known: BTreeSet<_> = all.iter().map(id).collect();
+        let found = found.into_iter().filter(|t| t.name == name);
+        all.extend(found.filter(|t| !known.contains(&id(t))));
+    }
+    all
+}
+
 /// The files that differ between two versions.
 pub(crate) fn changed(now: &Snapshot, before: &Snapshot) -> BTreeSet<String> {
     let paths: BTreeSet<_> = now.files.keys().chain(before.files.keys()).collect();
@@ -124,7 +139,7 @@ pub fn look(now: &Snapshot, before: &Snapshot, limit: Duration) -> Finish {
         };
         first.push(format!(
             "The rule {} is {what}: {}",
-            old.ata,
+            old.code,
             plain(&old.title)
         ));
     }
@@ -174,13 +189,15 @@ pub fn look(now: &Snapshot, before: &Snapshot, limit: Duration) -> Finish {
     let index = Index::build(now);
     let mut found = Vec::new();
     for (path, (header, text)) in &rules_now {
-        let codes: Vec<_> = std::iter::once(&header.ata).chain(&header.was).collect();
-        let named = naming(now, &codes);
-        let was = naming(before, &codes);
+        let codes: Vec<_> = std::iter::once(&header.code).chain(&header.was).collect();
+        let old = rules_before.values().find(|(h, _)| h.id == header.id);
+        let named = guards(now, header, &codes);
+        let was = guards(before, old.map_or(header, |(h, _)| h), &codes);
+        let governs = |o| matches!(o, Origin::Files | Origin::Checks);
         // Notes that mention each other govern no code of each other.
         let source = |p: &str| changed.contains(p) && !p.ends_with(".md");
         let touched = changed.contains(path)
-            || index.from(path).any(|l| source(&l.to))
+            || index.from(path).any(|l| governs(l.origin) && source(&l.to))
             || index.to(path).any(|l| source(&l.from))
             || was.iter().any(|t| source(&t.path));
         if !touched {
@@ -198,7 +215,7 @@ pub fn look(now: &Snapshot, before: &Snapshot, limit: Duration) -> Finish {
         .into_iter()
         .map(|(path, header, text, named, gone)| Rule {
             path: (*path).to_owned(),
-            code: header.ata.clone(),
+            code: header.code.clone(),
             text: lead(text, LEAD).unwrap_or_else(|| header.title.clone()),
             tests: named.into_iter().zip(said.by_ref()).collect(),
             gone,

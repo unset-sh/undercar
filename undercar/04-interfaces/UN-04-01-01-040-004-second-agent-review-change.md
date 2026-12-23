@@ -1,10 +1,10 @@
 ---
 id: 01a2a198-96fb-752b-b9fd-b18af0b3b096
-ata: UN-04-01-01-040-004
+code: UN-04-01-01-040-004
 title: "How does a second agent review a change?"
 status: current
-scope: unset-sh/undercar
-related: [UN-04-01-01-040-003]
+by: agent
+based_on: [UN-04-01-01-040-003]
 ---
 
 # How does a second agent review a change?

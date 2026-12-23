@@ -4,7 +4,7 @@ use crate::{
     graph::{Parsed, family, imports, is_from, read},
     header::Header,
     history,
-    links::{Index, Link, Source},
+    links::{Index, Link, Origin, Source},
     report::count,
     reports::{self, Place, some},
     snapshot::Snapshot,
@@ -31,6 +31,8 @@ pub struct Reasons {
     /// How often both changed in one commit.
     pub changed: usize,
     named: bool,
+    /// A note about this place says that it guards it.
+    guards: bool,
 }
 
 /// The test files of a place, the closest first. `into` are the links that lead there.
@@ -66,7 +68,8 @@ pub fn tests(
         let Some((note, _)) = note else { continue };
         for other in index.from(&link.from).filter(|l| is_test(&l.to)) {
             let reasons = all.entry(other.to.clone()).or_default();
-            reasons.notes.insert(note.ata.clone());
+            reasons.notes.insert(note.code.clone());
+            reasons.guards |= link.origin == Origin::Files && other.origin == Origin::Checks;
         }
     }
     let found = names(place.path, text).and_then(Result::ok);
@@ -115,6 +118,7 @@ pub fn tests(
         out.extend(rest.drain(..good.min(most)));
     };
     // Two from history and one by its name found the right test most often.
+    take(SHOWN, &|r| usize::from(r.guards));
     take(SHOWN, &|r| r.notes.len());
     take(SHOWN, &|r| if r.outdated { 0 } else { r.ran.len() });
     take(2, &|r| r.changed);

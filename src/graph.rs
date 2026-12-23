@@ -20,7 +20,16 @@ const PLACES: usize = 40;
 /// A place with more links than this is a hub. A way through it says little.
 const HUB: usize = 60;
 
-const KINDS: [&str; 5] = ["calls", "tests", "cites", "related", "enforces"];
+const KINDS: [&str; 8] = [
+    "calls",
+    "tests",
+    "governs",
+    "checked-by",
+    "based-on",
+    "replaced-by",
+    "cites",
+    "enforces",
+];
 const SOURCES: [&str; 5] = ["code", "note", "page", "tool", "test-run"];
 const STATES: [&str; 3] = ["current", "outdated", "unchecked"];
 
@@ -66,11 +75,17 @@ pub fn tags(files: &Snapshot, link: &crate::links::Link) -> [&'static str; 3] {
     let header = files.text(&link.from).and_then(|t| Header::parse(t).ok());
     let header = header.map(|(h, _)| h);
     let rule = link.from.ends_with("ml") && rules::is_rule(files, &link.from);
-    // Whether a note is the rule for a file or only mentions it cannot be seen from its text.
+    // Only the header says what a note means by a link. A link in its text just mentions a file.
     let kind = match &header {
         _ if rule => "enforces",
-        Some(_) if link.origin == Origin::Header && link.pin.is_none() => "related",
-        _ => "cites",
+        Some(_) => match link.origin {
+            Origin::Files => "governs",
+            Origin::Checks => "checked-by",
+            Origin::Replaced => "replaced-by",
+            Origin::Header if link.pin.is_none() => "based-on",
+            _ => "cites",
+        },
+        None => "cites",
     };
     let source = match &header {
         _ if rule => "tool",
@@ -78,7 +93,7 @@ pub fn tags(files: &Snapshot, link: &crate::links::Link) -> [&'static str; 3] {
         None if names(&link.from, "").is_some() => "code",
         None => "page",
     };
-    let old = header.is_some_and(|h| matches!(h.status.as_str(), "historical" | "superseded"));
+    let old = header.is_some_and(|h| h.is_archived());
     let state = match link.trust {
         Trust::Changed | Trust::Gone | Trust::Missing => "outdated",
         _ if old => "outdated",
@@ -393,7 +408,7 @@ fn dot(files: &Snapshot, links: &Links, start: Option<&str>) -> String {
         if let Some((h, _)) = header {
             what.push(format!(
                 "label={}",
-                quoted(&format!("{} [{}] {}", h.ata, h.status, h.title))
+                quoted(&format!("{} [{}] {}", h.code, h.status, h.title))
             ));
         }
         if start == Some(place) {
@@ -715,7 +730,7 @@ pub fn way(files: &Snapshot, from: &str, to: &str, tags: &Tags) -> Result<String
 
 fn said(files: &Snapshot, place: &str) -> String {
     match files.text(place).and_then(|t| Header::parse(t).ok()) {
-        Some((h, _)) => format!("{} [{}] {}", h.ata, h.status, h.title),
+        Some((h, _)) => format!("{} [{}] {}", h.code, h.status, h.title),
         None => place.to_owned(),
     }
 }

@@ -40,6 +40,7 @@ fn commit(dir: &Path) {
 
 fn run(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_undercar"))
+        .env("GIT_AUTHOR_NAME", "t")
         .current_dir(dir)
         .args(args)
         .output()
@@ -73,7 +74,7 @@ fn repo() -> tempfile::TempDir {
 }
 
 #[test]
-fn new_writes_a_valid_note_and_pins_its_citation() {
+fn new_fills_the_template_of_its_type() {
     let repo = repo();
     let dir = repo.path();
     let first = new(
@@ -84,23 +85,48 @@ fn new_writes_a_valid_note_and_pins_its_citation() {
         first,
         "undercar/01-search/AB-01-01-01-040-001-work-part-1.md"
     );
-    let args = ["01-01-01", "040", "Second", "--related"];
-    let cite = ["AB-01-01-01-040-001", "--cite", "lib.rs:2-3"];
-    let second = new(dir, &args[..3]);
-    assert!(second.ends_with("040-002-second.md"), "{second}");
-    let third = new(dir, &[&args[..], &cite[..]].concat());
-    let text = fs::read_to_string(dir.join(third)).unwrap();
-    let head = git(dir, &["rev-parse", "HEAD"]);
-    assert!(text.contains(&format!("revision: \"{}\"", head.trim())));
-    assert!(text.contains("lines: [2, 3]") && text.contains("related: [AB-01-01-01-040-001]"));
-    assert!(text.contains("## Approach") && !text.contains("undercar new"));
+    let text = fs::read_to_string(dir.join(first)).unwrap();
+    assert!(text.contains("\nstatus: proposed\nby: "), "{text}");
+    assert!(
+        text.contains("---\n\n# How does \"it\" work: part 1?\n\n<!-- What will"),
+        "{text}"
+    );
+    assert!(!text.contains("undercar new"), "{text}");
+
+    let place = ["--file", "lib.rs", "--based-on", "AB-01-01-01-040-001"];
+    let by = ["--by", "Kim", "--by", "agent"];
+    let note = ["01-01-01", "520", "Second"];
+    let second = new(dir, &[&note[..], &place, &by].concat());
+    let text = fs::read_to_string(dir.join(second)).unwrap();
+    for line in [
+        "status: current",
+        "by: [\"Kim\",\"agent\"]",
+        "files: [\"lib.rs\"]",
+        "based_on: [AB-01-01-01-040-001]",
+    ] {
+        assert!(text.contains(&format!("\n{line}\n")), "{line}: {text}");
+    }
+
+    // People change a template by editing its file. What it lacks is added.
+    let own = "---\nid:\nstatus: current\ntags: []\n---\n\n#\n\nWhat holds?\n";
+    let file = dir.join("undercar/templates/220-invariant.md");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, own).unwrap();
+    let rule = new(dir, &["01-01-01", "invariant", "Always?", "--file", "*.rs"]);
+    let text = fs::read_to_string(dir.join(rule)).unwrap();
+    assert!(
+        text.ends_with("files: [\"*.rs\"]\n---\n\n# Always?\n\nWhat holds?\n"),
+        "{text}"
+    );
+    fs::write(&file, "Nothing").unwrap();
+    let out = run(dir, &["new", "01-01-01", "invariant", "Never?"]);
+    assert!(!out.status.success());
 }
 
 #[test]
 fn new_refuses_what_it_cannot_stand_behind() {
     let repo = repo();
     let dir = repo.path();
-    fs::write(dir.join("lib.rs"), "one\nchanged\nthree\n").unwrap();
     for args in [
         &["09-09-09", "design", "T"][..],
         &["02-01-01", "design", "T"],
@@ -110,12 +136,12 @@ fn new_refuses_what_it_cannot_stand_behind() {
             "01-01-01",
             "design",
             "T",
-            "--related",
+            "--based-on",
             "AB-01-01-01-040-009",
         ],
-        &["01-01-01", "design", "T", "--cite", "lib.rs:1-2"],
-        &["01-01-01", "design", "T", "--cite", "lib.rs:3-4"],
-        &["01-01-01", "design", "T", "--cite", "gone.rs:1-1"],
+        &["01-01-01", "design", "T", "--file", "gone.rs"],
+        &["01-01-01", "design", "T", "--file", "gone/*.rs"],
+        &["01-01-01", "design", "T", "--file", "lib.rs#gone"],
     ] {
         let out = run(dir, &[&["new"], args].concat());
         assert!(!out.status.success() && out.stdout.is_empty(), "{args:?}");
@@ -172,7 +198,7 @@ fn move_updates_mentions_and_keeps_history() {
     assert_eq!(fs::read_to_string(dir.join("guide.md")).unwrap(), expected);
     let note = fs::read_to_string(dir.join(moved(&path))).unwrap();
     assert!(
-        note.contains(&format!("ata: {code}\nwas: [{old}]\n")),
+        note.contains(&format!("code: {code}\nwas: [{old}]\n")),
         "{note}"
     );
     let csv = fs::read_to_string(dir.join(moved(&data))).unwrap();

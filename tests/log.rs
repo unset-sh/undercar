@@ -90,7 +90,7 @@ fn origin(share: &str) -> tempfile::TempDir {
     write("src/valve.rs", "fn open() {}\n");
     write(
         NOTE,
-        "---\nid: 019b4794-4c05-7000-8000-000000000001\nata: WA-01-01-01-220-001\ntitle: Why slowly?\nscope: org/water\nstatus: current\n---\n\n# Why slowly?\n\nIt protects [the pump](../src/pump.rs).\n",
+        "---\nid: 019b4794-4c05-7000-8000-000000000001\ncode: WA-01-01-01-220-001\ntitle: Why slowly?\nby: agent\nstatus: current\nfiles: [src/pump.rs]\n---\n\n# Why slowly?\n\nIt protects [the pump](../src/pump.rs).\n",
     );
     write(
         ".undercar.toml",

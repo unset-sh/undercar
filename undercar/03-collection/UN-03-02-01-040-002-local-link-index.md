@@ -1,11 +1,10 @@
 ---
 id: 01a29f19-bd90-7dd1-8e6b-10cca41ca224
-ata: UN-03-02-01-040-002
-title: What should the first local ingestion pass collect?
-scope: unset-sh/undercar
-tags: [ingestion, navigation]
+code: UN-03-02-01-040-002
+title: "What should the first local ingestion pass collect?"
 status: current
-related: [UN-03-02-01-040-001]
+by: agent
+based_on: [UN-03-02-01-040-001]
 ---
 
 # What should the first local ingestion pass collect?

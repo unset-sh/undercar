@@ -1,10 +1,9 @@
 ---
 id: 01a29f0c-82d8-7b86-bb81-5507ffc1b9a5
-ata: UN-03-03-01-040-001
-title: How does one diagnostic become context?
+code: UN-03-03-01-040-001
+title: "How does one diagnostic become context?"
 status: current
-scope: unset-sh/undercar
-tags: [evidence, retrieval]
+by: agent
 ---
 
 # How does one diagnostic become context?
@@ -15,6 +14,6 @@ The [v1 envelope](../../proto/undercar/knowledge/v1/record.proto) stores a scope
 
 Use a fresh store marked `undercar.knowledge.v1`. Reject incompatible stores. Within this single-rule pilot, project, repository, commit and location identify a match. Replays reuse it. Supply the expected revision with `--supersede` for corrections. Preserve the UUID and prior revisions.
 
-Code 420 records a warning. Allocate from 001 per product, system, subsystem, component and purpose. Continue past 999. Reserve each address for its UUID, even after reclassification. Use the highest reservation as a floor if a counter disappears or falls behind. Reclassification takes the next destination number, even on return. Other corrections retain the address. New pins require fresh evidence.
+Code 410 records a finding. Allocate from 001 per product, system, subsystem, component and purpose. Continue past 999. Reserve each address for its UUID, even after reclassification. Use the highest reservation as a floor if a counter disappears or falls behind. Reclassification takes the next destination number, even on return. Other corrections retain the address. New pins require fresh evidence.
 
 See [UN-03-03-01-320-001](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/03-collection/UN-03-03-01-320-001-local-evidence.md) for limits.

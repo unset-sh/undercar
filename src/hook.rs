@@ -10,7 +10,7 @@ use crate::{
     finish,
     header::Header,
     history::{self, Revert},
-    links::{Index, Source, Trust},
+    links::{Index, Origin, Source, Trust},
     log::{Event, Log, Row},
     named::Said,
     others::{self, Others},
@@ -29,8 +29,8 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-/// The types of a rule: specification, invariant and standard. A pattern is only advice.
-pub(crate) const RULES: [&str; 3] = ["210", "220", "230"];
+/// The types of a rule: invariant and standard.
+pub(crate) const RULES: [&str; 2] = ["220", "230"];
 /// Notes shown for one file. `links` lists all of them.
 const NOTES: usize = 3;
 /// Files that one tool call can bring up. More than this is a listing, not reading.
@@ -144,7 +144,7 @@ fn line(files: &Snapshot, path: &str, old: bool) -> Option<String> {
         Some(false) => "proposed, not approved yet",
         None => &h.status,
     };
-    let mut out = format!("- {} [{status}] {}", h.ata, h.title);
+    let mut out = format!("- {} [{status}] {}", h.code, h.title);
     let whole = !old || is_rule(path);
     if let Some(lead) = lead(text, LEAD).filter(|_| whole) {
         let _ = write!(out, " {lead}");
@@ -157,7 +157,7 @@ fn line(files: &Snapshot, path: &str, old: bool) -> Option<String> {
     let newer = history::newer(files, path).map_or(String::new(), |day| {
         format!(
             ", changed on {day}, later than this code: undercar read {} --history",
-            h.ata
+            h.code
         )
     });
     let _ = writeln!(out, " ({path}{words}{newer})");
@@ -182,7 +182,7 @@ fn about(
         return None;
     }
     let mut notes: BTreeMap<&str, Vec<&crate::links::Link>> = BTreeMap::new();
-    for link in index.to(path) {
+    for link in index.about(path) {
         if binding(files, &link.from) && !seen(&link.from) {
             notes.entry(&link.from).or_default().push(link);
         }
@@ -193,14 +193,15 @@ fn about(
     let mut notes: Vec<_> = notes.into_iter().collect();
     // A note that links to a lot says little about this file.
     notes.sort_by_key(|(from, links)| {
-        let wide = index.from(from).count() / links.len();
+        let all = index.from(from).filter(|l| l.origin == Origin::Files);
+        let wide = all.count() / links.len();
         (!is_rule(from), wide, *from)
     });
     let mut out = format!("{} about {path}:\n", count(notes.len(), "Undercar note"));
     let mut told = Vec::new();
-    for (from, links) in notes.iter().take(NOTES) {
+    for (from, _) in notes.iter().take(NOTES) {
         // A link to a whole file says nothing about its text, and almost every file changes.
-        let old = links.iter().any(|l| {
+        let old = index.from(from).filter(|l| l.to == path).any(|l| {
             let lines = l.pin.as_ref().is_some_and(|p| p.lines.is_some());
             l.trust == Trust::Gone || lines && l.trust == Trust::Changed
         });
@@ -234,7 +235,7 @@ fn tried(files: &Snapshot, index: &Index, paths: &[&str]) -> String {
             continue;
         }
         let code = symbols::names(path, "").is_some();
-        if noted && code && !index.to(path).any(|l| binding(files, &l.from)) {
+        if noted && code && !index.about(path).any(|l| binding(files, &l.from)) {
             let none = if matches!(revert, Some(None)) {
                 ", and no revert in 12 months"
             } else {
@@ -242,7 +243,7 @@ fn tried(files: &Snapshot, index: &Index, paths: &[&str]) -> String {
             };
             let _ = writeln!(
                 out,
-                "{path}: no rule, decision or planned work links to it{none}."
+                "{path}: no rule, decision or planned work is about it{none}."
             );
         }
     }
@@ -254,10 +255,9 @@ fn no_search(files: &Snapshot, index: &Index) -> Option<String> {
     let notes = files.texts().map(|(p, _)| p);
     let notes = notes.filter(|p| binding(files, p));
     let is_task = |p: &str| Code::of_file(p).is_some_and(|c| c.kind == "120");
-    let file = |p: &str| files.files.contains_key(p) && Code::of_file(p).is_none();
     let (with, without): (Vec<_>, Vec<_>) = notes
         .filter(|p| !is_task(p))
-        .partition(|p| index.from(p).any(|l| file(&l.to)));
+        .partition(|p| index.from(p).any(|l| l.origin == Origin::Files));
     if with.is_empty() {
         return None;
     }
@@ -320,7 +320,7 @@ fn handoffs(files: &Snapshot) -> Option<(String, Vec<String>)> {
             n => count(usize::try_from(*n).ok()?, "day") + " ago",
         };
         let lead = lead(text, 2 * LEAD).unwrap_or_default();
-        let _ = writeln!(out, "- {} {} {lead} ({path}, {age})", h.ata, h.title);
+        let _ = writeln!(out, "- {} {} {lead} ({path}, {age})", h.code, h.title);
         if let Some(failed) = labelled(text, "Did not work") {
             let _ = writeln!(out, "  Did not work: {}", short(&failed, LEAD));
         }

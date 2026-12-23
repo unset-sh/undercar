@@ -1,10 +1,12 @@
 ---
 id: 01a2a027-a86e-70af-942e-7edf2800c443
-ata: UN-04-01-01-520-001
+code: UN-04-01-01-520-001
 title: "Why does the hook show so little, and almost nothing at the end?"
 status: current
-scope: unset-sh/undercar
-related: [UN-04-01-01-040-003]
+by: [Alex, agent]
+files: [src/hook.rs, src/finish.rs]
+checked_by: [tests/hook.rs, tests/finish.rs]
+based_on: [UN-04-01-01-040-003]
 ---
 
 # Why does the hook show so little, and almost nothing at the end?

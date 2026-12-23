@@ -33,12 +33,12 @@ pub fn visible(notes: &BTreeMap<String, Note>, repo: &str, id: &str, statuses: &
             continue;
         }
         let Some(note) = notes.get(target).filter(|n| {
-            n.header.scope == repo
+            n.header.scope.as_deref().is_none_or(|s| s == repo)
                 && (n.header.status == "current" || statuses.contains(&n.header.status.as_str()))
         }) else {
             return false;
         };
-        pending.extend(note.header.related.iter().map(String::as_str));
+        pending.extend(note.header.based_on.iter().map(String::as_str));
     }
     true
 }
@@ -103,7 +103,7 @@ impl Evidence {
     pub fn expand(&mut self, notes: &BTreeMap<String, Note>, id: &str) {
         let mut seen = BTreeSet::new();
         let root = &notes[id].header;
-        let links = root.related.iter().map(String::as_str);
+        let links = root.based_on.iter().map(String::as_str);
         for target in std::iter::once(id).chain(links) {
             if !seen.insert(target) {
                 continue;
@@ -117,7 +117,7 @@ impl Evidence {
                 continue;
             }
             let h = &note.header;
-            let mut hit = json!({"id":h.ata,"uuid":h.id.to_string(),"kind":h.kind(),"title":h.title,"scope":h.scope,"status":h.status,
+            let mut hit = json!({"id":h.code,"uuid":h.id.to_string(),"kind":h.kind(),"title":h.title,"scope":h.scope,"status":h.status,
             "path":note.path,"start":1,"end":note.text.lines().count(),"text":note.text});
             if target != id {
                 hit["relation"] = json!(root.relations.get(target));
@@ -150,7 +150,7 @@ mod tests {
 
     fn note(id: &str, extra: &str) -> String {
         format!(
-            "---\nid: 01a28b06-1b78-7707-8f3c-74f5967f2faa\nata: {id}\ntitle: Test\nscope: org/repo\nstatus: current\n{extra}---\nBody"
+            "---\nid: 01a28b06-1b78-7707-8f3c-74f5967f2faa\ncode: {id}\ntitle: Test\nscope: org/repo\nstatus: current\n{extra}---\nBody"
         )
     }
 
@@ -162,12 +162,11 @@ mod tests {
             "specification"
         );
         for (from, to) in [
-            ("ata: UN-01-02-03-210-004\n", ""),
+            ("code: UN-01-02-03-210-004\n", ""),
             ("UN-01-02-03-210-004", "SPEC-004"),
             ("UN-01-02-03-210-004", "UN-01-02-03-211-004"),
             ("1b78-7707", "1b78-4707"),
             ("status:", "kind: specification\nstatus:"),
-            ("status:", "also: [1-2-3]\nstatus:"),
         ] {
             assert!(Note::parse("a.md", good.replace(from, to)).is_err(), "{to}");
         }
@@ -176,10 +175,10 @@ mod tests {
     #[test]
     fn rejects_invalid_headers_and_labels() {
         for extra in [
-            "ata: UN-01-02-03-210-002\n",
-            "related: [\n",
+            "code: UN-01-02-03-210-002\n",
+            "based_on: [\n",
             "relations: {UN-01-02-03-210-002: supports}\n",
-            "related: [UN-01-02-03-210-002]\nrelations: {UN-01-02-03-210-002: invented}\n",
+            "based_on: [UN-01-02-03-210-002]\nrelations: {UN-01-02-03-210-002: invented}\n",
         ] {
             assert!(Note::parse("a.md", note("UN-01-02-03-210-001", extra)).is_err());
         }
@@ -202,7 +201,7 @@ mod tests {
             "UN-01-02-03-210-004",
         ] {
             let links = if id == "UN-01-02-03-210-001" {
-                "related: [UN-01-02-03-210-002, UN-01-02-03-210-003, UN-01-02-03-210-004]\n"
+                "based_on: [UN-01-02-03-210-002, UN-01-02-03-210-003, UN-01-02-03-210-004]\n"
             } else {
                 ""
             };

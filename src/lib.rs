@@ -3,6 +3,7 @@ pub mod checkout;
 mod client;
 pub mod codes;
 pub mod connect;
+pub mod fields;
 pub mod find;
 pub mod finish;
 pub mod github;
