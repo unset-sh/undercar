@@ -8,9 +8,8 @@ use crate::{
     report::count,
     reports::{self, Place, some},
     snapshot::Snapshot,
-    symbols::{Symbol, names},
+    symbols::{Symbol, is_test, names},
     tools,
-    trace::is_test,
 };
 use std::{
     cmp::Reverse,

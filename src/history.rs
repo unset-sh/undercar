@@ -1,5 +1,9 @@
 //! When and why a file or function changed, from the commits themselves. Nothing is stored.
-use crate::{Result, github, snapshot::Snapshot, symbols::symbols, trace::is_test};
+use crate::{
+    Result, github,
+    snapshot::Snapshot,
+    symbols::{is_test, symbols},
+};
 use gix::{
     ObjectId, Repository, revision::walk::Sorting, traverse::commit::simple::CommitTimeOrder,
 };

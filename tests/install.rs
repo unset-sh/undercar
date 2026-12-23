@@ -57,7 +57,6 @@ fn the_list_leaves_out_what_is_here() {
         assert!(missing.contains(&format!("  {name} ")), "{said}");
     }
     assert!(missing.contains(&machine.path("bin").display().to_string()));
-    assert!(!missing.contains("cargo-llvm-cov"));
     assert!(!machine.path("home").exists());
     assert!(machine.run(&["install"]).contains("undercar install tools"));
 }

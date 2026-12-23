@@ -1,7 +1,7 @@
 //! `undercar install tools`: gets the programs that agents need and that are missing on this machine.
 //! mise downloads them, at the versions and checksums of templates/install. It is fetched for
 //! that and deleted afterwards. The programs are linked beside `undercar`, and nothing is replaced.
-use crate::{Result, codes::Config, connect, tools};
+use crate::{Result, connect};
 use sha2::{Digest, Sha256};
 use std::{
     fmt::Write,
@@ -24,7 +24,7 @@ struct Program {
 }
 
 /// What every repository needs, besides Git.
-const ALWAYS: [Program; 5] = [
+const PROGRAMS: [Program; 5] = [
     Program {
         name: "ripgrep",
         command: "rg",
@@ -51,12 +51,6 @@ const ALWAYS: [Program; 5] = [
         what: "runs the hooks of undercar hooks",
     },
 ];
-
-const COVERAGE: Program = Program {
-    name: "aqua:taiki-e/cargo-llvm-cov",
-    command: "cargo-llvm-cov",
-    what: "undercar trace in Rust",
-};
 
 enum State {
     Missing,
@@ -190,22 +184,12 @@ fn version(name: &str) -> String {
     all["tools"][name].as_str().unwrap_or_default().to_owned()
 }
 
-fn wanted(config: Option<&Config>) -> Vec<Program> {
-    let mut all = Vec::from(ALWAYS);
-    let trace = tools::find("trace").zip(config);
-    let languages = trace.and_then(|(tool, config)| tool.chosen(config));
-    if languages.is_some_and(|l| l.iter().any(|l| l == "rust")) {
-        all.push(COVERAGE);
-    }
-    all
-}
-
 /// Lists what is missing. `None` if nothing is.
-pub fn missing(config: Option<&Config>) -> Result<Option<String>> {
+pub fn missing() -> Result<Option<String>> {
     let place = Place::new()?;
     let mut out = String::new();
-    for program in wanted(config) {
-        let old = match place.state(&program) {
+    for program in &PROGRAMS {
+        let old = match place.state(program) {
             State::Here(_) => continue,
             State::Missing => "",
             State::Old => ", in place of an older version",
@@ -217,15 +201,15 @@ pub fn missing(config: Option<&Config>) -> Result<Option<String>> {
 }
 
 /// Everything that is wanted, with where it is.
-pub fn list(config: Option<&Config>) -> Result<String> {
+pub fn list() -> Result<String> {
     let place = Place::new()?;
     let mut out = String::new();
-    for program in wanted(config) {
-        if let State::Here(path) = place.state(&program) {
+    for program in &PROGRAMS {
+        if let State::Here(path) = place.state(program) {
             let _ = writeln!(out, "  {} is here: {}", program.command, path.display());
         }
     }
-    if let Some(missing) = missing(config)? {
+    if let Some(missing) = missing()? {
         let _ = write!(
             out,
             "\nmissing:\n{missing}\nThey come from GitHub and are linked in {}\n",
@@ -235,9 +219,9 @@ pub fn list(config: Option<&Config>) -> Result<String> {
     Ok(out)
 }
 
-pub fn install(config: Option<&Config>) -> Result<String> {
+pub fn install() -> Result<String> {
     let place = Place::new()?;
-    let mut all = wanted(config);
+    let mut all = Vec::from(PROGRAMS);
     all.retain(|p| !matches!(place.state(p), State::Here(_)));
     if cfg!(not(unix)) {
         return Err(
@@ -291,7 +275,7 @@ pub fn install(config: Option<&Config>) -> Result<String> {
 fn ours() -> Result<Vec<PathBuf>> {
     let place = Place::new()?;
     let folder = Place::links()?;
-    let links = ALWAYS.iter().chain([&COVERAGE]);
+    let links = PROGRAMS.iter();
     let mut all: Vec<_> = links.map(|p| folder.join(p.command)).collect();
     all.retain(|link| place.is_ours(link));
     all.extend(place.root.exists().then_some(place.root));

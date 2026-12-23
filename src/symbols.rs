@@ -125,6 +125,24 @@ pub fn names(path: &str, text: &str) -> Option<Result<(Vec<Symbol>, Vec<Use>)>> 
     }))
 }
 
+/// Whether a path is a test. A folder named only `test` can be part of a product, such as
+/// django/test.
+pub(crate) fn is_test(path: &str) -> bool {
+    let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
+    let stem = name.split('.').next().unwrap_or(name);
+    folder.split('/').any(|f| {
+        // Names such as test-support and test_utils hold helpers of tests.
+        let mut parts = f.split(['-', '_', '.']);
+        matches!(f, "tests" | "__tests__")
+            || f.contains(['-', '_']) && parts.any(|p| matches!(p, "test" | "tests" | "testing"))
+    }) || path.starts_with("test/")
+        || stem.starts_with("test_")
+        || stem.ends_with("_test")
+        || matches!(stem, "tests" | "conftest")
+        || name.contains(".test.")
+        || name.contains(".spec.")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

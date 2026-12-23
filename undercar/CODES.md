@@ -30,7 +30,7 @@ UN-SS-SS-CC-TTT-NNN = product, component, type, number. Use 00 at any level, or 
 - 03-03-01 Tool reports: importing findings from Clippy and other tools
 - 03-04-01 Code map: finding definitions and calls in source files
 - 03-05-01 Other repositories: connecting, fetching and labelling repositories besides this one
-- 04-01-01 MCP: the server and how clients use it
+- 04-01-01 Agents: what an agent sees and calls, and how its client is set up
 - 04-02-01 Command line: commands and their output
 - 05-01-01 Question sets and scoring: how evaluations are built and marked
 

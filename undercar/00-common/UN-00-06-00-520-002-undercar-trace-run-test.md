@@ -2,7 +2,8 @@
 id: 01a2a0a2-b0bb-749e-b469-c7e484f28d72
 ata: UN-00-06-00-520-002
 title: "Why does undercar trace run a test?"
-status: proposed
+status: historical
+archived: {from: proposed, reason: "Agents never used undercar trace in the test with real bugs, so it was taken out"}
 scope: unset-sh/undercar
 related: [UN-00-06-00-520-001]
 ---
@@ -15,7 +16,7 @@ A person asked on 23 December 2026 for whatever makes sense for an agent. The ch
 
 ## Why this is an exception
 
-[Undercar only points to other tools](UN-00-06-00-520-001-undercar-offer-existing-tools-agents.md), because an agent can run those itself and read their output. A recorder is different. Its output is a report on thousands of lines, made for people who measure tests. An agent would need several commands and a script to get from there to ten functions. That step is all that `trace` adds in [trace.rs](../../src/trace.rs). The recorders are coverage.py and cargo-llvm-cov.
+[Undercar only points to other tools](UN-00-06-00-520-001-undercar-offer-existing-tools-agents.md), because an agent can run those itself and read their output. A recorder is different. Its output is a report on thousands of lines, made for people who measure tests. An agent would need several commands and a script to get from there to ten functions. That step is all that `trace` adds in [trace.rs](https://github.com/unset-sh/undercar/blob/1fdad27bb32468fb3a12ec6701404d63f654975a/src/trace.rs). The recorders are coverage.py and cargo-llvm-cov.
 
 In a [comparison on real bugs](https://claude.ai/artifact/PbA71cmoJhC2So7WGU7LBA) in Django and Nushell, this found the function to fix more often than text search. Links from SCIP, Graphify and codebase-memory-mcp were not good enough to add.
 

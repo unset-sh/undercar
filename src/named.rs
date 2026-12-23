@@ -2,16 +2,20 @@
 //! note when it names the note's code, in a comment above it or inside it.
 use crate::{
     Result, graph::family, links::Source, reports, snapshot::Snapshot, symbols::symbols, tools,
-    trace::watch,
 };
 use serde_json::Value;
 use std::{
     collections::BTreeMap,
     fs,
     path::Path,
-    process::Command,
+    process::{Command, ExitStatus, Stdio},
     time::{Duration, Instant},
 };
+
+/// How many bytes from the end of a program's output are kept.
+const TAIL: usize = 64 << 10;
+/// How long a program that was asked to stop may take to end.
+const GRACE: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Debug)]
 pub struct Test {
@@ -528,6 +532,72 @@ pub fn run(files: &Snapshot, tests: &[Test], limit: Duration) -> Vec<Said> {
         }
     }
     out
+}
+
+/// Everything a program printed, and how it ended. `None` if it had to be stopped.
+fn watch(command: &mut Command, limit: Option<Duration>) -> Result<(Option<ExitStatus>, String)> {
+    let file = tempfile::NamedTempFile::new()?;
+    // One file for both keeps their order, and a full pipe cannot block the program.
+    command
+        .stdin(Stdio::null())
+        .stdout(file.as_file().try_clone()?)
+        .stderr(file.as_file().try_clone()?);
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(command, 0);
+    let name = command.get_program().to_string_lossy().into_owned();
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("cannot start {name}: {e}"))?;
+    let start = Instant::now();
+    let mut asked = false;
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break (!asked).then_some(status);
+        }
+        if let Some(limit) = limit {
+            let late = start.elapsed().checked_sub(limit);
+            // A recorder can still save what it has when it is asked to stop.
+            if late.is_some() && !asked {
+                asked = true;
+                stop(&mut child, "TERM");
+            } else if late.is_some_and(|l| l > GRACE) {
+                stop(&mut child, "KILL");
+                child.wait()?;
+                break None;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    if asked {
+        // Programs that the test started can outlive it.
+        stop(&mut child, "KILL");
+    }
+    let all = fs::read(file.path())?;
+    let text = String::from_utf8_lossy(&all[all.len().saturating_sub(TAIL)..]);
+    Ok((status, plain(&text)))
+}
+
+fn stop(child: &mut std::process::Child, signal: &str) {
+    if cfg!(unix) {
+        let group = format!("-{}", child.id());
+        let mut kill = Command::new("kill");
+        kill.args([&format!("-{signal}"), "--", &group]);
+        let _ = kill.stdout(Stdio::null()).stderr(Stdio::null()).status();
+    } else {
+        let _ = child.kill();
+    }
+}
+
+/// Text without the codes that color a terminal.
+fn plain(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once("\u{1b}[") {
+        out += before;
+        let end = after.find(|c: char| c.is_ascii_alphabetic());
+        rest = end.map_or("", |end| &after[end + 1..]);
+    }
+    out + rest
 }
 
 #[cfg(test)]

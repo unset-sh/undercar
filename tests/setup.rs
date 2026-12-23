@@ -66,19 +66,14 @@ impl Repo {
         fs::read_to_string(self.0.path().join(at)).unwrap()
     }
 
-    fn git(&self, args: &[&str]) {
+    fn git(&self, args: &[&str]) -> String {
         let user = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
         let sign = ["-c", "commit.gpgsign=false"];
         let mut git = Command::new("git");
         git.current_dir(self.0.path());
-        assert!(
-            git.args(user)
-                .args(sign)
-                .args(args)
-                .status()
-                .unwrap()
-                .success()
-        );
+        let out = git.args(user).args(sign).args(args).output().unwrap();
+        assert!(out.status.success(), "{args:?}");
+        String::from_utf8(out.stdout).unwrap()
     }
 
     fn commit(&self) {
@@ -123,14 +118,9 @@ impl Repo {
     }
 }
 
-const SETTINGS: [(&str, &str); 5] = [
+const SETTINGS: [(&str, &str); 3] = [
     ("AGENTS.md", "# Rules\n\nBe kind.\n"),
     ("CLAUDE.md", "Read AGENTS.md.\n"),
-    (
-        ".mcp.json",
-        "{\n  \"mcpServers\": {\n    \"other\": { \"command\": \"x\" }\n  }\n}\n",
-    ),
-    (".codex/config.toml", "# mine\nmodel = \"m\"\n"),
     (
         ".claude/settings.json",
         "{\n  \"hooks\": {\n    \"Stop\": [\n      { \"hooks\": [] }\n    ]\n  }\n}\n",
@@ -155,12 +145,6 @@ fn init_and_remove_leave_no_trace() {
         );
         assert!(repo.read("AGENTS.md").contains("`undercar links PATH`"));
         assert!(repo.read("CLAUDE.md").contains("\n@AGENTS.md\n"));
-        let json: serde_json::Value = serde_json::from_str(&repo.read(".mcp.json")).unwrap();
-        assert_eq!(json["mcpServers"]["undercar"]["args"][0], "mcp");
-        assert!(
-            repo.read(".codex/config.toml")
-                .ends_with("args = [\"mcp\"]\n")
-        );
         for path in [".claude/settings.json", ".codex/hooks.json"] {
             let json: serde_json::Value = serde_json::from_str(&repo.read(path)).unwrap();
             let command = json["hooks"]["PreToolUse"][0]["hooks"][0]["command"].as_str();
@@ -246,8 +230,6 @@ fn init_does_not_guess_or_overwrite() {
         "codex",
     ]);
     assert!(repo.read("docs/notes/CODES.md").contains("# Codes"));
-    assert!(!repo.tree().contains_key(".mcp.json"));
-
     assert!(!repo.tree().contains_key(".claude/settings.json"));
     assert!(repo.read(".codex/hooks.json").contains("undercar hook"));
 
@@ -259,15 +241,7 @@ fn init_does_not_guess_or_overwrite() {
     assert!(out.contains("from .codex/hooks.json by hand"), "{out}");
     assert_eq!(edited.read(".codex/hooks.json"), hooks);
 
-    let odd = "{\"mcpServers\": {\"undercar\": {\"command\": \"mine\"}}}";
-    let repo = Repo::new(&[(".mcp.json", odd)]);
-    let out = repo.good(&["init", "--yes", "--product", "QQ"]);
-    assert!(out.contains("Add this to .mcp.json by hand"), "{out}");
-    assert_eq!(repo.read(".mcp.json"), odd);
-    assert!(
-        repo.good(&["remove", "--yes"])
-            .contains("from .mcp.json by hand")
-    );
+    let repo = Repo::new(&[]);
     assert!(
         repo.error(&["init", "--product", "q"])
             .contains("two capital letters")
@@ -284,7 +258,7 @@ fn links_between_the_instruction_files_are_respected() {
     assert_eq!(repo.read("CLAUDE.md").matches("undercar:start").count(), 1);
     let whole = repo.read("AGENTS.md");
     assert!(repo.good(&["upgrade"]).contains("already up to date"));
-    repo.write("AGENTS.md", &whole.replace("call `links`", "old text"));
+    repo.write("AGENTS.md", &whole.replace("undercar links", "old text"));
     repo.good(&["upgrade", "--yes"]);
     assert_eq!(repo.read("AGENTS.md"), whole);
     repo.good(&["remove", "--yes"]);
@@ -397,8 +371,6 @@ fn status_answers_in_every_state() {
         "list of topics",
         "instructions in",
         "CLAUDE.md loads",
-        "entry for Claude",
-        "entry for Codex",
         "hooks for Claude Code",
         "hooks for Codex",
     ] {
@@ -416,32 +388,38 @@ fn status_answers_in_every_state() {
 type Files = &'static [(&'static str, &'static str)];
 #[cfg(unix)]
 #[test]
-fn an_old_git_is_named_as_the_reason() {
+fn an_old_git_works_where_it_has_nothing_to_fetch() {
     use std::os::unix::fs::PermissionsExt;
-    let repo = Repo::new(&[]);
+    let repo = Repo::new(&[("README.md", "# Water\n\nThe pump is slow.\n")]);
+    repo.commit();
+    let path = std::env::var_os("PATH").unwrap();
+    let real = std::env::split_paths(&path).map(|p| p.join("git"));
+    let real = real.into_iter().find(|p| p.is_file()).unwrap();
     let bin = tempfile::tempdir().unwrap();
     let git = bin.path().join("git");
-    let old = "#!/bin/sh\necho \"unknown option: $1\" >&2\nexit 129\n";
+    let old = format!(
+        "#!/bin/sh\nif [ \"$1\" = --no-lazy-fetch ]; then echo \"unknown option: $1\" >&2; exit 129; fi\nexec '{}' \"$@\"\n",
+        real.display()
+    );
     fs::write(&git, old).unwrap();
     fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).unwrap();
     let ask = |commit: &str| {
         let mut command = Command::new(env!("CARGO_BIN_EXE_undercar"));
         command.current_dir(repo.0.path()).env("PATH", bin.path());
-        command.args([
-            "--repo",
-            "r",
-            "--commit",
-            commit,
-            "--path",
-            "README.md",
-            "q",
-        ]);
-        String::from_utf8(command.output().unwrap().stderr).unwrap()
+        command.args(["--repo", "r", "--commit", commit]);
+        let out = command.args(["--path", "README.md", "pump"]).output();
+        let out = out.unwrap();
+        String::from_utf8([out.stdout, out.stderr].concat()).unwrap()
     };
-    let error = ask(&"a".repeat(40));
-    assert!(error.contains("Git is too old"), "{error}");
+    let head = repo.git(&["rev-parse", "HEAD"]);
+    let text = ask(head.trim());
+    assert!(text.contains("The pump is slow"), "{text}");
     let error = ask("main");
     assert!(error.contains("a full 40-digit commit ID"), "{error}");
+    // In a partial clone, reading a missing object would use the network.
+    repo.git(&["config", "remote.origin.promisor", "true"]);
+    let error = ask(head.trim());
+    assert!(error.contains("needs Git 2.45"), "{error}");
 }
 
 const RUST: &str = "[package]\nname = \"a\"\n";
@@ -453,7 +431,7 @@ fn tools_fit_what_the_repository_holds() {
     let cases: [(Files, &[&str]); 10] = [
         (
             &[("Cargo.toml", RUST)],
-            &["cargo check --tests", "cargo test", "rust", "rust"],
+            &["cargo check --tests", "cargo test"],
         ),
         (
             &[
@@ -463,8 +441,6 @@ fn tools_fit_what_the_repository_holds() {
             &[
                 "cargo clippy --workspace --all-targets",
                 "cargo test -p PACKAGE",
-                "rust",
-                "rust",
             ],
         ),
         (
@@ -483,11 +459,11 @@ fn tools_fit_what_the_repository_holds() {
                 "pyproject.toml",
                 "[tool.mypy]\nfiles = [\"src\"]\n[tool.pytest]\n",
             )],
-            &["mypy", "pytest -q", "python", "python"],
+            &["mypy", "pytest -q"],
         ),
         (
             &[("go.mod", "module x\n")],
-            &["go vet ./...", "go test ./...", "go"],
+            &["go vet ./...", "go test ./..."],
         ),
         (
             &[("package.json", r#"{"scripts": {"test": "node --test"}}"#)],
@@ -508,7 +484,7 @@ fn tools_fit_what_the_repository_holds() {
                 ("pyproject.toml", "[project]\n"),
                 ("app.py", "x = 1\n"),
             ],
-            &["python", "python", "python"],
+            &["python"],
         ),
         (&[], &[]),
     ];
@@ -528,33 +504,23 @@ fn tools_fit_what_the_repository_holds() {
 
 #[test]
 fn tools_go_in_and_out_without_a_trace() {
-    let repo = Repo::new(&[("Cargo.toml", RUST)]);
+    let repo = Repo::new(&[("Cargo.toml", RUST), ("a.rs", "")]);
     repo.good(&["init", "--yes"]);
     let before = repo.tree();
-    let shown = repo.good(&["tools", "checks", "debugger"]);
+    let shown = repo.good(&["tools", "checks", "ast-grep"]);
     assert!(shown.contains("Nothing has changed"), "{shown}");
     assert!(before == repo.tree());
 
-    repo.good(&["tools", "checks", "trace", "debugger", "--yes"]);
+    repo.good(&["tools", "checks", "ast-grep", "--yes"]);
     let agents = repo.read("AGENTS.md");
     assert!(
         agents.contains("run `cargo check --tests`, `cargo test` once"),
         "{agents}"
     );
-    assert!(agents.contains("ask the `debugger` agent"), "{agents}");
-    let trace = "such as `undercar trace -- cargo test NAME`";
-    assert!(agents.contains(trace), "{agents}");
-    let claude = repo.read(".claude/agents/debugger.md");
-    assert!(claude.starts_with("---\nname: debugger\n"), "{claude}");
-    assert!(claude.contains("rust-gdb --batch"), "{claude}");
-    assert!(!claude.contains("## Python"), "{claude}");
-    let codex = repo.read(".codex/agents/debugger.toml");
-    let codex = codex.parse::<toml_edit::DocumentMut>().unwrap();
-    let body = codex["developer_instructions"].as_str().unwrap();
-    assert!(claude.ends_with(body), "both clients get the same text");
+    assert!(agents.contains("run `ast-grep run"), "{agents}");
     assert!(repo.good(&["upgrade"]).contains("already up to date"));
 
-    repo.good(&["tools", "debugger", "checks", "trace", "--remove", "--yes"]);
+    repo.good(&["tools", "ast-grep", "checks", "--remove", "--yes"]);
     assert!(before == repo.tree());
 }
 
@@ -600,24 +566,11 @@ fn a_person_decides_what_agents_are_told_to_run() {
 }
 
 #[test]
-fn tools_leave_the_files_of_others_alone() {
-    let own = "---\nname: debugger\n---\nmine\n";
-    let repo = Repo::new(&[("Cargo.toml", RUST), (".claude/agents/debugger.md", own)]);
-    repo.good(&["init", "--client", "claude", "--yes"]);
-    let text = repo.good(&["tools", "debugger", "--yes"]);
-    assert!(text.contains("stays as it is"), "{text}");
-    assert_eq!(repo.read(".claude/agents/debugger.md"), own);
-    assert!(!repo.0.path().join(".codex").exists());
-    repo.good(&["tools", "debugger", "--remove", "--yes"]);
-    assert_eq!(repo.read(".claude/agents/debugger.md"), own);
-}
-
-#[test]
 fn removing_undercar_takes_the_tools_along() {
-    let repo = Repo::new(&[("Cargo.toml", RUST)]);
+    let repo = Repo::new(&[("Cargo.toml", RUST), ("a.rs", "")]);
     let before = repo.tree();
     repo.good(&["init", "--yes"]);
-    repo.good(&["tools", "checks", "debugger", "--yes"]);
+    repo.good(&["tools", "checks", "ast-grep", "--yes"]);
     repo.good(&["remove", "--yes"]);
     assert!(before == repo.tree());
 }

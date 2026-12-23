@@ -14,9 +14,9 @@ code_revision: f84f7dedf675ee0058b8d4e3f4bde42418a335b7
 code_refs:
   - id: S1
     repository: unset-sh/undercar
-    revision: 48490e48f7394b80f7ffbdaf3c4e5a6a9141249b
+    revision: 8c4693c121f49999359bf823c3de92fdaa6400a9
     path: src/main.rs
-    lines: [811, 824]
+    lines: [774, 787]
 ---
 
 # Adaptive traversal was missing from a multi-topic review lookup
