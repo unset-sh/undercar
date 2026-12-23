@@ -385,8 +385,8 @@ fn with_later(note: &str, entry: &str) -> String {
         end -= 1;
     }
     // Another mark would start a second list.
-    let marks = lines[at + 1..end].iter().filter_map(|l| l.chars().next());
-    let mark = marks.filter(|c| "-*+".contains(*c)).last().unwrap_or('-');
+    let mut marks = lines[at + 1..end].iter().filter_map(|l| l.chars().next());
+    let mark = marks.rfind(|c| "-*+".contains(*c)).unwrap_or('-');
     let entry = format!("{mark} {entry}");
     lines.insert(end, &entry);
     if end == at + 1 {
