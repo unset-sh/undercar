@@ -8,6 +8,7 @@ use crate::{
     report::{self, count, omission, place, resolve},
     snapshot::Snapshot,
     symbols::symbols,
+    weigh,
 };
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
@@ -295,7 +296,7 @@ fn code_passages(path: &str, text: &str) -> Vec<Passage> {
 }
 
 /// `readBlob` is also found by its parts.
-pub(crate) fn parts(text: &str) -> String {
+fn parts(text: &str) -> String {
     let mut out = String::new();
     let mut lower = false;
     for c in text.chars() {
@@ -315,6 +316,25 @@ const STOP: [&str; 34] = [
     "when", "where", "which", "why", "with", "would",
 ];
 
+/// The words of a text, also those inside a name such as `readBlob`.
+fn words(text: &str) -> impl Iterator<Item = String> {
+    let text = format!("{text} {}", parts(text)).to_lowercase();
+    let words = text.split(|c: char| !c.is_alphanumeric());
+    let words: Vec<_> = words.filter(|w| !w.is_empty()).map(str::to_owned).collect();
+    words.into_iter()
+}
+
+/// The words of a question that say something about its subject.
+fn asked(question: &str) -> HashSet<String> {
+    words(question)
+        .filter(|w| !STOP.contains(&w.as_str()))
+        .collect()
+}
+
+fn shares(text: &str, terms: &HashSet<String>) -> bool {
+    words(text).any(|w| terms.contains(&w))
+}
+
 struct Hit {
     title: Option<String>,
     passage: Passage,
@@ -330,11 +350,8 @@ struct Found {
     terms: HashSet<String>,
 }
 
-/// The texts that fit a question, best first, by a name and a body. Also returns its words.
-pub(crate) fn order(
-    texts: &[(String, String)],
-    question: &str,
-) -> Result<(Vec<usize>, HashSet<String>)> {
+/// The texts that share words with a question, best first, by a name and a body.
+pub(crate) fn order(texts: &[(String, String)], question: &str) -> Result<Vec<usize>> {
     let mut schema = Schema::builder();
     let name = schema.add_text_field("name", TEXT);
     let body = schema.add_text_field("body", TEXT);
@@ -382,7 +399,7 @@ pub(crate) fn order(
     }
     // Equal scores keep the order of the files, so that the answer never varies.
     order.sort_by(|(a, x), (b, y)| b.total_cmp(a).then(x.cmp(y)));
-    Ok((order.into_iter().map(|(_, at)| at).collect(), terms))
+    Ok(order.into_iter().map(|(_, at)| at).collect())
 }
 
 fn rank(files: &Snapshot, question: &str, filter: &Filter) -> Result<Found> {
@@ -405,20 +422,13 @@ fn rank(files: &Snapshot, question: &str, filter: &Filter) -> Result<Found> {
         }
         items.push(item);
     }
-    let (mut order, terms) = order(&texts, question)?;
-    // EXPERIMENT
-    let mode = std::env::var("UC_MODE").unwrap_or_default();
-    if !mode.is_empty() {
-        let m = crate::meaning::load(&crate::meaning::folder()?)?;
-        let mut lists = Vec::new();
-        for part in mode.split('+') {
-            let (k, w) = part.split_once('=').unwrap_or((part, "1"));
-            let l = match (k, &m) { ("b", _) => order.clone(), ("d", Some(m)) => m.by_meaning(&texts, question), (_, Some(m)) => m.by_words(&texts, question)?, _ => return Err("no models".into()) };
-            lists.push((w.parse()?, l));
-        }
-        let paths: Vec<_> = passages.iter().map(|(_, p)| p.path.as_str()).collect();
-        order = crate::meaning::settle(&lists, &paths, question, &STOP);
-    }
+    let terms = asked(question);
+    // The model finds something for any text. If no passage has a word of it, that is no match.
+    let shared = |(name, body): &(String, String)| shares(name, &terms) || shares(body, &terms);
+    let order = match texts.iter().any(shared) {
+        true => weigh::order(&texts, question)?,
+        false => Vec::new(),
+    };
     let mut passages: Vec<_> = passages.into_iter().map(Some).collect();
     let mut found = Found {
         hits: Vec::new(),
@@ -441,6 +451,11 @@ fn rank(files: &Snapshot, question: &str, filter: &Filter) -> Result<Found> {
             found.hits.push(Hit { title, passage });
         }
     }
+    let tests = found.terms.iter().any(|w| w.starts_with("test"));
+    let paths: Vec<_> = found.hits.iter().map(|h| h.passage.path.as_str()).collect();
+    let order = weigh::spread(&paths, tests);
+    let mut hits: Vec<_> = found.hits.into_iter().map(Some).collect();
+    found.hits = order.into_iter().filter_map(|at| hits[at].take()).collect();
     Ok(found)
 }
 

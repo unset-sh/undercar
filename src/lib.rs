@@ -14,7 +14,6 @@ pub mod import;
 pub mod install;
 pub mod links;
 pub mod log;
-mod meaning;
 mod named;
 pub mod passages;
 mod related;
@@ -27,6 +26,7 @@ pub mod snapshot;
 pub mod symbols;
 pub mod tools;
 pub mod usage;
+mod weigh;
 
 use std::{
     process::Command as Git,

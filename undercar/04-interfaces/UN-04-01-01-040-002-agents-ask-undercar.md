@@ -31,7 +31,7 @@ Rarely: [a hook](UN-04-01-01-040-003-agent-see-without-asking.md) brings up the 
 
 ## Tradeoffs
 
-- Search on the 19 development questions returns every expected range for 11 of them, against 12 for the earlier modes with hand-picked files. [Step 4](../00-common/UN-00-00-00-120-001-build-order.md) replaces the search engine and has to reach 12.
+- Before [its new ranking](../02-retrieval/UN-02-02-01-520-001-undercar-search-rank-finds.md), search on the 19 development questions returned every expected range for 11 of them, against 12 for the earlier modes with hand-picked files. [Step 4](../00-common/UN-00-00-00-120-001-build-order.md) replaces the search engine and has to reach 12.
 - Reading everything again takes 0.1 seconds here. With 13,000 files a call takes about 2 seconds and a search 4.
 - Edits in other worktrees are not shown yet.
 - [One small test](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/05-evaluation/UN-05-01-01-320-001-did-first-16-agent-sessions.md) did not show that agents do better with the calls. Neither did [a second one](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/05-evaluation/UN-05-01-01-320-002-did-8-agent-sessions-hook.md) with the hook.
