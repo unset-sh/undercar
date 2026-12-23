@@ -1,0 +1,429 @@
+//! Guides: one short text for each kind of task, such as Git. The general ones are part of the
+//! program. A file in `guides/` of the notes folder adds to one, replaces it or is a new one, and
+//! a person can add lines for themselves. A guide advises and never blocks.
+use crate::{
+    Result,
+    codes::Config,
+    header::{STATUSES, yaml},
+    links::{Source, matching},
+    report::{count, short},
+    snapshot::Snapshot,
+};
+use serde::{Deserialize, de::IgnoredAny};
+use std::{
+    collections::BTreeMap,
+    fmt::Write,
+    fs,
+    path::{Path, PathBuf},
+};
+
+const GENERAL: [(&str, &str); 3] = [
+    ("code", include_str!("templates/guides/code.txt")),
+    ("git", include_str!("templates/guides/git.txt")),
+    ("research", include_str!("templates/guides/research.txt")),
+];
+/// What an agent gets of one layer by itself. The general texts take about half of it.
+pub const MAX: usize = 3_000;
+const FIELDS: [&str; 7] = [
+    "title", "status", "when", "files", "commands", "tags", "replaces",
+];
+
+/// The header of one layer. Each field that it has goes before that of the layer below.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Head {
+    #[serde(rename = "title")]
+    _title: Option<String>,
+    status: Option<String>,
+    when: Option<String>,
+    files: Option<Vec<String>>,
+    commands: Option<Vec<String>>,
+    #[serde(rename = "tags")]
+    _tags: Vec<String>,
+    /// Whether the general text is left out.
+    replaces: bool,
+}
+
+/// The header, which a layer can leave out, and the text without its heading.
+fn split(text: &str) -> Result<(Head, &str)> {
+    let (head, body) = match text.starts_with("---") {
+        false => (Head::default(), text),
+        true => {
+            let raw = yaml(text)?;
+            let head: Head = serde_saphyr::from_str(raw).map_err(
+                |_| "the header is not valid. files, commands and tags take lists, and replaces takes true or false",
+            )?;
+            let known = |s: &String| STATUSES.contains(&s.as_str());
+            if !head.status.as_ref().is_none_or(known) {
+                return Err("status must be proposed, current or archived".into());
+            }
+            (head, text[raw.len()..].trim_start_matches("---"))
+        }
+    };
+    let body = body.trim();
+    let body = match body.strip_prefix("# ") {
+        Some(rest) => rest.split_once('\n').map_or("", |(_, rest)| rest.trim()),
+        None => body,
+    };
+    Ok((head, body))
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum From {
+    Program,
+    Repository,
+    Person,
+}
+
+/// A guide as it holds here, joined from its layers.
+pub struct Guide {
+    pub name: String,
+    /// Where the repository keeps its part, whether or not it has one.
+    pub path: String,
+    /// The task that it is for. The words follow "when", such as "you write or change code".
+    pub when: String,
+    files: Vec<String>,
+    commands: Vec<String>,
+    on: bool,
+    parts: Vec<(From, String)>,
+}
+
+impl Guide {
+    /// Whether no file and no command brings it up, so that an agent has to ask for it.
+    pub fn quiet(&self) -> bool {
+        self.files.is_empty() && self.commands.is_empty()
+    }
+
+    /// The first of its commands that a shell command runs.
+    pub fn called(&self, command: &str) -> Option<&str> {
+        let mut all = self.commands.iter().map(String::as_str);
+        all.find(|want| runs(command, want))
+    }
+
+    /// Whether it is for this file.
+    pub fn about(&self, path: &str) -> bool {
+        let mut all = self.files.iter();
+        all.any(|entry| !matching(entry, std::iter::once(path)).is_empty())
+    }
+
+    /// The whole guide, with where each part comes from. `max` limits each part.
+    pub fn text(&self, files: &Snapshot, max: Option<usize>) -> String {
+        let mut out = format!(
+            "Undercar guide {}, for when {}. It is advice, and a rule goes before it.\n",
+            self.name, self.when
+        );
+        for (from, text) in &self.parts {
+            match from {
+                From::Program => {}
+                From::Repository => {
+                    let approved = files
+                        .notes
+                        .as_ref()
+                        .and_then(|n| n.proposed.get(&self.path));
+                    let state = match approved {
+                        Some(true) => ", changed here and not approved yet",
+                        Some(false) => ", not approved yet",
+                        None => "",
+                    };
+                    let below = self.parts[0].0 == From::Program;
+                    let goes = if below {
+                        ". It goes before the text above"
+                    } else {
+                        ""
+                    };
+                    let _ = writeln!(out, "\nFrom this repository ({}{state}){goes}:", self.path);
+                }
+                From::Person => {
+                    let alone = self.parts.len() == 1;
+                    let goes = if alone {
+                        ""
+                    } else {
+                        ". The repository goes first if they differ"
+                    };
+                    let _ = writeln!(
+                        out,
+                        "\nFrom the person you work for ({}.md){goes}:",
+                        self.name
+                    );
+                }
+            }
+            let start = &text[..text.floor_char_boundary(max.unwrap_or(text.len()))];
+            if start.len() == text.len() {
+                let _ = writeln!(out, "{text}");
+            } else {
+                let start = start.rfind('\n').map_or(start, |end| &start[..end]);
+                let _ = writeln!(out, "{start}\n[The rest: undercar guide {}]", self.name);
+            }
+        }
+        out
+    }
+
+    /// Puts a layer on top. An error says why it is left out.
+    fn add(&mut self, from: From, text: &str) -> Result<()> {
+        let (head, body) = split(text)?;
+        let first = self.when.is_empty();
+        if first && head.when.as_ref().is_none_or(|w| w.trim().is_empty()) {
+            return Err("no general guide has this name, so its header needs when".into());
+        }
+        if let Some(status) = &head.status {
+            self.on = self.on && status == "current";
+        }
+        // A person's own lines change what the repository says only for that person's agents, so
+        // they can add and switch off, and no more.
+        if first || from != From::Person {
+            let filled = |new: Option<String>, old: &mut String| {
+                if let Some(new) = new.filter(|t| !t.trim().is_empty()) {
+                    *old = new;
+                }
+            };
+            filled(head.when, &mut self.when);
+            self.files = head.files.unwrap_or(std::mem::take(&mut self.files));
+            self.commands = head.commands.unwrap_or(std::mem::take(&mut self.commands));
+            if head.replaces {
+                self.parts.clear();
+            }
+        }
+        if !body.is_empty() {
+            self.parts.push((from, body.to_owned()));
+        }
+        Ok(())
+    }
+}
+
+/// The name of a guide, which is its file name.
+fn name(path: &str) -> &str {
+    let file = path.rsplit('/').next().unwrap_or(path);
+    file.strip_suffix(".md").unwrap_or(file)
+}
+
+/// Whether a shell command runs `want`, such as `git commit`. Options may stand between its words.
+fn runs(command: &str, want: &str) -> bool {
+    // Text after << is data.
+    let command = command.split("<<").next().unwrap_or_default();
+    command.split(['|', ';', '&', '\n', '(', ')']).any(|part| {
+        // Variables can come first, as in A=1 git commit.
+        let mut words = part.split_whitespace().skip_while(|w| w.contains('='));
+        let mut want = want.split_whitespace();
+        let program = words.next().and_then(|w| w.rsplit('/').next());
+        if program.is_none() || program != want.next() {
+            return false;
+        }
+        for next in want {
+            loop {
+                match words.next() {
+                    Some(word) if word == next => break,
+                    // Git takes a value after these two.
+                    Some("-C" | "-c") => _ = words.next(),
+                    Some(word) if word.starts_with('-') => {}
+                    _ => return false,
+                }
+            }
+        }
+        true
+    })
+}
+
+/// Where a person keeps lines of their own, for every repository on this machine.
+fn own_folder() -> Option<PathBuf> {
+    let set = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty());
+    let config = set.map(PathBuf::from);
+    let config = config.or_else(|| Some(std::env::home_dir()?.join(".config")))?;
+    Some(config.join("undercar/guides"))
+}
+
+/// The guides in a folder, by their file names.
+fn in_folder(folder: &Path) -> Vec<(String, String)> {
+    let all = fs::read_dir(folder).into_iter().flatten().flatten();
+    let all = all.filter_map(|f| {
+        let name = f.file_name().to_str()?.strip_suffix(".md")?.to_owned();
+        Some((name, fs::read_to_string(f.path()).ok()?))
+    });
+    let mut all: Vec<_> = all.collect();
+    all.sort();
+    all
+}
+
+/// Joins the layers. Returns the guides by name, and which file was left out for what reason.
+fn join(config: &Config, here: Vec<(String, String)>) -> (Vec<Guide>, Vec<String>) {
+    let general = GENERAL.map(|(name, text)| (name.to_owned(), text.to_owned()));
+    let own = own_folder().map(|f| in_folder(&f)).unwrap_or_default();
+    let mut all = BTreeMap::<String, Guide>::new();
+    let mut bad = Vec::new();
+    for (from, layer) in [
+        (From::Program, general.to_vec()),
+        (From::Repository, here),
+        (From::Person, own),
+    ] {
+        for (name, text) in layer {
+            let mut guide = all.remove(&name).unwrap_or_else(|| Guide {
+                path: format!("{}/guides/{name}.md", config.notes),
+                name: name.clone(),
+                when: String::new(),
+                files: Vec::new(),
+                commands: Vec::new(),
+                on: true,
+                parts: Vec::new(),
+            });
+            if let Err(e) = guide.add(from, &text) {
+                let place = match from {
+                    From::Person => format!("your own {name}.md"),
+                    _ => guide.path.clone(),
+                };
+                bad.push(format!("{place}: {e}"));
+            }
+            if !guide.when.is_empty() {
+                all.insert(name, guide);
+            }
+        }
+    }
+    (all.into_values().collect(), bad)
+}
+
+fn load(files: &Snapshot) -> (Vec<Guide>, Vec<String>) {
+    let Some(config) = &files.config else {
+        return Default::default();
+    };
+    let here = files.texts().filter(|(p, _)| config.is_guide(p));
+    let here = here.map(|(p, text)| (name(p).to_owned(), text.to_owned()));
+    join(config, here.collect())
+}
+
+/// The guides that count in these files, without those that are switched off.
+pub fn all(files: &Snapshot) -> Vec<Guide> {
+    let (mut all, _) = load(files);
+    all.retain(|g| g.on && !g.parts.is_empty());
+    all
+}
+
+/// The paths of the guides that name a command. Reads only the guides, because most commands
+/// bring up nothing. The text has to come from a snapshot, which knows what a person approved.
+pub fn called(root: &Path, command: &str) -> Vec<String> {
+    let raw = fs::read_to_string(root.join(".undercar.toml")).unwrap_or_default();
+    let Ok(config) = Config::parse(&raw) else {
+        return Vec::new();
+    };
+    let here = in_folder(&root.join(&config.notes).join("guides"));
+    let (all, _) = join(&config, here);
+    let named = all.into_iter().filter(|g| g.called(command).is_some());
+    named.map(|g| g.path).collect()
+}
+
+/// The answer of `undercar guide`: one guide, or the list of them.
+pub fn read(files: &Snapshot, wanted: Option<&str>) -> Result<String> {
+    if files.config.is_none() {
+        return Err("Undercar is not set up here. Run undercar init".into());
+    }
+    let (all, bad) = load(files);
+    if let Some(wanted) = wanted {
+        let found = all.iter().find(|g| g.name == wanted);
+        let found = found.ok_or_else(|| {
+            let names: Vec<_> = all.iter().map(|g| g.name.as_str()).collect();
+            format!("no guide {wanted:?}. There are {}", names.join(", "))
+        })?;
+        let off = if found.on {
+            ""
+        } else {
+            "This guide is switched off, so no agent gets it.\n"
+        };
+        return Ok(format!("{off}{}", found.text(files, None)));
+    }
+    let mut out = String::new();
+    for guide in &all {
+        let _ = writeln!(out, "{}: when {}", guide.name, short(&guide.when, 240));
+        let mut comes = Vec::new();
+        for (what, list) in [("files", &guide.files), ("commands", &guide.commands)] {
+            if !list.is_empty() {
+                comes.push(format!("{what} {}", list.join(", ")));
+            }
+        }
+        let comes = match comes.is_empty() {
+            _ if !guide.on => "switched off".to_owned(),
+            true => "named at the start, and read with undercar guide".to_owned(),
+            false => format!("comes with {}", comes.join(" and ")),
+        };
+        let parts = guide.parts.iter().map(|(from, _)| match from {
+            From::Program => "general text".to_owned(),
+            From::Repository => guide.path.clone(),
+            From::Person => "your own lines".to_owned(),
+        });
+        let parts: Vec<_> = parts.collect();
+        let _ = writeln!(out, "  {comes}\n  from: {}", parts.join(", "));
+    }
+    for why in &bad {
+        let _ = writeln!(out, "left out: {why}");
+    }
+    let folder = own_folder().map_or(String::new(), |f| {
+        format!(" Lines only for you go in {}.", f.display())
+    });
+    let notes = files.config.as_ref().map_or("", |c| c.notes.as_str());
+    let _ = writeln!(
+        out,
+        "\n{}. undercar guide NAME prints one. A file with the same name in {notes}/guides/ adds to it for everyone here.{folder}",
+        count(all.len(), "guide")
+    );
+    Ok(out)
+}
+
+/// What is wrong with the guides of this repository.
+pub fn problems(files: &Snapshot) -> Vec<String> {
+    let Some(config) = &files.config else {
+        return Vec::new();
+    };
+    let (_, bad) = load(files);
+    let inside = format!("{}/", config.notes);
+    // What a person keeps for themselves is not for others to fix.
+    let mut out: Vec<_> = bad.into_iter().filter(|b| b.starts_with(&inside)).collect();
+    for (path, text) in files.texts().filter(|(p, _)| config.is_guide(p)) {
+        let raw = yaml(text).unwrap_or_default();
+        let all: BTreeMap<String, IgnoredAny> = serde_saphyr::from_str(raw).unwrap_or_default();
+        for field in all.keys().filter(|f| !FIELDS.contains(&f.as_str())) {
+            out.push(format!("{path}: a guide has no field {field:?}"));
+        }
+        let general = GENERAL.iter().any(|(general, _)| *general == name(path));
+        if !general && split(text).is_ok_and(|(head, _)| head.replaces) {
+            out.push(format!(
+                "{path}: replaces is set, and no general guide has this name"
+            ));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_command_is_recognized_with_options_and_never_from_other_words() {
+        for (command, want, yes) in [
+            ("git commit -m x", "git commit", true),
+            (
+                "cd a && A=1 /usr/bin/git -C b --no-pager add .",
+                "git add",
+                true,
+            ),
+            ("git -c user.name=x commit", "git commit", true),
+            ("git log --grep add", "git add", false),
+            ("git commit -m 'git add'", "git add", false),
+            ("echo git add", "git add", false),
+            ("git", "git add", false),
+            ("cat <<E\ngit add\nE", "git add", false),
+            ("python -m pytest -q", "python -m pytest", true),
+            ("git checkout main", "git checkout -b", false),
+            ("cargo test", "cargo", true),
+        ] {
+            assert_eq!(runs(command, want), yes, "{command}");
+        }
+    }
+
+    #[test]
+    fn the_general_guides_are_complete_short_and_fit_any_repository() {
+        for (name, text) in GENERAL {
+            let (head, body) = split(text).unwrap();
+            assert!(head.when.is_some(), "{name}");
+            assert!(body.len() <= MAX, "{name}");
+            assert!(body.split_whitespace().count() <= 300, "{name}");
+            assert!(!body.to_lowercase().contains("undercar"), "{name}");
+        }
+    }
+}

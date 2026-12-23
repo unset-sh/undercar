@@ -1,0 +1,28 @@
+---
+title: "Research and inspiration"
+status: current
+when: "you look for facts, compare options or want to see how others solved it"
+---
+
+# Research and inspiration
+
+Know which decision the answer is for. Stop when it can be made.
+
+**Where to look.** Start here: notes, code, history. Then the documentation and source of the
+version that is installed, its changelog and its issues. Then everybody else.
+
+**What to trust.** Prefer the source that owns the fact to a summary of it. Ask how old it is,
+who gains from it, what was measured and against what. Popularity is not evidence. Look for
+what speaks against your answer. A small try of your own often settles more than another article.
+
+**Inspiration.** See how two or three good projects solved the same problem, and one from a
+different field. Their code, issues and removed features say more than the front page. Ask
+which problem their solution was made for, whether we have it, and what they would do
+differently today. Take the idea and leave the rest. Check the licence before you copy
+text or code.
+
+**What to bring back.** The answer first, then what you would take, what you would leave, and
+why. Keep apart what you read, what you tried and what you conclude. Give each fact its link,
+date and version. If others will need it, keep it as a research note.
+
+Keep names, private code and project details out of searches.

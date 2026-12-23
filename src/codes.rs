@@ -484,8 +484,9 @@ impl Config {
 
     /// Whether a note, by its file name, changes only with a person's yes.
     pub fn needs_yes(&self, path: &str) -> bool {
-        // A template shapes every later note of its type.
+        // A template shapes every later note of its type, and a guide every task of its kind.
         path.starts_with("templates/")
+            || path.starts_with("guides/")
             || Code::of_file(path).is_some_and(|c| self.approve.iter().any(|t| t == c.kind))
     }
 
@@ -516,6 +517,13 @@ impl Config {
     pub fn is_template(&self, path: &str) -> bool {
         let inside = path.strip_prefix(&self.notes);
         inside.is_some_and(|p| p.starts_with("/templates/"))
+    }
+
+    /// Whether a file is a guide for a kind of task.
+    pub fn is_guide(&self, path: &str) -> bool {
+        let inside = path.strip_prefix(&self.notes);
+        let file = inside.and_then(|p| p.strip_prefix("/guides/")?.strip_suffix(".md"));
+        file.is_some_and(|name| !name.is_empty() && !name.contains('/'))
     }
 
     /// Where the generated list is.

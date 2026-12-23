@@ -9,12 +9,12 @@ pub const MOMENTS: [(&str, Option<&str>, &str); 6] = [
     (
         "task",
         None,
-        "when an agent gets a task, it sees unfinished work, and the rules and requirements that the task names",
+        "when an agent gets a task, it sees unfinished work, the guides that it can choose from, and the rules and requirements that the task names",
     ),
     (
         "file_open",
         None,
-        "when an agent opens a file, it sees the notes about it",
+        "when an agent opens a file or runs a command, it sees the notes about that file and the guide that names it",
     ),
     (
         "finish",

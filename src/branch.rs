@@ -1436,7 +1436,9 @@ impl<'a> Notes<'a> {
             _ => {
                 let id = uuid::Uuid::now_v7().simple().to_string();
                 let code = paths.first().and_then(|p| Code::of_file(p));
-                let code = code.map_or("templates".to_owned(), |c| c.to_string());
+                let folder = paths.first().and_then(|p| p.split_once('/'));
+                let folder = folder.map_or("templates", |(folder, _)| folder);
+                let code = code.map_or(folder.to_owned(), |c| c.to_string());
                 format!("change/{code}-{}", &id[id.len() - 6..])
             }
         };
