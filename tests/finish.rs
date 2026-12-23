@@ -8,6 +8,7 @@ use std::{
 
 struct Repo(tempfile::TempDir);
 
+const SETTINGS: &str = "name = \"org/water\"\nproduct = \"WA\"\n\n[systems]\n01 = \"pumps\"\n\n[components]\n01-01-01 = { name = \"Pump\", holds = \"the pump\" }\n";
 const RULE: &str = "WA-01-01-01-220-001";
 const NOTE: &str = "undercar/WA-01-01-01-220-001-slow.md";
 const TESTS: &str = "tests/pump.rs";
@@ -30,10 +31,7 @@ impl Repo {
             NOTE,
             &format!("---\nid: 019b4794-4c05-7000-8000-000000000001\ncode: {RULE}\ntitle: How fast?\nby: agent\nstatus: current\nfiles: [src/lib.rs]\n---\n\n# How fast?\n\nIt starts with 5 steps. [The pump](../src/lib.rs) does.\n"),
         );
-        repo.write(
-            ".undercar.toml",
-            "name = \"org/water\"\nproduct = \"WA\"\n\n[systems]\n01 = \"pumps\"\n\n[components]\n01-01-01 = { name = \"Pump\", holds = \"the pump\" }\n",
-        );
+        repo.write(".undercar.toml", SETTINGS);
         repo.git(&["add", "."]);
         repo.git(&["commit", "--quiet", "-m", "x"]);
         repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
@@ -329,7 +327,7 @@ fn a_unit_test_is_found_in_every_place_that_cargo_allows() {
     let lib = "\npub fn start() -> u8 { 5 }\n";
     let main = |rest: String| format!("fn main() {{}}\n{rest}");
     let off = test(true).replace("cfg(test)", "cfg(any())");
-    let cases: [(&[(&str, String)], i32); 8] = [
+    let cases: [(&[(&str, String)], i32); 12] = [
         (
             &[("Cargo.toml", bin), ("src/server.rs", main(test(true)))],
             0,
@@ -390,6 +388,59 @@ fn a_unit_test_is_found_in_every_place_that_cargo_allows() {
             ],
             3,
         ),
+        // Neither of two files is where its name says.
+        (
+            &[
+                ("src/lib.rs", format!("mod r#type;\nmod r#match;{lib}")),
+                ("src/type.rs", test(true)),
+                ("src/match.rs", twin(false)),
+            ],
+            3,
+        ),
+        (
+            &[
+                (
+                    "src/lib.rs",
+                    format!(
+                        "#[cfg_attr(unix, path = \"unix.rs\")]\n#[cfg_attr(windows, path = \"windows.rs\")]\nmod imp;{lib}"
+                    ),
+                ),
+                ("src/windows.rs", test(true)),
+                ("src/unix.rs", twin(true)),
+            ],
+            3,
+        ),
+        // Another package of the workspace has the same test in a file of the same name.
+        (
+            &[
+                (
+                    "Cargo.toml",
+                    format!("{crate_at}[workspace]\nmembers = [\"sub\"]\n"),
+                ),
+                ("sub/Cargo.toml", crate_at.replace("pump", "sub")),
+                ("sub/src/lib.rs", twin(false)),
+                ("src/lib.rs", lib.to_owned() + &test(true)),
+                (
+                    ".undercar.toml",
+                    SETTINGS.to_owned() + "\n[tools]\nchecks = [\"cargo test --workspace\"]\n",
+                ),
+            ],
+            0,
+        ),
+        // The output of another test pushes the answer out.
+        (
+            &[
+                ("src/lib.rs", lib.to_owned() + &test(true)),
+                (
+                    "src/main.rs",
+                    main(twin(false).replace(
+                        "{ assert",
+                        "{ print!(\"{}\", \"x\".repeat(120_000)); assert",
+                    )),
+                ),
+            ],
+            3,
+        ),
     ];
     for (files, code) in cases {
         let repo = Repo::new();
@@ -411,39 +462,43 @@ fn a_unit_test_is_found_in_every_place_that_cargo_allows() {
 }
 
 #[test]
-fn tests_that_passed_run_again_only_if_something_changed_that_they_can_read() {
+fn a_commit_alone_runs_no_test_again_and_any_change_does() {
     let repo = Repo::new();
     let runs = || {
         let (_, log) = repo.run(&["log", "--csv"], "");
         log.lines().filter(|l| l.contains(",passed,")).count()
     };
     repo.write("docs/text.md", "good\n");
-    repo.write("src/data.bin", "\0");
+    repo.write("run.sh", "#!/bin/sh\n");
     repo.start("s");
     repo.write("src/lib.rs", "pub fn start() -> u8 {\n    2 + 3\n}\n");
     assert_eq!(repo.stop("s"), "");
     assert_eq!(runs(), 1);
-    repo.write("README.md", "# Pump\n");
     repo.git(&["add", "."]);
     repo.git(&["commit", "--quiet", "-m", "y"]);
     assert_eq!(repo.stop("s"), "");
     assert_eq!(runs(), 1);
-    // The rule names none of these files, but its test can depend on them.
-    repo.write("src/valve.rs", "pub fn open() {}\n");
-    assert_eq!(repo.stop("s"), "");
-    assert_eq!(runs(), 2);
-    repo.write("src/data.bin", "\0\0");
-    assert_eq!(repo.stop("s"), "");
-    assert_eq!(runs(), 3);
-    let reads = "include_str!(\"../docs/text.md\").len() == 5 && pump::start() == 5";
-    repo.write(
-        TESTS,
-        &GOOD.replace("pump::start(), 5,", &format!("{reads}, true,")),
-    );
-    assert_eq!(repo.stop("s"), "");
-    assert_eq!(runs(), 4);
-    repo.write("docs/text.md", "worse\n");
-    assert!(repo.stop("s").contains("#starts_slowly failed"));
+    // The rule names none of these files, but its test can read them.
+    let mode = || {
+        let path = repo.0.path().join("run.sh");
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+        fs::set_permissions(path, mode).unwrap();
+    };
+    let changes: [&dyn Fn(); 5] = [
+        &|| repo.write("docs/text.md", "better\n"),
+        &|| repo.write("src/data.bin", "\0"),
+        &|| repo.write("src/data.bin", "\0\0"),
+        &mode,
+        &|| {
+            repo.git(&["init", "--quiet", "inner"]);
+            repo.write("inner/x.txt", "x\n");
+        },
+    ];
+    for (n, change) in changes.iter().enumerate() {
+        change();
+        assert_eq!(repo.stop("s"), "");
+        assert_eq!(runs(), n + 2, "change {n}");
+    }
 }
 
 #[test]

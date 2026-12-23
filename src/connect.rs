@@ -486,19 +486,34 @@ fn clean(url: &str) -> String {
 
 /// Where Git sends what is pushed to an address.
 fn pushed(root: &Path, url: &str) -> String {
-    let all = ["config", "--get-regexp", r"^url\..*\.pushinsteadof$"];
-    let all = git(root, &all, &[], None).unwrap_or_default();
-    let fits = all.lines().filter_map(|line| {
-        let (key, start) = line.split_once(' ')?;
-        let to = key.strip_prefix("url.")?.rsplit_once('.')?.0;
-        Some((start.len(), format!("{to}{}", url.strip_prefix(start)?)))
-    });
-    // The longest one counts, and goes before `insteadOf`.
-    if let Some((_, real)) = fits.max_by_key(|(length, _)| *length) {
-        return real;
+    let ask = |args: &[&str]| git(root, args, &[], None).unwrap_or_default();
+    let real = |url: &str| {
+        let real = ask(&["ls-remote", "--get-url", url]);
+        if real.is_empty() {
+            url.to_owned()
+        } else {
+            real.trim().to_owned()
+        }
+    };
+    // Settings of a remote can also be written under its address.
+    let own = ask(&["config", "--get-all", &format!("remote.{url}.pushurl")]);
+    if !own.is_empty() {
+        return own.lines().map(real).collect::<Vec<_>>().join(" and ");
     }
-    let real = git(root, &["ls-remote", "--get-url", url], &[], None);
-    real.map_or_else(|_| url.to_owned(), |real| real.trim().to_owned())
+    let all = ask(&["config", "-z", "--get-regexp", r"^url\..*\.pushinsteadof$"]);
+    let mut best: Option<(usize, String)> = None;
+    for entry in all.split('\0') {
+        let (key, start) = entry.split_once('\n').unwrap_or((entry, ""));
+        let to = key.strip_prefix("url.").and_then(|k| k.rsplit_once('.'));
+        if let (Some((to, _)), Some(rest)) = (to, url.strip_prefix(start))
+            // The longest one counts, and the first of several.
+            && best.as_ref().is_none_or(|(length, _)| start.len() > *length)
+        {
+            best = Some((start.len(), format!("{to}{rest}")));
+        }
+    }
+    // It goes before `insteadOf`.
+    best.map_or_else(|| real(url), |(_, to)| to)
 }
 
 /// A place for a person to read. An address in Git's settings can hold a password.

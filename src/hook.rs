@@ -30,7 +30,6 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
     fmt::Write as _,
     fs,
-    hash::{DefaultHasher, Hash, Hasher},
     path::Path,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -219,8 +218,11 @@ pub(crate) fn citations(files: &Snapshot, index: &Index, note: &str, path: &str)
         let own = |p: &Pin| p.lines.is_some() && p.repo.eq_ignore_ascii_case(&files.name);
         l.trust == Trust::Unverified && l.pin.as_ref().is_some_and(own)
     };
+    let gone = |l: &Link| l.trust == Trust::Gone;
     if stale(index, note, path) {
         ", cites code that has changed since"
+    } else if index.from(note).any(gone) {
+        ", cites a file that is gone"
     } else if index.from(note).any(unseen) {
         ", cites code that cannot be checked here"
     } else {
@@ -501,7 +503,7 @@ pub(crate) fn undecided(
     let (mut out, mut told) = (String::new(), Vec::new());
     for note in all.iter().take(OPEN) {
         out += &line(files, index, note, path, Some(path)).unwrap_or_default();
-        told.push(((*note).to_owned(), false));
+        told.push(((*note).to_owned(), stale(index, note, path)));
     }
     if all.len() > OPEN {
         let _ = writeln!(
@@ -1079,28 +1081,15 @@ fn stop(input: &Value, log: &Log) -> Result<(Option<String>, Vec<Row>)> {
     let Ok(base) = files.base(Some(&start.commit)) else {
         return Ok((None, Vec::new()));
     };
-    let mut hasher = DefaultHasher::new();
-    files.commit.hash(&mut hasher);
-    for (path, file) in files.files.iter().filter(|(_, f)| f.uncommitted) {
-        (path, &file.text).hash(&mut hasher);
-    }
-    files.uncommitted.hash(&mut hasher);
-    let version = format!("{:016x}", hasher.finish());
+    // A new commit alone changes no file, so the last answer still holds.
+    let version = finish::state(&files);
     let last = log.rows.iter().rfind(|r| r.event == Event::Finish);
     let same = files.uncommitted == 0 && files.commit == *base;
     if same || last.is_some_and(|r| r.detail == version) {
         return Ok((None, Vec::new()));
     }
     let before = Snapshot::at_in(&log.here.root, &base)?;
-    // Tests that passed need not run again if nothing changed that they can read.
-    let passed = |path: &str, print: &str| {
-        let rows = log.rows.iter().filter(|r| r.event == Event::Rule);
-        let mut rows = rows
-            .filter(|r| r.target == path && r.tool == print)
-            .peekable();
-        rows.peek().is_some() && rows.all(|r| r.result == "passed")
-    };
-    let all = finish::look(&files, &before, TESTS, passed);
+    let all = finish::look(&files, &before, TESTS);
     let bad = ["failed", "skipped", "missing"];
     let told = log.rows.iter().filter(|r| r.event == Event::Rule);
     let told = told.filter(|r| bad.contains(&r.result.as_str()));
@@ -1109,7 +1098,6 @@ fn stop(input: &Value, log: &Log) -> Result<(Option<String>, Vec<Row>)> {
     let mut hold = Vec::new();
     for rule in &all.rules {
         let row = |result: &str, detail: String| Row {
-            tool: rule.print.clone(),
             target: rule.path.clone(),
             result: result.into(),
             detail,

@@ -7,15 +7,18 @@ use crate::{
     links::{Index, Origin, Source},
     named::{Said, Test, run, skips, tests},
     report::{LEAD, Role, count, lead, role},
-    snapshot::{File, Snapshot},
+    snapshot::Snapshot,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write,
     hash::{DefaultHasher, Hash, Hasher},
     path::Path,
-    time::Duration,
+    time::{Duration, SystemTime},
 };
+
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 
 /// Lines in one part of the summary. A list that is longer is no longer read.
 const SHOWN: usize = 8;
@@ -29,8 +32,6 @@ pub struct Rule {
     pub tests: Vec<(Test, Said)>,
     /// Names of tests that named it before and do not now.
     gone: Vec<String>,
-    /// Stands for the texts that its tests can depend on.
-    pub print: String,
 }
 
 /// Whether the tests of all touched rules are in order.
@@ -141,41 +142,31 @@ pub(crate) fn explains(path: &str) -> bool {
     kind.is_some_and(|k| ["md", "rst", "adoc"].contains(&k))
 }
 
-/// Stands for everything that a test can read here, except documents, unless some code names one.
-fn code_print(now: &Snapshot) -> DefaultHasher {
-    let mut print = DefaultHasher::new();
-    let (documents, code): (Vec<_>, Vec<_>) = now.files.iter().partition(|(p, _)| explains(p));
-    let mut read = false;
-    let mut add = |path: &String, file: &File| {
-        path.hash(&mut print);
-        match &file.text {
-            Ok(text) => text.hash(&mut print),
-            // Too large or no text, but a test can still depend on it.
-            Err(_) => {
-                let known = now.root().join(path).metadata().ok();
-                known.map(|m| (m.len(), m.modified().ok())).hash(&mut print);
-            }
+/// Stands for the content of all files here that Git does not ignore. A commit alone changes
+/// nothing in it. Any file counts, because a test can read any.
+pub fn state(now: &Snapshot) -> String {
+    let mut state = DefaultHasher::new();
+    for (path, file) in &now.files {
+        path.hash(&mut state);
+        if let Ok(text) = &file.text {
+            text.hash(&mut state);
         }
-    };
-    for (path, file) in code {
-        let text = file.text.as_deref().unwrap_or_default();
-        read |= [".md", ".rst", ".adoc"].iter().any(|e| text.contains(e));
-        add(path, file);
+        let known = now.root().join(path).symlink_metadata().ok();
+        // Nobody looks into another repository, so what is in it could be new each time.
+        if known.as_ref().is_some_and(std::fs::Metadata::is_dir) {
+            SystemTime::now().hash(&mut state);
+        }
+        if let (Some(known), Err(_)) = (&known, &file.text) {
+            (known.len(), known.modified().ok()).hash(&mut state);
+        }
+        #[cfg(unix)]
+        known.map(|m| m.permissions().mode()).hash(&mut state);
     }
-    for (path, file) in documents.into_iter().filter(|_| read) {
-        add(path, file);
-    }
-    print
+    format!("{:016x}", state.finish())
 }
 
-/// Compares the checkout with an earlier version, and runs the tests of the touched rules. A rule
-/// is left out if `passed` knows its path and print, because its tests passed on the same texts.
-pub fn look(
-    now: &Snapshot,
-    before: &Snapshot,
-    limit: Duration,
-    passed: impl Fn(&str, &str) -> bool,
-) -> Finish {
+/// Compares the checkout with an earlier version, and runs the tests of the touched rules.
+pub fn look(now: &Snapshot, before: &Snapshot, limit: Duration) -> Finish {
     let all_changed = changed(now, before);
     let changed: BTreeSet<_> = all_changed.iter().map(String::as_str).collect();
     let mut first = Vec::new();
@@ -250,7 +241,6 @@ pub fn look(
     first.extend(deleted.map(|p| format!("A file is deleted: `{}`", plain(p))));
 
     let index = Index::build(now);
-    let code = code_print(now);
     let mut found = Vec::new();
     for (path, (header, text)) in &rules_now {
         let codes: Vec<_> = std::iter::once(&header.code).chain(&header.was).collect();
@@ -271,30 +261,18 @@ pub fn look(
             .iter()
             .filter(|t| named.iter().all(|n| n.name != t.name));
         let gone = gone.map(id).collect();
-        let files = index.from(path).filter(|l| governs(l.origin));
-        let mut files: BTreeSet<_> = files.map(|l| l.to.as_str()).collect();
-        files.extend(index.to(path).map(|l| l.from.as_str()));
-        files.insert(path);
-        let mut hasher = code.clone();
-        for file in files {
-            (file, now.text(file)).hash(&mut hasher);
-        }
-        let print = format!("{:016x}", hasher.finish());
-        if !passed(path, &print) {
-            found.push((path, header, *text, named, gone, print));
-        }
+        found.push((path, header, *text, named, gone));
     }
     let all: Vec<_> = found.iter().flat_map(|f| f.3.clone()).collect();
     let mut said = run(now, &all, limit).into_iter();
     let rules = found
         .into_iter()
-        .map(|(path, header, text, named, gone, print)| Rule {
+        .map(|(path, header, text, named, gone)| Rule {
             path: (*path).to_owned(),
             code: header.code.clone(),
             text: lead(text, LEAD).unwrap_or_else(|| header.title.clone()),
             tests: named.into_iter().zip(said.by_ref()).collect(),
             gone,
-            print,
         });
     Finish {
         since: before.commit.to_string()[..7].to_owned(),
@@ -456,6 +434,6 @@ impl Finish {
 /// tests of all touched rules are in order.
 pub fn summary(now: &Snapshot, since: Option<&str>, limit: Duration) -> Result<(String, Verdict)> {
     let before = Snapshot::at_in(now.root(), &now.base(since)?)?;
-    let all = look(now, &before, limit, |_, _| false);
+    let all = look(now, &before, limit);
     Ok((all.summary(), all.verdict()))
 }

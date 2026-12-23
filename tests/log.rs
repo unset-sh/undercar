@@ -350,6 +350,15 @@ fn a_yes_ends_when_git_leads_the_address_somewhere_else() {
         let server = key.split('/').nth(2).unwrap().to_lowercase();
         assert!(plan.to_lowercase().contains(&server), "{plan}");
     }
+    // Git takes the first of two that fit equally well.
+    let second = "url.https://second.example/a b/.pushInsteadOf";
+    git(&here.folder, &["config", second, "https://github.com/"]);
+    let plan = here.good(&["sync", "--dry-run"]);
+    assert!(!plan.contains("second.example"), "{plan}");
+    let own = "remote.https://github.com/o/n.pushurl";
+    git(&here.folder, &["config", own, "https://third.example/x"]);
+    let plan = here.good(&["sync", "--dry-run"]);
+    assert!(plan.contains("(https://third.example/x)"), "{plan}");
 }
 
 #[test]

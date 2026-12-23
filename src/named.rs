@@ -221,7 +221,19 @@ impl Run<'_> {
             *at == folder && w.starts_with(&["cargo", "test"]) && !w.contains(&"PACKAGE")
         });
         let base = own.next().map_or(vec!["cargo", "test"], |(_, w)| w);
-        let base = base.into_iter().take_while(|w| *w != "--");
+        let mut base = base.into_iter().take_while(|w| *w != "--").peekable();
+        // The packages of a workspace can hold tests with the same name in files with the same
+        // name, so only the one of this folder is asked.
+        let base = std::iter::from_fn(|| {
+            loop {
+                match base.next()? {
+                    "--workspace" | "--all" => {}
+                    "--exclude" => drop(base.next()),
+                    word if word.starts_with("--exclude=") => {}
+                    word => return Some(word),
+                }
+            }
+        });
         let mut argv: Vec<_> = base.map(str::to_owned).collect();
         argv.push("--no-fail-fast".into());
         let inside = |path: &str| path[folder.len()..].trim_start_matches('/').to_owned();
@@ -267,7 +279,10 @@ impl Run<'_> {
         }
         let is = |test: &Test, file: &str, name: &str| {
             let module = module(file, &inside(&test.path));
-            module.is_some_and(|m| name == format!("{m}{}{}", test.inside, test.name))
+            let rest =
+                module.and_then(|m| name.strip_prefix(&format!("{m}{}{}", test.inside, test.name)));
+            // `rstest` writes one test for each of its cases.
+            rest.is_some_and(|r| r.is_empty() || r.starts_with("::case_"))
         };
         Ok(self.answers(which, |test| {
             let mut mine: Vec<_> = lines.iter().filter(|(f, n, _)| is(test, f, n)).collect();
@@ -287,16 +302,30 @@ impl Run<'_> {
                     .collect();
                 let found = mine.len();
                 mine.retain(|(f, n, _)| !others.iter().any(|t| is(t, f, n)));
-                if mine.is_empty() && found > 0 {
-                    let why = "only another test with the same name ran";
+                // Another test that is not where its file says could be the one that ran.
+                let astray = |t: &Test| {
+                    t.inside == test.inside && !lines.iter().any(|(f, n, _)| is(t, f, n))
+                };
+                if found > 0 && (mine.is_empty() || others.iter().any(astray)) {
+                    let why = "it cannot be told from another test with the same name";
                     return vec![Said::Unknown(why.into())];
                 }
+            }
+            // Only the end of a long output is kept.
+            if mine.is_empty() && output.len() >= TAIL {
+                return vec![Said::Unknown("its answer was lost in a long output".into())];
             }
             let mine = mine.into_iter();
             mine.map(|(_, name, said)| match *said {
                 "ok" => Said::Passed,
                 said if said.starts_with("ignored") => Said::Skipped,
-                _ => Said::Failed(panic(&output, name)),
+                said if said.starts_with("FAILED")
+                    || output.contains(&format!("---- {name} stdout ----")) =>
+                {
+                    Said::Failed(panic(&output, name))
+                }
+                // What a test's own programs print can stand where the answer should be.
+                _ => Said::Unknown("other output hides its answer".into()),
             })
             .collect()
         }))
@@ -307,7 +336,8 @@ impl Run<'_> {
         let rank = |s: &Said| match s {
             Said::Failed(_) => 0,
             Said::Skipped => 1,
-            _ => 2,
+            Said::Unknown(_) => 2,
+            _ => 3,
         };
         let worst = |i: &usize| {
             let found = find(&self.tests[*i]).into_iter().min_by_key(rank);

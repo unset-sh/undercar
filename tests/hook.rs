@@ -352,7 +352,8 @@ fn old_code_is_named_on_every_way_to_a_note() {
     );
     fs::remove_file(repo.0.path().join("src/pump.rs")).unwrap();
     for text in ways("d") {
-        assert!(!text.contains(", cites"), "{text}");
+        assert!(text.contains(", cites a file that is gone"), "{text}");
+        assert!(text.contains("protect the"), "{text}");
     }
 }
 
