@@ -128,3 +128,5 @@ time,session,repository,commit,agent,event,tool,target,result,ms,detail
 2026-12-23T21:38:07.270Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,4a8f495f008e421719069f5b2d4537d186e54165,,count,failed a connector: other,,1,,
 2026-12-23T21:38:07.410Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,4a8f495f008e421719069f5b2d4537d186e54165,,used,claude-opus-5-6,,input=65 output=34619 cache_read=10128921 cache_write=334656,,
 2026-12-23T21:38:07.411Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,4a8f495f008e421719069f5b2d4537d186e54165,,share,,,,,
+2026-12-23T21:40:25.306Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,4a8f495f008e421719069f5b2d4537d186e54165,,shown,compact,undercar/00-common/UN-00-01-00-230-001-naming-standard.md,current,91,.undercar.toml
+2026-12-23T21:40:25.307Z,dbfc9887-ec67-566e-823d-05a462cdccc1,unset-sh/undercar,4a8f495f008e421719069f5b2d4537d186e54165,,told,SessionStart,,440,,
