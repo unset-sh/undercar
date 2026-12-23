@@ -5,7 +5,7 @@ was: [UN-04-01-01-040-003]
 title: "What does an agent see without asking?"
 status: current
 by: agent
-based_on: [UN-04-01-01-010-001, UN-04-02-01-010-001]
+based_on: [UN-04-01-01-010-001, UN-04-02-01-010-001, UN-01-02-01-010-002]
 ---
 
 # What does an agent see without asking?
@@ -18,14 +18,17 @@ What an earlier agent left unfinished, the rules and requirements that its task 
 
 | Moment | What the agent sees |
 | --- | --- |
-| A person gives the first task | Up to 2 open handoffs from the last 30 days, each with its first sentences and what `Did not work`. Then a line that says how many rules and decisions about files there are, and that they appear by themselves |
+| A person gives the first task | Up to 2 open handoffs from the last 30 days, each with its first sentences, what `Did not work`, and how many commits the main branch got since in files that it names. Then a line that says how many rules and decisions about files there are, and that they appear by themselves |
 | A task names a file or a note | Up to 3 rules, decisions or tasks for each of up to 3 files, and up to 3 named notes. For each file also the line about findings, as below. Last, what a named task (type 120) still has to meet, from its list under `**Done when:**` |
-| Before a file is read or changed | Up to 3 notes that name the file under `files`, rules first, each with its status, title and first sentences, and the options that a decision rejected (`**Instead of:**`). Then one line with the number of findings about the file, the title of the newest and how to open it. Then the newest change of the file that was taken back within 12 months. For code without any of these notes, one line that says so. Last, whether the file is newer on the main branch, and up to 2 other branches that changed it |
+| A person writes again and something changed | [What changed since](#what-changed-since-it-last-looked) among the files and notes that the agent saw |
+| Before a file is read or changed | Up to 3 notes that name the file under `files`, best first, each with [how sure it is](../01-notes/UN-01-02-01-010-002-marks-on-notes.md#how-sure-a-note-is), its title and first sentences, any doubt that another agent left, and the options that a decision rejected (`**Instead of:**`). Then one line with the number of findings about the file, the title of the newest and how to open it. Then the newest change of the file that was taken back within 12 months. For code without any of these notes, one line that says so. Last, whether the file is newer on the main branch, and up to 2 other branches that changed it |
 | Before a command that a guide names, such as `git add` | [The guide](UN-04-01-01-010-004-task-guides.md) for that kind of task, once. Guides that no command or file brings up are named with the first task |
 | After the client shortened its history | Up to 5 rules that the agent saw, first those for files that it changed, and what its task still has to meet |
 | The agent finishes | Nothing, unless a test that names a touched rule did not pass, or its commits conflict with the main branch |
 
 - **Only what the code cannot show.** These are the types 120 (task), 210, 220 and 230 (rules), and 510 and 520 (decisions). Of a finding (410), only the title appears. `undercar links` lists the other notes about a file.
+- **The best notes come first:** rules, then what no agent called useless here, then what is about few files, then what nobody doubts and whose code did not change, then the newest or last checked.
+- **How to object is said once,** below the first notes that an agent sees.
 - **Each note once per session**, however many of its files are opened. Calls that run at the same time wait for each other, so only one of them shows it. A test counts as a file of the rule that names it under `checked_by`. Opening the note itself counts too. A subagent sees it again, because it did not see what its parent saw.
 - **Silent without news.** Archived and superseded notes bring up nothing. A repository without notes brings up only changes that were taken back.
 - **A task names a file or note only by its path, its name or its code.** A name that fits two files names none. Undercar does not guess from other words: in 400 past changes of four repositories, the first guess for the right file was right in 42% and the test for it in 27%.
@@ -34,6 +37,16 @@ What an earlier agent left unfinished, the rules and requirements that its task 
 - **A shell command counts too.** If it names a file that exists, such as `sed -n 1,20p src/lib.rs`, that file is being opened. Text after `<<` is data and is skipped.
 - **It cannot block a tool call.** The answer never contains a permission decision. If `undercar` is not installed, the hook does nothing.
 - **CI and `undercar check` report broken links and outdated notes**, not the hook.
+
+## What changed since it last looked
+
+An agent that goes on after a break works from what it read before. [since.rs](../../src/since.rs) remembers in the log which commits of the main branch, the notes and the approved rules the agent has seen. When a person writes and one of them has moved, the agent hears once, and only about what it saw:
+
+- that the main branch took in the commits of its own branch
+- up to 3 files that it opened and that the main branch changed since, without what its own branch has too
+- up to 3 notes that it saw and that others changed or archived, new ones about files that it opened, and new doubts about a note that it saw. What it saved itself is no news until someone else changes it, but a person's yes to its rule is
+
+If the last line of the log is more than 10 minutes old, the hook first fetches the notes and the branches at the same time. It waits at most 10 seconds for the notes and 5 for the branches. Otherwise it uses what is there, and the check takes 0.06 seconds. After a pause it took 1.4 seconds in a copy of this repository with the server on the same machine. A squash merge of its own branch is not recognised. Helpers hear nothing, because they start fresh. No agent has used this in real work yet.
 
 ## When an agent finishes
 
@@ -54,7 +67,7 @@ An agent hears that a file also changed elsewhere before it writes its own versi
 - **When a file is opened,** once per session: "src/hook.rs also changed on the branch claude/start-brief, 16 minutes ago", with the subject of that commit and a command that shows the change. The command is left out if a name in it holds characters that a shell would act on. If the main branch has a newer version, the line says so first.
 - **When the agent finishes,** Git merges its last commit with the main branch in memory. If files conflict, the agent is held back once for each of them. This happens only if the session made a commit. Uncommitted changes are not compared.
 - **Silent** for branches without a commit in the last 2 days, for changes that the agent's own work or the main branch already has, also after a squash, and for what its own branch once pushed.
-- **The branches are fetched in the background,** at the start of a session and then at most every 10 minutes. They go to `refs/undercar/heads/*`, because moving `origin/*` unseen would change what a rebase or `git push --force-with-lease` does.
+- **The branches are fetched in the background,** at the start of a session and then at most every 10 minutes. Only after a pause does the agent [wait for them](#what-changed-since-it-last-looked). They go to `refs/undercar/heads/*`, because moving `origin/*` unseen would change what a rebase or `git push --force-with-lease` does.
 - **`file_open = false` and `finish = false`** under `[hooks]` turn off the two moments, and both together the fetch.
 
 It knows only what somebody pushed, as of the last fetch. A change that arrives after the file was opened is noticed only at the end, and only if it is on the main branch. In a shallow clone all of this is silent, because Git would fetch each branch there with its whole history. The check at the end is silent with a Git before 2.38. Asking Git adds about a quarter of a second to the first opening of a file, measured here with Git 2.43.

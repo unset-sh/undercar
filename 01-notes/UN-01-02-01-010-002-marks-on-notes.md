@@ -10,7 +10,7 @@ based_on: [UN-01-02-01-010-001]
 
 # How does an agent say that a note is wrong or useless?
 
-It runs `undercar mark NAME wrong "WHY"`, `useless` or `right`, and the next agent that is shown the note sees it. Correcting the note is better. A mark is for whoever noticed something and doesn't know the right answer, or has no time for it. The form is an agent's choice. Alex asked for a way that needs no new rules.
+It runs `undercar mark NAME wrong "WHY"`, `useless` or `right`, and the next agent that is shown the note sees it. Correcting the note is better. A mark is for whoever noticed something and doesn't know the right answer, or has no time for it. The form is an agent's choice. The owner asked for a way that needs no new rules.
 
 **Example:** `undercar mark UN-04-01-01-410-001 wrong "grep exits with 2 here, not 1"`
 
@@ -34,7 +34,7 @@ Agents often run commands side by side. So each `mark`, `save` and `sync` in one
 
 ## How sure a note is
 
-Behind each note, an agent sees who wrote it and what stands behind it, such as `[by an agent, unchecked]` or `[by Alex and an agent, approved, has tests]`. These are facts from the header, the branch and the tests, and no score, because an agent can't tell a guess from a fact. `approved` means that the text is on `undercar/rules`, `has tests` that a test names its code, and `checked` that someone compared it with the code on that day, by `verified` in the header or a mark. `unchecked` appears only if none of these is true and no person stands behind it.
+Behind each note, an agent sees whether a person or an agent wrote it and what stands behind it, such as `[by an agent, unchecked]` or `[by a person and an agent, approved, has tests]`. These are facts from the header, the branch and the tests, and no score, because an agent can't tell a guess from a fact. No name is shown, only the role. `approved` means that the text is on `undercar/rules`, `has tests` that a test names its code, and `checked` that someone compared it with the code on that day, by `verified` in the header or a mark. `unchecked` appears only if none of these is true and no person stands behind it.
 
 ## Limits
 

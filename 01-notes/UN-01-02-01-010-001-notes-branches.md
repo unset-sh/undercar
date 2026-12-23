@@ -16,7 +16,7 @@ tags: [network]
 
 | Branch | Holds | How it changes |
 | --- | --- | --- |
-| `undercar/notes` | all other types, with guidance from corrections (530) | `undercar save` pushes to it |
+| `undercar/notes` | all other types, with guidance from corrections (530), and [marks](UN-01-02-01-010-002-marks-on-notes.md) in `marks/` | `undercar save` and `undercar mark` push to it |
 | `undercar/rules` | types 040, 210, 220, 230, 510 and 520, and `templates/` | only by pull request |
 | `undercar/change/CODE-…` | the rules that changed for one reason | `undercar save` creates it, for a pull request into `undercar/rules` |
 
@@ -57,7 +57,7 @@ An agent with a shell can still get around `undercar approve` with Git commands 
 
 ## What an agent notices
 
-- **The first task or tool call of a session fetches the notes,** for at most 10 seconds. If they cannot be fetched, it says how old they are. If there are none, it warns that the rules are unknown, and `check` fails.
+- **The first task or tool call of a session fetches the notes,** for at most 10 seconds. A person's message after a pause of 10 minutes does the same. If they cannot be fetched, it says how old they are. If there are none, it warns that the rules are unknown, and `check` fails.
 - **A proposed rule is marked** `not approved yet` for its author. Everyone else sees the approved text.
 - **A note newer than the code is marked** when an agent works on old code. `undercar read CODE --history` lists the versions with their reasons, for a merged rule the title of its pull request, and `undercar read CODE@COMMIT` shows one.
 - **A note may be about code that is not merged.** `check` lists it under `NOT IN THIS CODE` and does not fail.
