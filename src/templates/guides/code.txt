@@ -6,17 +6,21 @@ when: "you write or change code"
 
 # Code
 
-Good code is easy to change. When two ways work, take the one that is easier to change or
-undo later.
+When two ways work, take the one that is easier to change or undo later.
 
-- **Look before you write.** The helper may exist here, in the standard library or in a
-  dependency that is already installed. Agents write the same thing twice more often than
-  people do, and reviewers seldom notice.
+- **Look before you write.** The helper may exist here, in the standard library or in an
+  installed dependency.
+- **Before you edit, list what the change must reach:** callers, tests, settings,
+  documentation.
 - **Keep each piece of knowledge in one place.** Code that only looks alike, but changes for
   different reasons, can stay apart.
-- **Get a thin version working from end to end,** then widen it. If you build something only
-  to learn, throw it away afterwards.
+- **Get a thin version working from end to end,** then widen it.
 - **Build what was asked.** Leave out options, layers and cases that nobody needs yet.
+- **Never leave out** checks on outside input, protection against data loss, security,
+  accessibility, or anything the person asked for.
+- **New logic that can go wrong leaves one test** that fails when it breaks. A trivial change
+  needs none.
+- **For a bug, search every caller of the function first.** Fix it where they all pass through.
 - **Delete what your change makes useless.** Adding is easy, and the leftovers mislead.
 - **Know why it works.** A passing test that you can't explain is luck.
 - **Show that a bug's new test fails without the fix,** and say so in the pull request.
@@ -25,6 +29,5 @@ undo later.
   a bug only if you can show an example that fails.
 - **Let errors show.** A hidden error or an invented default comes back later, far from
   its cause.
-- **Repair small damage where you work,** and name the rest instead of fixing it on the side.
+- **Repair small damage where you work,** and only name the rest.
 - **Comment only a reason that the code can't show.** A longer reason belongs in a note.
-- **Stop when it does what was asked** and reads well. More polishing mostly adds code.
