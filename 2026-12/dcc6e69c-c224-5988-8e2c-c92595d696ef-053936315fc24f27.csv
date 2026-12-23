@@ -12,3 +12,4 @@ time,session,repository,commit,agent,event,tool,target,result,ms,detail
 2026-12-23T18:39:34.297Z,dcc6e69c-c224-5988-8e2c-c92595d696ef,unset-sh/undercar,30f9a01393c54cc2475a563514c363139aa88aef,,call,check,,ok,72933,
 2026-12-23T18:43:44.757Z,dcc6e69c-c224-5988-8e2c-c92595d696ef,unset-sh/undercar,db5576490f5981c26b548609ab21d32a4f9439f8,,call,check,,ok,306,
 2026-12-23T18:43:49.582Z,dcc6e69c-c224-5988-8e2c-c92595d696ef,unset-sh/undercar,db5576490f5981c26b548609ab21d32a4f9439f8,,call,save,,ok,4819,
+2026-12-23T18:51:29.289Z,dcc6e69c-c224-5988-8e2c-c92595d696ef,unset-sh/undercar,db5576490f5981c26b548609ab21d32a4f9439f8,,call,sync,,ok,4095,
