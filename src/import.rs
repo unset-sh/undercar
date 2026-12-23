@@ -60,6 +60,12 @@ struct Offer {
     about: Vec<String>,
 }
 
+/// The same for a text with several lines.
+pub(crate) fn lines(text: &str) -> String {
+    let line = |l: &str| l.split('\t').map(safe).collect::<Vec<_>>().join("\t");
+    text.split('\n').map(line).collect::<Vec<_>>().join("\n")
+}
+
 /// Text from elsewhere that cannot move the cursor or hide a part of itself.
 fn safe(text: &str) -> String {
     let odd = |c: char| {

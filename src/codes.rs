@@ -36,6 +36,7 @@ pub const TYPES: &[Type] = types! {
     "330" "research" "What was found out by reading, measuring or watching, and what follows from it.",
     "410" "finding" "A known problem, or what a tool reports, and whether it is real.",
     "520" "decision" "A choice that was made and carried out, with its reason.",
+    "530" "guidance" "What a person corrected, and in which situation it applies. It never binds anyone.",
 };
 
 /// Types that take no new notes, and what replaced them. Archived notes and old commits still
@@ -464,7 +465,9 @@ impl Config {
 
     /// Whether a note, by its file name, changes only with a person's yes.
     pub fn needs_yes(&self, path: &str) -> bool {
-        Code::of_file(path).is_some_and(|c| self.approve.iter().any(|t| t == c.kind))
+        // A template shapes every later note of its type.
+        path.starts_with("templates/")
+            || Code::of_file(path).is_some_and(|c| self.approve.iter().any(|t| t == c.kind))
     }
 
     /// The path inside the notes folder, if the notes have branches of their own.

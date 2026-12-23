@@ -4,7 +4,7 @@ code: UN-04-01-01-520-003
 title: "What becomes of a correction by a person?"
 status: current
 by: Alex and agent
-files: [src/hook.rs, src/finish.rs, src/usage.rs, src/templates/agents.txt]
+files: [src/codes.rs, src/hook.rs, src/finish.rs, src/usage.rs, src/templates/agents.txt]
 checked_by: ["tests/hook.rs#a_correction_is_guidance_and_not_a_rule", "tests/finish.rs#guidance_stops_nobody_and_a_new_rule_is_shown_to_the_reviewer"]
 based_on: [UN-04-01-01-520-001]
 ---
@@ -14,7 +14,7 @@ based_on: [UN-04-01-01-520-001]
 It becomes guidance with its situation and reason, once the person says yes, and it never blocks work. Alex decided on 23 December 2026 that corrections must not become hard rules, because a correction is about one situation and the next one can differ. The form below is an agent's choice.
 
 - **The agent offers it,** in one sentence, after it has fixed what was wrong. Undercar cannot tell a correction from any other message, so `AGENTS.md` asks for this.
-- **It is stored as a decision** (type 520) with a list under `**Learned from:**`, so it needs no new type, field or command. What fits no file is a line under "Preferences" in `AGENTS.md`.
+- **It is a note of its own type,** guidance (530), with a list under `**Learned from:**`. Alex wants corrections saved without a second approval, and only the type can tell safely which note needs none. An agent that words a decision as a correction gets a note that says "guidance, not a rule" and binds nobody. What fits no file is a line under "Preferences" in `AGENTS.md`.
 - **An agent may do otherwise** if its situation differs, and says why.
 - **Guidance for other situations is linked.** Alex asked for this on the same day, so that an agent sees what applies here and what applies elsewhere. The links are normal ones in the text.
 - **Only a person makes it a rule or a blocking test.** `undercar check --summary` shows each new rule first and asks whether a person wanted it.
@@ -25,7 +25,7 @@ An agent read about 170 messages that Alex wrote in two days. About 15 corrected
 **Instead of:**
 
 - **Test first, otherwise a rule:** the agent's first plan. It would have made nearly every correction binding.
-- **A separate type or command:** agents would have one more thing to learn, and decisions already appear when a file is opened.
+- **A decision with a list under `**Learned from:**`,** as it was first: any agent can write that list under a real decision, which would then need no approval.
 - **A reminder from the hook after each message:** it would be wrong nearly every time.
 
 **Change it when:** the same corrections keep coming back although agents were shown the guidance.
