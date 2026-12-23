@@ -1,0 +1,18 @@
+time,session,repository,commit,agent,event,tool,target,result,ms,detail
+2026-12-23T22:47:15.034Z,96756d85-3c29-590b-bb08-b86bd386c4e0,unset-sh/undercar,3b2d162e228ed22b983bf2dd7cc21b2178a84b02,,start,claude,,,10439,undercar 0.1.0 3b2d162e22
+2026-12-23T22:47:16.808Z,96756d85-3c29-590b-bb08-b86bd386c4e0,unset-sh/undercar,3b2d162e228ed22b983bf2dd7cc21b2178a84b02,,fetch,,,,,
+2026-12-23T22:47:16.808Z,96756d85-3c29-590b-bb08-b86bd386c4e0,unset-sh/undercar,3b2d162e228ed22b983bf2dd7cc21b2178a84b02,,told,UserPromptSubmit,,548,,
+2026-12-23T22:47:21.557Z,96756d85-3c29-590b-bb08-b86bd386c4e0,unset-sh/undercar,3b2d162e228ed22b983bf2dd7cc21b2178a84b02,,count,commands,,5,98,
+2026-12-23T22:47:21.557Z,96756d85-3c29-590b-bb08-b86bd386c4e0,unset-sh/undercar,3b2d162e228ed22b983bf2dd7cc21b2178a84b02,,count,long outputs,,2,,
+2026-12-23T22:47:21.557Z,96756d85-3c29-590b-bb08-b86bd386c4e0,unset-sh/undercar,3b2d162e228ed22b983bf2dd7cc21b2178a84b02,,count,long outputs of a test or build,,0,,
+2026-12-23T22:47:21.557Z,96756d85-3c29-590b-bb08-b86bd386c4e0,unset-sh/undercar,3b2d162e228ed22b983bf2dd7cc21b2178a84b02,,count,errors seen in 3 commands or more,,0,,
+2026-12-23T22:47:21.557Z,96756d85-3c29-590b-bb08-b86bd386c4e0,unset-sh/undercar,3b2d162e228ed22b983bf2dd7cc21b2178a84b02,,count,lookups in a library,,0,,
+2026-12-23T22:47:21.557Z,96756d85-3c29-590b-bb08-b86bd386c4e0,unset-sh/undercar,3b2d162e228ed22b983bf2dd7cc21b2178a84b02,,count,searches,,0,,
+2026-12-23T22:47:21.557Z,96756d85-3c29-590b-bb08-b86bd386c4e0,unset-sh/undercar,3b2d162e228ed22b983bf2dd7cc21b2178a84b02,,count,"searches, results of all",,0,,
+2026-12-23T22:47:21.557Z,96756d85-3c29-590b-bb08-b86bd386c4e0,unset-sh/undercar,3b2d162e228ed22b983bf2dd7cc21b2178a84b02,,count,searches without a result,,0,,
+2026-12-23T22:47:21.557Z,96756d85-3c29-590b-bb08-b86bd386c4e0,unset-sh/undercar,3b2d162e228ed22b983bf2dd7cc21b2178a84b02,,count,searches with a result that one of the next 5 calls opened,,0,,
+2026-12-23T22:47:21.557Z,96756d85-3c29-590b-bb08-b86bd386c4e0,unset-sh/undercar,3b2d162e228ed22b983bf2dd7cc21b2178a84b02,,count,searches with another one in the next 5 calls instead,,0,,
+2026-12-23T22:47:21.557Z,96756d85-3c29-590b-bb08-b86bd386c4e0,unset-sh/undercar,3b2d162e228ed22b983bf2dd7cc21b2178a84b02,,count,missing programs,,1,,
+2026-12-23T22:47:21.588Z,96756d85-3c29-590b-bb08-b86bd386c4e0,unset-sh/undercar,3b2d162e228ed22b983bf2dd7cc21b2178a84b02,,used,claude-opus-5-6,,input=14 output=5107 cache_read=1185001 cache_write=131910,,
+2026-12-23T22:47:21.616Z,96756d85-3c29-590b-bb08-b86bd386c4e0,unset-sh/undercar,3b2d162e228ed22b983bf2dd7cc21b2178a84b02,,branch,,claude/project-thread-qibbwq,,,
+2026-12-23T22:47:21.616Z,96756d85-3c29-590b-bb08-b86bd386c4e0,unset-sh/undercar,3b2d162e228ed22b983bf2dd7cc21b2178a84b02,,share,,,,,
