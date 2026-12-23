@@ -8,6 +8,7 @@ use crate::{
     links::{Source, matching},
     report::{count, short},
     snapshot::Snapshot,
+    symbols::is_code,
 };
 use serde::{Deserialize, de::IgnoredAny};
 use std::{
@@ -24,6 +25,8 @@ const GENERAL: [(&str, &str); 3] = [
 ];
 /// What an agent gets of one guide by itself. The general texts take about half of it.
 pub const MAX: usize = 3_500;
+/// Under `files`, this stands for every file in a known language.
+pub(crate) const CODE: &str = "code";
 const FIELDS: [&str; 7] = [
     "title", "status", "when", "files", "commands", "tags", "replaces",
 ];
@@ -108,18 +111,44 @@ impl Guide {
     /// Whether it is for this file.
     pub fn about(&self, path: &str) -> bool {
         let mut all = self.files.iter();
-        all.any(|entry| !matching(entry, std::iter::once(path)).is_empty())
+        all.any(|entry| {
+            entry == CODE && is_code(path) || !matching(entry, std::iter::once(path)).is_empty()
+        })
     }
 
-    /// The whole guide, with where each part comes from. `max` limits all of it.
-    pub fn text(&self, files: &Snapshot, max: Option<usize>) -> String {
+    /// What an agent gets without asking: of each layer only what stands above its first section,
+    /// because a long text that nobody asked for is not read.
+    pub fn brief(&self, files: &Snapshot) -> String {
+        let first = |text: &str| {
+            let end = match text.starts_with("## ") {
+                true => 0,
+                false => text.find("\n## ").unwrap_or(text.len()),
+            };
+            text[..end].trim_end().to_owned()
+        };
+        let parts = self.parts.iter().map(|(from, text)| (*from, first(text)));
+        let parts: Vec<_> = parts.filter(|(_, text)| !text.is_empty()).collect();
+        let cut = |(from, text): &(From, String)| !parts.contains(&(*from, text.clone()));
+        let mut out = self.print(files, &parts, Some(MAX));
+        if self.parts.iter().any(cut) {
+            let _ = writeln!(out, "More: undercar guide {}", self.name);
+        }
+        out
+    }
+
+    /// The whole guide, with where each part comes from.
+    pub fn text(&self, files: &Snapshot) -> String {
+        self.print(files, &self.parts, None)
+    }
+
+    fn print(&self, files: &Snapshot, parts: &[(From, String)], max: Option<usize>) -> String {
         let mut out = format!(
             "Undercar guide {}, for when {}. It is advice, and a rule goes before it.\n",
             self.name, self.when
         );
         let own = format!("{}.md", self.name);
         let more = format!("undercar guide {}", self.name);
-        out += &layered(files, &self.parts, &self.path, &own, max, &more);
+        out += &layered(files, parts, &self.path, &own, max, &more);
         out
     }
 
@@ -383,7 +412,7 @@ pub fn read(files: &Snapshot, wanted: Option<&str>) -> Result<String> {
         } else {
             "This guide is switched off, so no agent gets it.\n"
         };
-        return Ok(format!("{off}{}", found.text(files, None)));
+        return Ok(format!("{off}{}", found.text(files)));
     }
     let mut out = String::new();
     for guide in &all {

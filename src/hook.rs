@@ -604,7 +604,7 @@ fn guiding(
     }
     let mut out = String::new();
     for (guide, _) in &found {
-        let text = guide.text(files, Some(guides::MAX));
+        let text = guide.brief(files);
         if out.len() + text.len() <= GUIDES {
             out += &text;
         } else {

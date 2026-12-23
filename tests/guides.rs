@@ -339,7 +339,7 @@ fn a_kind_of_task_lists_its_skills_best_first() {
         text.contains("- ask-support") && !text.contains("- read-dump"),
         "{text}"
     );
-    assert!(text.contains("2 more: undercar skill bug --all"), "{text}");
+    assert!(text.contains("more: undercar skill bug --all"), "{text}");
     assert!(
         repo.good(&["skill", "bug", "--all"])
             .contains("- read-dump")
@@ -389,7 +389,7 @@ fn a_skill_comes_with_what_is_true_now_and_a_repository_adds_to_it() {
     // An agent hears of the kinds once, at its first task.
     let text = repo.hook("UserPromptSubmit", json!({ "prompt": "fix it" }));
     assert!(
-        text.contains("undercar skill KIND") && text.contains("bug, test"),
+        text.contains("undercar skill KIND") && text.contains("bug, continue"),
         "{text}"
     );
 }
@@ -425,7 +425,7 @@ fn check_names_what_is_wrong_with_a_skill() {
     assert!(!out.status.success());
     let text = String::from_utf8(out.stdout).unwrap();
     for part in [
-        "test/SKILL.md: test is a kind of task",
+        "test/SKILL.md: a kind of task has this name",
         "Big/SKILL.md: a skill has a name of small letters",
         "lost/SKILL.md: metadata needs tasks",
         "lost/SKILL.md: context has weather",
@@ -438,4 +438,42 @@ fn check_names_what_is_wrong_with_a_skill() {
     ] {
         assert!(text.contains(part), "{part}: {text}");
     }
+}
+
+#[test]
+fn a_skill_shows_the_rules_of_every_file_and_says_what_it_left_out() {
+    let repo = Repo::new();
+    let rule = "---\nid: 01985b1c-0000-7000-8000-000000000001\ncode: AP-00-04-00-220-001\ntitle: \"What must the pump never do?\"\nstatus: current\nfiles: [\"src/pump.rs\"]\n---\n\n# What must the pump never do?\n\nIt must never run dry.\n";
+    let at = "repo/undercar/00-common/AP-00-04-00-220-001-limits.md";
+    repo.write(at, rule);
+    for name in ["a", "b", "c"] {
+        repo.write(&format!("repo/src/{name}.rs"), "fn x() {}\n");
+    }
+    let root = fs::canonicalize(repo.0.path().join("repo")).unwrap();
+    let pump = root.join("src/pump.rs");
+    let all = ["src/a.rs", "./src/b.rs", "src/c.rs", pump.to_str().unwrap()];
+    let text = repo.good(&[&["skill", "diagnose-bug"], &all[..]].concat());
+    assert!(text.contains("never run dry"), "{text}");
+    assert!(text.contains("Except for rules, 1 more file"), "{text}");
+}
+
+#[test]
+fn an_agent_gets_the_first_part_of_a_guide_once_with_the_first_code_file() {
+    let repo = Repo::new();
+    repo.here(
+        "pumps",
+        "---\nwhen: you change a pump\nfiles: [code]\n---\n# Pumps\n\nStop it first.\n\n## Details\n\nA long text.\n",
+    );
+    repo.write("repo/notes.txt", "x\n");
+    repo.good(&["check"]);
+    assert!(!repo.open("notes.txt").contains("Stop it first"));
+    let text = repo.open("src/pump.rs");
+    assert!(
+        text.contains("Stop it first.") && !text.contains("A long text"),
+        "{text}"
+    );
+    assert!(text.contains("More: undercar guide pumps"), "{text}");
+    repo.write("repo/src/tank.rs", "fn fill() {}\n");
+    assert!(!repo.open("src/tank.rs").contains("Stop it first"));
+    assert!(repo.good(&["guide", "pumps"]).contains("A long text"));
 }

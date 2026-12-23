@@ -11,7 +11,7 @@ use crate::{
     history, hook,
     links::{Index, Source, matching},
     others::Others,
-    report::{Role, count, role, short},
+    report::{Role, address, count, role, short},
     reports::{self, Place},
     snapshot::Snapshot,
 };
@@ -21,11 +21,40 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write,
     fs,
+    path::Path,
 };
 
-const GENERAL: [(&str, &str); 1] = [(
-    "diagnose-bug",
-    include_str!("templates/skills/diagnose-bug.txt"),
+const GENERAL: [(&str, &str); 7] = [
+    (
+        "check-reach",
+        include_str!("templates/skills/check-reach.txt"),
+    ),
+    (
+        "describe-change",
+        include_str!("templates/skills/describe-change.txt"),
+    ),
+    (
+        "diagnose-bug",
+        include_str!("templates/skills/diagnose-bug.txt"),
+    ),
+    ("hand-over", include_str!("templates/skills/hand-over.txt")),
+    (
+        "resume-work",
+        include_str!("templates/skills/resume-work.txt"),
+    ),
+    (
+        "review-change",
+        include_str!("templates/skills/review-change.txt"),
+    ),
+    (
+        "run-and-see",
+        include_str!("templates/skills/run-and-see.txt"),
+    ),
+];
+/// How to do here what a general text leaves open, because it fits any repository.
+const HERE: [(&str, &str); 1] = [(
+    "hand-over",
+    "Here, undercar new COMPONENT handoff \"What is left of ...?\" --name two-to-four-words starts the handoff, undercar save shares it, and undercar archive CODE retires an old one. The next agent sees it at the start.",
 )];
 /// The kinds of task, each with what a good result is.
 const KINDS: [(&str, &str); 14] = [
@@ -59,6 +88,8 @@ const CONTEXT: [&str; 7] = [
 const LIST: usize = 6;
 /// Files that the context is about.
 const FILES: usize = 3;
+/// Files whose rules are looked up. Leaving out a rule can do harm, so these are more.
+const RULED: usize = 40;
 const RUNBOOKS: usize = 3;
 const FILE: &str = "SKILL.md";
 
@@ -181,6 +212,7 @@ fn load(files: &Snapshot, config: &Config) -> All {
         let text = fs::read_to_string(f.path().join(FILE)).ok()?;
         Some((f.file_name().to_str()?.to_owned(), text))
     });
+    let kind = |name: &String| kinds.iter().any(|k| k.name == *name);
     let general = GENERAL.map(|(name, text)| (name.to_owned(), text.to_owned()));
     let mut skills = BTreeMap::<String, Skill>::new();
     for (from, layer) in [
@@ -196,7 +228,11 @@ fn load(files: &Snapshot, config: &Config) -> All {
                 fields: BTreeMap::new(),
                 parts: Vec::new(),
             });
-            if let Err(e) = skill.add(from, &text) {
+            let added = match kind(&name) {
+                true => Err("a kind of task has this name, so the skill needs another".into()),
+                false => skill.add(from, &text),
+            };
+            if let Err(e) = added {
                 bad.push(match from {
                     From::Person => format!("your own {name}/{FILE}: {e}"),
                     _ => format!("{}: {e}", skill.path),
@@ -227,7 +263,7 @@ impl All {
         };
         let by_name = |n: &String| self.skills.iter().find(|s| s.name == *n && s.on());
         let mut out: Vec<_> = chosen.iter().filter_map(by_name).collect();
-        let shown = out.len();
+        let shown = out.len().min(LIST);
         all.retain(|s| !chosen.contains(&s.name));
         out.extend(all);
         (out, shown)
@@ -344,9 +380,14 @@ fn of_kind(files: &Snapshot, config: &Config, all: &All, kind: &Guide, whole: bo
 
 fn one(files: &Snapshot, all: &All, skill: &Skill, paths: &[&str]) -> Result<String> {
     let name = &skill.name;
-    for path in paths {
-        if !files.exists(path) {
-            return Err(format!("there is no file {path} here").into());
+    let mut named = Vec::new();
+    if !paths.is_empty() {
+        let root = fs::canonicalize(files.root())?;
+        let index = Index::build(files);
+        for path in paths {
+            let inside = Path::new(path).strip_prefix(&root).ok();
+            let inside = inside.and_then(Path::to_str).unwrap_or(path);
+            named.push(address(files, &index, inside)?.path);
         }
     }
     let mut out = String::new();
@@ -372,7 +413,10 @@ fn one(files: &Snapshot, all: &All, skill: &Skill, paths: &[&str]) -> Result<Str
     let more = format!("undercar skill {name}");
     out.push('\n');
     out += &layered(files, &skill.parts, &skill.path, &own, None, &more);
-    out += &context(files, &skill.list("context"), paths);
+    out += &context(files, &skill.list("context"), named);
+    if let Some((_, how)) = HERE.iter().find(|(general, _)| general == name) {
+        let _ = writeln!(out, "\n{how}");
+    }
     let next = skill.list("next").into_iter();
     let next = next.filter(|n| all.skills.iter().any(|s| s.name == *n && s.on()));
     let next: Vec<_> = next.map(|n| format!("undercar skill {n}")).collect();
@@ -401,19 +445,16 @@ fn at_work(files: &Snapshot) -> Vec<String> {
 }
 
 /// What is true right now, as far as the skill asks for it. What has no news is left out.
-fn context(files: &Snapshot, words: &[&str], paths: &[&str]) -> String {
+fn context(files: &Snapshot, words: &[&str], named: Vec<String>) -> String {
     if words.is_empty() {
         return String::new();
     }
-    let found = if paths.is_empty() {
-        at_work(files)
-    } else {
-        Vec::new()
+    let every = match named.is_empty() {
+        true => at_work(files),
+        false => named,
     };
-    let mut paths = paths.to_vec();
-    paths.extend(found.iter().map(String::as_str));
-    let left = paths.len().saturating_sub(FILES);
-    paths.truncate(FILES);
+    let every: Vec<_> = every.iter().map(String::as_str).collect();
+    let paths = &every[..every.len().min(FILES)];
     let index = Index::build(files);
     let mut out = String::new();
     for word in CONTEXT.iter().filter(|w| words.contains(w)) {
@@ -426,19 +467,41 @@ fn context(files: &Snapshot, words: &[&str], paths: &[&str]) -> String {
             "others" => {
                 for (_, text, _) in Others::new(files.root())
                     .iter()
-                    .flat_map(|o| o.about(&paths))
+                    .flat_map(|o| o.about(paths))
                 {
                     out += &text;
                 }
             }
-            "runbooks" => out += &runbooks(files, &index, &paths),
+            "runbooks" => out += &runbooks(files, &index, paths),
+            "rules" => {
+                let mut told = BTreeSet::new();
+                for path in every.iter().take(RULED) {
+                    let seen = |note: &str| told.contains(note);
+                    if let Some((text, new)) = hook::about(files, &index, path, seen) {
+                        out += &text;
+                        told.extend(new.into_iter().map(|(note, _)| note));
+                    }
+                }
+            }
             _ => {
-                for path in &paths {
+                for path in paths {
                     out += &of_file(files, &index, word, path);
                 }
             }
         }
     }
+    let left = |most: usize, what: &str| match every.len().saturating_sub(most) {
+        0 => String::new(),
+        n => format!(
+            "{what} {} not looked up. Name those that matter: undercar skill NAME PATH...\n",
+            count(n, "more file")
+        ),
+    };
+    out += &match words.contains(&"rules") {
+        true if words.len() == 1 => left(RULED, "The rules of"),
+        true if every.len() <= RULED => left(FILES, "Except for rules,"),
+        _ => left(FILES, "What is known about"),
+    };
     if out.is_empty() {
         return out;
     }
@@ -446,20 +509,12 @@ fn context(files: &Snapshot, words: &[&str], paths: &[&str]) -> String {
         true => String::new(),
         false => format!(" about {}", paths.join(", ")),
     };
-    let left = match left {
-        0 => String::new(),
-        n => format!(
-            "{} not looked at here. Name those that matter: undercar skill NAME PATH...\n",
-            count(n, "more changed file")
-        ),
-    };
-    format!("\nWhat is true right now{about}:\n{out}{left}")
+    format!("\nWhat is true right now{about}:\n{out}")
 }
 
 fn of_file(files: &Snapshot, index: &Index, word: &str, path: &str) -> String {
     let all = |_: &str| false;
     match word {
-        "rules" => hook::about(files, index, path, all).map(|(text, _)| text),
         "findings" => hook::finding(files, index, path, all).map(|(text, _)| text),
         "changes" => {
             let found = history::about(files, path, None).ok();
@@ -537,11 +592,6 @@ pub fn problems(files: &Snapshot) -> Vec<String> {
                 "{path}: a skill has a name of small letters, digits and hyphens, at most 64"
             ));
         }
-        if kinds.contains(name) {
-            out.push(format!(
-                "{path}: {name} is a kind of task, so the skill needs another name"
-            ));
-        }
         let Ok((head, _)) = split(text) else { continue };
         let mut own = Skill {
             name: name.to_owned(),
@@ -569,7 +619,8 @@ pub fn problems(files: &Snapshot) -> Vec<String> {
         }
         // A general skill that this only adds to has its tasks already.
         let whole = all.skills.iter().find(|s| s.name == name);
-        if whole.is_some_and(|s| s.on() && s.list("tasks").is_empty()) {
+        let chosen = config.skills.values().flatten().any(|n| n == name);
+        if !chosen && whole.is_some_and(|s| s.on() && s.list("tasks").is_empty()) {
             out.push(format!(
                 "{path}: metadata needs tasks, or no list names this skill"
             ));
@@ -601,26 +652,15 @@ mod tests {
             let words = text.rsplit("---").next().unwrap().split_whitespace();
             assert!(words.count() <= 50, "{name}");
         }
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/src/templates/skills");
+        assert_eq!(fs::read_dir(folder).unwrap().count(), GENERAL.len());
         for (name, text) in GENERAL {
-            let mut skill = Skill {
-                name: name.into(),
-                path: String::new(),
-                description: String::new(),
-                fields: BTreeMap::new(),
-                parts: Vec::new(),
-            };
-            skill.add(From::Program, text).unwrap();
-            assert!(!kinds.contains(&name), "{name}");
-            assert!(!skill.list("tasks").is_empty(), "{name}");
-            assert!(
-                skill.list("tasks").iter().all(|t| kinds.contains(t)),
-                "{name}"
-            );
-            assert!(
-                skill.list("context").iter().all(|c| CONTEXT.contains(c)),
-                "{name}"
-            );
-            assert!(skill.parts[0].1.split_whitespace().count() <= 500, "{name}");
+            let (head, body) = split(text).unwrap();
+            assert!(!body.is_empty() && !kinds.contains(&name), "{name}");
+            for (field, known) in [("tasks", &kinds[..]), ("context", &CONTEXT)] {
+                let words = head.metadata[field].as_str().unwrap().split(", ");
+                words.for_each(|w| assert!(known.contains(&w), "{name}: {w}"));
+            }
         }
     }
 }

@@ -561,7 +561,8 @@ pub fn problems(files: &Snapshot, index: &Index) -> Vec<String> {
             .is_some_and(|c| c.is_guide(p) || c.is_skill(p))
     };
     // A guide can wait for files that this repository does not have yet.
-    let waits = |l: &Link| is_guide(&l.from) && l.to.contains(['*', '?', '[']);
+    let waits =
+        |l: &Link| is_guide(&l.from) && (l.to.contains(['*', '?', '[']) || l.to == guides::CODE);
     for l in missing.filter(|l| !past(l) && !waits(l)) {
         out.push(match l.origin {
             Origin::Header => format!("{}: based_on {} does not exist", l.from, l.to),
