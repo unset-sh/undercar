@@ -28,3 +28,45 @@ time,session,repository,commit,agent,event,tool,target,result,ms,detail
 2026-12-23T20:30:21.703Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,helpers,used,claude-haiku-5-5,,input=8 output=18050 cache_read=8842 cache_write=89066,,
 2026-12-23T20:30:21.703Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,branch,,claude/project-thread-ot5afr,,,
 2026-12-23T20:30:21.704Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,share,,,,,
+2026-12-23T20:31:06.594Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,run,Bash,git tail undercar head cat,,177,
+2026-12-23T20:31:06.594Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,open,Bash,src/log.rs,,,
+2026-12-23T20:31:09.039Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,call,links,src/log.rs,ok,220,
+2026-12-23T20:31:09.085Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,run,Bash,sed,,308,
+2026-12-23T20:31:09.085Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,open,Bash,src/client.rs,,,
+2026-12-23T20:31:09.392Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,told,PreToolUse,,90,,
+2026-12-23T20:31:09.085Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,run,Bash,sed,,552,
+2026-12-23T20:31:09.085Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,open,Bash,src/hook.rs,,,
+2026-12-23T20:31:09.393Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,shown,Bash,undercar/00-common/UN-00-00-00-120-001-build-order.md,current,,src/hook.rs
+2026-12-23T20:31:09.393Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,shown,Bash,undercar/04-interfaces/UN-04-01-01-520-001-hook-stays-quiet.md,current,,src/hook.rs
+2026-12-23T20:31:09.393Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,shown,Bash,undercar/04-interfaces/UN-04-01-01-520-003-corrections-become-guidance.md,current,,src/hook.rs
+2026-12-23T20:31:09.393Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,shown,Bash,undercar/04-interfaces/UN-04-01-01-410-002-unchecked-names.md,current,,src/hook.rs
+2026-12-23T20:31:09.635Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,elsewhere,Bash,src/hook.rs,branch,,
+2026-12-23T20:31:09.636Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,told,PreToolUse,,1843,,
+2026-12-23T20:31:09.093Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,run,Bash,sed grep head,,577,
+2026-12-23T20:31:09.093Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,open,Bash,src/hook.rs,,,
+2026-12-23T20:31:09.090Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,run,Bash,cat head wc,,754,
+2026-12-23T20:31:09.090Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,open,Bash,src/share.rs,,,
+2026-12-23T20:31:09.090Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,open,Bash,src/usage.rs,,,
+2026-12-23T20:31:09.090Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,open,Bash,tests/log.rs,,,
+2026-12-23T20:31:09.665Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,shown,Bash,undercar/00-common/UN-00-04-00-220-001-limits.md,current,,src/share.rs
+2026-12-23T20:31:09.843Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,told,PreToolUse,,441,,
+2026-12-23T20:31:51.150Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,run,Bash,git head sed,,195,
+2026-12-23T20:31:51.150Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,open,Bash,src/log.rs,,,
+2026-12-23T20:31:51.150Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,open,Bash,src/hook.rs,,,
+2026-12-23T20:31:51.150Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,open,Bash,src/usage.rs,,,
+2026-12-23T20:31:54.099Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,run,Bash,sed,,1,
+2026-12-23T20:31:54.099Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,open,Bash,src/usage.rs,,,
+2026-12-23T20:31:54.098Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,run,Bash,sed grep head,,469,
+2026-12-23T20:31:54.098Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,open,Bash,tests/log.rs,,,
+2026-12-23T20:31:54.098Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,open,Bash,src/client.rs,,,
+2026-12-23T20:31:54.098Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,open,Bash,src/codes.rs,,,
+2026-12-23T20:31:54.098Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,open,Bash,src/main.rs,,,
+2026-12-23T20:31:54.238Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,shown,Bash,undercar/00-common/UN-00-01-00-230-001-naming-standard.md,current,,src/codes.rs
+2026-12-23T20:31:54.238Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,shown,Bash,undercar/04-interfaces/UN-04-01-01-520-002-no-mcp-or-debugger.md,current,,src/main.rs
+2026-12-23T20:31:54.564Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,elsewhere,Bash,src/codes.rs,branch,,
+2026-12-23T20:31:54.564Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,elsewhere,Bash,src/main.rs,branch,,
+2026-12-23T20:31:54.566Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,told,PreToolUse,,1511,,
+2026-12-23T20:31:54.661Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,run,Bash,ls python3,,1,
+2026-12-23T20:32:26.698Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,shown,compact,undercar/00-common/UN-00-01-00-230-001-naming-standard.md,current,92,src/codes.rs
+2026-12-23T20:32:26.698Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,shown,compact,undercar/00-common/UN-00-04-00-220-001-limits.md,current,,src/share.rs
+2026-12-23T20:32:26.699Z,8ac14984-216c-5f3c-9196-8aa96343f0f7,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,told,SessionStart,,664,,
