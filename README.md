@@ -1,14 +1,22 @@
-# Undercar
+<h1 align="center">
+  <picture>
+    <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/readme/undercar-mobile-dark.png">
+    <source media="(max-width: 600px)" srcset="docs/readme/undercar-mobile-light.png">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/undercar-dark.png">
+    <img src="docs/readme/undercar-light.png" width="100%" alt="undercar">
+  </picture>
+</h1>
 
-Local guidance for coding agents, with shared context and tools planned later.
+<p align="center"><strong>Search a local Git revision and trace each result to a file and line range.</strong></p>
+<p align="center">
+  <a href="#search-a-local-git-snapshot">Rust example</a> ·
+  <a href="#use-local-mcp-over-stdio">Local MCP</a> ·
+  <a href="#agent-guidance">Agent guidance</a> ·
+  <a href="docs/local-installation.md">Install the bundle</a>
+</p>
 
-Start at [AGENTS.md](AGENTS.md). The [working contract](guidance/contract.md) defines shared boundaries; the [router](guidance/router.md) selects Ponytail and on-demand guidance. Only Investigation and Resume/handoff are custom skills.
-
-The guidance bundle works locally without the Rust CLI, services, a database or an MCP server. A [local bundle installer](docs/local-installation.md) can copy pinned guidance into an explicit directory; it does not configure clients or migrate repositories. Claude has a thin [entrypoint](CLAUDE.md); other clients should read AGENTS.md through their supported repository-instruction mechanism. Actual discovery and behavior have not yet been verified across Codex, Claude Code and Cursor. No global client settings are changed.
-
-The [design](docs/design.md) and [implementation plan](docs/plan.md) describe the next stages and current progress. They were transferred from agent-kit PR #63 with pinned source/evidence links. Local guidance is merged; services and cross-client acceptance remain future work.
-
-Ponytail is vendored at a fixed revision with its MIT notice; see [provenance](vendor/ponytail/PROVENANCE.md). A repository-wide licence has not yet been selected. Third-party files retain their own licence.
+Give undercar a commit, the files it may read and a question. The Rust CLI returns passages you can check
+against that revision. You can also use the [guidance bundle](#agent-guidance) on its own.
 
 ## Set up a repository
 
@@ -253,3 +261,13 @@ Use a fresh database path. The optional feature builds the [v1 schema](proto/und
 Expect `UN-01-01-01-420-001` for this first observation. The registered components are Atomic Notes (`01-01-01`, including REF preview) and BM25 (`02-02-01`). Choose the affected component. A Clippy observation always carries evidence code `420`.
 
 Check both citations with `git show "$pin:src/notes/refs/preview.rs"` and `git show "$pin:tests/retrieval.rs"`. The [record](undercar/03-collection/UN-03-03-01-040-001-local-evidence.md) includes the caller's repository label, paths and declared relationships. Use non-sensitive labels and a trusted database. Keep the directory for another read or discard it after review.
+
+## Agent guidance
+
+Start at [AGENTS.md](AGENTS.md). The [working contract](guidance/contract.md) defines shared boundaries; the [router](guidance/router.md) selects Ponytail and on-demand guidance. Only Investigation and Resume/handoff are custom skills.
+
+The guidance bundle works locally without the Rust CLI, services, a database or an MCP endpoint. A [local bundle installer](docs/local-installation.md) can copy pinned guidance into an explicit directory; it does not configure clients or migrate repositories. Claude has a thin [entrypoint](CLAUDE.md); other clients should read AGENTS.md through their supported repository-instruction mechanism. Actual discovery and behavior have not yet been verified across Codex, Claude Code and Cursor. No global client settings are changed.
+
+The [design](docs/design.md) and [implementation plan](docs/plan.md) describe the next stages and current progress. They were transferred from agent-kit PR #63 with pinned source/evidence links. Local guidance is merged; services and cross-client acceptance remain future work.
+
+Ponytail is vendored at a fixed revision with its MIT notice; see [provenance](vendor/ponytail/PROVENANCE.md). A repository-wide licence has not yet been selected. Third-party files retain their own licence.
