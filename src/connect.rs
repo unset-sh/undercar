@@ -81,7 +81,7 @@ fn now() -> u64 {
     since.map_or(0, |d| d.as_secs())
 }
 
-fn ago(then: u64) -> String {
+pub(crate) fn ago(then: u64) -> String {
     let minutes = now().saturating_sub(then) / 60;
     match minutes {
         0 => "less than a minute ago".to_owned(),

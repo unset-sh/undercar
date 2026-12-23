@@ -8,6 +8,7 @@ use crate::{
         Index, Lines, Link, Origin, Pin, Pinned, Reference, Source, Target, Trust, abroad, extract,
         parse_lines,
     },
+    reports,
     snapshot::Snapshot,
     symbols::symbols,
 };
@@ -104,6 +105,21 @@ pub(crate) struct Address {
     pub lines: Option<Lines>,
     /// How the lines were found, such as `function read_blob`.
     pub name: Option<String>,
+}
+
+impl Address {
+    /// The bare name of what was asked about, without its kind.
+    fn name(&self) -> Option<&str> {
+        self.name.as_ref().and_then(|n| n.rsplit(' ').next())
+    }
+
+    fn place(&self) -> reports::Place<'_> {
+        reports::Place {
+            path: &self.path,
+            lines: self.lines,
+            name: self.name(),
+        }
+    }
 }
 
 /// The repository an address is in, and the rest of the address.
@@ -278,13 +294,13 @@ fn list(
     groups.len().saturating_sub(MAX_FILES)
 }
 
-/// What tools can tell about a place. No note repeats it, because it changes with the code.
-fn facts(files: &Snapshot, target: &Address) -> Vec<String> {
+/// How often a place changed. No note repeats it, because it changes with the code.
+fn past(files: &Snapshot, target: &Address) -> Vec<String> {
     // An uncommitted file has no history.
     if files.files[&target.path].uncommitted && !files.committed(&target.path) {
         return Vec::new();
     }
-    let name = target.name.as_ref().and_then(|n| n.rsplit(' ').next());
+    let name = target.name();
     let mut out = match history::about(files, &target.path, name) {
         Ok(lines) => lines,
         Err(e) => vec![format!("its history cannot be read: {e}")],
@@ -343,9 +359,13 @@ pub fn links(here: &Snapshot, raw: &str) -> Result<String> {
     if more > 0 {
         omitted.push(count(more, "more file") + " this links to");
     }
-    let facts = facts(files, &target);
+    let mut facts = past(files, &target);
+    // Reports are about the files in this checkout, not about a commit or another repository.
+    if files.worktree {
+        facts.extend(reports::about(files, &target.place()));
+    }
     if !facts.is_empty() {
-        out += "FACTS from Git\n";
+        out += "FACTS from Git and test reports\n";
         for fact in facts {
             let _ = writeln!(out, "  {fact}");
         }

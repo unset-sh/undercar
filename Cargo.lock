@@ -1749,6 +1749,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "lcov"
+version = "0.8.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4dab4f1d99e0dd8008da0d3452bb71ce08e1645465c2accc124bcb599c6b3143"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
 name = "levenshtein_automata"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2214,6 +2223,15 @@ dependencies = [
  "bitflags 2.13.2",
  "memchr",
  "unicase",
+]
+
+[[package]]
+name = "quick-xml"
+version = "0.41.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e660451e55124f798a69a5af3f49ccfbefbd41910eefd25caf2393e1f3473ec1"
+dependencies = [
+ "memchr",
 ]
 
 [[package]]
@@ -3125,6 +3143,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "gix",
+ "lcov",
  "proc-macro2",
  "proptest",
  "prost",
@@ -3132,6 +3151,7 @@ dependencies = [
  "prost-types",
  "protoc-bin-vendored",
  "pulldown-cmark",
+ "quick-xml",
  "rmcp",
  "rusqlite",
  "serde",

@@ -63,6 +63,8 @@ cargo run --locked -- repin                        # follow cited text that only
 
 `links` shows what cites a file and what it cites, with uncommitted files included. A citation pinned to a commit is labeled exact, moved, changed, gone or unverified. [This note](undercar/03-collection/UN-03-02-01-040-002-local-link-index.md) explains the labels. `check` exits with 1 only for broken names and links. `repin` edits notes and never commits. It leaves tests, results and old notes alone unless you name the file. Add `--at COMMIT` to `links` or `check` to read a commit instead of the checkout.
 
+`links` ends with facts from Git and from reports that your tests wrote: how often the code changed, whether tests run it, and what fails there. Undercar finds `coverage.lcov`, `coverage.json`, `junit.xml` and [a few more](src/reports.rs). Name others in `.undercar.toml`, such as `reports = ["build/coverage.lcov"]`. [This note](undercar/03-collection/UN-03-03-01-040-002-facts-about-code-reach-agent.md) explains the facts.
+
 ### Connect other repositories
 
 Undercar reads only this repository until a person connects another one:

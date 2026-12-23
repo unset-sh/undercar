@@ -10,6 +10,7 @@ pub mod import;
 pub mod links;
 pub mod passages;
 pub mod report;
+pub mod reports;
 pub mod setup;
 pub mod snapshot;
 pub mod symbols;

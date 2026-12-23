@@ -207,6 +207,8 @@ pub struct Config {
     pub tools: BTreeMap<String, Vec<String>>,
     /// Whether an agent sees the notes about a file when it opens it.
     pub file_open: bool,
+    /// Reports of tests that lie elsewhere than usual.
+    pub reports: Vec<String>,
 }
 
 impl Config {
@@ -310,6 +312,21 @@ impl Config {
             }
             None => Vec::new(),
         };
+        let reports = match doc.get("reports") {
+            Some(item) => {
+                let paths = item.as_array().ok_or("reports must be a list of paths")?;
+                let paths = paths.iter().map(|v| v.as_str().map(str::to_owned));
+                let inside = |p: &String| {
+                    let mut parts = p.split(['/', '\\']);
+                    !p.contains(['\n', '\r', ':']) && parts.all(|p| !p.is_empty() && p != "..")
+                };
+                let paths = paths.collect::<Option<Vec<_>>>();
+                paths.filter(|p| p.iter().all(inside)).ok_or(
+                    "reports needs paths in this repository, such as \"build/coverage.lcov\"",
+                )?
+            }
+            None => Vec::new(),
+        };
         let mut tools = BTreeMap::new();
         if let Some(item) = doc.get("tools") {
             let table = item.as_table_like().ok_or("tools must be a table")?;
@@ -343,6 +360,7 @@ impl Config {
             components,
             tools,
             file_open,
+            reports,
         })
     }
 
