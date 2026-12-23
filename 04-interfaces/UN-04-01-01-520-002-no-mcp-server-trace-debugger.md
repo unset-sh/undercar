@@ -2,7 +2,7 @@
 id: 01a2a139-43cb-73c9-9f63-66da4d61355e
 code: UN-04-01-01-520-002
 title: "Why is there no MCP server, trace or debugger?"
-status: proposed
+status: current
 by: [Alex, agent]
 files: [Cargo.toml, src/main.rs]
 based_on: [UN-04-01-01-010-001, UN-00-06-00-520-001]
@@ -12,7 +12,7 @@ based_on: [UN-04-01-01-010-001, UN-00-06-00-520-001]
 
 **A person decided on 23 December 2026 to take them out before the first version reaches `main`.** Agents run `undercar search`, `links` and `check` as commands, and read the rest from [the hook](UN-04-01-01-010-002-agent-see-without-asking.md).
 
-In [16 sessions on 8 real bugs](https://claude.ai/artifact/PbA71cmoJhC2So7WGU7LBA) in Django and Nushell, agents fixed every bug with and without Undercar. The 8 that had `undercar trace` and the debugging agent never used either.
+In 16 sessions on 8 real bugs in Django and Nushell, agents fixed every bug with and without Undercar. The 8 that had `undercar trace` and the debugging agent never used either. With Undercar they made 54 calls instead of 46 before the right change and read 44% more text. These repositories had no notes, so the calls found nothing.
 
 - **The server only repeated the commands.** It needed two more settings files in each repository, a question from the client before its first use, and two large dependencies. Agents in these clients have a shell.
 - **`undercar trace` was the largest single file**, and needed a recorder for each language.

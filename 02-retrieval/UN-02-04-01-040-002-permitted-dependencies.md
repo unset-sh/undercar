@@ -2,14 +2,15 @@
 id: 01a29f17-2198-7939-b02d-c33aad4478b4
 code: UN-02-04-01-040-002
 title: "Which linked notes may navigation resolve?"
-status: proposed
+status: archived
+archived: {from: proposed, reason: "It belongs to the first search, which `undercar search` replaced"}
 by: agent
 tags: [security]
 ---
 
 # Which linked notes may navigation resolve?
 
-Today a note can disappear if a linked header is absent from the inputs ([notes.rs](../../src/notes.rs)). Test automatic input preparation within a caller-approved list of paths, separate from the smaller starting selection.
+Today a note can disappear if a linked header is absent from the inputs ([notes.rs](https://github.com/unset-sh/undercar/blob/22db1ecfaf52ccbeb38b42a954476f4821984a8b/src/notes.rs)). Test automatic input preparation within a caller-approved list of paths, separate from the smaller starting selection.
 
 Resolve each `related` ID using only approved headers at the same repository and commit. Require a unique current match. Check every branch transitively before returning raw headers. Visit each approved path once per traversal to bound work and stop cycles. Count building the lookup even if it scans the whole list.
 

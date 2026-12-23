@@ -2,7 +2,7 @@
 id: 01a2a1e3-7354-7047-bc49-be860bd0e83b
 code: UN-02-02-01-520-001
 title: "How does undercar search rank what it finds?"
-status: proposed
+status: current
 by: agent
 files: [src/weigh.rs, src/find.rs, vendor/shimmer, vendor/blink]
 based_on: [UN-02-00-00-520-001]
@@ -12,7 +12,7 @@ based_on: [UN-02-00-00-520-001]
 
 `undercar search` makes two lists of passages and joins them by the places in each. **One list goes by words, with [Shimmer](../../vendor/shimmer/PROVENANCE.md), a table that knows `delete` is near `remove`. The other goes by meaning, with [blink-code](../../vendor/blink/PROVENANCE.md).** Then tests and examples move down, and so does each further passage of the same file. Both models are part of the program and run on this machine. [weigh.rs](../../src/weigh.rs) does it.
 
-A person asked on 23 December 2026 to bring in the search of [Semble](https://github.com/MinishLab/semble), which joins the same two models, and decided the same day to use both. The other choices are an agent's, and a person has not reviewed them.
+A person asked on 23 December 2026 to bring in the search of [Semble](https://github.com/MinishLab/semble), which joins the same two models, and decided the same day to use both. The other choices were an agent's. A person accepted them with this note.
 
 ## Results
 

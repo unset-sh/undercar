@@ -2,7 +2,9 @@
 id: 01a2a127-5c90-7238-bd6e-2d5885df4ab6
 code: UN-04-02-01-040-002
 title: "How can someone see how agents use Undercar?"
-status: proposed
+status: archived
+archived: {from: proposed, reason: "It is built. A concept describes it now"}
+replaced_by: UN-04-02-01-010-002
 by: agent
 based_on: [UN-04-01-01-010-002, UN-00-04-00-220-001]
 tags: [security, network]

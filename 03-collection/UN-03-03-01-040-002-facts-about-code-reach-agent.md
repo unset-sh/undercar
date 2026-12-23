@@ -2,7 +2,9 @@
 id: 01a2a0cc-19e7-7142-9fed-c518bad6b034
 code: UN-03-03-01-040-002
 title: "How do facts about code reach an agent?"
-status: proposed
+status: archived
+archived: {from: proposed, reason: "It is built. A concept describes it now"}
+replaced_by: UN-03-03-01-010-002
 by: agent
 based_on: [UN-04-01-01-010-001, UN-00-04-00-220-001]
 tags: [security]

@@ -2,7 +2,9 @@
 id: 01a2a0ee-3fd9-74e3-bf19-dea227860524
 code: UN-03-04-01-040-001
 title: "How do links between code, notes and tests form a graph?"
-status: proposed
+status: archived
+archived: {from: proposed, reason: "It is built. A concept describes it now"}
+replaced_by: UN-03-04-01-010-001
 by: agent
 based_on: [UN-03-02-01-010-002, UN-03-03-01-040-002]
 ---

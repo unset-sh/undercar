@@ -2,7 +2,7 @@
 id: 01a2a0b3-62fd-7087-972c-3307a23461e8
 code: UN-00-06-00-520-003
 title: "Which hooks does undercar set up, and who runs them?"
-status: proposed
+status: current
 by: agent
 files: [src/hooks.rs]
 checked_by: [tests/hooks.rs]
@@ -14,7 +14,7 @@ tags: [security]
 
 `undercar hooks` lists six moments at which something can run by itself: `task`, `file_open`, `finish`, `pre_commit`, `pre_push` and `pull_request`. **Undercar only adds entries. [prek](https://github.com/j178/prek) runs them, and its settings file is where a person changes them.** Only `task`, `file_open` and `finish` are Undercar's own.
 
-A person asked on 23 December 2026 for hooks that save agents actions and follow a person's preference, and agreed to Betterleaks, actionlint, zizmor, ShellCheck and OSV-Scanner. The other choices are an agent's, and a person has not reviewed them.
+A person asked on 23 December 2026 for hooks that save agents actions and follow a person's preference, and agreed to Betterleaks, actionlint, zizmor, ShellCheck and OSV-Scanner. The other choices were an agent's. A person accepted them with this note.
 
 | Moment | Runs | Kept in |
 | --- | --- | --- |
