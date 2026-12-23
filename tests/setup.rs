@@ -393,6 +393,104 @@ fn upgrade_adds_a_hook_that_is_new() {
     assert_eq!(repo.read(path), "{}\n");
 }
 
+/// What the hook for a session start prints where no program named undercar is on the PATH.
+#[cfg(unix)]
+fn start(repo: &Repo, source: &str) -> String {
+    use std::{io::Write, process::Stdio};
+    let hooks: serde_json::Value =
+        serde_json::from_str(&repo.read(".claude/settings.json")).unwrap();
+    let line = hooks["hooks"]["SessionStart"][0]["hooks"][0]["command"].as_str();
+    let bin = tempfile::tempdir().unwrap();
+    for name in ["git", "grep"] {
+        let path = std::env::var_os("PATH").unwrap();
+        let mut all = std::env::split_paths(&path).map(|p| p.join(name));
+        let real = all.find(|p| p.is_file()).unwrap();
+        std::os::unix::fs::symlink(real, bin.path().join(name)).unwrap();
+    }
+    let mut command = Command::new("/bin/sh");
+    command.args(["-c", line.unwrap()]).env("PATH", bin.path());
+    command.current_dir(repo.0.path()).stdin(Stdio::piped());
+    let mut child = command.stdout(Stdio::piped()).spawn().unwrap();
+    let input = format!("{{\"hook_event_name\":\"SessionStart\",\"source\":\"{source}\"}}");
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(input.as_bytes()).unwrap();
+    drop(stdin);
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    String::from_utf8(out.stdout).unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn a_session_without_undercar_says_so_once() {
+    let repo = Repo::new(&[]);
+    repo.good(&["init", "--yes"]);
+    let text = start(&repo, "startup");
+    let said: serde_json::Value = serde_json::from_str(&text).expect(&text);
+    let person = said["systemMessage"].as_str().unwrap();
+    assert!(person.contains("cargo install"), "{person}");
+    let agent = &said["hookSpecificOutput"]["additionalContext"];
+    assert!(agent.as_str().unwrap().contains("AGENTS.md"), "{agent}");
+    // Not again after the history was shortened.
+    assert_eq!(start(&repo, "compact"), "");
+    // Who does not want Undercar is left alone.
+    repo.git(&["config", "undercar.notice", "false"]);
+    assert_eq!(start(&repo, "startup"), "");
+}
+
+/// The hook for a session start as earlier versions wrote it.
+const OLD: &str = "{ \"matcher\": \"^compact$\", \"hooks\": [{ \"type\": \"command\", \"command\": \"if command -v undercar >/dev/null; then undercar hook; fi\", \"timeout\": 20 }] }";
+
+#[test]
+fn upgrade_and_remove_know_the_start_hook_of_earlier_versions() {
+    let repo = Repo::new(&[]);
+    repo.good(&["init", "--yes"]);
+    for path in [".claude/settings.json", ".codex/hooks.json"] {
+        let new = repo.read(path);
+        let at = new.find("{ \"matcher\": \"^(startup").expect(&new);
+        let end = at + new[at..].find('\n').unwrap();
+        repo.write(path, &format!("{}{OLD}{}", &new[..at], &new[end..]));
+        assert!(
+            repo.good(&["status"])
+                .contains(&format!("in {path}, run undercar upgrade"))
+        );
+        repo.good(&["upgrade", "--yes"]);
+        assert_eq!(repo.read(path), new);
+        repo.write(path, &format!("{}{OLD}{}", &new[..at], &new[end..]));
+    }
+    repo.good(&["remove", "--yes"]);
+    assert!(
+        !repo
+            .tree()
+            .iter()
+            .any(|f| format!("{f:?}").contains("undercar hook"))
+    );
+}
+
+#[test]
+fn an_upgrade_can_renew_one_hook_and_take_out_another() {
+    let repo = Repo::new(&[]);
+    repo.good(&["init", "--yes"]);
+    let path = ".claude/settings.json";
+    let config = repo.read(".undercar.toml");
+    repo.write(
+        ".undercar.toml",
+        &format!("{config}\n[hooks]\nfinish = false\nfile_open = false\n"),
+    );
+    let text = repo.read(path);
+    let at = text.find("{ \"matcher\": \"^(startup").unwrap();
+    let end = at + text[at..].find('\n').unwrap();
+    repo.write(path, &format!("{}{OLD}{}", &text[..at], &text[end..]));
+    repo.good(&["upgrade", "--yes"]);
+    let now = repo.read(path);
+    assert!(now.contains("^(startup|compact)$"), "{now}");
+    assert!(
+        !now.contains("\"Stop\"") && !now.contains("PreToolUse"),
+        "{now}"
+    );
+    assert!(repo.good(&["upgrade", "--yes"]).contains("up to date"));
+}
+
 #[test]
 fn status_answers_in_every_state() {
     let repo = Repo::new(&[]);

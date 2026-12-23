@@ -7,7 +7,7 @@
       { "hooks": [{ "type": "command", "command": "if command -v undercar >/dev/null; then undercar hook; fi", "timeout": 150 }] }
     ],
     "SessionStart": [
-      { "matcher": "^compact$", "hooks": [{ "type": "command", "command": "if command -v undercar >/dev/null; then undercar hook; fi", "timeout": 20 }] },
+      { "matcher": "^(startup|compact)$", "hooks": [{ "type": "command", "command": "if command -v undercar >/dev/null; then undercar hook; elif grep -q '\"startup\"' && [ \"$(git config --type=bool undercar.notice)\" != false ]; then echo '{\"systemMessage\": \"Undercar is not installed here, so agents do not get the rules of this repository by themselves. To install it: cargo install --locked --git https://github.com/unset-sh/undercar. To hide this message: git config undercar.notice false\", \"hookSpecificOutput\": {\"hookEventName\": \"SessionStart\", \"additionalContext\": \"Undercar is not installed here, so the rules of this repository do not appear by themselves. Before you change a file, do what AGENTS.md says for this case. Tell the person how to install Undercar, once, and do not install it without a yes.\"}}'; fi", "timeout": 20 }] },
       { "hooks": [{ "type": "command", "command": "sh \"$CLAUDE_PROJECT_DIR/scripts/cloud-start.sh\"" }] }
     ],
     "PreToolUse": [
