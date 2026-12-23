@@ -402,8 +402,8 @@ type Files = &'static [(&'static str, &'static str)];
 #[test]
 fn an_old_git_works_where_it_has_nothing_to_fetch() {
     use std::os::unix::fs::PermissionsExt;
-    let repo = Repo::new(&[("README.md", "# Water\n\nThe pump is slow.\n")]);
-    repo.commit();
+    let repo = Repo::new(&[]);
+    repo.good(&["init", "--yes"]);
     let path = std::env::var_os("PATH").unwrap();
     let real = std::env::split_paths(&path).map(|p| p.join("git"));
     let real = real.into_iter().find(|p| p.is_file()).unwrap();
@@ -415,22 +415,18 @@ fn an_old_git_works_where_it_has_nothing_to_fetch() {
     );
     fs::write(&git, old).unwrap();
     fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).unwrap();
-    let ask = |commit: &str| {
+    let ask = |title: &str| {
         let mut command = Command::new(env!("CARGO_BIN_EXE_undercar"));
         command.current_dir(repo.0.path()).env("PATH", bin.path());
-        command.args(["--repo", "r", "--commit", commit]);
-        let out = command.args(["--path", "README.md", "pump"]).output();
+        let out = command.args(["new", "00-00-00", "design", title]).output();
         let out = out.unwrap();
         String::from_utf8([out.stdout, out.stderr].concat()).unwrap()
     };
-    let head = repo.git(&["rev-parse", "HEAD"]);
-    let text = ask(head.trim());
-    assert!(text.contains("The pump is slow"), "{text}");
-    let error = ask("main");
-    assert!(error.contains("a full 40-digit commit ID"), "{error}");
+    let text = ask("Why is the pump slow?");
+    assert!(text.contains("pump-slow.md"), "{text}");
     // In a partial clone, reading a missing object would use the network.
     repo.git(&["config", "remote.origin.promisor", "true"]);
-    let error = ask(head.trim());
+    let error = ask("Why is the pump loud?");
     assert!(error.contains("needs Git 2.45"), "{error}");
 }
 

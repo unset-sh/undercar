@@ -30,4 +30,4 @@ bun test scripts/install-bundle.test.ts
 
 Tests create and remove temporary Git repositories and install roots. They cover committed bytes, preserved relative links/notices, stable repeat installs, two versions and return to the prior pin, corrupt/missing/extra content, unsupported source entries, locks and CLI errors. Regression checks also cover replacement refs and a local-file partial clone with missing blobs, confirming no fetch subprocess or release publication. No services, global configuration changes or model runs are involved.
 
-This is the local installer slice only. Cross-client discovery and shared-file loading remain unverified, Claude testing is deferred, and Stage 0 remains partial. See the [plan](plan.md#shared-local-installation-and-minimal-repository-entrypoints) for the remaining entrypoint and migration work.
+This is the local installer slice only. Cross-client discovery and shared-file loading remain unverified, Claude testing is deferred, and Stage 0 remains partial.
