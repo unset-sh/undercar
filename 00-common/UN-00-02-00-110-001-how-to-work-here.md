@@ -13,7 +13,7 @@ Follow these steps for any change. [AGENTS.md](../../AGENTS.md) holds the bindin
 
 1. **Read the list.** [CODES.md](../CODES.md) shows which topics exist and what belongs in each.
 2. **Look for what is known.** Run `undercar links PATH` for each file you will change, or `PATH#function` for one function. Read the notes it lists. A citation labeled `changed` or `gone` describes old code, so check the file itself. Search `undercar/` for the component's code, such as `UN-02-03-01`, to find notes that name no file. [The naming standard](UN-00-01-00-230-001-naming-standard.md) explains codes and headers.
-3. **Start with a design note** if the change adds or alters behavior. Run `undercar new 02-03-01 design "Title as a question"`. If a note already answers the question, update that note instead.
+3. **Start with a design note** if the change adds or alters behavior. Run `undercar new 02-03-01 design "Title as a question" --name two-to-four-words`. If a note already answers the question, update that note instead.
 4. **Make the change**, with tests.
 5. **Update the notes it affects** in the same pull request. Name the code that a note is about under `files`, and cite exact lines with a link to a full commit. Run `undercar check --since origin/main` to find notes that your change made out of date. If the answer to a question changed, edit its note. Use `undercar archive` for a note that no longer matters, with `--replaced-by CODE` if another one took it over.
 6. **Prove it.** Run the checks in [the build note](UN-00-03-00-110-001-build-and-test.md).

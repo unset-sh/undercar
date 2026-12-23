@@ -17,7 +17,7 @@ The agent that made the change starts one helper with a fresh view. The helper g
 `undercar check --review` compares the checkout with the main branch, or with `--since`. [review.rs](../../src/review.rs) prints:
 
 - **How to see the change:** the `git diff` command and the changed files. The helper reads the change itself, so the page stays short.
-- **What already looks wrong:** what [the check at the end](UN-04-01-01-010-002-agent-see-without-asking.md) finds, such as a failing test of a rule, or a test or file that is gone.
+- **What already looks wrong:** what [the check at the end](UN-04-01-01-010-002-what-agents-see.md) finds, such as a failing test of a rule, or a test or file that is gone.
 - **What is no longer defined** in the changed files, such as a function. Agents sometimes remove a feature to settle a complaint about it.
 - **Rules and decisions** about the changed files, with the options that a decision rejected.
 - **How to report:** the place, what goes wrong and what must hold afterwards, but no fix. "Nothing found" is a good answer.

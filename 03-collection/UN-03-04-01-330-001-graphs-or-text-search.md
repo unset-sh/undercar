@@ -23,4 +23,4 @@ Graphs fail where a test passes its input as text. Tests in Nushell run scripts,
 
 **How:** measured on 23 December 2026, without a model. Each tool got the failing test and its error.
 
-**Does not show:** that agents need any of this. In 16 sessions on 8 of these bugs all agents found the place without a recording. [This decision](../04-interfaces/UN-04-01-01-520-002-no-mcp-server-trace-debugger.md) follows from it.
+**Does not show:** that agents need any of this. In 16 sessions on 8 of these bugs all agents found the place without a recording. [This decision](../04-interfaces/UN-04-01-01-520-002-no-mcp-or-debugger.md) follows from it.

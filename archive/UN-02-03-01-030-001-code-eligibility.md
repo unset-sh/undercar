@@ -16,4 +16,4 @@ The code branch of `read_blob` accepts only `.rs`, `.py` and `.ts`. A TypeScript
 
 Keep the path relative to the repository. Control characters and empty, dot or parent components are rejected. Git must resolve the exact path to a regular file at the pinned commit. A symlink or an uncommitted file cannot supply its contents ([src/lib.rs:85-109](https://github.com/unset-sh/undercar/blob/c7b68d26d14f06bea18112e22d2bf4f35af76d6f/src/lib.rs#L85-L109)).
 
-See [how loading and validation connect](UN-02-03-01-020-001-code-search.md).
+See [how loading and validation connect](UN-02-03-01-020-001-question-to-file.md).

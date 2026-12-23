@@ -23,7 +23,7 @@ based_on: [UN-04-01-01-010-001, UN-00-04-00-220-001]
 | `undercar/templates/` | created, one file for each type of note, to change as you like. `upgrade` adds what is missing and leaves the others alone |
 | `AGENTS.md` | a short section on what Undercar shows and when to call it |
 | `CLAUDE.md` | a line that loads `AGENTS.md` |
-| `.claude/settings.json`, `.codex/hooks.json` | [a hook](../04-interfaces/UN-04-01-01-010-002-agent-see-without-asking.md) that shows an agent unfinished work, the rules for its task and for a file, and runs the tests of touched rules at the end |
+| `.claude/settings.json`, `.codex/hooks.json` | [a hook](UN-04-01-01-010-002-what-agents-see.md) that shows an agent unfinished work, the rules for its task and for a file, and runs the tests of touched rules at the end |
 
 - **It refuses where Undercar is already set up.** It never changes a line that it did not write. If it cannot add an entry safely, it prints the entry instead.
 - **It does not invent topics.** The common ones in system 00 are enough to begin with. An agent proposes others after reading the code, and a person approves them.
@@ -35,7 +35,7 @@ based_on: [UN-04-01-01-010-001, UN-00-04-00-220-001]
 
 `undercar upgrade` brings a setup up to the installed version. It replaces the marked section of `AGENTS.md` and `CLAUDE.md`, the list of topics and nothing else. It also replaces edits inside that section, so put your own rules outside it. A section that was taken out stays out. It does not add a hook to a client without one, but brings an existing one up to date.
 
-`undercar tools` lists checks and code search that fit the repository. With names, it shows what tells agents about them, and `--remove` takes them out. [This note](../00-common/UN-00-06-00-520-001-undercar-offer-existing-tools-agents.md) says why they work as they do.
+`undercar tools` lists checks and code search that fit the repository. With names, it shows what tells agents about them, and `--remove` takes them out. [This note](../00-common/UN-00-06-00-520-001-existing-tools.md) says why they work as they do.
 
 `undercar archive CODE --reason TEXT` retires one note. It becomes `historical` and keeps its file, code and links. Search leaves it out and says so. `undercar restore CODE` gives it back its earlier status.
 

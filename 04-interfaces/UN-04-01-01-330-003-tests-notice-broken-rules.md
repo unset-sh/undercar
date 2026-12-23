@@ -19,7 +19,7 @@ Mostly, but not always: 18 of 26 rules that were broken on purpose. So a passing
 | A correct change makes an earlier test fail | 12 of 75 changes |
 | A linked file that changed is a good reason to review a note | 16% of 26 changes |
 
-- Of the 8 misses, 3 named the wrong test, 1 break changed nothing and 4 were gaps in Undercar's own tests. [Two of these gaps are still open](../00-common/UN-00-03-00-410-001-limits-undercar-no-test-guard.md).
+- Of the 8 misses, 3 named the wrong test, 1 break changed nothing and 4 were gaps in Undercar's own tests. [Two of these gaps are still open](../00-common/UN-00-03-00-410-001-untested-limits.md).
 - **An earlier test that fails is a hint for the review.** It must never hold an agent back, because in 12 of 75 cases the change was right.
 - **"The new test fails on the old code" is a good next check** for fixes. It is not built.
 
