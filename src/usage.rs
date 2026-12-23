@@ -99,6 +99,46 @@ fn told(out: &mut String, rows: &[Row]) {
     });
 }
 
+/// Which runbooks and skills were used, in how many sessions and on how many days.
+fn procedures(out: &mut String, rows: &[Row]) {
+    let changed = rows.iter().filter(|r| r.event == Event::Change);
+    let changed: BTreeSet<_> = changed.map(|r| (&*r.target, &*r.session)).collect();
+    let skill = |r: &Row| r.event == Event::Skill;
+    // Codex, and an agent that a guide sends there, open a skill like any other file.
+    let read = |r: &Row| {
+        let own = changed.contains(&(&*r.target, &*r.session));
+        r.event == Event::Open && r.target.ends_with("/SKILL.md") && !own
+    };
+    let mut show = |head: &str, wanted: &dyn Fn(&Row) -> bool| {
+        let mut used: BTreeMap<&str, (BTreeSet<&str>, BTreeSet<&str>)> = BTreeMap::new();
+        for row in rows.iter().filter(|r| !r.target.is_empty() && wanted(r)) {
+            let (sessions, days) = used.entry(&row.target).or_default();
+            sessions.insert(&row.session);
+            days.insert(row.time.get(..10).unwrap_or_default());
+        }
+        let mut used: Vec<_> = used.into_iter().collect();
+        used.sort_by_key(|(path, (sessions, _))| (std::cmp::Reverse(sessions.len()), *path));
+        list(out, head, &used, |(path, (sessions, days))| {
+            // Whoever writes the steps down also tries them, which is no second use.
+            let own = sessions.iter().filter(|s| changed.contains(&(*path, **s)));
+            let own = match own.count() {
+                0 => String::new(),
+                n => format!(", {n} of them also changed it"),
+            };
+            let sessions = count(sessions.len(), "session");
+            format!("{path}: in {sessions} on {}{own}", count(days.len(), "day"))
+        });
+    };
+    let head =
+        "Runbooks that agents followed. Only one with a script of its own can be recognised:";
+    show(head, &|r| r.event == Event::Followed);
+    show("Skills of this repository that Claude Code loaded:", &skill);
+    show(
+        "Skills that an agent opened as a file and did not change:",
+        &read,
+    );
+}
+
 /// What became of the branches that the sessions worked on.
 fn outcomes(out: &mut String, here: &Snapshot, rows: &[Row]) {
     // The newest line of a session and branch has its newest commit.
@@ -366,6 +406,7 @@ pub fn report(here: &Snapshot, rows: &[Row], bad: usize) -> String {
         "Calls of tools that failed, without the exit codes of commands. Codex does not tell:";
     list(&mut out, head, &failures, say);
 
+    procedures(&mut out, rows);
     told(&mut out, rows);
     outcomes(&mut out, here, rows);
     tokens(&mut out, rows);
@@ -464,6 +505,8 @@ fn line(row: &Row) -> String {
         Event::Told => ("is told", format!("{} characters", row.result)),
         Event::Branch => ("works on", row.target.clone()),
         Event::Lesson => ("learns", row.target.clone()),
+        Event::Followed => ("follows", row.target.clone()),
+        Event::Skill => ("loads", row.target.clone()),
         Event::Failed => ("FAILED", format!("undercar {}: {}", row.tool, row.detail)),
         Event::Other => ("other", format!("{} {}", row.target, row.result)),
     };
