@@ -66,3 +66,36 @@ time,session,repository,commit,agent,event,tool,target,result,ms,detail
 2026-12-23T20:04:43.629Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,call,sync,,ok,1371,
 2026-12-23T20:04:56.005Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,call,save,,ok,4693,
 2026-12-23T20:04:56.175Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,call,check,,ok,164,
+2026-12-23T20:16:48.498Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,start,claude,,,2530,undercar 0.1.0 3c48e1afed
+2026-12-23T20:16:48.705Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,shown,task,undercar/00-common/UN-00-04-00-220-001-limits.md,current,,src/branch.rs
+2026-12-23T20:16:48.706Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,shown,task,undercar/02-retrieval/UN-02-02-01-520-001-search-ranking.md,current,,src/find.rs
+2026-12-23T20:16:48.714Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,fetch,,,,,
+2026-12-23T20:16:48.714Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,told,UserPromptSubmit,,1019,,
+2026-12-23T20:16:59.392Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,run,Bash,git head date echo undercar rm cp wc,,871,
+2026-12-23T20:16:59.392Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,open,Bash,src/branch.rs,,,
+2026-12-23T20:16:59.392Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,open,Bash,src/hook.rs,,,
+2026-12-23T20:16:59.392Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,open,Bash,src/links.rs,,,
+2026-12-23T20:16:59.603Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,shown,Bash,undercar/00-common/UN-00-00-00-120-001-build-order.md,current,,src/hook.rs
+2026-12-23T20:16:59.603Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,shown,Bash,undercar/04-interfaces/UN-04-01-01-520-001-hook-stays-quiet.md,current,,src/hook.rs
+2026-12-23T20:16:59.603Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,shown,Bash,undercar/04-interfaces/UN-04-01-01-520-003-corrections-become-guidance.md,current,,src/hook.rs
+2026-12-23T20:16:59.603Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,shown,Bash,undercar/04-interfaces/UN-04-01-01-410-002-unchecked-names.md,current,,src/hook.rs
+2026-12-23T20:16:59.994Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,elsewhere,Bash,src/branch.rs,branch,,
+2026-12-23T20:16:59.994Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,elsewhere,Bash,src/hook.rs,branch,,
+2026-12-23T20:16:59.996Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,told,PreToolUse,,2119,,
+2026-12-23T20:17:20.401Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,run,Bash,rm,,225,
+2026-12-23T20:17:37.430Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,count,commands,,209,349,
+2026-12-23T20:17:37.430Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,count,long outputs,,45,,
+2026-12-23T20:17:37.430Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,count,long outputs of a test or build,,4,,
+2026-12-23T20:17:37.430Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,count,errors seen in 3 commands or more,,0,,
+2026-12-23T20:17:37.430Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,count,lookups in a library,,1,,
+2026-12-23T20:17:37.430Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,count,searches,,4,,
+2026-12-23T20:17:37.430Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,count,"searches, results of all",,9,,
+2026-12-23T20:17:37.430Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,count,searches without a result,,0,,
+2026-12-23T20:17:37.430Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,count,searches with a result that one of the next 5 calls opened,,3,,
+2026-12-23T20:17:37.430Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,count,searches with another one in the next 5 calls instead,,0,,
+2026-12-23T20:17:37.430Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,count,missing programs,,0,,
+2026-12-23T20:17:37.430Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,count,failed SavePlugin: other,,1,,
+2026-12-23T20:17:37.430Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,count,failed Skill: no such skill,,1,,
+2026-12-23T20:17:37.634Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,used,claude-opus-5-6,,input=469 output=228042 cache_read=60804257 cache_write=1732789,,
+2026-12-23T20:17:37.634Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,helpers,used,claude-sonnet-5-6,,input=87 output=57753 cache_read=4479282 cache_write=573276,,
+2026-12-23T20:17:37.635Z,143bc6b5-4d3a-5582-bc07-9184cbcc3ebc,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,share,,,,,
