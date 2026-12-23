@@ -1,0 +1,18 @@
+#!/bin/sh
+# Written by Undercar. It stops a push that goes around it. git push --no-verify skips this.
+# To use another hook here, delete this file first. Undercar then leaves the new one alone.
+[ "$1" = origin ] || [ "$2" = "$(git config remote.origin.url)" ] || exit 0
+stop() {
+  echo "Undercar stopped this push to {prefix}/$1. $2" >&2
+  exit 1
+}
+while read -r from new to old; do
+  # The first push of a branch has nothing to overwrite.
+  case $old in *[!0]*) ;; *) continue ;; esac
+  case $to in
+  refs/heads/{prefix}/rules) stop rules 'Rules change only after a person says yes. Edit the rule in the folder of the notes and run undercar save "WHY", which puts it where a person can agree to it.' ;;
+  refs/heads/{prefix}/notes) stop notes 'Run undercar save "WHY". It checks the notes, joins them with those of others and pushes them.' ;;
+  refs/heads/{prefix}/logs) stop logs 'undercar sync writes this branch.' ;;
+  esac
+done
+exit 0
