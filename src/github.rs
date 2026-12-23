@@ -389,7 +389,7 @@ impl Pages {
             }
         }
         let numbers: Vec<_> = texts.keys().copied().collect();
-        let (order, _) = find::order(&texts.into_values().collect::<Vec<_>>(), question)?;
+        let order = find::order(&texts.into_values().collect::<Vec<_>>(), question)?;
         if order.is_empty() {
             return Ok(String::new());
         }

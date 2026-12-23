@@ -30,6 +30,7 @@ pub mod snapshot;
 pub mod symbols;
 pub mod tools;
 pub mod usage;
+mod weigh;
 
 use std::{
     process::{Command as Git, Output},
