@@ -144,6 +144,16 @@ pub fn look(now: &Snapshot, before: &Snapshot, limit: Duration) -> Finish {
         ));
     }
 
+    // An agent can turn anything into a rule, so a person should see each new one.
+    let known: BTreeSet<_> = rules_before.values().map(|(h, _)| h.id).collect();
+    for (new, _) in rules_now.values().filter(|(h, _)| !known.contains(&h.id)) {
+        first.push(format!(
+            "A new rule, {}. Did a person ask for it? {}",
+            new.code,
+            plain(&new.title)
+        ));
+    }
+
     // Tests by file and name, to compare them one by one.
     let mut old = BTreeMap::new();
     let mut new = BTreeMap::new();

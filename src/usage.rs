@@ -6,7 +6,7 @@ use crate::{
     hook,
     links::{Index, Origin, Source},
     log::{self, Event, Row},
-    report::count,
+    report::{count, learned},
     share,
     snapshot::{Here, Snapshot},
 };
@@ -140,6 +140,23 @@ pub fn report(here: &Snapshot, rows: &[Row], bad: usize) -> String {
         format!(
             "{note}: shown in {}, file changed in {hits}{old}",
             count(*sessions, "session")
+        )
+    });
+
+    let guidance = here.texts().filter(|(p, _)| hook::binding(here, p));
+    let mut guidance: Vec<_> = guidance
+        .map(|(path, text)| (path, learned(text).len()))
+        .filter(|(_, times)| *times > 0)
+        .collect();
+    guidance.sort_by_key(|(path, times)| (std::cmp::Reverse(*times), *path));
+    let head = "Guidance from corrections. If the same correction came again, ask the person whether to reword it, drop it or make it a rule:";
+    list(&mut out, head, &guidance, |(path, times)| {
+        let shown = shown.get(path).into_iter().flatten();
+        let sessions: BTreeSet<_> = shown.map(|r| &*r.session).collect();
+        format!(
+            "{path}: corrected {}, shown in {}",
+            count(*times, "time"),
+            count(sessions.len(), "session")
         )
     });
 

@@ -451,3 +451,109 @@ fn a_decision_names_what_was_rejected_and_a_handoff_what_failed() {
     assert!(lines[2].ends_with("start slowly? (undercar/WA-01-01-01-520-002-slow.md, cites code that has changed since)"), "{text}");
     assert_eq!(lines.len(), 3, "{text}");
 }
+
+#[test]
+fn a_correction_is_guidance_and_not_a_rule() {
+    let learned = "Second paragraph.\n\n**Learned from:**\n\n- 2026-12-01, it was slow in a test too\n- 2026-12-09, again\n";
+    let open = json!({ "relative_path": "src/pump.rs" });
+    for (kind, text, guides) in [
+        ("520", learned, true),
+        ("520", "Second paragraph.\n", false),
+        // Someone made this one a rule.
+        ("220", learned, false),
+    ] {
+        let repo = Repo::new();
+        let old = "undercar/WA-01-01-01-220-001-slow.md";
+        fs::remove_file(repo.0.path().join(old)).unwrap();
+        repo.cite(1, "current", kind);
+        let path = format!("undercar/WA-01-01-01-{kind}-001-slow.md");
+        let note = fs::read_to_string(repo.0.path().join(&path)).unwrap();
+        repo.write(&path, &note.replace("Second paragraph.\n", text));
+        let said = repo.tool(open.clone());
+        assert!(said.contains("Five steps"), "{said}");
+        assert_eq!(
+            said.contains("guidance from a correction"),
+            guides,
+            "{said}"
+        );
+    }
+}
+
+#[test]
+fn guidance_brings_what_applies_in_another_situation() {
+    let repo = Repo::new();
+    let first = "undercar/WA-01-01-01-220-001-slow.md";
+    let note = fs::read_to_string(repo.0.path().join(first)).unwrap();
+    fs::remove_file(repo.0.path().join(first)).unwrap();
+    let learned = "Second paragraph.\n\n**Learned from:**\n\n- 2026-12-01, too fast\n";
+    let path = |n: u8| format!("undercar/WA-01-01-01-520-00{n}-slow.md");
+    let write = |n: u8, file: &str, lead: &str, more: &str| {
+        let note = note.replace("220-001", &format!("520-00{n}"));
+        let note = note.replace(&format!("{ID}1"), &format!("{ID}{n}"));
+        let note = note.replace("[src/pump.rs]", &format!("[{file}]"));
+        let note = note.replace("**Five** steps", lead);
+        repo.write(&path(n), &note.replace("Second paragraph.\n", more));
+    };
+    let link = |n: u8| format!("See [the other](WA-01-01-01-520-00{n}-slow.md). {learned}");
+    write(1, "src/pump.rs", "Outside, five steps", learned);
+    // Only this one has the link.
+    write(2, "src/valve.rs", "In a test, two steps", &link(1));
+    // A decision that no correction led to.
+    write(
+        3,
+        "src/none.rs",
+        "Always three steps",
+        &link(1).replace("Learned from", "Because"),
+    );
+
+    let said = repo.tool(json!({ "relative_path": "src/pump.rs" }));
+    let other = "  In another situation: Why does the pump start slowly? In a test, two steps";
+    assert_eq!(said.matches(other).count(), 1, "{said}");
+    assert!(said.contains(&path(2)) && !said.contains("three"), "{said}");
+
+    // The other comes in full with its own file, and what was already said is not repeated.
+    let said = repo.tool(json!({ "relative_path": "src/valve.rs" }));
+    assert!(said.contains("- WA-01-01-01-520-002 [current]"), "{said}");
+    assert!(!said.contains("In another situation"), "{said}");
+
+    // Two notes that lead to the same third one bring its line once.
+    let two = |a: &str| {
+        repo.hook(
+            "PreToolUse",
+            json!({ "agent_id": a, "tool_input": { "command": "cat src/valve.rs src/tank.rs" } }),
+        )
+    };
+    repo.write("src/tank.rs", "fn fill() {}\n");
+    write(4, "src/tank.rs", "In a tank, four steps", &link(1));
+    let said = two("a1");
+    assert_eq!(said.matches("In another situation").count(), 1, "{said}");
+    let one = |file: &str| {
+        let input = json!({ "agent_id": "a2", "tool_input": { "relative_path": file } });
+        repo.hook("PreToolUse", input)
+    };
+    assert!(one("src/valve.rs").contains("In another situation"));
+    let said = one("src/tank.rs");
+    assert!(
+        said.contains("four steps") && !said.contains("In another"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_task_that_names_two_related_notes_shows_each_once() {
+    let repo = Repo::new();
+    fs::remove_file(repo.0.path().join("undercar/WA-01-01-01-220-001-slow.md")).unwrap();
+    for (n, other) in [(1, 2), (2, 1)] {
+        repo.cite(n, "current", "520");
+        let path = format!("undercar/WA-01-01-01-520-00{n}-slow.md");
+        let note = fs::read_to_string(repo.0.path().join(&path)).unwrap();
+        repo.write(
+            &path,
+            &format!("{note}\n**Learned from:** WA-01-01-01-520-00{other}\n"),
+        );
+    }
+    let prompt = json!({ "prompt": "WA-01-01-01-520-001 and WA-01-01-01-520-002" });
+    let said = repo.hook("UserPromptSubmit", prompt);
+    assert_eq!(said.matches("Five steps").count(), 2, "{said}");
+    assert!(!said.contains("In another situation"), "{said}");
+}

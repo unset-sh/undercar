@@ -107,6 +107,15 @@ pub(crate) fn rejected(note: &str) -> Vec<String> {
     names.filter(|n| !n.is_empty()).collect()
 }
 
+/// What a person corrected, from under `**Learned from:**`, one entry for each time. A note with
+/// this label is guidance: an agent may do otherwise.
+pub(crate) fn learned(note: &str) -> Vec<String> {
+    let (text, items) = after_label(note, "Learned from").unwrap_or_default();
+    let items = items.into_iter().map(|(_, text)| text);
+    let all = std::iter::once(text).chain(items);
+    all.filter(|t| !t.is_empty()).collect()
+}
+
 /// The requirements that a task lists under `**Done when:**` and that are not ticked off.
 pub(crate) fn requirements(note: &str) -> Vec<String> {
     let (_, items) = after_label(note, "Done when").unwrap_or_default();
