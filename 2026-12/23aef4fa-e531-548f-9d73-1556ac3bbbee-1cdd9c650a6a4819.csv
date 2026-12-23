@@ -1,0 +1,24 @@
+time,session,repository,commit,agent,event,tool,target,result,ms,detail
+2026-12-23T20:46:27.039Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,start,claude,,,5173,undercar 0.1.0 3c48e1afed
+2026-12-23T20:46:27.040Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,run,Bash,mkdir git tar ls head find wc xargs tail cut sort uniq,,,
+2026-12-23T20:46:28.597Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,fetch,,,,,
+2026-12-23T20:47:09.882Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,run,Bash,git grep head cut cat ls wc,,2121,
+2026-12-23T20:47:09.882Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,open,Bash,Cargo.lock,,,
+2026-12-23T20:47:11.463Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,elsewhere,Bash,Cargo.lock,branch,,
+2026-12-23T20:47:11.464Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,told,PreToolUse,,251,,
+2026-12-23T20:47:16.297Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,run,Bash,sed grep head,,1666,
+2026-12-23T20:47:16.297Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,open,Bash,src/finish.rs,,,
+2026-12-23T20:47:16.297Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,open,Bash,src/checkout.rs,,,
+2026-12-23T20:47:17.542Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,shown,Bash,undercar/04-interfaces/UN-04-01-01-520-001-hook-stays-quiet.md,current,,src/finish.rs
+2026-12-23T20:47:17.542Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,shown,Bash,undercar/04-interfaces/UN-04-01-01-520-003-corrections-become-guidance.md,current,,src/finish.rs
+2026-12-23T20:47:17.542Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,shown,Bash,undercar/04-interfaces/UN-04-01-01-410-001-exit-status-misleads.md,current,,src/finish.rs
+2026-12-23T20:47:17.546Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,shown,Bash,undercar/00-common/UN-00-01-00-230-001-naming-standard.md,current,,src/checkout.rs
+2026-12-23T20:47:17.546Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,shown,Bash,undercar/00-common/UN-00-04-00-220-001-limits.md,current,,src/checkout.rs
+2026-12-23T20:47:17.955Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,elsewhere,Bash,src/checkout.rs,branch,,
+2026-12-23T20:47:17.957Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,told,PreToolUse,,1902,,
+2026-12-23T20:47:18.546Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,run,Bash,mkdir basename git tail echo head last ls wc grep find cut sort uniq cat,,500,
+2026-12-23T20:47:23.454Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,run,Bash,grep head cat,,10,
+2026-12-23T20:47:23.598Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,run,Bash,cat head echo,,6,
+2026-12-23T20:48:45.233Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,shown,compact,undercar/00-common/UN-00-04-00-220-001-limits.md,current,1290,src/checkout.rs
+2026-12-23T20:48:45.235Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,shown,compact,undercar/00-common/UN-00-01-00-230-001-naming-standard.md,current,,src/checkout.rs
+2026-12-23T20:48:45.236Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,told,SessionStart,,664,,
