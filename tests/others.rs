@@ -81,6 +81,7 @@ impl World {
         let mut child = Command::new(env!("CARGO_BIN_EXE_undercar"))
             .arg("hook")
             .env("UNDERCAR_HOME", self.0.path().join("home"))
+            .env("XDG_CONFIG_HOME", self.0.path().join("home/config"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -253,12 +254,14 @@ fn a_shallow_clone_and_a_switch_keep_it_silent() {
     world.push("other", "faster", "faster");
     fs::remove_dir_all(world.at("me")).unwrap();
     world.clone_as("me", &["--depth", "1", "--no-single-branch"]);
+    world.hook("me", "a", "UserPromptSubmit", json!({ "prompt": "go" }));
     assert_eq!(world.open("a", "pump.rs"), "");
     fs::remove_dir_all(world.at("me")).unwrap();
     world.clone_as("me", &[]);
     let off =
         "name = \"org/water\"\nproduct = \"WA\"\n\n[hooks]\nfile_open = false\nfinish = false\n";
     world.write("me", ".undercar.toml", off);
+    world.hook("me", "b", "UserPromptSubmit", json!({ "prompt": "go" }));
     assert_eq!(world.open("b", "pump.rs"), "");
     std::thread::sleep(Duration::from_millis(300));
     let own = git(&world.at("me"), &["for-each-ref", "refs/undercar"]);

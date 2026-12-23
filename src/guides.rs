@@ -127,7 +127,7 @@ impl Guide {
                     };
                     let below = self.parts[0].0 == From::Program;
                     let goes = if below {
-                        ". It goes before the text above"
+                        ". Where it differs from the text above, this counts"
                     } else {
                         ""
                     };

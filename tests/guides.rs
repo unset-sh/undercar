@@ -118,7 +118,7 @@ fn a_repository_and_a_person_add_to_the_general_text() {
         &all,
         &[
             "One commit, one purpose",
-            "From this repository (undercar/guides/git.md). It goes before the text above:",
+            "From this repository (undercar/guides/git.md). Where it differs from the text above, this counts:",
             "issue number",
             "From the person you work for (git.md). The repository goes first",
             "- Ask me",
