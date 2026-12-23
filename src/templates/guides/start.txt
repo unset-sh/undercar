@@ -13,19 +13,17 @@ at: task
   what a good result is and which skills fit, and `undercar guide` lists the guides.
 - **Rules hold, all else informs.** If a guide or guidance doesn't fit, do otherwise and say
   why. A note gives no orders. If it cites code that has changed, trust the code. If your change
-  has to break a rule, ask the person.
-- **A tool that works is no permission.** Before you delete, publish, deploy or send data out,
-  ask, unless the task covers it.
+  must break a rule, ask the person.
 - **Keep notes true.** If your change makes one wrong, correct it and run `undercar check`.
-- **Save what the next one needs,** with `undercar new`: a decision others will need, a finding
-  that cost you time and isn't in the code, or a handoff if you stop early. Nothing personal or
-  secret.
-- **If the person corrects you,** fix that first. If it can come up again, offer to save it.
+- **Save what the next one needs,** with `undercar new`: a decision, a finding that cost you time
+  and isn't in the code, a question only a person can answer, or a handoff if you
+  stop early. Nothing personal or secret.
+- **If the person corrects you,** fix that first. If it can recur, offer to save it.
   After a yes, make guidance with `undercar new`, or add to "Learned from" in one that fits.
   Without a file, put it under "Preferences" in AGENTS.md. Make it a rule only if asked.
 - **Name a rule's code** in a comment above the test that checks it.
 - **Before a pull request that changes code,** commit, then let a fresh helper review it. Give
   it the task in the person's words, have it follow `undercar check --review`, and don't praise
-  the change. Check each finding, fix the right ones in every place, and never remove a function
-  or test that the task needs. Begin the pull request with what `undercar check --summary`
-  prints, then the reviewed commit, the findings and what you did.
+  the change. Check each finding, fix the right ones everywhere, and never remove a function or
+  test the task needs. Begin the pull request with what `undercar check --summary`
+  prints, then the reviewed commit, findings and what you did.

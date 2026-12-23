@@ -34,6 +34,7 @@ do steps 1 to 5 and report.
    - two runs at the same time, or one that stops halfway
    - input from outside that reaches a command, a query, a path or a page
    - a test, limit or check that was removed or loosened to get a pass
+   - code that nothing needs, or that the repository or a library already has
 5. **Report only what you can show:** the place, the input, the wrong result, and whether you
    ran it or only read it. Join findings that have one cause. Leave out style, and change
    nothing yourself. If nothing is wrong, say so and name what you checked.
