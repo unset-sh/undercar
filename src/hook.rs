@@ -2,8 +2,10 @@
 //! over one JSON object. Most answers are empty.
 use crate::{
     Result,
-    codes::Code,
+    branch::Notes,
+    codes::{Code, Config},
     header::Header,
+    history,
     links::{Index, Source, Trust},
     log::{Event, Log, Row},
     report::{LEAD, Role, count, lead, role},
@@ -25,6 +27,9 @@ const RULES: [&str; 3] = ["210", "220", "230"];
 const NOTES: usize = 3;
 /// Files that one tool call can bring up. More than this is a listing, not reading.
 const FILES: usize = 3;
+/// How long the first tool call of a session may wait for the notes.
+const ARRIVE: Duration = Duration::from_secs(10);
+
 /// Handoffs older than this are more likely forgotten than useful.
 const HANDOFF_DAYS: u64 = 30;
 
@@ -100,7 +105,13 @@ fn about(
     for (from, links) in notes.iter().take(NOTES) {
         let text = files.text(from)?;
         let (h, _) = Header::parse(text).ok()?;
-        let _ = write!(out, "- {} [{}] {}", h.ata, h.status, h.title);
+        let approved = files.notes.as_ref().and_then(|n| n.proposed.get(*from));
+        let status = match approved {
+            Some(true) => "changed here, not approved yet",
+            Some(false) => "proposed, not approved yet",
+            None => &h.status,
+        };
+        let _ = write!(out, "- {} [{status}] {}", h.ata, h.title);
         if let Some(lead) = lead(text, LEAD) {
             let _ = write!(out, " {lead}");
         }
@@ -112,7 +123,13 @@ fn about(
         } else {
             ""
         };
-        let _ = writeln!(out, " ({from}{words})");
+        let newer = history::newer(files, from).map_or(String::new(), |day| {
+            format!(
+                ", changed on {day}, later than this code: undercar read {} --history",
+                h.ata
+            )
+        });
+        let _ = writeln!(out, " ({from}{words}{newer})");
         told.push(((*from).to_owned(), old));
     }
     if notes.len() > NOTES {
@@ -226,7 +243,7 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
     let new = paths.iter().filter(|p| !seen.contains(p.as_str()));
     let new: Vec<_> = new.take(FILES).collect();
     let mut rows = changed_on_disk(log);
-    let first = !log.rows.iter().any(|r| r.event == Event::Start);
+    let first = log.starts();
     if first {
         // Each client keeps its sessions in a folder of its own.
         let client = match input["transcript_path"].as_str().unwrap_or_default() {
@@ -295,6 +312,39 @@ fn share(input: &Value, log: &Log, rows: &mut Vec<Row>) {
     }
 }
 
+fn join(a: Option<String>, b: Option<String>) -> Option<String> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a + &b),
+        (a, b) => a.or(b),
+    }
+}
+
+/// Looks after notes on branches of their own. Fetches them once per session, because a fresh
+/// copy has none, and keeps unsaved ones before a command that could delete them.
+fn notes_first(input: &Value, log: &Log) -> Option<String> {
+    let root = &log.here.root;
+    let raw = fs::read_to_string(root.join(".undercar.toml")).ok()?;
+    let config = Config::parse(&raw).ok()?;
+    let notes = Notes::new(root, &config).ok()?;
+    if log.starts() {
+        return match notes.sync(ARRIVE) {
+            Ok(done) if done.good => None,
+            Ok(done) => Some(done.text),
+            Err(e) => Some(format!(
+                "WARNING: {e}. Tell the person you work for before you change anything.\n"
+            )),
+        };
+    }
+    let command = input["tool_input"]["command"].as_str().unwrap_or_default();
+    let risky = ["git ", "rm ", "mv "].iter().any(|w| command.contains(w));
+    if risky && let Err(e) = notes.keep() {
+        return Some(format!(
+            "Unsaved notes could not be kept: {e}. Run undercar save.\n"
+        ));
+    }
+    None
+}
+
 /// Answers one event of Claude Code or Codex, which use the same fields. `None` says nothing.
 pub fn answer(raw: &str) -> Result<Option<String>> {
     let began = Instant::now();
@@ -316,6 +366,7 @@ pub fn answer(raw: &str) -> Result<Option<String>> {
         return Ok(None);
     };
     let log = Log::open(id, here)?;
+    let trouble = notes_first(&input, &log);
     let (text, mut rows) = match before(&input, cwd, &log) {
         Ok(done) => done,
         Err(e) => {
@@ -328,7 +379,7 @@ pub fn answer(raw: &str) -> Result<Option<String>> {
     }
     share(&input, &log, &mut rows);
     log.add(&rows)?;
-    Ok(text.map(|text| {
+    Ok(join(trouble, text).map(|text| {
         json!({ "hookSpecificOutput": { "hookEventName": event, "additionalContext": text } })
             .to_string()
     }))

@@ -15,9 +15,9 @@ use tantivy::{
     tokenizer::TokenStream,
 };
 use undercar::{
-    BUDGET, Result, check_commit,
+    BUDGET, Result, branch, check_commit,
     checkout::Checkout,
-    connect, find, graph, hook, hooks, import, install, log, passages,
+    codes, connect, find, graph, hook, hooks, import, install, log, passages,
     passages::Passage,
     read_blob, report, setup, share,
     snapshot::{self, Snapshot},
@@ -25,11 +25,15 @@ use undercar::{
 };
 
 const MAX_HITS: usize = 3;
+/// How long a person or agent waits for a server.
+const WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Commands that work on the whole checkout. Searching keeps its own flags.
-const COMMANDS: [&str; 25] = [
+const COMMANDS: [&str; 27] = [
     "log",
     "watch",
+    "branch",
+    "save",
     "install",
     "import",
     "hooks",
@@ -196,7 +200,8 @@ fn checkout_command() -> Command {
         .subcommand(
             Command::new("read")
                 .about("Print a note, file, function or lines, and whether its citations hold")
-                .arg(arg!(<TARGET> "PATH, PATH:START-END, PATH#function, PATH@COMMIT or a note's code")),
+                .arg(arg!(<TARGET> "PATH, PATH:START-END, PATH#function, a note's code, or one of them with @COMMIT"))
+                .arg(arg!(--history "List the earlier versions of a note instead, with the reason of each change")),
         )
         .subcommand(
             Command::new("hook").about("Answer a hook of an agent's client. Reads its JSON from stdin"),
@@ -258,8 +263,18 @@ fn checkout_command() -> Command {
         )
         .subcommand(
             Command::new("sync")
-                .about("Fetch connected repositories and GitHub texts, and share logs if [log] says where. Leaves your branches and files alone")
+                .about("Fetch the notes, connected repositories and GitHub texts, and share logs if [log] says where. Leaves your branches and files alone")
                 .arg(arg!(--log "Only share and fetch logs")),
+        )
+        .subcommand(
+            Command::new("save")
+                .about("Share changed notes, and put changed rules on a branch for a pull request")
+                .arg(arg!(<WHY> "Why they changed, in one sentence. It stays in their history")),
+        )
+        .subcommand(
+            Command::new("branch")
+                .about("Give the notes branches of their own, with their history. Only on this machine")
+                .arg(arg!(--name <PREFIX> "What their names start with").default_value("undercar")),
         )
         .subcommand(
             Command::new("repin")
@@ -322,6 +337,32 @@ fn run(args: &clap::ArgMatches) -> Result<bool> {
     ) {
         return inspect(name, args);
     }
+    if name == "branch" {
+        let prefix = args.get_one::<String>("name").unwrap();
+        print!("{}", branch::start(&Snapshot::worktree()?, prefix)?);
+        return Ok(true);
+    }
+    let mut fresh = true;
+    if name == "save" || name == "sync" && !args.get_flag("log") {
+        let root = snapshot::root(Path::new("."))?;
+        let raw = std::fs::read_to_string(root.join(".undercar.toml")).ok();
+        let config = raw.map(|r| codes::Config::parse(&r)).transpose()?;
+        let config = config.filter(|c| name == "save" || c.branch.is_some());
+        if let Some(config) = config {
+            let notes = branch::Notes::new(&root, &config)?;
+            let done = match name {
+                "save" => notes.save(args.get_one::<String>("WHY").unwrap(), WAIT)?,
+                _ => notes.sync(WAIT)?,
+            };
+            print!("{}", done.text);
+            fresh = done.good;
+        } else if name == "save" {
+            return Err("Undercar is not set up here. Run undercar init".into());
+        }
+        if name == "save" {
+            return Ok(fresh);
+        }
+    }
     if matches!(name, "connect" | "disconnect" | "sync") {
         let here = Snapshot::worktree()?;
         let word = |key: &str| args.get_one::<String>(key).unwrap().as_str();
@@ -329,11 +370,11 @@ fn run(args: &clap::ArgMatches) -> Result<bool> {
             "connect" => connect::connect(&here, word("REPOSITORY"))?,
             "disconnect" => connect::disconnect(&here, word("NAME"))?,
             _ => {
-                let mut good = true;
+                let mut good = fresh;
                 if !args.get_flag("log") {
                     let (text, all) = connect::sync(&here)?;
                     print!("{text}");
-                    good = all;
+                    good &= all;
                 }
                 print!("{}", share::sync(here.root())?);
                 return Ok(good);
@@ -480,6 +521,7 @@ fn inspect(name: &str, args: &clap::ArgMatches) -> Result<bool> {
     let target = text("TARGET").unwrap_or_default();
     let answer = match name {
         "overview" => find::overview(&files)?,
+        "read" if args.get_flag("history") => find::versions(&files, &target)?,
         "read" => find::read(&files, &target)?,
         "links" => {
             let tags = args.get_many::<String>("tag").into_iter().flatten();

@@ -1,0 +1,60 @@
+---
+id: 01a2a14a-5c86-7421-a14c-ff98ed592c05
+ata: UN-01-02-01-040-003
+title: "How can notes live on a branch of their own?"
+status: proposed
+scope: unset-sh/undercar
+related: [UN-00-04-00-220-001, UN-01-02-01-040-001, UN-04-01-01-040-003]
+---
+
+# How can notes live on a branch of their own?
+
+`undercar branch` moves the notes folder out of the code onto two branches, `undercar/records` and `undercar/rules`. Agents still see one folder. Notes that only inform are shared at once. A changed rule counts only after a person merges its pull request. Alex asked for both on 23 December 2026, for a clean history of the code and a version history of the notes. The rest is an agent's choice. It is off until someone runs `undercar branch`, and this repository has not moved yet.
+
+## Where a note lives
+
+| Branch | Holds | How it changes |
+| --- | --- | --- |
+| `undercar/records` | all other types | `undercar save` pushes to it |
+| `undercar/rules` | types 040, 210, 220, 230, 510 and 520 | only by pull request |
+| `undercar/change/CODE-…` | one proposed rule | `undercar save` creates it, for a pull request into `undercar/rules` |
+
+- **Two branches, because a server protects whole branches.** On a shared branch, any agent that may save a note could also change a rule.
+- **Approval is a place, not a field.** A rule counts as approved only if its text is on `undercar/rules`. An agent can write any header, but not that. A rule that someone pushes to `undercar/records` is ignored.
+- **Undercar decides by type, not the agent.** `approve = ["220", "230"]` in `.undercar.toml` changes the list. That file is code, so a pull request shows it.
+- **`undercar/` is a linked working tree of Git,** ignored on the branches of the code. A line in `.ignore` keeps it visible for ripgrep. `CODES.md` is generated and never saved.
+- **Undercar follows references of its own,** `refs/undercar/records` and `refs/undercar/rules`, which only move forward. If someone overwrites the history on the server, `sync` says so and keeps the old one.
+
+## What an agent notices
+
+- **The first tool call of a session fetches the notes,** for at most 10 seconds. If they cannot be fetched, it says how old they are. If there are none, it warns that the rules are unknown, and `check` fails.
+- **A proposed rule is marked** `not approved yet` for its author. Everyone else sees the approved text.
+- **A note newer than the code is marked** when an agent works on old code. `undercar read CODE --history` lists the versions, and `undercar read CODE@COMMIT` shows one.
+- **A note may be about code that is not merged.** `check` lists it under `NOT IN THIS CODE` and does not fail.
+- **Two agents on one note:** changes to different lines are joined. For the same lines, the second one gets both texts and writes one. If both took the same number, the note that came second gets the next one.
+- **`save` refuses** a text that looks like a secret, a link that leads nowhere, a deleted note, and a rule that changed into a free type.
+- **Before a command with `git`, `rm` or `mv`,** the hook keeps edits that are not saved, because Git deletes an ignored folder without a question. `undercar status` names them.
+
+## What was tried
+
+On a copy of this repository with a local stand-in for GitHub, all 57 cases held: fresh and shallow clones, agents that save at the same moment, worktrees, old code, rewritten history and proposed rules. Agents saw the same notes for every file as before the move.
+
+## What it does not solve
+
+- **A note does not become true by itself.** On 26 past changes of code, a mark on every note that links a changed file would have been right for 16% of the marks, and would have missed two thirds of the notes that were edited. A mark only for changed cited lines would have come once. So `check --since` gives a hint and does not fail.
+- **Code and its rule are two pull requests.** Nothing makes a person merge the code first.
+- **Links between notes and code do not work on GitHub's website.** They work in the folder.
+- **Protection is a setting of the server.** Without a ruleset for `undercar/rules`, anyone who may push can change a rule. An agent that acts with the account of a person can also merge for that person. This was not tried on GitHub.
+- **Without `undercar` installed there is no warning.** AGENTS.md then has a Git command that fetches the notes.
+- **Old change branches stay** until someone deletes them, because cloud agents may not delete a branch.
+- **It costs time.** In one cloud container, the first tool call of a session took 1.0 second instead of 0.1, with a server on the same machine. A command with `git`, `rm` or `mv` took 0.3 seconds longer.
+- **CI has to run `undercar sync` before `undercar check`.**
+
+## Moving a repository
+
+1. Merge the open pull requests that change notes. Later they conflict.
+2. Run `undercar branch` in a clean checkout. It keeps the history of the folder, changes only this machine and prints the two commands to push.
+3. Protect both branches against overwriting and deleting, and `undercar/rules` also against pushes without a pull request.
+4. Open a pull request for the code side, which removes the folder. Add `undercar sync` to CI.
+
+[branch.rs](../../src/branch.rs) holds nearly all of it, [snapshot.rs](../../src/snapshot.rs) reads the notes into an answer, and `tests/branch.rs` tries the cases above.

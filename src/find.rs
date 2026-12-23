@@ -54,6 +54,43 @@ fn numbered(
     last
 }
 
+/// The earlier versions of a note.
+pub fn versions(files: &Snapshot, raw: &str) -> Result<String> {
+    let (there, rest) = resolve(files, raw)?;
+    let target = report::address(there, &Index::build(there), rest)?;
+    crate::history::versions(there, &target.path)
+}
+
+/// An old version. A note with a branch of its own is read there, and its code can be older.
+fn read_old(files: &Snapshot, path: &str, commit: &str) -> Result<String> {
+    let index = Index::build(files);
+    let now = index.notes.get(path).and_then(|p| p.first());
+    let now = now.map_or(path, String::as_str);
+    let mut there = Snapshot::at_in(files.root(), commit)?;
+    let on_branch = files.config.as_ref().and_then(|c| c.on_branch(now));
+    let (Some(inside), None) = (on_branch, &there.config) else {
+        return read(&there, path);
+    };
+    there.name.clone_from(&files.name);
+    let code = Code::of_file(now);
+    let was = files.text(now).and_then(|t| Header::parse(t).ok());
+    let was = was.map(|(h, _)| h.was).unwrap_or_default();
+    let mine = |p: &&String| {
+        let named = Code::of_file(p).filter(|_| p.ends_with(".md"));
+        *p == inside
+            || named.is_some_and(|c| Some(&c) == code.as_ref() || was.contains(&c.to_string()))
+    };
+    let old = there.files.keys().find(mine);
+    let old = old.ok_or_else(|| format!("{path} did not exist at {commit}"))?;
+    let text = read(&there, old)?;
+    let today = files.text(now) == there.text(old);
+    let what = match today {
+        true => "This is also today's version.",
+        false => "This is an old version. It may no longer hold.",
+    };
+    Ok(format!("{what}\n{text}"))
+}
+
 /// Returns the text of a file, lines, function or note, with what is known about it.
 pub fn read(files: &Snapshot, raw: &str) -> Result<String> {
     // `path@commit` reads an old version. A path can contain an @ itself.
@@ -62,8 +99,7 @@ pub fn read(files: &Snapshot, raw: &str) -> Result<String> {
         if path.contains("//") {
             return Err("old versions can only be read in this repository".into());
         }
-        let then = Snapshot::at_in(files.root(), commit)?;
-        return read(&then, path);
+        return read_old(files, path, commit);
     }
     let (there, rest) = resolve(files, raw)?;
     let index = Index::build(there);

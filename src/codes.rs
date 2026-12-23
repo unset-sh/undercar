@@ -184,7 +184,7 @@ pub fn find(text: &str) -> impl Iterator<Item = (usize, Code)> + '_ {
     })
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Component {
     pub name: String,
     pub holds: String,
@@ -193,6 +193,7 @@ pub struct Component {
 }
 
 /// The part of `.undercar.toml` that names things.
+#[derive(Clone)]
 pub struct Config {
     pub name: String,
     pub product: String,
@@ -211,7 +212,14 @@ pub struct Config {
     pub share: Option<String>,
     /// Reports of tests and other tools that lie elsewhere than usual.
     pub reports: Vec<String>,
+    /// What the names of the notes' own branches start with. `None` keeps notes with the code.
+    pub branch: Option<String>,
+    /// Types that change only with a person's yes, if notes have their own branches.
+    approve: Vec<String>,
 }
+
+/// Rules, decisions and designs. A wrong one would mislead every agent.
+const APPROVE: [&str; 6] = ["040", "210", "220", "230", "510", "520"];
 
 impl Config {
     pub fn parse(raw: &str) -> Result<Self> {
@@ -364,6 +372,31 @@ impl Config {
                 share = Some(place.to_owned());
             }
         }
+        let branch = match doc.get("branch") {
+            Some(item) => {
+                let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
+                let name = item
+                    .as_str()
+                    .filter(|n| !n.is_empty() && n.chars().all(plain));
+                let name = name.filter(|n| !n.starts_with('-'));
+                Some(
+                    name.ok_or("branch must be one word, such as \"undercar\"")?
+                        .to_owned(),
+                )
+            }
+            None => None,
+        };
+        let approve = match doc.get("approve") {
+            Some(item) => {
+                let list = item.as_array().ok_or("approve must be a list of types")?;
+                let list = list.iter().map(|v| v.as_str().and_then(type_number));
+                let list = list
+                    .map(|t| t.map(str::to_owned))
+                    .collect::<Option<Vec<_>>>();
+                list.ok_or("approve needs numbers or names of types, such as \"230\"")?
+            }
+            None => APPROVE.map(str::to_owned).to_vec(),
+        };
         let notes = doc.get("notes").and_then(|v| v.as_str());
         Ok(Self {
             name: text("name")?,
@@ -376,7 +409,20 @@ impl Config {
             file_open,
             share,
             reports,
+            branch,
+            approve,
         })
+    }
+
+    /// Whether a note, by its file name, changes only with a person's yes.
+    pub fn needs_yes(&self, path: &str) -> bool {
+        Code::of_file(path).is_some_and(|c| self.approve.iter().any(|t| t == c.kind))
+    }
+
+    /// The path inside the notes folder, if the notes have branches of their own.
+    pub fn on_branch<'p>(&self, path: &'p str) -> Option<&'p str> {
+        self.branch.as_ref()?;
+        path.strip_prefix(&self.notes)?.strip_prefix('/')
     }
 
     /// The folder for notes of a component. Only an unknown system has none.

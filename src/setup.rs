@@ -23,6 +23,8 @@ const START: &str = "<!-- undercar:start -->\n";
 const END: &str = "<!-- undercar:end -->\n";
 const CLAUDE: &str = "@AGENTS.md\n";
 const AGENTS: &str = include_str!("templates/agents.txt");
+/// Added when the notes have branches of their own. The last line has to work without Undercar.
+const OWN_BRANCH: &str = include_str!("templates/own-branch.txt");
 
 /// The hooks file of each client. Both use the same format and the same names.
 const HOOKS: [(&str, &str); 2] = [
@@ -181,7 +183,12 @@ fn marked(body: &str) -> String {
 }
 
 fn agents_part(config: &Config) -> String {
-    let text = AGENTS.replace("{notes}", &config.notes);
+    let own = match &config.branch {
+        Some(prefix) => OWN_BRANCH.replace("{prefix}", prefix),
+        None => String::new(),
+    };
+    let text = AGENTS.replace("{branch}", &own);
+    let text = text.replace("{notes}", &config.notes);
     marked(&text.replace("{tools}", &tools::lines(config)))
 }
 
@@ -527,9 +534,11 @@ pub fn upgrade(files: &Snapshot) -> Result<Plan> {
             plan.set(path, Some(old), Some(text));
         }
     }
-    let codes = config.codes_path();
-    let old = plan.read(&codes)?;
-    plan.set(&codes, old, Some(config.list()));
+    if config.branch.is_none() {
+        let codes = config.codes_path();
+        let old = plan.read(&codes)?;
+        plan.set(&codes, old, Some(config.list()));
+    }
     if !config.file_open {
         hooks_out(&mut plan)?;
     }
@@ -581,7 +590,16 @@ pub fn status(root: &Path) -> String {
         let old = "run undercar upgrade";
         let codes = config.codes_path();
         let list = plan.read(&codes).ok().flatten();
+        for (good, what) in crate::branch::status(root, config) {
+            say(good, &what);
+        }
         match list.is_some_and(|t| t == config.list()) {
+            false if config.branch.is_some() => {
+                say(
+                    false,
+                    &format!("current list of topics in {codes}, run undercar sync"),
+                );
+            }
             true => say(true, &format!("list of topics in {codes}")),
             false => say(false, &format!("current list of topics in {codes}, {old}")),
         }
@@ -676,7 +694,20 @@ pub fn remove(files: &Snapshot, notes: bool) -> Result<Plan> {
         }
         _ => None,
     };
-    if let Some((config, raw)) = config {
+    if let Some((config, _)) = config.as_ref().filter(|(c, _)| c.branch.is_some()) {
+        let prefix = config.branch.as_deref().unwrap_or_default();
+        plan.says.push(format!(
+            "The notes stay on the branches {prefix}/records and {prefix}/rules. Once they are saved, git worktree remove --force {} takes the folder away.",
+            config.notes
+        ));
+        for (path, line) in [(".gitignore", "/"), (".ignore", "!/")] {
+            let line = format!("{line}{}/\n", config.notes);
+            if let Some(old) = plan.read(path)? {
+                let new = old.replacen(&line, "", 1);
+                plan.set(path, Some(old), Some(new).filter(|n| !n.is_empty()));
+            }
+        }
+    } else if let Some((config, raw)) = config {
         let inside = format!("{}/", config.notes);
         let own = |p: &&String| p.starts_with(&inside) && Code::of_file(p).is_some();
         let own: BTreeSet<_> = files.files.keys().filter(own).collect();
