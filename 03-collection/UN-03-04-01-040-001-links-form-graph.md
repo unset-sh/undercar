@@ -4,7 +4,7 @@ code: UN-03-04-01-040-001
 title: "How do links between code, notes and tests form a graph?"
 status: proposed
 by: agent
-based_on: [UN-03-02-01-040-002, UN-03-03-01-040-002]
+based_on: [UN-03-02-01-010-002, UN-03-03-01-040-002]
 ---
 
 # How do links between code, notes and tests form a graph?

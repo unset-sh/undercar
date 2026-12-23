@@ -18,9 +18,9 @@ A person asked on 23 December 2026 for hooks that save agents actions and follow
 
 | Moment | Runs | Kept in |
 | --- | --- | --- |
-| `task` | [What an agent sees at the start](../04-interfaces/UN-04-01-01-040-003-agent-see-without-asking.md) | as for `file_open` |
-| `file_open` | [Notes about a file, and rules again after the client shortened its history](../04-interfaces/UN-04-01-01-040-003-agent-see-without-asking.md) | the client's settings, and `[hooks]` in `.undercar.toml` when it is off |
-| `finish` | [The tests of touched rules](../04-interfaces/UN-04-01-01-040-003-agent-see-without-asking.md), which run only if a test names a rule | the same two places |
+| `task` | [What an agent sees at the start](../04-interfaces/UN-04-01-01-010-002-agent-see-without-asking.md) | as for `file_open` |
+| `file_open` | [Notes about a file, and rules again after the client shortened its history](../04-interfaces/UN-04-01-01-010-002-agent-see-without-asking.md) | the client's settings, and `[hooks]` in `.undercar.toml` when it is off |
+| `finish` | [The tests of touched rules](../04-interfaces/UN-04-01-01-010-002-agent-see-without-asking.md), which run only if a test names a rule | the same two places |
 | `pre_commit` | Betterleaks, and ast-grep where the repository has rules | `prek.toml` or `.pre-commit-config.yaml` |
 | `pre_push` | The [checks](UN-00-06-00-520-001-undercar-offer-existing-tools-agents.md) that need no names filled in | the same |
 | `pull_request` | actionlint, zizmor, ShellCheck and OSV-Scanner, where they fit | the same, and one workflow for GitHub |
