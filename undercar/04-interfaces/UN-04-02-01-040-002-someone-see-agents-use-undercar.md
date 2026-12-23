@@ -50,7 +50,7 @@ Off by default. With `share` under `[log]` in `.undercar.toml`, `undercar sync` 
 - A change on disk may come from a person, a formatter or another branch. A change after the last tool call is missed.
 - New files are missing until they exist. Reads through Claude Code's `Grep` are missing, because the hook does not run for it.
 - Results of commands are missing. The client's own session has them.
-- Calls over MCP are logged only if the client passes its session on to the server, which was not tried. The name of Codex's variable, `CODEX_THREAD_ID`, was not tried either.
+- The name of Codex's variable, `CODEX_THREAD_ID`, was not tried.
 - What a cloud agent did after its last sharing is lost.
 - The name of a file in a local commit is shared before that commit is.
 - Old files on the branch are not summed up yet.

@@ -10,7 +10,7 @@
 <p align="center"><strong>Search a local Git revision and trace each result to a file and line range.</strong></p>
 <p align="center">
   <a href="#search-a-local-git-snapshot">Rust example</a> ·
-  <a href="#use-local-mcp-over-stdio">Local MCP</a> ·
+  <a href="#ask-from-an-agent">Use it from an agent</a> ·
   <a href="#agent-guidance">Agent guidance</a> ·
   <a href="docs/local-installation.md">Install the bundle</a>
 </p>
@@ -26,7 +26,7 @@ undercar install tools             # once: ripgrep, ast-grep, gh, jq and prek, w
 undercar init                      # in your repository: shows the changes and asks. It commits nothing
 undercar status                    # whether everything works
 undercar upgrade                   # after a new version of Undercar: shows what changes and asks
-undercar tools                     # checks, code search, traces and a debugger, for agents to use
+undercar tools                     # checks and code search, for agents to use
 undercar hooks                     # what runs by itself, such as before a commit
 undercar import hooks REPOSITORY   # hooks of another repository, each with your yes
 undercar remove                    # shows what takes it out again, and asks. The notes stay
@@ -36,18 +36,9 @@ At a terminal, a command that changes your setup shows the changes and asks once
 
 [This note](undercar/04-interfaces/UN-04-02-01-040-001-undercar-set-up-repository-taken.md) lists what each one changes. `undercar archive CODE` retires a single note without deleting it. [Another](undercar/00-common/UN-00-06-00-520-001-undercar-offer-existing-tools-agents.md) explains the tools, and [a third](undercar/00-common/UN-00-06-00-520-003-hooks-undercar-set-up-runs.md) the hooks. [A fourth](undercar/00-common/UN-00-06-00-520-004-person-take-over-hooks-another.md) explains `import`, and [a fifth](undercar/00-common/UN-00-06-00-520-005-programs-agents-need-get-onto.md) `install`.
 
-## Trace a failing test
-
-```sh
-undercar trace -- cargo test NAME                  # or cargo nextest run NAME
-undercar trace -- pytest tests/test_a.py::test_b   # or another command that starts Python
-```
-
-It runs the test once and lists the functions that ran, the likeliest first. It says so when the test passes, hangs, crashes or does not exist. Rust needs [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov), and Python needs [coverage](https://coverage.readthedocs.io) 7.13 or newer. [This note](undercar/00-common/UN-00-06-00-520-002-undercar-trace-run-test.md) gives the reasons and the limits.
-
 ## Ask from an agent
 
-`undercar mcp` serves `search`, `links` and `check` to a coding agent over MCP. They are also commands and print the same text. `overview` and `read` are commands only:
+An agent runs these as commands. `undercar init` tells it about `search`, `links` and `check`:
 
 ```sh
 undercar overview                                  # the topics, and what is out of date
@@ -118,7 +109,7 @@ undercar sync                                    # fetch all of them
 
 ## Search a local Git snapshot
 
-From the repository root, use Git with `--no-lazy-fetch` support and the pinned Rust toolchain. The first build needs the locked crates. Search itself uses only local objects.
+From the repository root, use the pinned Rust toolchain. A partial clone needs Git 2.45 or newer. The first build needs the locked crates. Search itself uses only local objects.
 
 ```sh
 cargo run --locked -- --repo unset-sh/undercar \
@@ -266,7 +257,7 @@ Check both citations with `git show "$pin:src/notes/refs/preview.rs"` and `git s
 
 Start at [AGENTS.md](AGENTS.md). The [working contract](guidance/contract.md) defines shared boundaries; the [router](guidance/router.md) selects Ponytail and on-demand guidance. Only Investigation and Resume/handoff are custom skills.
 
-The guidance bundle works locally without the Rust CLI, services, a database or an MCP endpoint. A [local bundle installer](docs/local-installation.md) can copy pinned guidance into an explicit directory; it does not configure clients or migrate repositories. Claude has a thin [entrypoint](CLAUDE.md); other clients should read AGENTS.md through their supported repository-instruction mechanism. Actual discovery and behavior have not yet been verified across Codex, Claude Code and Cursor. No global client settings are changed.
+The guidance bundle works locally without the Rust CLI, services, or a database. A [local bundle installer](docs/local-installation.md) can copy pinned guidance into an explicit directory; it does not configure clients or migrate repositories. Claude has a thin [entrypoint](CLAUDE.md); other clients should read AGENTS.md through their supported repository-instruction mechanism. Actual discovery and behavior have not yet been verified across Codex, Claude Code and Cursor. No global client settings are changed.
 
 The [design](docs/design.md) and [implementation plan](docs/plan.md) describe the next stages and current progress. They were transferred from agent-kit PR #63 with pinned source/evidence links. Local guidance is merged; services and cross-client acceptance remain future work.
 

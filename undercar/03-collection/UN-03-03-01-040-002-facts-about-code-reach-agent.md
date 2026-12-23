@@ -39,7 +39,7 @@ Alex asked on 23 December 2026 for these facts. How they are shown is an agent's
 - The first time, GitHub is asked for the newest 2,000 issues and pull requests and 2,000 comments of each kind. The answer to `status` says if there were more. A comment deleted on GitHub stays until `disconnect`.
 - A commit leads to its pull request only if its subject names it as GitHub writes it, such as `(#12)`. Commits inside a merged branch do not.
 
-- **Only coverage.py says which test ran a line**, with `pytest --cov --cov-context=test --cov-report=json`. The LCOV files of Rust and JavaScript tools leave the test names empty. For one failing test, [`undercar trace`](../00-common/UN-00-06-00-520-002-undercar-trace-run-test.md) says it.
+- **Only coverage.py says which test ran a line**, with `pytest --cov --cov-context=test --cov-report=json`. The LCOV files of Rust and JavaScript tools leave the test names empty.
 - Git usually ignores reports, and [the limits](../00-common/UN-00-04-00-220-001-limits.md) say that ignored files stay out. Reports are the exception. Only what the table lists is shown, and never text of a file that is not a report.
 - JUnit has no fixed standard. [quick-junit](https://docs.rs/quick-junit) could not read the reports of Jest and Maven, and left out nested suites. So [quick-xml](https://docs.rs/quick-xml) reads the XML, and Undercar takes only the parts it needs.
 - A few fields of SARIF are read directly. [serde-sarif](https://docs.rs/serde-sarif) covers the whole standard and works, but brings 12 packages for the six fields that an answer needs.

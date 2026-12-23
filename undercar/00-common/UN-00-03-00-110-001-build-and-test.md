@@ -12,7 +12,7 @@ related: [UN-00-01-00-230-001, UN-00-02-00-110-001]
 ## Prerequisites
 
 - Rust, in the version that `rust-toolchain.toml` names. `rustup` installs it.
-- Git 2.45 or newer, which knows `--no-lazy-fetch`. With 2.43, `links`, `check`, `status` and `search` work, but the older search and `new` say that Git is too old, and many tests fail. Version 2.51 works.
+- Git. In a partial clone it has to be 2.45 or newer, because an older one cannot be told to leave missing objects alone. Version 2.43 passes all tests in a full clone.
 - The full history. In a shallow clone, tests that read old commits fail, and `undercar new` could reuse the number of a deleted note.
 
 ## Procedure
@@ -28,7 +28,6 @@ cargo test --locked --all-features
 - `tests/repository.rs` checks this repository's own notes against [the naming standard](UN-00-01-00-230-001-naming-standard.md). It reports duplicate codes, dead links and an old `undercar/CODES.md`.
 - `cargo run -- check --since origin/main` lists citations that your change made out of date. After the merge, `cargo run -- repin` updates the ones whose text only moved. Before the merge they would point to a commit that a squash removes from `main`.
 - After a change to `.undercar.toml` or to the types, run `cargo run -- codes --write`.
-- `tests/calls.rs` compares the MCP server with the command line. It runs with the other tests.
 - After a change to the installer, run `bun test scripts/install-bundle.test.ts`.
 
 ## In CI
