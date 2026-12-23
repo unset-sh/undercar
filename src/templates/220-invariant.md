@@ -8,4 +8,4 @@ State the invariant, its scope and any exceptions. Cite the governing requiremen
 
 ## Violation
 
-Give a counterexample, its consequence and the check that detects it. Keep feature-only constraints in a specification.
+Give a counterexample, its consequence and the check that detects it. Keep feature-only constraints in the design.

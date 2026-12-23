@@ -8,4 +8,4 @@ Compare existing projects or approaches against the same criteria. Cite each mat
 
 ## Tradeoffs and gaps
 
-State limitations, versions and unresolved questions. Link measured evaluation results. Leave adoption to a decision record.
+State limitations, versions and unresolved questions. Link measured results. Leave adoption to a decision record.

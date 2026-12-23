@@ -156,13 +156,13 @@ fn every_way_to_name_a_file_works_and_the_rest_is_silent() {
 #[test]
 fn only_rules_decisions_and_planned_work_are_shown() {
     let repo = Repo::new();
-    for (n, kind) in (2..).zip(["040", "030", "110", "140", "240", "320", "410"]) {
+    for (n, kind) in (2..).zip(["010", "040", "110", "140", "330", "410"]) {
         repo.cite(n, "current", kind);
     }
     fs::remove_file(repo.0.path().join("undercar/WA-01-01-01-220-001-slow.md")).unwrap();
     let open = json!({ "relative_path": "src/pump.rs" });
     assert_eq!(repo.tool(open.clone()), "");
-    for kind in ["120", "210", "220", "230", "510", "520"] {
+    for kind in ["120", "220", "230", "520"] {
         let repo = Repo::new();
         fs::remove_file(repo.0.path().join("undercar/WA-01-01-01-220-001-slow.md")).unwrap();
         repo.cite(1, "current", kind);

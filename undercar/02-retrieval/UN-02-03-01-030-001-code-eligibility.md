@@ -2,7 +2,8 @@
 id: 01a28d6c-3280-7e5c-aaac-62e7e1e5ff44
 ata: UN-02-03-01-030-001
 title: Which files can task search read as code?
-status: current
+status: historical
+archived: {from: current, reason: "Only repeated what the code shows. The type changed on 23 December 2026"}
 scope: unset-sh/undercar
 tags: [code-search]
 related: [UN-02-03-01-020-001]

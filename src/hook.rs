@@ -20,8 +20,8 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-/// The types of a rule: specification, invariant and standard. A pattern is only advice.
-const RULES: [&str; 3] = ["210", "220", "230"];
+/// The types of a rule: invariant and standard.
+const RULES: [&str; 2] = ["220", "230"];
 /// Notes shown for one file. `links` lists all of them.
 const NOTES: usize = 3;
 /// Files that one tool call can bring up. More than this is a listing, not reading.

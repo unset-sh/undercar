@@ -145,11 +145,11 @@ At `4dba147`, run `python3 scripts/evaluate-development.py EVAL-017` for the [th
 
 ### Follow code references in either direction
 
-From the repository root, approve the notes and one code file at their own full Git commits. This [UN-01-03-01-310-001](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/01-notes/UN-01-03-01-310-001-code-annotations.md) example finds notes about the missing-path check.
+From the repository root, approve the notes and one code file at their own full Git commits. These notes are archived now, so the example names a commit where they were current. This [UN-01-03-01-310-001](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/01-notes/UN-01-03-01-310-001-code-annotations.md) example finds notes about the missing-path check.
 
 ```sh
 cargo run --locked --offline -- --repo unset-sh/undercar \
-  --commit "$(git rev-parse HEAD)" \
+  --commit 85a866aec4dba7a5638afba5c38fc345aaf15f9a \
   --path undercar/02-retrieval/UN-02-03-01-020-001-code-search.md \
   --path undercar/02-retrieval/UN-02-03-01-030-001-code-eligibility.md \
   --path undercar/02-retrieval/UN-02-03-01-030-002-code-loading.md \
@@ -170,7 +170,7 @@ Only visible current notes and exact repository, revision and path matches quali
 
 ```sh
 undercar new 02-03-01 design "How should code search rank test files?" \
-  --related UN-02-03-01-030-001 --cite src/task.rs:34-47
+  --related UN-02-00-00-040-001 --cite src/task.rs:34-47
 undercar move UN-02-03-01-040-001 02-00-00
 undercar codes --write
 ```
@@ -232,6 +232,6 @@ target/debug/undercar-evidence context "${args[@]}"
 
 Use a fresh database path. The optional feature builds the [v1 schema](proto/undercar/knowledge/v1/record.proto) with a bundled Protobuf compiler. The CLI refuses older unmarked, unknown or incompatible stores, including earlier v1 drafts without ATA reservations. Keep the previous binary and database together if you need to read old results.
 
-Expect `UN-01-01-01-420-001` for this first observation. The registered components are Atomic Notes (`01-01-01`, including REF preview) and BM25 (`02-02-01`). Choose the affected component. A Clippy observation always carries evidence code `420`.
+Expect `UN-01-01-01-410-001` for this first observation. The registered components are Atomic Notes (`01-01-01`, including REF preview) and BM25 (`02-02-01`). Choose the affected component. A Clippy observation always carries evidence code `420`.
 
 Check both citations with `git show "$pin:src/notes/refs/preview.rs"` and `git show "$pin:tests/retrieval.rs"`. The [record](undercar/03-collection/UN-03-03-01-040-001-local-evidence.md) includes the caller's repository label, paths and declared relationships. Use non-sensitive labels and a trusted database. Keep the directory for another read or discard it after review.

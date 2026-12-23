@@ -22,26 +22,31 @@ macro_rules! types {
 
 pub const TYPES: &[Type] = types! {
     "010" "concept",
-    "020" "concept-map",
-    "030" "code-reference",
+    "030" "code-note",
     "040" "design",
     "110" "runbook",
     "120" "task",
-    "130" "checklist",
     "140" "handoff",
-    "210" "specification",
     "220" "invariant",
     "230" "standard",
-    "240" "pattern",
-    "310" "test-scenario",
-    "320" "evaluation",
     "330" "research",
-    "340" "evidence",
     "410" "finding",
-    "420" "warning",
-    "510" "architecture-decision",
-    "520" "design-decision",
+    "520" "decision",
 };
+
+/// Types that take no new notes, and what replaced them. Archived notes and old commits still
+/// use their numbers.
+const RETIRED: [(&str, &str, Option<&str>); 9] = [
+    ("020", "concept-map", None),
+    ("130", "checklist", Some("runbook")),
+    ("210", "specification", None),
+    ("240", "pattern", Some("runbook")),
+    ("310", "test-scenario", Some("runbook")),
+    ("320", "evaluation", Some("research")),
+    ("340", "evidence", Some("research")),
+    ("420", "warning", Some("finding")),
+    ("510", "architecture-decision", Some("decision")),
+];
 
 /// Used when a note is not sorted into an exact type yet.
 pub const GROUPS: [(&str, &str); 6] = [
@@ -98,7 +103,20 @@ pub fn type_number(raw: &str) -> Option<&'static str> {
         .iter()
         .find(|t| t.number == raw || t.name == raw)
         .map(|t| t.number)
+        .or_else(|| {
+            RETIRED
+                .iter()
+                .find(|t| t.0 == raw || t.1 == raw)
+                .map(|t| t.0)
+        })
         .or_else(|| GROUPS.iter().find(|g| g.0 == raw).map(|g| g.0))
+}
+
+/// Why a type takes no new notes, if it does not.
+pub fn retired(number: &str) -> Option<String> {
+    let (_, name, new) = RETIRED.iter().find(|t| t.0 == number)?;
+    let new = new.map_or("Pick another type".to_owned(), |n| format!("Use {n}"));
+    Some(format!("the type {name} is retired. {new}"))
 }
 
 pub fn type_name(number: &str) -> Option<&'static str> {
@@ -106,6 +124,7 @@ pub fn type_name(number: &str) -> Option<&'static str> {
         .iter()
         .find(|t| t.number == number)
         .map(|t| t.name)
+        .or_else(|| RETIRED.iter().find(|t| t.0 == number).map(|t| t.1))
         .or_else(|| GROUPS.iter().find(|g| g.0 == number).map(|_| "unsorted"))
 }
 
@@ -451,6 +470,9 @@ mod tests {
         assert_eq!(type_number("design"), Some("040"));
         assert_eq!(type_number("300"), Some("300"));
         assert_eq!(type_number("999"), None);
+        assert_eq!(type_name("320"), Some("evaluation"));
+        assert!(retired("320").unwrap().ends_with("Use research"));
+        assert_eq!(retired("330"), None);
         assert_eq!(type_name("300"), Some("unsorted"));
         assert!(
             TYPES

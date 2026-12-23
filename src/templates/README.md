@@ -37,7 +37,7 @@ Write the answer first. Keep essential exceptions nearby. Use the template headi
 The optional `relations` mapping labels existing links. During review, check that every key in `relations` appears in `related`. A missing target makes the label invalid and never creates a link. Read each label from this note toward its target. For example, a design note could contain this header fragment.
 
 ```yaml
-related: [UN-02-04-01-210-001, UN-00-04-00-220-001, UN-04-01-01-330-001]
+related: [UN-02-04-01-040-001, UN-00-04-00-220-001, UN-04-01-01-330-001]
 relations:
   UN-00-04-00-220-001: constrained-by
   UN-04-01-01-330-001: informed-by
@@ -47,9 +47,9 @@ relations:
 | --- | --- | --- |
 | `informed-by` | A source helped shape the choice | decision → research |
 | `constrained-by` | A condition limits the solution | design → invariant |
-| `implements` | Cited code realizes a requirement | code reference → specification |
-| `checks` | A scenario tests a condition | test scenario → invariant or specification |
-| `supports` | An observation gives evidence for a claim | evidence → finding |
+| `implements` | Cited code realizes a requirement | design → invariant |
+| `checks` | Steps test a condition | runbook → invariant |
+| `supports` | An observation gives evidence for a claim | research → finding |
 
 Use a plain association when a label adds little. Choose at most one label per target. Qualify partial support in the body. A scenario can check a requirement even when no run has passed. Labels confer no approval, verification or access. Flag unknown labels for review. Never expand retrieval through labels, implied inverses or shared sources. The one-hop limit and existing supersession rules stand.
 

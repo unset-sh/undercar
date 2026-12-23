@@ -1,6 +1,7 @@
 ---
 id: 01a29fae-8b4f-765a-9211-4313a935f4c7
-ata: UN-00-01-00-340-001
+ata: UN-00-01-00-330-001
+was: [UN-00-01-00-340-001]
 title: "Which code replaced each earlier note name?"
 status: historical
 scope: unset-sh/undercar
@@ -9,7 +10,7 @@ related: [UN-00-01-00-230-001]
 
 # Which code replaced each earlier note name?
 
-All 64 notes had names such as `REF-002` until December 2026. [The list](UN-00-01-00-340-001-earlier-names.csv) gives the code that replaced each one.
+All 64 notes had names such as `REF-002` until December 2026. [The list](UN-00-01-00-330-001-earlier-names.csv) gives the code that replaced each one.
 
 Undercar doesn't read the list, and the earlier names aren't aliases. Use it to understand three places that still contain them:
 

@@ -722,7 +722,7 @@ fn retrieve<'a>(
                     ids_by_path.get(path).is_some_and(|id| {
                         matches!(
                             records[*id].header.kind(),
-                            "evaluation" | "architecture-decision" | "design-decision" | "research"
+                            "research" | "decision" | "evaluation" | "architecture-decision"
                         )
                     })
                 });

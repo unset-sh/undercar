@@ -520,33 +520,25 @@ For a new authored note, load the [shared header](../src/templates/README.md#sha
 | Type | Name | Purpose |
 | --- | --- | --- |
 | `010` | [concept](../src/templates/010-concept.md) | Optional explanation of one domain concept, its meaning and boundaries |
-| `020` | [concept-map](../src/templates/020-concept-map.md) | Optional map of named concepts and their relationships, with links to supporting notes |
-| `030` | [code-reference](../src/templates/030-code-reference.md) | Optional explanation or finding tied to precise code evidence; not a copy of the code |
 | `040` | [design](../src/templates/040-design.md) | A change's technical approach, alternatives and tradeoffs |
-| `110` | [runbook](../src/templates/110-runbook.md) | Procedures for a task or recovery, with prerequisites and expected outcomes |
+| `110` | [runbook](../src/templates/110-runbook.md) | Steps to do or check something, with what to do when one fails |
 | `120` | [task](../src/templates/120-task.md) | Implementation progress, acceptance evidence and remaining work |
-| `130` | [checklist](../src/templates/130-checklist.md) | Short verification steps for a review, release or migration |
 | `140` | [handoff](../src/templates/140-handoff.md) | Optional unfinished-work context: revision/diff, blockers and next authorized action |
-| `210` | [specification](../src/templates/210-specification.md) | Required behavior, constraints and acceptance scenarios |
 | `220` | [invariant](../src/templates/220-invariant.md) | Optional condition that must hold across changes, with scope, exceptions and a link to the governing requirement |
 | `230` | [standard](../src/templates/230-standard.md) | Current rules and conventions, including applicability, required action and verification |
-| `240` | [pattern](../src/templates/240-pattern.md) | Optional reusable approach to a recurring problem, when it applies and where to find a working example |
-| `310` | [test-scenario](../src/templates/310-test-scenario.md) | Optional reusable verification scenario with conditions, expected outcome and links to existing tests |
-| `320` | [evaluation](../src/templates/320-evaluation.md) | Optional method, tested revisions/configuration, results and limitations |
-| `330` | [research](../src/templates/330-research.md) | Optional comparison of existing solutions for one question, with dated or versioned sources, tradeoffs and limits |
-| `340` | [evidence](../src/templates/340-evidence.md) | Optional observation supporting one claim, with source, revision, environment, outcome and limitations |
-| `410` | [finding](../src/templates/410-finding.md) | Optional actionable finding with separate decision, implementation and verification states |
-| `420` | [warning](../src/templates/420-warning.md) | Optional record of one tool report, before anyone has confirmed that it is a problem |
-| `510` | [architecture-decision](../src/templates/510-architecture-decision.md) | Architecture choices, rationale and consequences |
-| `520` | [design-decision](../src/templates/520-design-decision.md) | Product, interaction or visual-design choices and rationale |
+| `330` | [research](../src/templates/330-research.md) | What was found out by reading, measuring or watching, with sources, versions and limits |
+| `410` | [finding](../src/templates/410-finding.md) | Optional known problem or tool report, with separate decision, implementation and verification states |
+| `520` | [decision](../src/templates/520-decision.md) | A choice that was made, with its reason and consequences |
 
 Create an optional note only when one subject needs an independent reference or review history. If an existing source already answers the question, link it directly.
 
-Use a pattern for how to reuse an approach. Link the example in code or a code reference and leave mandatory conventions in a standard. Use an invariant for what must stay true across changes. Keep a constraint local to one feature in its specification unless it needs separate review. Use research for what alternatives exist. Link measured results in an evaluation and the adopted choice in the relevant decision record.
+Ten types remain since 23 December 2026. Ten others were merged into them or dropped, and `undercar new` names the replacement. Archived notes keep their old type.
+
+Use a runbook for steps and checks, and leave mandatory conventions in a standard. Use an invariant for what must stay true across changes. Use research for what alternatives exist and for measured results, and a decision for the adopted choice.
 
 Link glossary entries, acceptance scenarios, executable tests and results without copying them. Keep one-off evidence with its claim. A test describes what should happen. Evidence records what was observed at a specific revision. A test definition alone cannot prove a passing run.
 
-For new documents, add a short topic to the code in the file name, such as `UN-00-01-00-230-001-naming-standard.md`. Standards describe what applies now; decision records explain why and link to the resulting maintained standard. A checklist verifies work; a runbook explains how to perform it. A code reference can link a relevant standard or decision without making the referenced code a normative rule. Reuse an existing finding's code references rather than creating a duplicate code reference. No per-function records or automatic record generation. Existing OpenSpec specs/designs/tasks or other maintained artifacts keep their names, paths and authority; do not create parallel copies. A change-specific design links to a durable decision note only when the decision needs a separate long-lived home. A task records completion with PR/commit and verification links; it does not require a separate DONE record. A code alone does not make files compatible with OpenSpec skills: retain its supported layout or explicitly evaluate a schema/mapping before using its CLI to manage custom names. A handoff links to those artifacts rather than copying their decisions; completed work does not require a handoff document.
+For new documents, add a short topic to the code in the file name, such as `UN-00-01-00-230-001-naming-standard.md`. Standards describe what applies now; decision records explain why and link to the resulting maintained standard. No per-function records or automatic record generation. Existing OpenSpec specs/designs/tasks or other maintained artifacts keep their names, paths and authority; do not create parallel copies. A change-specific design links to a durable decision note only when the decision needs a separate long-lived home. A task records completion with PR/commit and verification links; it does not require a separate DONE record. A code alone does not make files compatible with OpenSpec skills: retain its supported layout or explicitly evaluate a schema/mapping before using its CLI to manage custom names. A handoff links to those artifacts rather than copying their decisions; completed work does not require a handoff document.
 
 Keep `AGENTS.md` a short routing index: essential repository facts/commands, a pointer to the pinned shared Undercar installation, and task/scope triggers linking local references. Repository-wide mandatory constraints remain explicit; route applicable detailed rules deterministically before acting, never rely on semantic search to discover them. Scope-specific references can live near the affected code. Client entrypoints reuse this map without copying rule bodies; local repository rules remain authoritative for their domain and cannot override higher-priority instructions or permissions. Load only applicable references and surface conflicts or missing required guidance. This is proposed structure, not an edit to active entrypoints.
 
@@ -562,7 +554,7 @@ ata: AA-01-00-00-230-001
 title: Repository layout
 status: current
 scope: unset-sh/unset
-related: [AA-01-00-00-510-003]
+related: [AA-01-00-00-520-003]
 ---
 ```
 
@@ -583,28 +575,28 @@ Around 1,500 characters per note, including spaces, YAML and citations but exclu
 
 **Example notes on revocation.** Both proposals remain unverified. The codes are examples and no such notes exist.
 
-- `UN-00-04-00-210-001` — **When does access end?** The proposal denies reads of all stored revisions and dependent retrieval caches immediately on detecting revocation, even during ordinary retention. Physical cleanup can finish later. [Source for immediate denial](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/plan.md#L219).
-- `UN-00-04-00-210-002` — **When must active copies disappear?** The proposal requires purging affected active text and vectors within 24 hours of detecting revocation, including fetched Git history, temporary and staging copies and embedding caches without another authorized owner. Backups follow their own lifecycle. The deadline grants no additional read access. [Source for cleanup and backup scope](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/plan.md#L219).
+- `UN-00-04-00-230-001` — **When does access end?** The proposal denies reads of all stored revisions and dependent retrieval caches immediately on detecting revocation, even during ordinary retention. Physical cleanup can finish later. [Source for immediate denial](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/plan.md#L219).
+- `UN-00-04-00-230-002` — **When must active copies disappear?** The proposal requires purging affected active text and vectors within 24 hours of detecting revocation, including fetched Git history, temporary and staging copies and embedding caches without another authorized owner. Backups follow their own lifecycle. The deadline grants no additional read access. [Source for cleanup and backup scope](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/plan.md#L219).
 
-**Use a map when readers need to understand how concepts connect.** A concept map answers a focus question. Concepts are nodes, labeled arrows explain their relationships, and each arrow names the note supporting it. A concept needs no separate file. Use a short text list or a diagram, whichever is clearer. For example, `UN-00-04-00-020-001-source-revocation.md` could contain the following.
+**Use a map when readers need to understand how concepts connect.** A concept map answers a focus question. Concepts are nodes, labeled arrows explain their relationships, and each arrow names the note supporting it. A concept needs no separate file. Use a short text list or a diagram, whichever is clearer. For example, `UN-00-04-00-010-001-source-revocation.md` could contain the following.
 
 ```yaml
 ---
 id: 01a28b16-8e68-7742-962d-74d6e55bcd43
-ata: UN-00-04-00-020-001
+ata: UN-00-04-00-010-001
 title: What changes when a source is revoked?
 status: proposed
 scope: unset-sh/undercar
 tags: [revocation, access-control]
-related: [UN-00-04-00-210-001, UN-00-04-00-210-002]
+related: [UN-00-04-00-230-001, UN-00-04-00-230-002]
 ---
 ```
 
 ```mermaid
 flowchart LR
-    R[Revocation detected] -->|blocks reads under UN-00-04-00-210-001| A[Stored revisions and caches]
-    R -->|triggers UN-00-04-00-210-002| B[Active copy cleanup]
-    B -->|excludes under UN-00-04-00-210-002| C[Backups]
+    R[Revocation detected] -->|blocks reads under UN-00-04-00-230-001| A[Stored revisions and caches]
+    R -->|triggers UN-00-04-00-230-002| B[Active copy cleanup]
+    B -->|excludes under UN-00-04-00-230-002| C[Backups]
 ```
 
 A map can connect notes without a direct link between them when its `related` list names both notes and its labeled arrows explain the connection with supporting IDs. Shared tags alone are insufficient. Add a direct link only when it helps someone reading the note independently.
@@ -627,13 +619,13 @@ Keep mechanical work deterministic. Undercar can resolve IDs, check that cited r
 2. **Draft tags and links.** Reuse a few existing topic names in optional `tags` for discovery. A shared tag alone never creates a link. Populate `related` with distinct, unambiguous IDs whose content supports the association. If the new fact changes an existing map, update its labeled relationship and supporting ID together. The proposed [ingestion index](../undercar/03-collection/UN-03-02-01-040-001-relationship-discovery.md) builds backlinks from incoming links and filters them at lookup. Avoid rewriting neighbors or creating a map for every note.
 3. **Check the diff.** Resolve IDs against the proposed snapshot, including notes added together. Check repository, audience, source lines and status. Preserve unrelated links. Omit self-links and duplicates. Leave uncertain matches out of YAML and flag them only for authorized reviewers. No match is fine. Similarity alone cannot justify a link, and the agent must never infer acceptance or supersession.
 
-For example, the writer can tag `UN-00-04-00-210-002` with `revocation` and add `related: [UN-00-04-00-210-001]` after verifying the access rule. Use `[[UN-00-04-00-210-001]]` in prose only if it resolves to that same note. The YAML `related` list remains authoritative. No reciprocal edit is needed. Review the draft links with the note in the normal PR. Only reviewed source changes feed the shared index.
+For example, the writer can tag `UN-00-04-00-230-002` with `revocation` and add `related: [UN-00-04-00-230-001]` after verifying the access rule. Use `[[UN-00-04-00-230-001]]` in prose only if it resolves to that same note. The YAML `related` list remains authoritative. No reciprocal edit is needed. Review the draft links with the note in the normal PR. Only reviewed source changes feed the shared index.
 
 #### Code references at an exact revision
 
 [Code annotations](../undercar/01-notes/UN-01-03-01-040-001-code-annotations.md) use the same reference in both directions. A note cites code directly. A code selection can find notes through overlapping references without adding comments or IDs to source files.
 
-A code reference note or an existing finding can use optional `code_refs` entries. Each identifies a canonical repository, full commit, repository-relative file path and inclusive one-based line range; an optional symbol helps locate the concept but does not replace the commit/path/range citation.
+Any note can use optional `code_refs` entries. Each identifies a canonical repository, full commit, repository-relative file path and inclusive one-based line range; an optional symbol helps locate the concept but does not replace the commit/path/range citation.
 
 ```yaml
 code_refs:
