@@ -27,7 +27,7 @@ related: [UN-00-04-00-220-001, UN-01-02-01-040-001, UN-04-01-01-040-003]
 
 ## What an agent notices
 
-- **The first tool call of a session fetches the notes,** for at most 10 seconds. If they cannot be fetched, it says how old they are. If there are none, it warns that the rules are unknown, and `check` fails.
+- **The first task or tool call of a session fetches the notes,** for at most 10 seconds. If they cannot be fetched, it says how old they are. If there are none, it warns that the rules are unknown, and `check` fails.
 - **A proposed rule is marked** `not approved yet` for its author. Everyone else sees the approved text.
 - **A note newer than the code is marked** when an agent works on old code. `undercar read CODE --history` lists the versions, and `undercar read CODE@COMMIT` shows one.
 - **A note may be about code that is not merged.** `check` lists it under `NOT IN THIS CODE` and does not fail.

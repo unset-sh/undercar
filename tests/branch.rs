@@ -141,9 +141,14 @@ impl Place {
     }
 
     fn hook(&self, clone: &str, session: &str, input: &str) -> String {
+        let input = format!("\"tool_input\":{input}");
+        self.event("PreToolUse", clone, session, &input)
+    }
+
+    fn event(&self, event: &str, clone: &str, session: &str, input: &str) -> String {
         let folder = self.at(clone);
         let json = format!(
-            "{{\"hook_event_name\":\"PreToolUse\",\"session_id\":\"{session}\",\"cwd\":{:?},\"tool_input\":{input}}}",
+            "{{\"hook_event_name\":\"{event}\",\"session_id\":\"{session}\",\"cwd\":{:?},{input}}}",
             folder.to_str().unwrap()
         );
         let file = self.at("input.json");
@@ -206,9 +211,13 @@ fn notes_leave_the_code_with_their_history() {
 fn a_fresh_copy_gets_the_notes_or_says_that_they_are_missing() {
     let place = Place::new();
     let hub = format!("file://{}", place.at("hub.git").display());
-    for name in ["b", "c"] {
+    for name in ["b", "c", "d"] {
         place.git("", &["clone", "--quiet", "--depth", "1", &hub, name]);
     }
+    // The task comes before the first tool call.
+    let task = "\"prompt\":\"Change src/pump.rs\"";
+    let text = place.event("UserPromptSubmit", "d", "zero", task);
+    assert!(text.contains("never leak"), "{text}");
     assert!(place.opens("b", "one").contains("never leak"));
     fs::rename(place.at("hub.git"), place.at("away")).unwrap();
     let text = place.opens("c", "two");
