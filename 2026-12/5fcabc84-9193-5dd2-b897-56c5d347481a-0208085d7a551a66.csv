@@ -115,7 +115,7 @@ time,session,repository,commit,agent,event,tool,target,result,ms,detail
 2026-12-23T21:27:47.852Z,5fcabc84-9193-5dd2-b897-56c5d347481a,unset-sh/undercar,64c230bc54d5bfcb2af8a278c51d0e6abc72926f,,open,Bash,undercar/00-common/UN-00-00-00-120-001-build-order.md,,,
 2026-12-23T21:27:47.852Z,5fcabc84-9193-5dd2-b897-56c5d347481a,unset-sh/undercar,64c230bc54d5bfcb2af8a278c51d0e6abc72926f,,open,Bash,AGENTS.md,,,
 2026-12-23T21:27:47.852Z,5fcabc84-9193-5dd2-b897-56c5d347481a,unset-sh/undercar,64c230bc54d5bfcb2af8a278c51d0e6abc72926f,,open,Bash,README.md,,,
-2026-12-23T21:27:47.852Z,5fcabc84-9193-5dd2-b897-56c5d347481a,unset-sh/undercar,64c230bc54d5bfcb2af8a278c51d0e6abc72926f,,open,Bash,docs/local-installation.md,,,
+2026-12-23T21:27:47.852Z,5fcabc84-9193-5dd2-b897-56c5d347481a,unset-sh/undercar,64c230bc54d5bfcb2af8a278c51d0e6abc72926f,,open,Bash,,,,
 2026-12-23T21:27:47.852Z,5fcabc84-9193-5dd2-b897-56c5d347481a,unset-sh/undercar,64c230bc54d5bfcb2af8a278c51d0e6abc72926f,,open,Bash,undercar/CODES.md,,,
 2026-12-23T21:28:06.625Z,5fcabc84-9193-5dd2-b897-56c5d347481a,unset-sh/undercar,64c230bc54d5bfcb2af8a278c51d0e6abc72926f,,run,Bash,grep sort uniq echo undercar head gh git,,270,
 2026-12-23T21:28:40.558Z,5fcabc84-9193-5dd2-b897-56c5d347481a,unset-sh/undercar,64c230bc54d5bfcb2af8a278c51d0e6abc72926f,,run,Bash,gh grep head git,,314,
