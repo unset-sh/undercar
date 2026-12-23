@@ -285,6 +285,8 @@ fn line(row: &Row) -> String {
         Event::Rule => ("tests", format!("{} {}", row.target, row.result)),
         Event::Finish => ("finishes", row.result.clone()),
         Event::Share => ("shares", "its log".into()),
+        Event::Elsewhere => ("is told", format!("{} {}", row.target, row.result)),
+        Event::Fetch => ("fetches", "the branches of others".into()),
         Event::Failed => ("FAILED", format!("undercar {}: {}", row.tool, row.detail)),
         Event::Other => ("other", format!("{} {}", row.target, row.result)),
     };
