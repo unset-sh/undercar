@@ -13,12 +13,12 @@ code_refs:
     lines: [34, 47]
   - id: S2
     repository: unset-sh/undercar
-    revision: "8c4693c121f49999359bf823c3de92fdaa6400a9"
+    revision: "c7b68d26d14f06bea18112e22d2bf4f35af76d6f"
     path: src/main.rs
     lines: [764, 771]
   - id: S3
     repository: unset-sh/undercar
-    revision: "8c4693c121f49999359bf823c3de92fdaa6400a9"
+    revision: "c7b68d26d14f06bea18112e22d2bf4f35af76d6f"
     path: src/lib.rs
     lines: [97, 100]
 ---

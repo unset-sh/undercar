@@ -14,7 +14,7 @@ code_revision: f84f7dedf675ee0058b8d4e3f4bde42418a335b7
 code_refs:
   - id: S1
     repository: unset-sh/undercar
-    revision: 8c4693c121f49999359bf823c3de92fdaa6400a9
+    revision: c7b68d26d14f06bea18112e22d2bf4f35af76d6f
     path: src/main.rs
     lines: [774, 787]
 ---
