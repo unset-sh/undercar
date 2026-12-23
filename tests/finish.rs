@@ -367,7 +367,7 @@ fn a_reviewer_gets_the_change_its_rules_and_what_looks_wrong() {
             "write \"Nothing found\"",
             // A review of files that are not committed names no commit alone.
             &format!(
-                "\"Reviewed: {} and 4 files not committed yet\"",
+                "\"Reviewed: {} and 4 files not committed yet, so later edits to them don't show\"",
                 repo.head()
             ),
         ],

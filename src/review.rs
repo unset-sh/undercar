@@ -30,9 +30,9 @@ Look for what is wrong or missing in this change, measured by the task that you 
 - Change no file of the repository, and don't commit or push.
 - Report only what gives a wrong result, breaks a rule above, leaves out a part of the task or removes something that the task didn't ask to remove. Leave out style and wishes.
 
-**First answer for the task alone.** Give each thing that it asks for one line, in its own words: `done` with file and line, `partly` with what is left, or `missing`. Then name what the change does that the task didn't ask for.
+**First answer for the task alone.** Give each thing that it asks for one line, in its own words: `done`, `partly` with what is left, or `missing`. Then name what the change does that the task didn't ask for. Give the file and line wherever there is code.
 
-**Then list what is wrong,** also what breaks a rule above. For each finding, write:
+**Then list the rules above that it breaks, and after them what else is wrong.** For each finding, write:
 
 - **Where:** file and line, and every other place with the same fault.
 - **What goes wrong:** an input and its wrong result, or the test that fails. Say whether you ran it or only read the code.
@@ -131,12 +131,16 @@ fn decisions(now: &Snapshot, changed: &[&str]) -> Vec<String> {
     notes.into_iter().filter_map(line).collect()
 }
 
-/// What the reviewer has in front of it, as the pull request can name it.
+/// What the reviewer has in front of it, as the pull request can name it. Only a commit can show
+/// later that nothing changed since.
 fn reviewed(now: &Snapshot) -> String {
     let commit = &now.commit.to_string()[..7];
     match now.uncommitted {
         0 => commit.to_owned(),
-        n => format!("{commit} and {} not committed yet", count(n, "file")),
+        n => format!(
+            "{commit} and {} not committed yet, so later edits to them don't show",
+            count(n, "file")
+        ),
     }
 }
 
