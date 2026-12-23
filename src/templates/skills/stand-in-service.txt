@@ -1,0 +1,41 @@
+---
+name: stand-in-service
+description: Give tests a local stand-in for an outside service that you can't or shouldn't call.
+metadata:
+  tasks: test
+  context: runbooks
+  next: run-and-see
+  sources: >-
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/digital-twin/SKILL.md
+---
+
+# Build a stand-in for a service
+
+1. **Take the first that fits:**
+   - the test mode or simulator that the provider offers
+   - a ready stand-in, made from their description of the interface
+   - answers that you recorded with a test account and made-up data
+   - a small server of your own, only with the calls that your program makes
+2. **Learn what the real one does,** from its documentation in your version and from real
+   answers: fields, error codes, limits, signatures, order.
+3. **Keep real customers out of it.** Don't record live traffic to clean it later, because
+   something is always left. Take out keys too, and read the file before you commit it.
+4. **Make mistakes impossible.** It listens only on this machine, uses made-up keys, and the
+   test stops unless the address is a local one. A test that writes a real bill is worse than
+   none.
+5. **Let the program talk to it as to the real one,** by changing the address only. Don't build a
+   special case into the product.
+6. **Refuse what you don't know.** An unknown call or a missing field gives a clear error.
+7. **Offer the bad days too:** slow, down, too many requests, the same message twice, messages in
+   the wrong order, an answer cut off. They are the best reason for a stand-in, because the
+   real service seldom does it when you need it.
+8. **Check what your program does,** and not how it calls the stand-in: what is stored, what the
+   user sees.
+9. **Compare it with the real one now and then.** Keep one small test against its test mode, run
+   by hand or on a schedule, so that you notice when the service changes. Write down when
+   you compared last.
+
+Say in the report what this doesn't prove, such as sign-in, speed or limits of the real service.
+
+You are done when the tests run without network and keys, a wrong request makes one fail, and
+it is written down how and when the stand-in was compared.

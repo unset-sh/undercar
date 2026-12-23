@@ -1,0 +1,39 @@
+---
+name: watch-release
+description: Watch a fresh release and notice early if it makes things worse.
+metadata:
+  tasks: release
+  context: changes, runbooks
+  next: diagnose-bug
+  sources: >-
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/canary/SKILL.md
+---
+
+# Watch a release
+
+You look and report. Whether to go back is the person's choice, unless they gave you a rule
+for it.
+
+1. **Note how it is before the release:** errors, response time, the main tasks, the log. Without
+   that you can't tell an old problem from a new one. If it is already out, take the same time
+   yesterday or last week.
+2. **Choose a few signs that hurt users:** a main task done from start to end, the rate of
+   errors, how long people wait, and what this change touches in particular. Agree when you
+   raise an alarm, how long you watch, and who can go back.
+3. **Make sure that you look at the new version.** Ask the program for it. A cache or a second
+   server often still shows the old one.
+4. **Look often in the beginning and less often later.** Most faults show in the first minutes.
+   Some need a night, a full hour of many users, or the job that runs once a day.
+5. **Judge by the difference to your notes from step 1.** A number that looks bad may be usual
+   here, and a message that never came before deserves a look although it came only once.
+6. **Look twice before the alarm,** a little apart, if it isn't serious. If data gets lost or
+   nobody can work, tell it at once.
+7. **Report with evidence:** since when, how much against before, who is affected, the error in
+   one line, and which change probably causes it. Then suggest one step, such as going back,
+   switching it off or repairing it. Going back first and searching afterwards usually hurts
+   users least, unless data was changed.
+8. **Read only.** Don't restart, change settings or try repairs on the live system. Leave names
+   and data of users out of the report.
+
+You are done when the agreed time is over or the alarm has reached someone who acts, and you have
+said with numbers whether it is better, as before or worse. Say also what you couldn't see.

@@ -1,0 +1,43 @@
+---
+name: find-weak-spots
+description: Find the few places in a repository where cleaning up would pay most.
+metadata:
+  tasks: refactor
+  context: changes, findings
+  next: design-structure, change-structure
+  sources: >-
+    https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/engineering/improve-codebase-architecture/SKILL.md,
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/health/SKILL.md,
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/deslop-shared-libs/SKILL.md
+---
+
+# Find the weak spots
+
+You suggest, and the person chooses. Change nothing yet.
+
+1. **Start where people work.** Count which files change most: `git log --since="6 months ago"
+   --name-only --format= | sort | uniq -c | sort -rn`. For the first few, `git log --name-only
+   --full-diff -- FILE` shows what changes along with them. Ugly code that nobody touches costs
+   nothing. Leave out generated files and lock files.
+2. **Look for friction there.** Follow one recent change and ask:
+   - How many files must one open to understand one thing?
+   - Does one small wish always touch the same five places?
+   - Which bugs came back, and which part can't be tested without starting everything?
+   - Which part passes calls on and does nothing itself?
+3. **Use the tools that are set up here:** compiler warnings, complexity, unused code. Compare
+   numbers only with earlier ones from the same tool and settings. A number leads you to a
+   place, but isn't a reason by itself.
+4. **Read why it is so** before you call it wrong. A decision or an odd case may explain it. If
+   the reason still holds, drop the point. If not, say what changed.
+5. **Be careful with code that looks alike.** Put it together only if two callers really need
+   the same behaviour and will change for the same reason. Count the lines that go and those
+   that come, tests included.
+6. **Check that nobody is on it already** in an open pull request or branch.
+7. **Report three to five places,** the most useful first. For each: where it is, what it costs
+   today with an example from the history, the change in one or two sentences, what gets easier
+   and how you would notice, how large and how risky it is, and how sure you are.
+
+If the code is in good order, say so.
+
+You are done when the person can pick one and start, and each place has an example from this
+repository and not only a principle.
