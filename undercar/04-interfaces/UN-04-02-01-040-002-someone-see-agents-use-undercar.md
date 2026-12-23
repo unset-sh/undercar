@@ -39,7 +39,7 @@ Each line also has the time, session, repository, commit, subagent and how long 
 
 Off by default. With `share` under `[log]` in `.undercar.toml`, `undercar sync` adds this machine's files to the branch `undercar/logs` of that repository and fetches the others.
 
-- **A place of its own is possible,** because one branch cannot be private in a public repository.
+- **A place of its own is possible,** because one branch cannot be private in a public repository. For this repository, Alex chose the public branch on 23 December 2026. Anyone can see when agents worked, on which files and which rules they were shown.
 - **The repository only suggests the place.** The first `undercar sync` on a machine agrees to it, and sends only what happened in that checkout. For cloud agents, put `undercar sync` or `git config --global undercar.share PLACE` in the setup script. Otherwise a stranger's repository could collect what you do.
 - **After that it also runs by itself,** at most every 10 minutes during a session and when an agent runs `git push`. The disk of a cloud agent is deleted without warning, and nobody should have to remember this. It runs in the background, so no agent waits.
 - **Less leaves the machine than is written down.** Reasons of failures stay, because they can quote anything. So do names of files that the last local commit does not have.
