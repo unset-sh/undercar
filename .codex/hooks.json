@@ -1,5 +1,14 @@
 {
   "hooks": {
+    "SessionStart": [
+      { "matcher": "^compact$", "hooks": [{ "type": "command", "command": "if command -v undercar >/dev/null; then undercar hook; fi", "timeout": 20 }] }
+    ],
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "if command -v undercar >/dev/null; then undercar hook; fi", "timeout": 20 }] }
+    ],
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "if command -v undercar >/dev/null; then undercar hook; fi", "timeout": 150 }] }
+    ],
     "PreToolUse": [
       { "matcher": "^(Read|Edit|Write|NotebookEdit|Bash|apply_patch)$|^mcp__serena__", "hooks": [{ "type": "command", "command": "if command -v undercar >/dev/null; then undercar hook; fi", "timeout": 20 }] }
     ]

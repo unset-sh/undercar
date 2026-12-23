@@ -9,23 +9,41 @@ related: [UN-04-01-01-040-002, UN-04-02-01-040-001]
 
 # What does an agent see without asking?
 
-What an earlier agent left unfinished, and the rules, decisions and planned work about a file when it first opens that file. The agent calls nothing for this, and most of the time it sees nothing. [This decision](UN-04-01-01-520-001-hook-show-so-little-nothing.md) gives the reasons.
+What an earlier agent left unfinished, the rules and requirements that its task names, and the rules, decisions and planned work about a file when it first opens that file. The agent calls nothing for this. Everything it sees is certain, because it cannot tell a guess from a fact. [This decision](UN-04-01-01-520-001-hook-show-so-little-nothing.md) gives the reasons.
 
 ## Approach
 
-`undercar init` adds one hook to `.claude/settings.json` and `.codex/hooks.json`. It runs `undercar hook` before a tool is used, which reads the client's JSON and answers in JSON.
+`undercar init` adds a hook to `.claude/settings.json` and `.codex/hooks.json`. It runs `undercar hook` at the moments below, which reads the client's JSON and answers in JSON.
 
 | Moment | What the agent sees |
 | --- | --- |
-| The first tool call of a session | Up to 2 open handoffs from the last 30 days, each with its first sentences |
-| Before a file is read or changed | Up to 3 notes that link to the file, each with its status, title and first sentences |
+| A person gives the first task | Up to 2 open handoffs from the last 30 days, each with its first sentences and what `Did not work`. Then a line that says how many rules and decisions about files there are, and that they appear by themselves |
+| A task names a file or a note | Up to 3 rules, decisions or tasks for each of up to 3 files, and up to 3 named notes. Last, what a named task (type 120) still has to meet, from its list under `**Done when:**` |
+| Before a file is read or changed | Up to 3 notes that link to the file, rules first, each with its status, title and first sentences, and the options that a decision rejected (`**Instead of:**`). Then the newest change of the file that was taken back within 12 months. For code without any of this, one line that says so |
+| After the client shortened its history | Up to 5 rules that the agent saw, first those for files that it changed, and what its task still has to meet |
+| The agent finishes | Nothing, unless a test that names a touched rule did not pass |
 
 - **Only what the code cannot show.** These are the types 120 (task), 210, 220 and 230 (rules), and 510 and 520 (decisions). `undercar links` lists the other notes about a file.
 - **Each note once per session**, however many of its files are opened. Opening the note itself counts too. A subagent sees it again, because it did not see what its parent saw.
-- **Silent without news.** Archived and superseded notes bring up nothing.
+- **Silent without news.** Archived and superseded notes bring up nothing. A repository without notes brings up only changes that were taken back.
+- **A task names a file or note only by its path, its name or its code.** A name that fits two files names none. Undercar does not guess from other words: in 400 past changes of four repositories, the first guess for the right file was right in 42% and the test for it in 27%.
+- **If the cited code has changed,** only the title of a decision or task appears. A rule appears whole, because the change may be what breaks it.
+- **"No revert" is said only if it is sure.** In a shallow clone, or if a change was taken back and returned, that part is missing.
 - **A shell command counts too.** If it names a file that exists, such as `sed -n 1,20p src/lib.rs`, that file is being opened. Text after `<<` is data and is skipped.
 - **It cannot block a tool call.** The answer never contains a permission decision. If `undercar` is not installed, the hook does nothing.
-- **Nothing at the end.** CI and `undercar check` report broken links and outdated notes.
+- **CI and `undercar check` report broken links and outdated notes**, not the hook.
+
+## When an agent finishes
+
+A test belongs to a rule (210, 220 or 230) when it names the rule's code, in a comment above it or inside it. The note itself stores nothing, so test and code always move together. [finish.rs](../../src/finish.rs) finds the rules that the session touched: a changed file links to the rule or the rule links to it, or the rule or its test changed. [named.rs](../../src/named.rs) runs only their tests, for Rust, pytest, vitest, jest and `node --test`.
+
+- **It holds the agent back** if such a test fails, is skipped, did not run, or if no test names the rule any more. Each rule is said once per session, and never twice in a row. Then the agent may finish and explain.
+- **It stays silent** if everything passes, if no test names a touched rule, if the files are the same as last time, or if Undercar cannot run the test. The log says which.
+- **Two minutes at most.** A test that takes longer counts as one that Undercar could not run.
+
+`undercar check --summary` does the same for a whole branch and prints one page for the review: rules, tests and files that were edited, skipped or deleted, then the touched rules with and without tests, then new tests. A list ends after 8 lines and says how many are missing.
+
+A test that passes does not show that it would notice a broken rule. In a trial with 26 rules that were broken on purpose, the named test noticed 18.
 
 ## Handoffs
 
@@ -48,5 +66,9 @@ This comes from [the documentation of Claude Code](https://code.claude.com/docs/
 - Claude Code 2.1.356 and Codex 0.179.0 ran the hook and passed its text on, with a scripted stand-in for the model. `codex exec` skipped a hook that nobody had approved and gave no warning in the output that was checked. The Codex run used `--dangerously-bypass-hook-trust` in a throwaway copy.
 - The first tool call of a session takes about 0.4 seconds in a debug build here, and a call that names no new file 0.03 seconds. With 13,000 files the first one takes about 2 seconds.
 - A note appears only for a file that it names. A rule for many files has to link to each of them.
-- After a client shortens a long conversation, the notes are not shown again.
+- After a client shortens a long conversation, decisions are not shown again.
+- Claude Code 2.1.357 passed on the text for a task, a file and a shortened history, with a scripted stand-in for the model. In Codex these three were not tried.
+- Only changes whose message says that they take something back count as such.
+- Tests inside a Rust macro such as `proptest!`, and helpers of tests, are not compared. A test that a rule needs has to be an ordinary one.
+- The check at the end was tried in Claude Code only as a separate trial script, and in Codex not at all.
 - Notes in connected repositories are not shown. `links` lists them.

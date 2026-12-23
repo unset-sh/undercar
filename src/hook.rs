@@ -1,28 +1,34 @@
-//! What an agent sees without asking. A client runs `undercar hook` before each tool call and hands
-//! over one JSON object. Most answers are empty.
+//! What an agent sees without asking. A client runs `undercar hook` when the agent gets
+//! a task, before each tool call, after the client shortened its history and when the agent
+//! finishes, and hands over one JSON object. What is shown has to be certain, because an agent
+//! believes it. Most answers are empty.
 use crate::{
     Result,
     branch::Notes,
-    codes::{Code, Config},
+    codes::{self, Code, Config},
+    finish,
     header::Header,
-    history,
+    history::{self, Revert},
     links::{Index, Source, Trust},
     log::{Event, Log, Row},
-    report::{LEAD, Role, count, lead, role},
+    named::Said,
+    report::{LEAD, Role, count, labelled, lead, rejected, requirements, role, short},
     share::{EVERY, start},
     snapshot::{self, Snapshot},
+    symbols,
 };
 use serde_json::{Value, json};
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     fmt::Write as _,
     fs,
+    hash::{DefaultHasher, Hash, Hasher},
     path::Path,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 /// The types of a rule: specification, invariant and standard. A pattern is only advice.
-const RULES: [&str; 3] = ["210", "220", "230"];
+pub(crate) const RULES: [&str; 3] = ["210", "220", "230"];
 /// Notes shown for one file. `links` lists all of them.
 const NOTES: usize = 3;
 /// Files that one tool call can bring up. More than this is a listing, not reading.
@@ -32,6 +38,12 @@ const ARRIVE: Duration = Duration::from_secs(10);
 
 /// Handoffs older than this are more likely forgotten than useful.
 const HANDOFF_DAYS: u64 = 30;
+/// Requirements shown of one task.
+const REQUIREMENTS: usize = 12;
+/// Rules shown again after the client shortened its history.
+const AGAIN: usize = 5;
+/// How long tests may run when an agent finishes. The client gives up a little later.
+const TESTS: Duration = Duration::from_secs(120);
 
 /// The files that a tool call names and that exist here, as paths from the root.
 fn named(input: &Value, cwd: &Path, root: &Path) -> Vec<String> {
@@ -51,19 +63,57 @@ fn named(input: &Value, cwd: &Path, root: &Path) -> Vec<String> {
     }
     let mut out = Vec::new();
     for word in words {
-        // Serena names files from the root, and a shell from its own folder.
-        let found = [cwd.join(word), root.join(word)];
-        let found = found.iter().find(|p| p.is_file());
-        let Some(path) = found.and_then(|p| fs::canonicalize(p).ok()) else {
-            continue;
-        };
-        if let Ok(path) = path.strip_prefix(root) {
-            let path = path.to_string_lossy().replace('\\', "/");
-            if !out.contains(&path) {
-                out.push(path);
-            }
+        if let Some(path) = inside(word, cwd, root).filter(|p| !out.contains(p)) {
+            out.push(path);
         }
     }
+    out
+}
+
+/// The path from the root of a file that exists here.
+fn inside(word: &str, cwd: &Path, root: &Path) -> Option<String> {
+    // Serena names files from the root, and a shell from its own folder.
+    let found = [cwd.join(word), root.join(word)];
+    let found = found.iter().find(|p| p.is_file())?;
+    let path = fs::canonicalize(found).ok()?;
+    let path = path.strip_prefix(root).ok()?;
+    Some(path.to_string_lossy().replace('\\', "/"))
+}
+
+/// The words of a task that could name a file. Whether they do, only the repository can tell.
+fn names(prompt: &str) -> Vec<&str> {
+    let gap = |c: char| c.is_whitespace() || "'\"`|<>()[]{},;*".contains(c);
+    let words = prompt.split(gap).map(|word| {
+        // As in `@src/lib.rs:12:5` and `src/lib.rs#L12`.
+        let word = word.trim_start_matches('@');
+        let word = word.split('#').next().unwrap_or_default();
+        word.trim_end_matches(|c: char| c.is_ascii_digit() || ".:!?".contains(c))
+    });
+    // A word such as `install` can be a file and still mean something else.
+    words
+        .filter(|w| w.contains(['.', '/']) && !w.contains("://"))
+        .collect()
+}
+
+/// The files and notes that a task names. A name that fits several files names none.
+fn mentioned(prompt: &str, cwd: &Path, files: &Snapshot, root: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    for word in names(prompt) {
+        let path = inside(word, cwd, root).or_else(|| {
+            let end = format!("/{}", word.trim_start_matches("./"));
+            let mut fits = files.files.keys().filter(|p| p.ends_with(&end));
+            fits.next().filter(|_| fits.next().is_none()).cloned()
+        });
+        out.extend(path);
+    }
+    let codes: Vec<_> = codes::find(prompt).map(|(_, code)| code).collect();
+    if !codes.is_empty() {
+        let paths = files.texts().map(|(p, _)| p);
+        let paths = paths.filter(|p| Code::of_file(p).is_some_and(|c| codes.contains(&c)));
+        out.extend(paths.map(str::to_owned));
+    }
+    let mut told = HashSet::new();
+    out.retain(|p| told.insert(p.clone()));
     out
 }
 
@@ -73,6 +123,45 @@ pub(crate) fn binding(files: &Snapshot, path: &str) -> bool {
     let kind = Code::of_file(path).map(|c| c.kind);
     let kind = kind.is_some_and(|k| k == "120" || k.starts_with('5') || RULES.contains(&k));
     kind && role(files, path) == Role::Note
+}
+
+fn is_rule(path: &str) -> bool {
+    Code::of_file(path).is_some_and(|c| RULES.contains(&c.kind))
+}
+
+/// One note as an agent sees it. If the code that it cites has changed, only its title is left,
+/// because the rest may be wrong by now. A rule still holds, and the change may break it.
+fn line(files: &Snapshot, path: &str, old: bool) -> Option<String> {
+    let text = files.text(path)?;
+    let (h, _) = Header::parse(text).ok()?;
+    let approved = files.notes.as_ref().and_then(|n| n.proposed.get(path));
+    let status = match approved {
+        Some(true) => "changed here, not approved yet",
+        Some(false) => "proposed, not approved yet",
+        None => &h.status,
+    };
+    let mut out = format!("- {} [{status}] {}", h.ata, h.title);
+    let whole = !old || is_rule(path);
+    if let Some(lead) = lead(text, LEAD).filter(|_| whole) {
+        let _ = write!(out, " {lead}");
+    }
+    let words = if old {
+        ", cites code that has changed since"
+    } else {
+        ""
+    };
+    let newer = history::newer(files, path).map_or(String::new(), |day| {
+        format!(
+            ", changed on {day}, later than this code: undercar read {} --history",
+            h.ata
+        )
+    });
+    let _ = writeln!(out, " ({path}{words}{newer})");
+    let rejected = rejected(text);
+    if whole && !rejected.is_empty() {
+        let _ = writeln!(out, "  Rejected before: {}", rejected.join("; "));
+    }
+    Some(out)
 }
 
 /// The rules, decisions and planned work about a file, without those that `seen` knows. Returns
@@ -99,37 +188,19 @@ fn about(
     }
     let mut notes: Vec<_> = notes.into_iter().collect();
     // A note that links to a lot says little about this file.
-    notes.sort_by_key(|(from, links)| (index.from(from).count() / links.len(), *from));
+    notes.sort_by_key(|(from, links)| {
+        let wide = index.from(from).count() / links.len();
+        (!is_rule(from), wide, *from)
+    });
     let mut out = format!("{} about {path}:\n", count(notes.len(), "Undercar note"));
     let mut told = Vec::new();
     for (from, links) in notes.iter().take(NOTES) {
-        let text = files.text(from)?;
-        let (h, _) = Header::parse(text).ok()?;
-        let approved = files.notes.as_ref().and_then(|n| n.proposed.get(*from));
-        let status = match approved {
-            Some(true) => "changed here, not approved yet",
-            Some(false) => "proposed, not approved yet",
-            None => &h.status,
-        };
-        let _ = write!(out, "- {} [{status}] {}", h.ata, h.title);
-        if let Some(lead) = lead(text, LEAD) {
-            let _ = write!(out, " {lead}");
-        }
-        let old = links
-            .iter()
-            .any(|l| matches!(l.trust, Trust::Changed | Trust::Gone));
-        let words = if old {
-            ", cites code that has changed since"
-        } else {
-            ""
-        };
-        let newer = history::newer(files, from).map_or(String::new(), |day| {
-            format!(
-                ", changed on {day}, later than this code: undercar read {} --history",
-                h.ata
-            )
+        // A link to a whole file says nothing about its text, and almost every file changes.
+        let old = links.iter().any(|l| {
+            let lines = l.pin.as_ref().is_some_and(|p| p.lines.is_some());
+            l.trust == Trust::Gone || lines && l.trust == Trust::Changed
         });
-        let _ = writeln!(out, " ({from}{words}{newer})");
+        out += &line(files, from, old)?;
         told.push(((*from).to_owned(), old));
     }
     if notes.len() > NOTES {
@@ -137,6 +208,84 @@ fn about(
         let _ = writeln!(out, "{more} more: undercar links {path}");
     }
     Some((out, told))
+}
+
+/// What was tried in these files and taken back, and which of them nothing is known about, so
+/// that nobody has to look.
+fn tried(files: &Snapshot, index: &Index, paths: &[&str]) -> String {
+    // Without a full history nothing is said about it.
+    let reverts = history::reverts(files, paths).ok();
+    let noted = files.texts().any(|(p, _)| binding(files, p));
+    let mut out = String::new();
+    for path in paths {
+        let revert = reverts.as_ref().map(|r| r.get(*path));
+        if let Some(Some(Revert::Stands(c))) = revert {
+            let _ = writeln!(
+                out,
+                "Reverted in {path} on {}: \"{}\". Why: git show {}",
+                c.day,
+                c.subject,
+                &c.commit[..7]
+            );
+            continue;
+        }
+        let code = symbols::names(path, "").is_some();
+        if noted && code && !index.to(path).any(|l| binding(files, &l.from)) {
+            let none = if matches!(revert, Some(None)) {
+                ", and no revert in 12 months"
+            } else {
+                ""
+            };
+            let _ = writeln!(
+                out,
+                "{path}: no rule, decision or planned work links to it{none}."
+            );
+        }
+    }
+    out
+}
+
+/// Says that the rules come by themselves. Without this, agents search for them.
+fn no_search(files: &Snapshot, index: &Index) -> Option<String> {
+    let notes = files.texts().map(|(p, _)| p);
+    let notes = notes.filter(|p| binding(files, p));
+    let is_task = |p: &str| Code::of_file(p).is_some_and(|c| c.kind == "120");
+    let file = |p: &str| files.files.contains_key(p) && Code::of_file(p).is_none();
+    let (with, without): (Vec<_>, Vec<_>) = notes
+        .filter(|p| !is_task(p))
+        .partition(|p| index.from(p).any(|l| file(&l.to)));
+    if with.is_empty() {
+        return None;
+    }
+    let mut out = format!(
+        "Undercar has {} about files of this repository. You see them when you open such a file, so there is no need to search for them.",
+        count(with.len(), "rule or decision").replace("rule or decisions", "rules and decisions")
+    );
+    if !without.is_empty() {
+        out += &match without.len() {
+            1 => " 1 other names no file. `undercar search` finds it.".to_owned(),
+            n => format!(" {n} others name no file. `undercar search` finds them."),
+        };
+    }
+    out.push('\n');
+    Some(out)
+}
+
+/// What a task still has to meet.
+fn open_requirements(files: &Snapshot, path: &str) -> Option<String> {
+    let task = Code::of_file(path).is_some_and(|c| c.kind == "120");
+    let all = requirements(files.text(path).filter(|_| task)?);
+    if all.is_empty() {
+        return None;
+    }
+    let mut out = format!("The task is done when ({path}):\n");
+    for one in all.iter().take(REQUIREMENTS) {
+        let _ = writeln!(out, "- {}", short(one, LEAD));
+    }
+    if all.len() > REQUIREMENTS {
+        let _ = writeln!(out, "{} more in that file", all.len() - REQUIREMENTS);
+    }
+    Some(out)
 }
 
 /// The newest unfinished handoffs, which an agent wrote for the next one.
@@ -168,6 +317,9 @@ fn handoffs(files: &Snapshot) -> Option<(String, Vec<String>)> {
         };
         let lead = lead(text, 2 * LEAD).unwrap_or_default();
         let _ = writeln!(out, "- {} {} {lead} ({path}, {age})", h.ata, h.title);
+        if let Some(failed) = labelled(text, "Did not work") {
+            let _ = writeln!(out, "  Did not work: {}", short(&failed, LEAD));
+        }
     }
     if found.len() > 2 {
         let _ = writeln!(out, "{} more in the notes of type 140", found.len() - 2);
@@ -226,6 +378,134 @@ fn changed_on_disk(log: &Log) -> Vec<Row> {
     .collect()
 }
 
+/// The first line of a session.
+fn start_row(input: &Value, log: &Log) -> Row {
+    // Each client keeps its sessions in a folder of its own.
+    let client = match input["transcript_path"].as_str().unwrap_or_default() {
+        p if p.contains(".codex") => "codex",
+        p if p.contains(".claude") => "claude",
+        _ => "",
+    };
+    Row {
+        tool: client.into(),
+        detail: format!("undercar {}", env!("CARGO_PKG_VERSION")),
+        ..log.row(Event::Start)
+    }
+}
+
+fn off(files: &Snapshot) -> bool {
+    files.config.as_ref().is_some_and(|c| !c.file_open)
+}
+
+fn shown(log: &Log, tool: &str, note: &str, file: &str, result: &str) -> Row {
+    Row {
+        tool: tool.into(),
+        target: note.into(),
+        detail: file.into(),
+        result: result.into(),
+        ..log.row(Event::Shown)
+    }
+}
+
+fn age(old: bool) -> &'static str {
+    if old { "outdated" } else { "current" }
+}
+
+/// What to say when a person gives the agent a task, before it does anything.
+fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Row>)> {
+    const TOOL: &str = "task";
+    let prompt = input["prompt"].as_str().unwrap_or_default();
+    let first = log.starts();
+    let mut rows = Vec::new();
+    if first {
+        rows.push(start_row(input, log));
+    } else if names(prompt).is_empty() && codes::find(prompt).next().is_none() {
+        // An answer such as "yes" names nothing.
+        return Ok((None, rows));
+    }
+    let files = Snapshot::worktree_in(&log.here.root)?;
+    if files.config.as_ref().is_some_and(|c| !c.task) {
+        return Ok((None, rows));
+    }
+    let index = Index::build(&files);
+    let mut text = String::new();
+    if first && let Some((words, told)) = handoffs(&files) {
+        text += &words;
+        rows.extend(told.iter().map(|n| shown(log, TOOL, n, "", "")));
+    }
+    let mine = log.rows.iter().filter(|r| r.agent.is_empty());
+    let seen: HashSet<&str> = mine.filter_map(Row::file).collect();
+    let named = mentioned(prompt, cwd, &files, &log.here.root);
+    let (notes, paths): (Vec<_>, Vec<_>) = named.iter().partition(|p| Code::of_file(p).is_some());
+    let mut last = String::new();
+    for note in notes.into_iter().take(NOTES) {
+        let new = !seen.contains(note.as_str()) && !rows.iter().any(|r| r.target == *note);
+        if !new || !binding(&files, note) {
+            continue;
+        }
+        text += &line(&files, note, false).unwrap_or_default();
+        last += &open_requirements(&files, note).unwrap_or_default();
+        rows.push(shown(log, TOOL, note, "", age(false)));
+    }
+    for path in paths.into_iter().take(FILES) {
+        let known = |note: &str| seen.contains(note) || rows.iter().any(|r| r.target == note);
+        if let Some((words, told)) = about(&files, &index, path, known) {
+            text += &words;
+            rows.extend(
+                told.iter()
+                    .map(|(n, old)| shown(log, TOOL, n, path, age(*old))),
+            );
+        }
+    }
+    if first && !off(&files) {
+        text += &no_search(&files, &index).unwrap_or_default();
+    }
+    text += &last;
+    Ok(((!text.is_empty()).then_some(text), rows))
+}
+
+/// What to say again after the client shortened its history: the rules that the agent was shown,
+/// first those for files that it changed, and what its task still has to meet.
+fn again(log: &Log) -> Result<(Option<String>, Vec<Row>)> {
+    const TOOL: &str = "compact";
+    let mine: Vec<_> = log.rows.iter().filter(|r| r.agent.is_empty()).collect();
+    let told = mine.iter().filter(|r| r.event == Event::Shown);
+    let (rules, others): (Vec<&Row>, Vec<&Row>) = told.partition(|r| is_rule(&r.target));
+    // The task itself was named, so no file brought it up.
+    let tasks = others.iter().filter(|r| r.detail.is_empty());
+    let tasks: BTreeSet<_> = tasks.map(|r| r.target.as_str()).collect();
+    if rules.is_empty() && tasks.is_empty() {
+        return Ok((None, Vec::new()));
+    }
+    let files = Snapshot::worktree_in(&log.here.root)?;
+    if off(&files) {
+        return Ok((None, Vec::new()));
+    }
+    let changed = |file: &str| {
+        let mut all = mine.iter().filter(|r| r.event == Event::Change);
+        all.any(|r| r.target == file)
+    };
+    let (mut order, mut unique) = (rules, HashSet::new());
+    order.reverse();
+    order.sort_by_key(|r| !changed(&r.detail));
+    order.retain(|r| binding(&files, &r.target) && unique.insert(&r.target));
+    let (mut text, mut rows) = (String::new(), Vec::new());
+    for row in order.iter().take(AGAIN) {
+        text += &line(&files, &row.target, row.result == age(true)).unwrap_or_default();
+        rows.push(shown(log, TOOL, &row.target, &row.detail, &row.result));
+    }
+    if !text.is_empty() {
+        text.insert_str(0, "Rules that you saw before the history was shortened:\n");
+    }
+    if order.len() > AGAIN {
+        let _ = writeln!(text, "{} more came with other files", order.len() - AGAIN);
+    }
+    for task in tasks {
+        text += &open_requirements(&files, task).unwrap_or_default();
+    }
+    Ok(((!text.is_empty()).then_some(text), rows))
+}
+
 /// What to say before a tool runs, and what to write down about it.
 fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Row>)> {
     // A subagent has not seen what its parent was told.
@@ -245,16 +525,9 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
     let mut rows = changed_on_disk(log);
     let first = log.starts();
     if first {
-        // Each client keeps its sessions in a folder of its own.
-        let client = match input["transcript_path"].as_str().unwrap_or_default() {
-            p if p.contains(".codex") => "codex",
-            p if p.contains(".claude") => "claude",
-            _ => "",
-        };
         rows.push(Row {
-            tool: client.into(),
-            detail: format!("undercar {}", env!("CARGO_PKG_VERSION")),
-            ..row(Event::Start, "")
+            agent: agent.into(),
+            ..start_row(input, log)
         });
     }
     let command = input["tool_input"]["command"].as_str();
@@ -272,7 +545,7 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
         return Ok((None, rows));
     }
     let files = Snapshot::worktree_in(&log.here.root)?;
-    if files.config.as_ref().is_some_and(|c| !c.file_open) {
+    if off(&files) {
         return Ok((None, rows));
     }
     let index = Index::build(&files);
@@ -281,18 +554,102 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
         text += &words;
         rows.extend(told.iter().map(|n| row(Event::Shown, n)));
     }
-    for path in new {
+    for path in &new {
         let known = |note: &str| seen.contains(note) || rows.iter().any(|r| r.file() == Some(note));
         if let Some((words, told)) = about(&files, &index, path, known) {
             text += &words;
             rows.extend(told.into_iter().map(|(note, old)| Row {
-                result: if old { "outdated" } else { "current" }.into(),
-                detail: path.clone(),
+                result: age(old).into(),
+                detail: (*path).clone(),
                 ..row(Event::Shown, &note)
             }));
         }
     }
+    let code = new.iter().filter(|p| Code::of_file(p).is_none());
+    let code: Vec<_> = code.map(|p| p.as_str()).collect();
+    if !code.is_empty() {
+        text += &tried(&files, &index, &code);
+    }
     Ok(((!text.is_empty()).then_some(text), rows))
+}
+
+/// Looks at what this session changed when its agent wants to stop. Returns why it should not yet.
+fn stop(input: &Value, log: &Log) -> Result<(Option<String>, Vec<Row>)> {
+    // Without a tool call nothing changed.
+    let used = |r: &Row| matches!(r.event, Event::Run | Event::Open | Event::Change);
+    let start = log.rows.iter().find(|r| r.event == Event::Start);
+    let Some(start) = start.filter(|_| log.rows.iter().any(used)) else {
+        return Ok((None, Vec::new()));
+    };
+    let files = Snapshot::worktree_in(&log.here.root)?;
+    if files.config.as_ref().is_none_or(|c| !c.finish) {
+        return Ok((None, Vec::new()));
+    }
+    // The first commit of a repository, or one that is gone since, leaves nothing to compare.
+    let Ok(base) = files.base(Some(&start.commit)) else {
+        return Ok((None, Vec::new()));
+    };
+    let mut hasher = DefaultHasher::new();
+    files.commit.hash(&mut hasher);
+    for (path, file) in files.files.iter().filter(|(_, f)| f.uncommitted) {
+        (path, &file.text).hash(&mut hasher);
+    }
+    files.uncommitted.hash(&mut hasher);
+    let version = format!("{:016x}", hasher.finish());
+    let last = log.rows.iter().rfind(|r| r.event == Event::Finish);
+    let same = files.uncommitted == 0 && files.commit == *base;
+    if same || last.is_some_and(|r| r.detail == version) {
+        return Ok((None, Vec::new()));
+    }
+    let before = Snapshot::at_in(&log.here.root, &base)?;
+    let all = finish::look(&files, &before, TESTS);
+    let bad = ["failed", "skipped", "missing"];
+    let told = log.rows.iter().filter(|r| r.event == Event::Rule);
+    let told = told.filter(|r| bad.contains(&r.result.as_str()));
+    let told: HashSet<_> = told.map(|r| &r.target).collect();
+    let mut rows = Vec::new();
+    let mut hold = Vec::new();
+    for rule in &all.rules {
+        let row = |result: &str, detail: String| Row {
+            target: rule.path.clone(),
+            result: result.into(),
+            detail,
+            ..log.row(Event::Rule)
+        };
+        rows.extend(rule.tests.iter().map(|(test, said)| {
+            let result = match said {
+                Said::Passed => "passed",
+                Said::Failed(_) => "failed",
+                Said::Skipped => "skipped",
+                Said::DidNotRun(_) => "missing",
+                Said::Unknown(_) => "unknown",
+            };
+            row(result, finish::id(test))
+        }));
+        if rule.wrong().is_empty() {
+            continue;
+        }
+        if rule.tests.is_empty() {
+            rows.push(row("missing", String::new()));
+        }
+        // Each rule is said once in a session. The agent may have a reason to leave it.
+        if !told.contains(&rule.path) {
+            hold.push(rule);
+        }
+    }
+    let again = input["stop_hook_active"] == true;
+    let text = (!hold.is_empty() && !again).then(|| all.message(&hold));
+    rows.push(Row {
+        result: if text.is_some() {
+            "held back"
+        } else {
+            "let go"
+        }
+        .into(),
+        detail: version,
+        ..log.row(Event::Finish)
+    });
+    Ok((text, rows))
 }
 
 /// Sends the log on if the repository says where to: now and then, and when the agent pushes,
@@ -358,7 +715,15 @@ pub fn answer(raw: &str) -> Result<Option<String>> {
         field("session_id")?,
         Path::new(field("cwd")?),
     );
-    if event != "PreToolUse" || input["tool_target_is_remote"] == true {
+    let stops = event == "Stop";
+    let known = match event {
+        "PreToolUse" => input["tool_target_is_remote"] != true,
+        "UserPromptSubmit" => true,
+        "SessionStart" => input["source"] == "compact",
+        "Stop" => true,
+        _ => false,
+    };
+    if !known {
         return Ok(None);
     }
     let Ok(here) = snapshot::here(cwd) else {
@@ -366,8 +731,18 @@ pub fn answer(raw: &str) -> Result<Option<String>> {
         return Ok(None);
     };
     let log = Log::open(id, here)?;
-    let trouble = notes_first(&input, &log);
-    let (text, mut rows) = match before(&input, cwd, &log) {
+    // Text at the end would keep the agent from stopping.
+    let trouble = match stops {
+        true => None,
+        false => notes_first(&input, &log),
+    };
+    let done = match event {
+        "Stop" => stop(&input, &log),
+        "UserPromptSubmit" => asked(&input, cwd, &log),
+        "SessionStart" => again(&log),
+        _ => before(&input, cwd, &log),
+    };
+    let (text, mut rows) = match done {
         Ok(done) => done,
         Err(e) => {
             log.failed("hook", &e.to_string(), began)?;
@@ -380,6 +755,9 @@ pub fn answer(raw: &str) -> Result<Option<String>> {
     share(&input, &log, &mut rows);
     log.add(&rows)?;
     Ok(join(trouble, text).map(|text| {
+        if stops {
+            return json!({ "decision": "block", "reason": text }).to_string();
+        }
         json!({ "hookSpecificOutput": { "hookEventName": event, "additionalContext": text } })
             .to_string()
     }))

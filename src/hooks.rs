@@ -5,11 +5,21 @@ use serde_json::{Value, json};
 use std::{collections::BTreeMap, fmt::Write};
 
 /// When something can run, the stage that prek and pre-commit know it by, and what it is for.
-pub const MOMENTS: [(&str, Option<&str>, &str); 4] = [
+pub const MOMENTS: [(&str, Option<&str>, &str); 6] = [
+    (
+        "task",
+        None,
+        "when an agent gets a task, it sees unfinished work, and the rules and requirements that the task names",
+    ),
     (
         "file_open",
         None,
         "when an agent opens a file, it sees the notes about it",
+    ),
+    (
+        "finish",
+        None,
+        "when an agent finishes, the tests that name a rule it touched run, and it hears once if one does not pass",
     ),
     ("pre_commit", Some("pre-commit"), "before each commit"),
     ("pre_push", Some("pre-push"), "before each push"),
@@ -318,12 +328,12 @@ pub fn choose(files: &Snapshot, names: &[&str], out: bool) -> Result<Plan> {
     let config = config.ok_or("Undercar is not set up here. Run undercar init")?;
     let mut plan = Plan::new(files.root());
     let names: Vec<_> = names.iter().map(|n| moment(n)).collect::<Result<_>>()?;
-    let mut run = Vec::new();
+    let (mut run, mut own) = (Vec::new(), Vec::new());
     let (path, before) = settings(&plan)?;
     let mut now = before.clone();
     for (name, stage) in names {
         let Some(stage) = stage else {
-            crate::setup::file_open(&mut plan, !out)?;
+            own.push(name);
             continue;
         };
         if out {
@@ -344,6 +354,9 @@ pub fn choose(files: &Snapshot, names: &[&str], out: bool) -> Result<Plan> {
         if name == "pull_request" {
             workflow(&mut plan, out)?;
         }
+    }
+    if !own.is_empty() {
+        crate::setup::client_hooks(&mut plan, &own, !out)?;
     }
     plan.set(path, before, now);
     if !run.is_empty() {
@@ -547,6 +560,8 @@ pub fn list(files: &Snapshot, config: &Config) -> Result<String> {
     let mut out = String::new();
     for (name, stage, when) in MOMENTS {
         let on = match stage {
+            None if name == "finish" => config.finish,
+            None if name == "task" => config.task,
             None => config.file_open,
             Some(_) => part(&text, name).is_some(),
         };

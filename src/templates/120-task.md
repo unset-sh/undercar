@@ -8,4 +8,4 @@ Link the authoritative issue or OpenSpec task. Summarize scope and progress only
 
 ## Remaining work
 
-List outstanding acceptance criteria and links to verified completion evidence. Keep state in the original tracker.
+List the requirements under a line `**Done when:**`, one item for each, so that someone can check it. An agent that is given this note or its code sees them at the start. Tick one off with `[x]` and link the evidence. Keep state in the original tracker.

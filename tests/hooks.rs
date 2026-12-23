@@ -101,7 +101,7 @@ fn hooks_go_in_and_out_of_every_kind_of_settings() {
         }
         assert!(repo.read(".github/workflows/undercar.yml").is_some());
         let list = repo.good(&["hooks"]);
-        assert_eq!(list.matches("(on").count(), 4, "{list}");
+        assert_eq!(list.matches("(on").count(), 6, "{list}");
 
         // A second time changes nothing.
         let again = repo.good(&[&all[..], &["--yes"]].concat());
@@ -164,28 +164,48 @@ fn a_check_that_needs_a_shell_gets_one() {
 }
 
 #[test]
-fn notes_on_opening_a_file_can_be_turned_off() {
+fn what_the_clients_run_can_be_turned_off() {
     let repo = Repo::new(&[RUST]);
     let before = repo.read(".claude/settings.json").unwrap();
     let config = repo.read(".undercar.toml").unwrap();
     assert!(before.contains("undercar hook"));
-    repo.good(&["hooks", "file_open", "--remove", "--yes"]);
-    let off = repo.read(".undercar.toml").unwrap();
-    assert!(off.ends_with("[hooks]\nfile_open = false\n"), "{off}");
-    assert_eq!(repo.read(".claude/settings.json"), None);
-    assert!(repo.good(&["hooks"]).contains("file_open (off)"));
-    assert!(repo.good(&["status"]).contains("turned off"));
-    assert!(repo.good(&["upgrade"]).contains("already up to date"));
+    for (name, event, words) in [
+        ("task", "UserPromptSubmit", "start of a task is turned off"),
+        ("file_open", "PreToolUse", "opening a file are turned off"),
+        ("finish", "Stop", "finishes is turned off"),
+    ] {
+        repo.good(&["hooks", name, "--remove", "--yes"]);
+        let off = repo.read(".undercar.toml").unwrap();
+        assert!(
+            off.ends_with(&format!("[hooks]\n{name} = false\n")),
+            "{off}"
+        );
+        let text = repo.read(".claude/settings.json").unwrap();
+        assert!(!text.contains(event) && text.contains("undercar hook"));
+        assert!(repo.good(&["hooks"]).contains(&format!("{name} (off)")));
+        assert!(repo.good(&["status"]).contains(words));
+        assert!(repo.good(&["upgrade"]).contains("already up to date"));
 
-    repo.good(&["hooks", "file_open", "--yes"]);
-    assert_eq!(repo.read(".claude/settings.json").unwrap(), before);
-    assert_eq!(repo.read(".undercar.toml").unwrap(), config);
+        repo.good(&["hooks", name, "--yes"]);
+        let on = repo.read(".claude/settings.json").unwrap();
+        let json = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap();
+        assert_eq!(json(&on), json(&before));
+        assert_eq!(repo.read(".undercar.toml").unwrap(), config);
+    }
+    repo.good(&["hooks", "task", "file_open", "finish", "--remove", "--yes"]);
+    let off = repo.read(".undercar.toml").unwrap();
+    assert!(
+        off.ends_with("task = false\nfile_open = false\nfinish = false\n"),
+        "{off}"
+    );
+    assert_eq!(repo.read(".claude/settings.json"), None);
 
     // A person can also edit the setting and let `upgrade` do the rest.
+    repo.good(&["hooks", "task", "file_open", "finish", "--yes"]);
     repo.write(".undercar.toml", &off);
     repo.good(&["upgrade", "--yes"]);
     assert_eq!(repo.read(".claude/settings.json"), None);
 
     let (good, text) = repo.run(&["hooks", "on_save"]);
-    assert!(!good && text.contains("Use one of file_open"), "{text}");
+    assert!(!good && text.contains("Use one of task"), "{text}");
 }

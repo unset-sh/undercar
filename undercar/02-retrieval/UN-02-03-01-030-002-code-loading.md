@@ -13,14 +13,14 @@ code_refs:
     lines: [34, 47]
   - id: S2
     repository: unset-sh/undercar
-    revision: "4dba147eedc59431905e892733faa046d8339215"
+    revision: "8c4693c121f49999359bf823c3de92fdaa6400a9"
     path: src/main.rs
-    lines: [304, 311]
+    lines: [764, 771]
   - id: S3
     repository: unset-sh/undercar
-    revision: "4dba147eedc59431905e892733faa046d8339215"
+    revision: "8c4693c121f49999359bf823c3de92fdaa6400a9"
     path: src/lib.rs
-    lines: [32, 35]
+    lines: [97, 100]
 ---
 
 # When does task search open approved code files?

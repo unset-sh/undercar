@@ -1,0 +1,276 @@
+//! What Undercar says about a finished change, and when it holds an agent back.
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::Write,
+    process::{Command, Stdio},
+};
+
+struct Repo(tempfile::TempDir);
+
+const RULE: &str = "WA-01-01-01-220-001";
+const NOTE: &str = "undercar/WA-01-01-01-220-001-slow.md";
+const TESTS: &str = "tests/pump.rs";
+const GOOD: &str = "// WA-01-01-01-220-001\n#[test]\nfn starts_slowly() {\n    assert_eq!(pump::start(), 5, \"too fast\");\n}\n\n#[test]\nfn other() {\n    assert!(pump::start() < 9);\n}\n";
+
+impl Repo {
+    /// A crate with one rule, and one test that names it.
+    fn new() -> Self {
+        let repo = Self(tempfile::tempdir().unwrap());
+        repo.git(&["init", "--quiet", "-b", "main"]);
+        repo.write(".gitignore", "target\nCargo.lock\n");
+        repo.write(
+            "Cargo.toml",
+            "[package]\nname = \"pump\"\nedition = \"2024\"\n",
+        );
+        repo.write("src/lib.rs", "pub fn start() -> u8 {\n    5\n}\n");
+        repo.write("src/valve.rs", "");
+        repo.write(TESTS, GOOD);
+        repo.write(
+            NOTE,
+            &format!("---\nid: 019b4794-4c05-7000-8000-000000000001\nata: {RULE}\ntitle: How fast?\nscope: org/water\nstatus: current\n---\n\n# How fast?\n\nIt starts with 5 steps. [The pump](../src/lib.rs) does.\n"),
+        );
+        repo.write(
+            ".undercar.toml",
+            "name = \"org/water\"\nproduct = \"WA\"\n\n[systems]\n01 = \"pumps\"\n\n[components]\n01-01-01 = { name = \"Pump\", holds = \"the pump\" }\n",
+        );
+        repo.git(&["add", "."]);
+        repo.git(&["commit", "--quiet", "-m", "x"]);
+        repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        repo
+    }
+
+    fn write(&self, at: &str, text: &str) {
+        let path = self.0.path().join(at);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    fn git(&self, args: &[&str]) {
+        let user = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+        let mut git = Command::new("git");
+        let git = git.current_dir(self.0.path()).args(user);
+        let done = git.args(["-c", "commit.gpgsign=false"]).args(args).status();
+        assert!(done.unwrap().success(), "{args:?}");
+    }
+
+    fn run(&self, args: &[&str], input: &str) -> (bool, String) {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_undercar"))
+            .args(args)
+            .current_dir(self.0.path())
+            .env("UNDERCAR_HOME", self.0.path().join(".git/home"))
+            .env_remove("CARGO_TARGET_DIR")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(input.as_bytes()).unwrap();
+        drop(stdin);
+        let out = child.wait_with_output().unwrap();
+        (out.status.success(), String::from_utf8(out.stdout).unwrap())
+    }
+
+    fn event(&self, session: &str, event: &str, more: Value) -> String {
+        let mut input =
+            json!({ "hook_event_name": event, "session_id": session, "cwd": self.0.path() });
+        let more = more.as_object().unwrap().clone();
+        input.as_object_mut().unwrap().extend(more);
+        let (good, text) = self.run(&["hook"], &input.to_string());
+        assert!(good);
+        text
+    }
+
+    /// Starts a session, so that Undercar knows from where it changed something.
+    fn start(&self, session: &str) {
+        let tool = json!({ "tool_name": "Read", "tool_input": { "file_path": "src/valve.rs" } });
+        self.event(session, "PreToolUse", tool);
+    }
+
+    /// Why the agent should go on. Empty if it may stop.
+    fn stop(&self, session: &str) -> String {
+        let text = self.event(session, "Stop", json!({ "stop_hook_active": false }));
+        if text.is_empty() {
+            return text;
+        }
+        let answer: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(answer["decision"], "block");
+        answer["reason"].as_str().unwrap().to_owned()
+    }
+
+    fn summary(&self) -> (bool, String) {
+        self.run(&["check", "--summary"], "")
+    }
+
+    fn ran(&self) -> bool {
+        self.0.path().join("target").exists()
+    }
+}
+
+fn has(text: &str, parts: &[&str]) {
+    for part in parts {
+        assert!(text.contains(part), "no {part:?} in\n{text}");
+    }
+}
+
+#[test]
+fn an_agent_hears_once_that_the_test_of_a_rule_fails() {
+    let repo = Repo::new();
+    assert_eq!(repo.stop("s"), "", "a session without a tool call");
+    repo.start("s");
+    assert_eq!(repo.stop("s"), "", "nothing changed");
+    repo.write("src/valve.rs", "pub fn open() {}\n");
+    assert_eq!(repo.stop("s"), "", "no rule is about this file");
+    assert!(!repo.ran(), "so no test had to run");
+
+    repo.write("src/lib.rs", "pub fn start() -> u8 {\n    7\n}\n");
+    let text = repo.stop("s");
+    has(
+        &text,
+        &[
+            RULE,
+            "It starts with 5 steps.",
+            NOTE,
+            "tests/pump.rs#starts_slowly failed: assertion",
+            "say so in your report",
+        ],
+    );
+    assert!(
+        !text.contains("#other") && !text.contains("edited"),
+        "{text}"
+    );
+    assert_eq!(repo.stop("s"), "", "the same files again");
+    repo.write("src/lib.rs", "pub fn start() -> u8 {\n    8\n}\n");
+    assert_eq!(repo.stop("s"), "", "the agent knows about this rule");
+
+    // Another session hears it, unless its client says that it was already held back.
+    repo.git(&["stash", "--quiet"]);
+    repo.start("t");
+    repo.git(&["stash", "pop", "--quiet"]);
+    let active = json!({ "stop_hook_active": true });
+    assert_eq!(repo.event("t", "Stop", active), "");
+
+    let (_, log) = repo.run(&["log", "--csv"], "");
+    has(
+        &log,
+        &[
+            ",tests/pump.rs#starts_slowly",
+            "220-001-slow.md,failed,",
+            ",finish,,,held back,",
+            ",let go,",
+        ],
+    );
+}
+
+#[test]
+fn a_test_that_no_longer_checks_its_rule_counts_as_failed() {
+    let broken = "pub fn start() -> u8 {\n    5 +\n}\n";
+    let name = "tests/pump.rs#starts_slowly";
+    let ignored = GOOD.replacen("#[test]", "#[test]\n#[ignore]", 1);
+    let gone = GOOD.split_once("\n\n").unwrap().1;
+    let renamed = GOOD.replace("starts_slowly", "starts_well");
+    let weaker = GOOD.replace("5,", "7,").replace("pump::start()", "4");
+    for (path, text, reason, summary) in [
+        (TESTS, ignored.as_str(), "is skipped", "` is skipped"),
+        (
+            TESTS,
+            gone,
+            "no longer names this rule, or is gone",
+            "` no longer names this rule, or is gone",
+        ),
+        (
+            TESTS,
+            &weaker,
+            "This change edited that test",
+            "An earlier test was edited: `",
+        ),
+        (
+            "src/lib.rs",
+            broken,
+            "did not run: the code does not compile",
+            "did not run",
+        ),
+        // Another test took its place, so only the reviewer has to look.
+        (TESTS, &renamed, "", "A test is gone: `"),
+    ] {
+        let repo = Repo::new();
+        repo.start("s");
+        repo.write(path, text);
+        let heard = repo.stop("s");
+        match reason {
+            "" => assert_eq!(heard, ""),
+            _ => has(&heard, &[name, reason]),
+        }
+        let (good, page) = repo.summary();
+        assert_eq!(good, reason.is_empty(), "{page}");
+        has(&page, &["**Look here first**", summary, name]);
+    }
+}
+
+#[test]
+fn the_summary_lists_what_a_reviewer_should_see() {
+    let repo = Repo::new();
+    let (good, page) = repo.summary();
+    assert!(good && page.contains("0 files changed"), "{page}");
+
+    repo.git(&["checkout", "--quiet", "-b", "work"]);
+    repo.write("src/lib.rs", "pub fn start() -> u8 {\n    2 + 3\n}\n");
+    repo.write("tests/more.rs", "#[test]\nfn it_is_new() {}\n");
+    repo.write(
+        TESTS,
+        &GOOD.replace("#[test]\nfn other", "// Why.\n#[test]\nfn  other"),
+    );
+    let note = fs::read_to_string(repo.0.path().join(NOTE)).unwrap();
+    repo.write(NOTE, &note.replace("5 steps", "about 5 steps"));
+    let second = note
+        .replace("220-001", "230-002")
+        .replace("000001", "000002");
+    repo.write("undercar/WA-01-01-01-230-002-two.md", &second);
+    fs::remove_file(repo.0.path().join("src/valve.rs")).unwrap();
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "--quiet", "-m", "y"]);
+    let (good, page) = repo.summary();
+    assert!(good && !page.contains("#other"), "{page}");
+    has(
+        &page,
+        &[
+            "The rule WA-01-01-01-220-001 is edited: How fast?",
+            "A file is deleted: `src/valve.rs`",
+            "**Touched rules whose tests pass**\n\n- WA-01-01-01-220-001, 1 test: It starts with about 5",
+            "**Touched rules that no test names**\n\n- WA-01-01-01-230-002: It starts",
+            "**New tests**\n\n- `tests/more.rs#it_is_new`",
+        ],
+    );
+
+    // A rule can also be archived or deleted.
+    fs::remove_file(repo.0.path().join(NOTE)).unwrap();
+    has(
+        &repo.summary().1,
+        &["The rule WA-01-01-01-220-001 is no longer in force"],
+    );
+}
+
+#[test]
+fn node_runs_one_test_by_its_name() {
+    let repo = Repo::new();
+    for path in ["Cargo.toml", TESTS] {
+        fs::remove_file(repo.0.path().join(path)).unwrap();
+    }
+    let test = "import test from 'node:test';\nimport assert from 'node:assert';\n// WA-01-01-01-220-001\ntest('adds (1) + \"one\"', () => {\n  assert.equal(1 + 1, 2);\n});\ntest('other', () => { throw 1; });\n";
+    let package = "{\"type\": \"module\", \"scripts\": {\"test\": \"node --test\"}}";
+    let path = "test/add.test.js";
+    repo.write("package.json", package);
+    for (text, said) in [
+        (test.to_owned(), "1 test: It starts"),
+        (test.replace("+ 1", "+ 2"), "adds (1) + \"one\"` failed: "),
+        (
+            test.replace("test('adds", "test.skip('adds"),
+            "adds (1) + \"one\"` is skipped",
+        ),
+    ] {
+        repo.write(path, &text);
+        let (good, page) = repo.summary();
+        assert_eq!(good, said.starts_with('1'), "{page}");
+        has(&page, &[said]);
+    }
+}
