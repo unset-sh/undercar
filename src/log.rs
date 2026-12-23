@@ -55,6 +55,8 @@ pub enum Event {
     Followed,
     /// The skill `target` of this repository was loaded.
     Skill,
+    /// What there was to see on the main branch and in the notes. `detail` holds the commits.
+    Seen,
     /// Undercar could not do its work. `detail` says why.
     Failed,
     /// Written by a newer Undercar.

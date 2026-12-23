@@ -162,6 +162,13 @@ impl Guide {
         out
     }
 
+    /// What it says to everyone here, without the lines of a person.
+    pub fn shared(&self) -> String {
+        let parts = self.parts.iter().filter(|(from, _)| *from != From::Person);
+        let parts: Vec<_> = parts.map(|(_, text)| text.as_str()).collect();
+        parts.join("\n\n")
+    }
+
     /// Puts a layer on top. An error says why it is left out.
     fn add(&mut self, from: From, text: &str) -> Result<()> {
         let (head, body) = split(text)?;

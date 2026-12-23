@@ -11,6 +11,7 @@ use crate::{
         Index, Lines, Link, Origin, Pin, Pinned, Reference, Source, Target, Trust, abroad, extract,
         parse_lines,
     },
+    marks::Standing,
     related, reports, rules,
     snapshot::Snapshot,
     symbols::symbols,
@@ -369,11 +370,15 @@ fn list(
     });
     for (path, links) in groups.iter().take(MAX_FILES) {
         let _ = writeln!(out, "  {}", describe(files, path));
-        if let Some(lead) = text_of(files, path)
-            .filter(|_| leads)
-            .and_then(|t| lead(t, LEAD))
-        {
-            let _ = writeln!(out, "    {lead}");
+        if let Some(text) = text_of(files, path).filter(|_| leads) {
+            if let Some(lead) = lead(text, LEAD) {
+                let _ = writeln!(out, "    {lead}");
+            }
+            if let Ok((h, _)) = Header::parse(text)
+                && let Some(doubt) = Standing::of(files, text, &h).warning(&h.code)
+            {
+                let _ = writeln!(out, "    {doubt}");
+            }
         }
         // Links that differ only by line share a row.
         let mut rows: Vec<(String, Vec<String>)> = Vec::new();
@@ -645,10 +650,19 @@ fn hints(files: &Snapshot) -> BTreeSet<String> {
         return out;
     };
     for (path, text) in files.texts().filter(|(p, _)| p.ends_with(".md")) {
-        if !declared(text) || of_other_code(files, path) {
+        if !declared(text) {
             continue;
         }
         if let Ok((h, _)) = Header::parse(text) {
+            let doubt = Standing::of(files, text, &h).warning(&h.code);
+            out.extend(
+                doubt
+                    .filter(|_| !h.is_archived())
+                    .map(|d| format!("{path}: {d}")),
+            );
+            if of_other_code(files, path) {
+                continue;
+            }
             let kind = Code::parse(&h.code).and_then(|c| TYPES.iter().find(|t| t.number == c.kind));
             let template = kind.map(|t| files.text(&config.template_path(t)).unwrap_or(t.template));
             let found = fields::hints(config, &h, text, template);
