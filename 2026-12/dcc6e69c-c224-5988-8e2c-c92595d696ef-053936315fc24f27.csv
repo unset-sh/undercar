@@ -1,0 +1,2 @@
+time,session,repository,commit,agent,event,tool,target,result,ms,detail
+2026-12-23T18:24:58.909Z,dcc6e69c-c224-5988-8e2c-c92595d696ef,unset-sh/undercar,e08d23e0f9d53156f623a756b2ee708d1f6e134d,,call,branch,,ok,8792,
