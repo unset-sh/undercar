@@ -21,6 +21,8 @@ based_on: [UN-04-01-01-010-002]
 
 **On the same day an agent proposed a fourth addition, which takes effect when a person merges it:** the first part of the code guide, once, when an agent first opens a file with code, and one line at the first task that names the kinds of task for `undercar skill`. Alex had asked to put the key points of Ponytail to use. In the first shared logs, two sessions ran a program with guides, both got the Git guide by itself, and neither opened the code guide, which was only named. That is little evidence, so the log records each time that the guide is shown.
 
+**A fifth addition takes effect when a person merges it:** what changed since the agent last looked, only among what it saw, and with each note how sure it is and any doubt that another agent left. Alex asked for these on 23 December 2026, with guidance and retrieval when needed instead of more rules. They replace the word `current`, stay silent without news, and add one line for each agent that says how to object. No agent has used them in real work yet.
+
 [Eight sessions with agents](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/05-evaluation/UN-05-01-01-320-002-did-8-agent-sessions-hook.md) used a hook that said more. It did not help, and most of what it showed was in the way:
 
 - It showed 38 notes, 10 of them repeats, and most had nothing to do with the task. Applied to the same sessions, the present rules leave 7.
