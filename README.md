@@ -62,13 +62,13 @@ undercar guide        # what there is, and where each part comes from
 undercar guide git    # one of them, with everything that is added to it here
 ```
 
-To add something for everyone in a repository, write it in `undercar/guides/git.md` and run `undercar save "Why"`. It keeps its history and needs a person's yes, like a rule. A header is only needed to change more than the text:
+To add something for everyone in a repository, write it in `undercar/guides/git.md` and run `undercar save "Why"`. It keeps its history and needs a person's yes, like a rule. By itself, only what stands above the first `## ` heading appears. A header is only needed to change more than the text:
 
 ```yaml
 ---
 when: you change the database    # needed for a guide with a new name
 commands: [sqlx migrate]         # shows it when one of these runs
-files: ["migrations/**"]         # shows it when one of these is opened
+files: ["migrations/**"]         # shows it when one of these is opened, or [code] for any code
 replaces: true                   # leaves out the general text
 status: archived                 # switches the guide off
 ---
