@@ -394,7 +394,7 @@ const RUST: &str = "[package]\nname = \"a\"\n";
 fn tools_fit_what_the_repository_holds() {
     const CLIPPY: &str = "run: cargo clippy\n";
     const NODE: &str = r#"{"devDependencies": {"typescript": "5", "vitest": "5"}}"#;
-    let cases: [(Files, &[&str]); 7] = [
+    let cases: [(Files, &[&str]); 10] = [
         (
             &[("Cargo.toml", RUST)],
             &["cargo check --tests", "cargo test", "rust"],
@@ -431,6 +431,27 @@ fn tools_fit_what_the_repository_holds() {
         (
             &[("go.mod", "module x\n")],
             &["go vet ./...", "go test ./...", "go"],
+        ),
+        (
+            &[("package.json", r#"{"scripts": {"test": "node --test"}}"#)],
+            &["npm test"],
+        ),
+        // What `npm init` writes always fails.
+        (
+            &[(
+                "package.json",
+                r#"{"scripts": {"test": "echo \"Error: no test specified\" && exit 1"}}"#,
+            )],
+            &[],
+        ),
+        // In a Python repository, npm would test only a side part.
+        (
+            &[
+                ("package.json", r#"{"scripts": {"test": "grunt test"}}"#),
+                ("pyproject.toml", "[project]\n"),
+                ("app.py", "x = 1\n"),
+            ],
+            &["python"],
         ),
         (&[], &[]),
     ];

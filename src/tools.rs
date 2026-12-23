@@ -194,6 +194,23 @@ fn runs(files: &Snapshot, program: &str) -> bool {
     paths.any(|path| files.text(path).is_some_and(|t| t.contains(program)))
 }
 
+/// Whether most of the code is JavaScript or TypeScript. Elsewhere `npm test` covers a side part,
+/// and an agent would take it for the test of its change.
+fn mainly_javascript(files: &Snapshot) -> bool {
+    let (mut own, mut other) = (0, 0);
+    for path in files.files.keys() {
+        match path.rsplit_once('.').map_or("", |p| p.1) {
+            "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" | "vue" | "svelte" => {
+                own += 1;
+            }
+            "rs" | "py" | "go" | "java" | "kt" | "rb" | "php" | "cs" | "c" | "cc" | "cpp"
+            | "swift" | "ex" | "scala" => other += 1,
+            _ => {}
+        }
+    }
+    own >= other
+}
+
 /// The commands that check a change, as far as the manifests give them away.
 fn checks(files: &Snapshot) -> Vec<String> {
     let mut all = Vec::new();
@@ -242,7 +259,11 @@ fn checks(files: &Snapshot) -> Vec<String> {
             add(folder, format!("{run} vitest related --run FILES"));
         } else if uses("jest") {
             add(folder, format!("{run} jest --findRelatedTests FILES"));
-        } else if manifest["scripts"].get("test").is_some() {
+        } else if let Some(test) = manifest["scripts"]["test"].as_str()
+            // What `npm init` writes always fails.
+            && !test.contains("no test specified")
+            && mainly_javascript(files)
+        {
             add(folder, "npm test".into());
         }
     }
