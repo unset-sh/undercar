@@ -1,0 +1,41 @@
+---
+name: chart-unknowns
+description: Find the way to a clear goal when nobody knows the steps yet and it will take many sessions.
+metadata:
+  tasks: idea
+  context: unfinished, findings
+  next: research-question, try-prototype, write-spec
+  sources: >-
+    https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/engineering/wayfinder/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/figure-it-out/SKILL.md
+---
+
+# Chart the unknowns
+
+A full plan now would be a guess. You settle one question after the other until the way is
+clear, and you keep a page that shows where things stand.
+
+1. **Name the goal** in one or two sentences that can be checked. It decides what belongs here.
+   If the way is already clear after that, you don't need this. Write the spec or split the
+   work.
+2. **Look wide before you go deep.** Collect what must be known or decided, for all parts,
+   before you follow one of them.
+3. **Keep one page,** where the next session finds it:
+   - **Goal**
+   - **Decided:** one line each, with a link to the reason
+   - **Questions ready to answer:** those that you can ask exactly today, what each waits for,
+     and who has taken it
+   - **Still foggy:** what you feel is coming but can't ask exactly yet
+   - **Not part of this:** with the reason
+4. **Give each question the way that settles it:** reading outside sources for a fact, a trial
+   for "does it work" or "how does it feel", the person for aim and taste, a small task if
+   something must exist first.
+5. **Take first what could end the whole idea,** then what most others wait for. Mark it as
+   taken, so that two don't work on the same.
+6. **After each answer, correct the page.** Write the decision once, in its own place, and link
+   it. See what became clear enough to ask, what no longer matters, and what now looks wrong.
+7. **Keep building out of it.** As soon as a part could be built, make it a task of its own, and
+   go on with what is still unclear.
+
+You are done when nothing foggy is left between today and the goal, and someone could plan the
+work without a new decision.

@@ -1,0 +1,43 @@
+---
+name: write-spec
+description: Write down what will be built, once the talking is done, so that someone else can build it.
+metadata:
+  tasks: plan
+  context: rules, unfinished
+  next: split-work, challenge-plan
+  sources: >-
+    https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/engineering/to-spec/SKILL.md,
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/spec/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/sharpen/SKILL.md
+---
+
+# Write a spec
+
+The one who builds it wasn't there when it was decided. What isn't written, they will guess.
+
+1. **Collect what was decided:** from the conversation, the notes and earlier decisions. Read
+   the code that it touches, so that the text starts from what is there and not from what you
+   remember. If a decision is missing, ask for it now. Don't fill it in silently.
+2. **Write, in the words that this project uses:**
+   - **Problem:** who has it, and what they do today.
+   - **Result:** what they can do afterwards, as they see it.
+   - **Cases:** the normal one, then empty, wrong, too many, at the same time, not allowed, and
+     what the person sees each time.
+   - **Decided:** each choice with its reason, and what was rejected. Include the shape of data
+     and of interfaces that others rely on.
+   - **Left out:** what someone could expect here and won't get.
+   - **Done when:** statements that are true or false, each with the way to check it.
+   - **Open:** what is not known yet, and who can say it.
+3. **Make "done when" hard to misread.** "Works well with large files" can't be checked. "A file
+   of 2 GB uploads without using more than 200 MB of memory" can. Prefer checks through the
+   same entry that a user has.
+4. **Name parts, not lines.** Paths and code go out of date before someone builds it. Add code
+   only where it says a decision more exactly than words, such as a data type.
+5. **Think as the expert would:** what would they add that nobody asked for, such as moving
+   existing data or a way back? Offer it, but don't slip it in.
+6. **Cut it.** Keep what would change what gets built.
+7. **Let the person confirm it,** and put it where this repository keeps such texts, so that the
+   one who builds it finds it.
+
+You are done when someone who only has this text could build it, and would ask nothing that you
+already know.

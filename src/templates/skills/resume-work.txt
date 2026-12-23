@@ -4,7 +4,7 @@ description: Pick up work that someone else, or an earlier session, began.
 metadata:
   tasks: continue, understand
   context: unfinished, others, failures
-  next: diagnose-bug, review-change
+  next: build-feature, diagnose-bug
   sources: >-
     https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/recall/SKILL.md,
     https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/poteto-mode/playbooks/session-pickup.md,

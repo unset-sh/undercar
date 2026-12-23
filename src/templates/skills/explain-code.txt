@@ -1,0 +1,42 @@
+---
+name: explain-code
+description: Find out how a part of the code works, to explain it or before you change it.
+metadata:
+  tasks: understand
+  context: rules, changes
+  next: trace-why
+  sources: >-
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/how/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/teach/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/poteto-mode/playbooks/investigation.md,
+    https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/productivity/teach/SKILL.md
+---
+
+# Explain how code works
+
+1. **Find out what the answer is for.** Someone who will change the code needs other things
+   than someone who reviews it or is new. Read that from the conversation. If the scope is
+   unclear, name the one that you take and go on.
+2. **Follow one real case from end to end.** Start where the outside comes in, such as a
+   command, a request or a click, and read each function that it passes until the result
+   leaves. Reading files one after the other shows you parts, but not how they work together.
+3. **Note on the way:** which data changes hands and where it is kept, who may change it, where
+   it branches, and what happens on an error.
+4. **Check what you believe.** Run a test of the case, or the case with made-up data where it
+   can't send, change or delete anything real, and look whether it takes the path that you read.
+   Names and comments may be older than the code.
+5. **Explain from the whole to the detail:**
+   - what it is and which problem it solves, in one or two sentences
+   - the path of the one case, step by step, with file and line
+   - the few ideas that make the rest clear, and why it is built this way, if you found that
+   - what surprises: hidden order, shared state, places where a change easily goes wrong
+   - where to start for the change that is planned
+6. **Match the depth to the question.** Leave out what the reader plainly knows. If more than
+   three parts work together, add one part after the other instead of all at once. Name the
+   real mechanism, because comparisons mislead at the edges.
+7. **Mark what you only suppose,** and what you didn't read.
+
+Change nothing while you explain. If you find a fault, name it at the end.
+
+You are done when the reader can say where the data comes from, what can change it, and where
+they would begin.
