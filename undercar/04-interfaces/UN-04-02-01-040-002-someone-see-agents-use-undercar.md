@@ -1,10 +1,11 @@
 ---
 id: 01a2a127-5c90-7238-bd6e-2d5885df4ab6
-ata: UN-04-02-01-040-002
+code: UN-04-02-01-040-002
 title: "How can someone see how agents use Undercar?"
 status: proposed
-scope: unset-sh/undercar
-related: [UN-04-01-01-040-003, UN-00-04-00-220-001]
+by: agent
+based_on: [UN-04-01-01-040-003, UN-00-04-00-220-001]
+tags: [security, network]
 ---
 
 # How can someone see how agents use Undercar?
@@ -48,7 +49,7 @@ This decides whether Undercar should shorten output, step in when an agent is st
 
 ## What an agent does with it
 
-`undercar log` lists the notes that were shown and whether the file then changed, rules that were never shown, files that several sessions changed without any rule, calls, failures and the hook's time. It says in how many sessions the hook did not run, because only the hook sees files and shows notes. These are counts, not causes. The agent then reads the sessions behind a number, and suggests a change as a pull request with that evidence. A person decides, because an agent that changes its own rules unseen could simply weaken them.
+`undercar log` lists the notes that were shown and whether the file then changed, guidance from corrections and how often each correction came, rules that were never shown, files that several sessions changed without any rule, calls, failures and the hook's time. It says in how many sessions the hook did not run, because only the hook sees files and shows notes. These are counts, not causes. The agent then reads the sessions behind a number, and suggests a change as a pull request with that evidence. A person decides, because an agent that changes its own rules unseen could simply weaken them.
 
 ## Collecting logs
 

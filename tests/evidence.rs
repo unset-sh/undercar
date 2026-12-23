@@ -131,7 +131,7 @@ fn pinned_context_survives_restart_and_rejects_stale_evidence() {
     assert_eq!(first, run("ingest", &pin, &flags, &stream, true));
     assert_eq!(first, run("context", &pin, &[], "", true));
     assert_eq!(first["revision"], 1);
-    assert_eq!(first["ata"], "UN-01-01-01-420-001");
+    assert_eq!(first["ata"], "UN-01-01-01-410-001");
     assert_eq!(first["links"]["tested_by"]["symbol"], "first");
     assert_eq!(
         uuid::Uuid::parse_str(first["id"].as_str().unwrap())
@@ -172,7 +172,7 @@ fn pinned_context_survives_restart_and_rejects_stale_evidence() {
     changed[7] = "2";
     let moved = run("ingest", &pin, &changed, &stream, true);
     assert_eq!(moved["id"], first["id"]);
-    assert_eq!(moved["ata"], "UN-02-02-01-420-001");
+    assert_eq!(moved["ata"], "UN-02-02-01-410-001");
     // Losing the counter must not make the retired first address available again.
     rusqlite::Connection::open(&db)
         .unwrap()
@@ -182,7 +182,7 @@ fn pinned_context_survives_restart_and_rejects_stale_evidence() {
     changed[7] = "3";
     let back = run("ingest", &pin, &changed, &stream, true);
     assert_eq!(back["id"], first["id"]);
-    assert_eq!(back["ata"], "UN-01-01-01-420-002");
+    assert_eq!(back["ata"], "UN-01-01-01-410-002");
     assert_eq!(back, run("context", &pin, &[], "", true));
     let connection = rusqlite::Connection::open(&db).unwrap();
     connection.execute_batch("ANALYZE").unwrap();
@@ -212,7 +212,7 @@ fn pinned_context_survives_restart_and_rejects_stale_evidence() {
             .unwrap()
             .as_bytes()
     );
-    assert_eq!(record.ata.as_ref().unwrap().information_code, 420);
+    assert_eq!(record.ata.as_ref().unwrap().information_code, 410);
     assert_eq!(
         record.verification.as_ref().unwrap().claim_scope,
         "diagnostic_source_location"

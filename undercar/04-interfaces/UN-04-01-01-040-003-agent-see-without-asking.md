@@ -1,10 +1,10 @@
 ---
 id: 01a2a007-9776-7351-99a3-8edd68f3c9d8
-ata: UN-04-01-01-040-003
+code: UN-04-01-01-040-003
 title: "What does an agent see without asking?"
 status: current
-scope: unset-sh/undercar
-related: [UN-04-01-01-040-002, UN-04-02-01-040-001]
+by: agent
+based_on: [UN-04-01-01-040-002, UN-04-02-01-040-001]
 ---
 
 # What does an agent see without asking?
@@ -19,7 +19,7 @@ What an earlier agent left unfinished, the rules and requirements that its task 
 | --- | --- |
 | A person gives the first task | Up to 2 open handoffs from the last 30 days, each with its first sentences and what `Did not work`. Then a line that says how many rules and decisions about files there are, and that they appear by themselves |
 | A task names a file or a note | Up to 3 rules, decisions or tasks for each of up to 3 files, and up to 3 named notes. Last, what a named task (type 120) still has to meet, from its list under `**Done when:**` |
-| Before a file is read or changed | Up to 3 notes that link to the file, rules first, each with its status, title and first sentences, and the options that a decision rejected (`**Instead of:**`). Then the newest change of the file that was taken back within 12 months. For code without any of this, one line that says so. Last, whether the file is newer on the main branch, and up to 2 other branches that changed it |
+| Before a file is read or changed | Up to 3 notes that name the file under `files`, rules first, each with its status, title and first sentences, and the options that a decision rejected (`**Instead of:**`). Then the newest change of the file that was taken back within 12 months. For code without any of this, one line that says so. Last, whether the file is newer on the main branch, and up to 2 other branches that changed it |
 | After the client shortened its history | Up to 5 rules that the agent saw, first those for files that it changed, and what its task still has to meet |
 | The agent finishes | Nothing, unless a test that names a touched rule did not pass, or its commits conflict with the main branch |
 
@@ -41,7 +41,7 @@ A test belongs to a rule (210, 220 or 230) when it names the rule's code, in a c
 - **It stays silent** if everything passes, if no test names a touched rule, if the files are the same as last time, or if Undercar cannot run the test. The log says which.
 - **Two minutes at most.** A test that takes longer counts as one that Undercar could not run.
 
-`undercar check --summary` does the same for a whole branch and prints one page for the review: rules, tests and files that were edited, skipped or deleted, then the touched rules with and without tests, then new tests. A list ends after 8 lines and says how many are missing.
+`undercar check --summary` does the same for a whole branch and prints one page for the review: rules, tests and files that were edited, skipped or deleted, then the touched rules with and without tests, then new tests. A list ends after 8 lines and says how many are missing. `undercar check --review` prints [a page for a second agent](UN-04-01-01-040-004-second-agent-review-change.md) instead.
 
 A test that passes does not show that it would notice a broken rule. In a trial with 26 rules that were broken on purpose, the named test noticed 18.
 
@@ -58,6 +58,15 @@ An agent hears that a file also changed elsewhere before it writes its own versi
 It knows only what somebody pushed, as of the last fetch. A change that arrives after the file was opened is noticed only at the end, and only if it is on the main branch. In a shallow clone all of this is silent, because Git would fetch each branch there with its whole history. The check at the end is silent with a Git before 2.38. Asking Git adds about a quarter of a second to the first opening of a file, measured here with Git 2.43.
 
 Replayed on the branches of this repository from 22 and 23 December 2026, 111 of 855 changed files would have brought up a line, and in 57 of them the two versions conflicted. That replay did not leave out closed or forgotten branches. No agent has worked with these lines yet.
+
+## Corrections
+
+When a person corrects an agent, the agent offers to save it as guidance, and saves it after a yes. That is a decision (type 520) with a paragraph `**Learned from:**`, one line for each time. [This decision](UN-04-01-01-520-003-becomes-correction-person.md) says why it is not a rule.
+
+- **The hook adds one line to it:** it is guidance and not a rule, and an agent whose situation differs does otherwise and says why.
+- **It never holds an agent back,** because the check at the end looks only at rules.
+- **`undercar log` lists it** with how often the same correction came. A second time means that the text did not help, and the person decides what to do with it.
+- **`undercar check --summary` shows every new rule first,** so a correction cannot become a rule without a person seeing it.
 
 ## Handoffs
 

@@ -21,6 +21,7 @@ impl Repo {
 
     fn run(&self, args: &[&str]) -> (bool, String) {
         let mut command = Command::new(env!("CARGO_BIN_EXE_undercar"));
+        command.env("GIT_AUTHOR_NAME", "t");
         command.current_dir(self.0.path()).args(args);
         command.env("UNDERCAR_HOME", self.0.path().join(".git/home"));
         let out = command.output().unwrap();
@@ -36,7 +37,8 @@ fn a_rule_and_its_note_stay_together() {
     assert!(repo.run(&["init", "--product", "AB", "--yes"]).0);
     repo.write("tools/sgconfig.yml", "ruleDirs: [./rules/]\n");
     repo.write("sgconfig.yml", "ruleDirs:\n- lint\n");
-    let (_, new) = repo.run(&["new", "00-04-00", "220", "May code unwrap?"]);
+    repo.write("ci/x.txt", "");
+    let (_, new) = repo.run(&["new", "00-04-00", "220", "May code unwrap?", "--file", "ci"]);
     assert!(
         new.starts_with(CODE) && new.contains("ast-grep rule"),
         "{new}"
@@ -68,5 +70,5 @@ fn a_rule_and_its_note_stay_together() {
 
     assert!(repo.run(&["archive", CODE]).0);
     let (good, text) = repo.run(&["check"]);
-    assert!(!good && text.contains("which is historical"), "{text}");
+    assert!(!good && text.contains("which is archived"), "{text}");
 }

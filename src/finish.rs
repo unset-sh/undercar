@@ -4,7 +4,7 @@ use crate::{
     Result,
     header::Header,
     hook::RULES,
-    links::{Index, Source},
+    links::{Index, Origin, Source},
     named::{Said, Test, run, skips, tests},
     report::{LEAD, Role, count, lead, role},
     snapshot::Snapshot,
@@ -23,7 +23,7 @@ pub struct Rule {
     pub path: String,
     code: String,
     /// Its first sentences.
-    text: String,
+    pub text: String,
     pub tests: Vec<(Test, Said)>,
     /// Names of tests that named it before and do not now.
     gone: Vec<String>,
@@ -50,7 +50,7 @@ impl Rule {
 
 pub struct Finish {
     since: String,
-    files: usize,
+    pub changed: Vec<String>,
     pub rules: Vec<Rule>,
     /// What a person should see first, one line each.
     first: Vec<String>,
@@ -64,7 +64,7 @@ pub fn id(test: &Test) -> String {
 }
 
 /// Text from the repository as one line that cannot end its own quotation.
-fn plain(text: &str) -> String {
+pub(crate) fn plain(text: &str) -> String {
     let text = text.replace(|c: char| c.is_control() || c == '`', " ");
     let end = text.floor_char_boundary(LEAD);
     text[..end].trim().to_owned()
@@ -97,14 +97,34 @@ fn naming(files: &Snapshot, codes: &[&String]) -> Vec<Test> {
     all.filter(|t| names(&t.text)).collect()
 }
 
+/// The tests of a rule: those that name it, and those that it names under `checked_by`.
+fn guards(files: &Snapshot, rule: &Header, codes: &[&String]) -> Vec<Test> {
+    let mut all = naming(files, codes);
+    for entry in &rule.checked_by {
+        let Some((path, name)) = entry.rsplit_once('#') else {
+            continue;
+        };
+        let found = tests(path, files.text(path).unwrap_or_default());
+        let known: BTreeSet<_> = all.iter().map(id).collect();
+        let found = found.into_iter().filter(|t| t.name == name);
+        all.extend(found.filter(|t| !known.contains(&id(t))));
+    }
+    all
+}
+
+/// The files that differ between two versions.
+pub(crate) fn changed(now: &Snapshot, before: &Snapshot) -> BTreeSet<String> {
+    let paths: BTreeSet<_> = now.files.keys().chain(before.files.keys()).collect();
+    let differs = |path: &&String| {
+        now.exists(path) != before.exists(path) || now.text(path) != before.text(path)
+    };
+    paths.into_iter().filter(differs).cloned().collect()
+}
+
 /// Compares the checkout with an earlier version, and runs the tests of the touched rules.
 pub fn look(now: &Snapshot, before: &Snapshot, limit: Duration) -> Finish {
-    let text = |files: &Snapshot, path: &str| files.text(path).map(str::to_owned);
-    let paths: BTreeSet<_> = now.files.keys().chain(before.files.keys()).collect();
-    let differs = |path: &&&String| {
-        now.exists(path) != before.exists(path) || text(now, path) != text(before, path)
-    };
-    let changed: BTreeSet<_> = paths.iter().filter(differs).map(|p| p.as_str()).collect();
+    let all_changed = changed(now, before);
+    let changed: BTreeSet<_> = all_changed.iter().map(String::as_str).collect();
     let mut first = Vec::new();
 
     let (rules_before, rules_now) = (rules(before), rules(now));
@@ -119,7 +139,7 @@ pub fn look(now: &Snapshot, before: &Snapshot, limit: Duration) -> Finish {
         };
         first.push(format!(
             "The rule {} is {what}: {}",
-            old.ata,
+            old.code,
             plain(&old.title)
         ));
     }
@@ -129,7 +149,7 @@ pub fn look(now: &Snapshot, before: &Snapshot, limit: Duration) -> Finish {
     for (new, _) in rules_now.values().filter(|(h, _)| !known.contains(&h.id)) {
         first.push(format!(
             "A new rule, {}. Did a person ask for it? {}",
-            new.ata,
+            new.code,
             plain(&new.title)
         ));
     }
@@ -179,13 +199,15 @@ pub fn look(now: &Snapshot, before: &Snapshot, limit: Duration) -> Finish {
     let index = Index::build(now);
     let mut found = Vec::new();
     for (path, (header, text)) in &rules_now {
-        let codes: Vec<_> = std::iter::once(&header.ata).chain(&header.was).collect();
-        let named = naming(now, &codes);
-        let was = naming(before, &codes);
+        let codes: Vec<_> = std::iter::once(&header.code).chain(&header.was).collect();
+        let old = rules_before.values().find(|(h, _)| h.id == header.id);
+        let named = guards(now, header, &codes);
+        let was = guards(before, old.map_or(header, |(h, _)| h), &codes);
+        let governs = |o| matches!(o, Origin::Files | Origin::Checks);
         // Notes that mention each other govern no code of each other.
         let source = |p: &str| changed.contains(p) && !p.ends_with(".md");
         let touched = changed.contains(path)
-            || index.from(path).any(|l| source(&l.to))
+            || index.from(path).any(|l| governs(l.origin) && source(&l.to))
             || index.to(path).any(|l| source(&l.from))
             || was.iter().any(|t| source(&t.path));
         if !touched {
@@ -203,14 +225,14 @@ pub fn look(now: &Snapshot, before: &Snapshot, limit: Duration) -> Finish {
         .into_iter()
         .map(|(path, header, text, named, gone)| Rule {
             path: (*path).to_owned(),
-            code: header.ata.clone(),
+            code: header.code.clone(),
             text: lead(text, LEAD).unwrap_or_else(|| header.title.clone()),
             tests: named.into_iter().zip(said.by_ref()).collect(),
             gone,
         });
     Finish {
         since: before.commit.to_string()[..7].to_owned(),
-        files: changed.len(),
+        changed: all_changed.iter().cloned().collect(),
         rules: rules.collect(),
         first,
         edited,
@@ -222,7 +244,7 @@ pub fn look(now: &Snapshot, before: &Snapshot, limit: Duration) -> Finish {
 }
 
 /// Lists the first lines and counts the others.
-fn list(out: &mut String, title: &str, lines: &[String]) -> bool {
+pub(crate) fn list(out: &mut String, title: &str, lines: &[String]) -> bool {
     if lines.is_empty() {
         return false;
     }
@@ -238,25 +260,37 @@ fn list(out: &mut String, title: &str, lines: &[String]) -> bool {
 }
 
 impl Finish {
+    /// What a reviewer should see first: tests of rules that are not in order, then rules, tests
+    /// and files that were edited, skipped or removed.
+    pub(crate) fn first(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut named = Vec::new();
+        for rule in &self.rules {
+            for (name, what) in rule.wrong() {
+                let name = format!("`{}`", plain(&name));
+                out.push(format!(
+                    "For the rule {}, {name} {}",
+                    rule.code,
+                    plain(&what)
+                ));
+                named.push(name);
+            }
+        }
+        // What is said about a rule's test needs no second line that says it is gone or skipped.
+        let said = |l: &&String| l.starts_with("A test ") && named.iter().any(|n| l.contains(n));
+        out.extend(self.first.iter().filter(|l| !said(l)).cloned());
+        out
+    }
+
     /// One page for the person who reviews the change.
     pub fn summary(&self) -> String {
         let mut out = format!(
             "{} changed since {}.\n",
-            count(self.files, "file"),
+            count(self.changed.len(), "file"),
             self.since
         );
-        let mut first = Vec::new();
         let (mut good, mut open, mut without) = (Vec::new(), Vec::new(), Vec::new());
         for rule in &self.rules {
-            let wrong = rule.wrong();
-            for (name, what) in &wrong {
-                first.push(format!(
-                    "For the rule {}, `{}` {}",
-                    rule.code,
-                    plain(name),
-                    plain(what)
-                ));
-            }
             let passed = rule
                 .tests
                 .iter()
@@ -273,7 +307,7 @@ impl Finish {
                 }
             }
             match rule.tests.is_empty() {
-                true if wrong.is_empty() => {
+                true if rule.wrong().is_empty() => {
                     without.push(format!("{}: {}", rule.code, plain(&rule.text)));
                 }
                 false if passed == rule.tests.len() => good.push(format!(
@@ -285,16 +319,9 @@ impl Finish {
                 _ => {}
             }
         }
-        // What is said about a rule's test needs no second line that says it is gone or skipped.
-        let said = |line: &&String| {
-            let mut wrong = self.rules.iter().flat_map(Rule::wrong);
-            line.starts_with("A test ")
-                && wrong.any(|w| line.contains(&format!("`{}`", plain(&w.0))))
-        };
-        first.extend(self.first.iter().filter(|l| !said(l)).cloned());
         let new: Vec<_> = self.new.iter().map(|n| format!("`{}`", plain(n))).collect();
         let parts = [
-            ("Look here first", first),
+            ("Look here first", self.first()),
             ("Touched rules whose tests pass", good),
             ("Touched rules that no test names", without),
             ("Tests that Undercar could not run", open),

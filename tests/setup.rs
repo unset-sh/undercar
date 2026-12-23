@@ -83,6 +83,7 @@ impl Repo {
 
     fn run(&self, args: &[&str]) -> Output {
         let mut command = Command::new(env!("CARGO_BIN_EXE_undercar"));
+        command.env("GIT_AUTHOR_NAME", "t");
         command.current_dir(self.0.path());
         command.env("UNDERCAR_HOME", self.0.path().join(".git/home"));
         command.args(args).output().unwrap()
@@ -280,17 +281,14 @@ fn an_archived_note_leaves_search_and_comes_back_the_same() {
     let (code, path) = repo.note("Why is the impeller slow?");
     let before = repo.read(&path);
     let out = repo.good(&["archive", &code, "--reason", "We \"sold\" it: gone"]);
-    assert!(out.contains("is now historical"), "{out}");
+    assert!(out.contains("is now archived"), "{out}");
     let out = repo.good(&["search", "impeller"]);
     assert!(
-        out.contains("no match") && out.contains("from historical"),
+        out.contains("no match") && out.contains("from archived"),
         "{out}"
     );
-    assert!(repo.good(&["read", &code]).contains("[historical]"));
-    assert!(
-        repo.error(&["archive", &code])
-            .contains("already historical")
-    );
+    assert!(repo.good(&["read", &code]).contains("[archived]"));
+    assert!(repo.error(&["archive", &code]).contains("already archived"));
     repo.good(&["restore", &code]);
     assert_eq!(repo.read(&path), before);
     assert!(repo.error(&["restore", &code]).contains("not put away"));
@@ -326,6 +324,20 @@ fn upgrade_replaces_only_the_old_section() {
     assert_eq!(repo.read("AGENTS.md"), old);
     repo.good(&["upgrade", "--yes"]);
     assert!(new == repo.tree());
+
+    // A template that someone changed stays, and one that is missing comes back.
+    let (mine, gone) = (
+        "undercar/templates/520-decision.md",
+        "undercar/templates/110-runbook.md",
+    );
+    let template = repo.read(gone);
+    repo.write(mine, "mine");
+    fs::remove_file(repo.0.path().join(gone)).unwrap();
+    repo.good(&["upgrade", "--yes"]);
+    assert_eq!(
+        (repo.read(mine), repo.read(gone)),
+        ("mine".into(), template)
+    );
 
     // A person took the section out, so it stays out.
     repo.write("AGENTS.md", SETTINGS[0].1);

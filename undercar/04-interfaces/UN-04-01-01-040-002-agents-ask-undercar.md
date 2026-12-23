@@ -1,10 +1,10 @@
 ---
 id: 01a29fe6-4813-7286-ba3f-cdac48208527
-ata: UN-04-01-01-040-002
+code: UN-04-01-01-040-002
 title: "How do agents ask Undercar?"
 status: current
-scope: unset-sh/undercar
-related: [UN-00-04-00-220-001, UN-03-05-01-040-001]
+by: agent
+based_on: [UN-00-04-00-220-001, UN-03-05-01-040-001]
 ---
 
 # How do agents ask Undercar?
@@ -15,7 +15,7 @@ Rarely: [a hook](UN-04-01-01-040-003-agent-see-without-asking.md) brings up the 
 | --- | --- | --- |
 | `search` | there is a question | up to 10 short excerpts from notes, documents and code |
 | `links` | the other notes about a file matter, or the client runs no hook | the notes and decisions about it, what it links to, its [closest tests, or a graph](../03-collection/UN-03-04-01-040-001-links-form-graph.md), and [facts such as its last changes and failing tests](../03-collection/UN-03-03-01-040-002-facts-about-code-reach-agent.md) |
-| `check` | a change is finished | notes that are now out of date, and broken links |
+| `check` | a change is finished | notes that are now out of date, and broken links. With `--review`, [what a second agent needs to review it](UN-04-01-01-040-004-second-agent-review-change.md) |
 
 `undercar overview` and `undercar read` exist too, and agents are not told about them. [The first test](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/05-evaluation/UN-05-01-01-320-001-did-first-16-agent-sessions.md) offered both. Every agent called `overview` and none used what it said. None called `read`, because they already have a tool that reads files.
 

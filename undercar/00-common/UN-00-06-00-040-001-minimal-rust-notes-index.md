@@ -1,9 +1,9 @@
 ---
 id: 01a28b2a-2dd8-70c2-a04c-5cc73ed58ebb
-ata: UN-00-06-00-040-001
-title: Minimal Rust notes index versus Basic Memory
+code: UN-00-06-00-040-001
+title: "Minimal Rust notes index versus Basic Memory"
 status: proposed
-scope: unset-sh/undercar
+by: agent
 ---
 
 # Minimal Rust notes index versus Basic Memory

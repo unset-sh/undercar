@@ -215,7 +215,7 @@ fn repo() -> tempfile::TempDir {
     dir
 }
 
-const HEADER: &str = "id: 01a28b06-1b78-7707-8f3c-74f5967f2faa\nata: AB-00-00-00-040-001\ntitle: T\nscope: org/repo\nstatus: current\n";
+const HEADER: &str = "id: 01a28b06-1b78-7707-8f3c-74f5967f2faa\ncode: AB-00-00-00-040-001\ntitle: T\nby: agent\nstatus: current\n";
 
 proptest! {
     // Each case starts Git and Undercar about ten times.
@@ -463,7 +463,7 @@ fn results_and_old_notes_keep_their_citations() {
     let base = commit(dir);
     let link = format!("---\n\n[one](https://github.com/org/repo/blob/{base}/a.rs#L1)\n");
     let result = HEADER.replace("040", "320");
-    let old = HEADER.replace("current", "superseded");
+    let old = HEADER.replace("current", "archived");
     for (name, header) in [
         ("note.md", HEADER),
         ("result.md", &result),

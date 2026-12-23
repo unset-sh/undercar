@@ -1,10 +1,13 @@
 ---
 id: 01a2a0dd-3c4a-7454-9c6c-e74f12611b0a
-ata: UN-00-06-00-520-005
+code: UN-00-06-00-520-005
 title: "How do the programs that agents need get onto a machine?"
 status: proposed
-scope: unset-sh/undercar
-related: [UN-00-06-00-520-001, UN-00-04-00-220-001]
+by: agent
+files: [src/install.rs, src/templates/install]
+checked_by: [tests/install.rs]
+based_on: [UN-00-06-00-520-001, UN-00-04-00-220-001]
+tags: [security, network]
 ---
 
 # How do the programs that agents need get onto a machine?

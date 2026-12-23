@@ -28,7 +28,7 @@ impl Repo {
         repo.write(TESTS, GOOD);
         repo.write(
             NOTE,
-            &format!("---\nid: 019b4794-4c05-7000-8000-000000000001\nata: {RULE}\ntitle: How fast?\nscope: org/water\nstatus: current\n---\n\n# How fast?\n\nIt starts with 5 steps. [The pump](../src/lib.rs) does.\n"),
+            &format!("---\nid: 019b4794-4c05-7000-8000-000000000001\ncode: {RULE}\ntitle: How fast?\nby: agent\nstatus: current\nfiles: [src/lib.rs]\n---\n\n# How fast?\n\nIt starts with 5 steps. [The pump](../src/lib.rs) does.\n"),
         );
         repo.write(
             ".undercar.toml",
@@ -251,6 +251,22 @@ fn the_summary_lists_what_a_reviewer_should_see() {
 }
 
 #[test]
+fn a_test_counts_that_only_the_rule_names() {
+    let repo = Repo::new();
+    let note = fs::read_to_string(repo.0.path().join(NOTE)).unwrap();
+    let guard = format!("checked_by: [\"{TESTS}#other\"]\nfiles:");
+    repo.write(NOTE, &note.replace("files:", &guard));
+    repo.write(TESTS, &GOOD.replace("// WA-01-01-01-220-001\n", ""));
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "--quiet", "-m", "y"]);
+    repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    repo.git(&["checkout", "--quiet", "-b", "work"]);
+    repo.write("src/lib.rs", "pub fn start() -> u8 {\n    12\n}\n");
+    let (good, page) = repo.summary();
+    assert!(!good && page.contains("#other` failed"), "{page}");
+}
+
+#[test]
 fn node_runs_one_test_by_its_name() {
     let repo = Repo::new();
     for path in ["Cargo.toml", TESTS] {
@@ -296,4 +312,63 @@ fn guidance_stops_nobody_and_a_new_rule_is_shown_to_the_reviewer() {
     repo.write(NOTE, &guidance.replace("-520-", "-220-"));
     let new = format!("- A new rule, {RULE}. Did a person ask for it? How fast?");
     has(&repo.summary().1, &["Look here first", &new]);
+}
+
+#[test]
+fn a_reviewer_gets_the_change_its_rules_and_what_looks_wrong() {
+    let repo = Repo::new();
+    let review = || repo.run(&["check", "--review"], "");
+    let none = "No review is needed";
+    has(&review().1, &[none]);
+
+    // A decision about two files, with an option that was rejected.
+    let decision = "undercar/WA-01-01-01-520-001-valve.md";
+    repo.write("src/valve.rs", "pub fn open() {}\n\npub fn close() {}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn shuts() {}\n}\n");
+    repo.write(decision, "---\nid: 019b4794-4c05-7000-8000-000000000003\ncode: WA-01-01-01-520-001\ntitle: Why one valve?\nstatus: current\nby: agent\nfiles: [src/valve.rs]\n---\n\n# Why one valve?\n\nOne is enough for [the valve](../src/valve.rs).\n\n**Instead of:**\n\n- **Two valves:** they leak.\n");
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "--quiet", "-m", "x"]);
+    repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+
+    repo.write("README.md", "More words.\n");
+    has(&review().1, &[none]);
+    assert!(!repo.ran(), "so no test had to run");
+
+    repo.write("src/lib.rs", "pub fn start() -> u8 {\n    7\n}\n");
+    repo.write("src/valve.rs", "pub fn open() {}\n");
+    repo.write("src/`new.rs", "");
+    // What looks wrong is for the reviewer, so the command itself succeeds.
+    let (good, page) = review();
+    assert!(good, "{page}");
+    has(
+        &page,
+        &[
+            "4 files changed",
+            "`git diff ",
+            "- `README.md`, new\n- `src/ new.rs`, new\n- `src/lib.rs`\n",
+            "- For the rule WA-01-01-01-220-001, `tests/pump.rs#starts_slowly` failed: ",
+            "- A test is gone: `src/valve.rs#",
+            "\n- function `close` in `src/valve.rs`\n",
+            "**Rules that must still hold**\n\n- It starts with 5 steps. The pump does. (undercar/WA-01-01-01-220-001-slow.md, 1 named test)",
+            "- One is enough for the valve. (undercar/WA-01-01-01-520-001-valve.md) Rejected before: Two valves",
+            "Change no file of the repository",
+            "answer \"Nothing found\"",
+        ],
+    );
+    assert!(!page.contains("function `shuts`"), "{page}");
+
+    // A deleted file needs no list of what was in it.
+    fs::remove_file(repo.0.path().join("src/valve.rs")).unwrap();
+    let (_, page) = review();
+    has(&page, &["A file is deleted: `src/valve.rs`"]);
+    assert!(!page.contains("No longer defined"), "{page}");
+    repo.write("src/valve.rs", "pub fn open() {}\n");
+
+    // Code that moved to another file is not gone.
+    repo.write(
+        "src/lib.rs",
+        "pub fn start() -> u8 {\n    5\n}\n\npub fn close() {}\n",
+    );
+    let (_, page) = review();
+    assert!(!page.contains("No longer defined"), "{page}");
+    assert!(!page.contains("starts_slowly"), "{page}");
 }

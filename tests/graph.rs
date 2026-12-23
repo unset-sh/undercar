@@ -3,7 +3,7 @@ use std::{fs, process::Command};
 
 struct Repo(tempfile::TempDir);
 
-const NOTE: &str = "---\nid: 01a29fac-8bc0-713d-98dd-6c3d45a59a5c\nata: XX-00-04-00-220-001\ntitle: \"How is a total rounded?\"\nstatus: current\nscope: o/a\n---\n\nRounding is in [a file](../../app/money.py) and tested in [another](../../tests/odd.py).\n";
+const NOTE: &str = "---\nid: 01a29fac-8bc0-713d-98dd-6c3d45a59a5c\ncode: XX-00-04-00-220-001\ntitle: \"How is a total rounded?\"\nstatus: current\nby: agent\n---\n\nRounding is in [a file](../../app/money.py) and tested in [another](../../tests/odd.py).\n";
 
 impl Repo {
     fn new() -> Self {

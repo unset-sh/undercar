@@ -1,11 +1,11 @@
 ---
 id: 01a2a0a2-b0bb-749e-b469-c7e484f28d72
-ata: UN-00-06-00-520-002
+code: UN-00-06-00-520-002
 title: "Why does undercar trace run a test?"
-status: historical
+status: archived
 archived: {from: proposed, reason: "Agents never used undercar trace in the test with real bugs, so it was taken out"}
-scope: unset-sh/undercar
-related: [UN-00-06-00-520-001]
+by: agent
+based_on: [UN-00-06-00-520-001]
 ---
 
 # Why does undercar trace run a test?

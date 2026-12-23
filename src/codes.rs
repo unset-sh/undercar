@@ -7,41 +7,50 @@ use std::{collections::BTreeMap, fmt};
 pub struct Type {
     pub number: &'static str,
     pub name: &'static str,
+    /// What belongs in it.
+    pub holds: &'static str,
+    /// What `undercar init` puts in the repository, where people can change it.
     pub template: &'static str,
 }
 
 macro_rules! types {
-    ($($number:literal $name:literal,)*) => {
+    ($($number:literal $name:literal $holds:literal,)*) => {
         &[$(Type {
             number: $number,
             name: $name,
-            template: include_str!(concat!("templates/", $number, "-", $name, ".md")),
+            holds: $holds,
+            template: include_str!(concat!("templates/", $number, "-", $name, ".txt")),
         }),*]
     };
 }
 
 pub const TYPES: &[Type] = types! {
-    "010" "concept",
-    "020" "concept-map",
-    "030" "code-reference",
-    "040" "design",
-    "110" "runbook",
-    "120" "task",
-    "130" "checklist",
-    "140" "handoff",
-    "210" "specification",
-    "220" "invariant",
-    "230" "standard",
-    "240" "pattern",
-    "310" "test-scenario",
-    "320" "evaluation",
-    "330" "research",
-    "340" "evidence",
-    "410" "finding",
-    "420" "warning",
-    "510" "architecture-decision",
-    "520" "design-decision",
+    "010" "concept" "What something is and how its parts work together, where no single file shows it.",
+    "030" "code-note" "Why one piece of code is the way it is, when a short comment cannot hold it.",
+    "040" "design" "How something that is not built yet will work.",
+    "110" "runbook" "The steps to do or check something, and what to do when one fails.",
+    "120" "task" "Planned work that is not finished, for whoever opens the files it will change.",
+    "140" "handoff" "Unfinished work that the next agent should continue.",
+    "220" "invariant" "Something that must always or never be true of the program, whatever changes.",
+    "230" "standard" "How people and agents must do something in this repository.",
+    "330" "research" "What was found out by reading, measuring or watching, and what follows from it.",
+    "410" "finding" "A known problem, or what a tool reports, and whether it is real.",
+    "520" "decision" "A choice that was made and carried out, with its reason.",
 };
+
+/// Types that take no new notes, and what replaced them. Archived notes and old commits still
+/// use their numbers.
+const RETIRED: [(&str, &str, Option<&str>); 9] = [
+    ("020", "concept-map", None),
+    ("130", "checklist", Some("runbook")),
+    ("210", "specification", None),
+    ("240", "pattern", Some("runbook")),
+    ("310", "test-scenario", Some("runbook")),
+    ("320", "evaluation", Some("research")),
+    ("340", "evidence", Some("research")),
+    ("420", "warning", Some("finding")),
+    ("510", "architecture-decision", Some("decision")),
+];
 
 /// Used when a note is not sorted into an exact type yet.
 pub const GROUPS: [(&str, &str); 6] = [
@@ -98,7 +107,20 @@ pub fn type_number(raw: &str) -> Option<&'static str> {
         .iter()
         .find(|t| t.number == raw || t.name == raw)
         .map(|t| t.number)
+        .or_else(|| {
+            RETIRED
+                .iter()
+                .find(|t| t.0 == raw || t.1 == raw)
+                .map(|t| t.0)
+        })
         .or_else(|| GROUPS.iter().find(|g| g.0 == raw).map(|g| g.0))
+}
+
+/// Why a type takes no new notes, if it does not.
+pub fn retired(number: &str) -> Option<String> {
+    let (_, name, new) = RETIRED.iter().find(|t| t.0 == number)?;
+    let new = new.map_or("Pick another type".to_owned(), |n| format!("Use {n}"));
+    Some(format!("the type {name} is retired. {new}"))
 }
 
 pub fn type_name(number: &str) -> Option<&'static str> {
@@ -106,6 +128,7 @@ pub fn type_name(number: &str) -> Option<&'static str> {
         .iter()
         .find(|t| t.number == number)
         .map(|t| t.name)
+        .or_else(|| RETIRED.iter().find(|t| t.0 == number).map(|t| t.1))
         .or_else(|| GROUPS.iter().find(|g| g.0 == number).map(|_| "unsorted"))
 }
 
@@ -204,6 +227,8 @@ pub struct Config {
     /// Repositories worth connecting. This only suggests, because Git is shared.
     pub related: Vec<String>,
     pub components: BTreeMap<String, Component>,
+    /// Subjects that cut across the components, and what each covers.
+    pub tags: BTreeMap<String, String>,
     /// Existing tools that agents are told about, and what each uses here.
     pub tools: BTreeMap<String, Vec<String>>,
     /// Whether an agent is told about unfinished work and rules when it gets a task.
@@ -310,6 +335,20 @@ impl Config {
             )
             .into());
         }
+        let mut tags = BTreeMap::new();
+        if let Some(item) = doc.get("tags") {
+            let table = item.as_table_like().ok_or("tags must be a table")?;
+            for (tag, item) in table.iter() {
+                let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+                let holds = item.as_str().map(str::trim).filter(|h| !h.is_empty());
+                let holds = holds.filter(|_| tag.chars().all(plain)).ok_or_else(|| {
+                    format!(
+                        "tag {tag:?} must look like security = \"what it covers, in one sentence\""
+                    )
+                })?;
+                tags.insert(tag.to_owned(), holds.to_owned());
+            }
+        }
         let related = match doc.get("related") {
             Some(item) => {
                 let names = item.as_array().ok_or("related must be a list of names")?;
@@ -411,6 +450,7 @@ impl Config {
             systems,
             related,
             components,
+            tags,
             tools,
             task,
             file_open,
@@ -438,6 +478,17 @@ impl Config {
         let system = component.get(..2)?;
         let name = self.systems.get(system)?;
         Some(format!("{}/{system}-{name}", self.notes))
+    }
+
+    /// Where people can change what `undercar new` writes for a type.
+    pub fn template_path(&self, kind: &Type) -> String {
+        format!("{}/templates/{}-{}.md", self.notes, kind.number, kind.name)
+    }
+
+    /// Whether a file is a template, which says nothing about the code.
+    pub fn is_template(&self, path: &str) -> bool {
+        let inside = path.strip_prefix(&self.notes);
+        inside.is_some_and(|p| p.starts_with("/templates/"))
     }
 
     /// Where the generated list is.
@@ -473,10 +524,13 @@ impl Config {
         for (group, meaning) in GROUPS {
             out += &format!("- {group} {meaning}\n");
             for t in TYPES.iter().filter(|t| t.number[..1] == group[..1]) {
-                // The template's title is "# name · question".
-                let title = t.template.lines().next().unwrap_or_default();
-                let question = title.split_once(" · ").map_or(title, |(_, q)| q);
-                out += &format!("  - {} {}: {question}\n", t.number, t.name);
+                out += &format!("  - {} {}: {}\n", t.number, t.name, t.holds);
+            }
+        }
+        if !self.tags.is_empty() {
+            out += "\n## Tags\n\n";
+            for (tag, holds) in &self.tags {
+                out += &format!("- {tag}: {holds}\n");
             }
         }
         out
@@ -520,6 +574,9 @@ mod tests {
         assert_eq!(type_number("design"), Some("040"));
         assert_eq!(type_number("300"), Some("300"));
         assert_eq!(type_number("999"), None);
+        assert_eq!(type_name("320"), Some("evaluation"));
+        assert!(retired("320").unwrap().ends_with("Use research"));
+        assert_eq!(retired("330"), None);
         assert_eq!(type_name("300"), Some("unsorted"));
         assert!(
             TYPES
