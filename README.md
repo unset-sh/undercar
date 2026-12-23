@@ -11,11 +11,10 @@
 <p align="center">
   <a href="#set-up-a-repository">Set it up</a> ·
   <a href="#ask-from-an-agent">Use it from an agent</a> ·
-  <a href="#agent-guidance">Agent guidance</a> ·
-  <a href="docs/local-installation.md">Install the bundle</a>
+  <a href="#agent-guidance">Agent guidance</a>
 </p>
 
-Undercar keeps notes beside the code, in Git. It says which notes are about a file. If a note cites lines at a commit, it also says whether they have changed since. You can also use the [guidance bundle](#agent-guidance) on its own.
+Undercar keeps notes beside the code, in Git. It says which notes are about a file. If a note cites lines at a commit, it also says whether they have changed since.
 
 ## Set up a repository
 
@@ -67,7 +66,7 @@ undercar interview CODE --later                  # not now: the question rests f
 undercar interview --all                         # the whole list, not only the first of each part
 ```
 
-The question that most work waits for comes first, with what is known, the options and a suggested answer. You can stop at any time. An answer decides nothing yet: an agent writes it into the note that covers it, or into a new decision, and that needs your yes like any other. The list also names notes that say something is not decided, and decisions whose code or basis has changed.
+The question that most work waits for comes first, with how it is today, the options and a suggested answer. Answer in your own words, with the number of an option, or with yes. You can stop at any time. An answer decides nothing yet: an agent writes it into the note that covers it, or into a new decision, and that needs your yes like any other. The list also names notes that say something is not decided, and decisions whose code or basis has changed.
 
 ### Guides for kinds of tasks
 
@@ -226,6 +225,7 @@ undercar codes --write
 
 - `new` creates a note with the next free number from the template of its type in [undercar/templates](https://github.com/unset-sh/undercar/tree/undercar/rules/templates), which you can change. `--name` gives two to four words for its file name. Without it they come from the title. `--file` names what the note is about: a path, a folder, a pattern or `PATH#NAME`. `--based-on` needs the code of an existing note. `--by` names who decided, if not whoever runs the command.
 - `move` gives a note a new code, renames its files and updates every mention. Links to old commits and recorded CSV or JSON data stay as they are, and the command lists what it left.
+- `mark CODE wrong "WHY"` tells the next agent that a note may be wrong, before anyone has corrected it. `useless "WHY" --file PATH` says that it doesn't help with this file, and `right "HOW YOU CHECKED"` ends a doubt. A mark counts until the words of the note change. Shared notes carry it to everyone at once.
 - `list` prints the notes, and `list --tag security` or `--type 220` only some of them. A new tag needs one line under `[tags]` in `.undercar.toml`.
 - `codes` prints the list of components, types and tags. Use `--write` after changing `.undercar.toml`.
 
@@ -257,14 +257,14 @@ cargo test --locked
 
 ## Agent guidance
 
-Start at [AGENTS.md](AGENTS.md). The [working contract](guidance/contract.md) defines shared boundaries. The bundle has two skills of its own, Investigation and Resume/handoff. All others come with the program, and [`undercar skill`](#skills-for-kinds-of-tasks) lists them.
-
-The guidance bundle works locally without the Rust CLI, services, or a database. A [local bundle installer](docs/local-installation.md) can copy pinned guidance into an explicit directory; it does not configure clients or migrate repositories. Claude has a thin [entrypoint](CLAUDE.md); other clients should read AGENTS.md through their supported repository-instruction mechanism. Actual discovery and behavior have not yet been verified across Codex, Claude Code and Cursor. No global client settings are changed.
+Start at [AGENTS.md](AGENTS.md). How to work here comes from the guides and skills of Undercar itself, and from this repository's own lines in `undercar/guides/`.
 
 The [development questions](evaluations/datasets) were written for the first search. Their CSV files name lines at commit [`4dba147`](https://github.com/unset-sh/undercar/tree/4dba147eedc59431905e892733faa046d8339215).
 
 The first design and plan, for a shared server with PostgreSQL, were dropped. [Their last version](https://github.com/unset-sh/undercar/tree/22db1ecfaf52ccbeb38b42a954476f4821984a8b/docs) is in Git.
 
+The guide for code takes ideas from [Ponytail](https://github.com/DietrichGebert/ponytail/tree/c01848810e995f356b91dfcf5d1d24fa8c5dda67) (MIT). The earlier copy of its text, the first guidance and their installer [are in Git](https://github.com/unset-sh/undercar/tree/7265d725bdb446db41fb8a2c72a8ef731a8b3e92/guidance).
+
 ## License
 
-Undercar is under the [MIT license](LICENSE). Files of others keep their own: [Ponytail](vendor/ponytail/PROVENANCE.md) and the two search models, [Blink](vendor/blink/PROVENANCE.md) and [Shimmer](vendor/shimmer/PROVENANCE.md).
+Undercar is under the [MIT license](LICENSE). The two search models keep their own, also MIT: [Blink](vendor/blink/PROVENANCE.md) and [Shimmer](vendor/shimmer/PROVENANCE.md).

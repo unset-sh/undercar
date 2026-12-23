@@ -14,17 +14,19 @@ use crate::{
     interview::{self, is_question},
     links::{Index, Link, Origin, Pin, Source, Trust},
     log::{Event, Log, Row},
+    marks::{self, Standing},
     named::Said,
     others::{self, Others},
     procedures,
     report::{LEAD, Role, count, labelled, lead, rejected, requirements, role, short},
     share::{EVERY, start},
-    skills,
+    since, skills,
     snapshot::{self, Snapshot},
     symbols, sync,
 };
 use serde_json::{Value, json};
 use std::{
+    cmp::Reverse,
     collections::{BTreeMap, BTreeSet, HashSet},
     fmt::Write as _,
     fs,
@@ -54,6 +56,9 @@ const CHOICE: usize = 12;
 /// How long the first tool call of a session may wait for the notes.
 const ARRIVE: Duration = Duration::from_secs(10);
 
+/// How long an agent may wait for the branches of others after a pause.
+const BRANCHES: Duration = Duration::from_secs(5);
+
 /// Handoffs older than this are more likely forgotten than useful.
 const HANDOFF_DAYS: u64 = 30;
 /// Requirements shown of one task.
@@ -62,6 +67,9 @@ const REQUIREMENTS: usize = 12;
 const AGAIN: usize = 5;
 /// How the log calls a file that the main branch would not take.
 const CONFLICT: &str = "conflict";
+/// Said once to each agent, below the first notes about a file. Whoever has to look for a way to
+/// object will not do it.
+const OBJECT: &str = "If a note turns out wrong, or useless for this file, tell the next agent: undercar mark CODE wrong \"WHY\", or useless \"WHY\". It is shared at once, so leave out anything personal or secret.\n";
 /// How long tests may run when an agent finishes. The client gives up a little later.
 const TESTS: Duration = Duration::from_secs(120);
 
@@ -261,29 +269,64 @@ fn elsewhere(
     out
 }
 
-/// One note as an agent sees it when it opens `about`, or nothing. If the code that it cites has changed, only its title is left,
+/// Who stands behind a note and how it was checked.
+pub(crate) fn standing(
+    files: &Snapshot,
+    index: &Index,
+    path: &str,
+    header: &Header,
+    standing: &Standing,
+) -> String {
+    let inside = files.config.as_ref().and_then(|c| {
+        let inside = c.on_branch(path)?;
+        c.needs_yes(inside).then_some(inside)
+    });
+    let notes = files.notes.as_ref().filter(|_| inside.is_some());
+    let approved = notes.is_some_and(|n| n.rules.is_some() && !n.proposed.contains_key(path));
+    let mut tests = index.from(path).filter(|l| l.origin == Origin::Checks);
+    let tested = tests.any(|l| l.trust != Trust::Missing);
+    marks::sure(header, standing, approved, tested)
+}
+
+/// One note as an agent sees it. If the code that it cites has changed, only its title is left,
 /// because the rest may be wrong by now. A rule still holds, and the change may break it.
-fn line(files: &Snapshot, index: &Index, path: &str, about: &str) -> Option<String> {
-    let old = stale(index, path, about);
+/// `at` is the file from which the note is seen, or nothing. `file` is the one that brought it up.
+pub(crate) fn line(
+    files: &Snapshot,
+    index: &Index,
+    path: &str,
+    at: &str,
+    file: Option<&str>,
+) -> Option<String> {
+    let old = stale(index, path, at);
     let text = files.text(path)?;
     let (h, _) = Header::parse(text).ok()?;
+    let known = Standing::of(files, text, &h);
     let approved = files.notes.as_ref().and_then(|n| n.proposed.get(path));
     let answered = interview::answer(text).filter(|_| is_question(path));
     let status = match approved {
-        Some(true) => "changed here, not approved yet",
-        Some(false) => "proposed, not approved yet",
-        None if is_question(path) => match &answered {
-            Some(_) => "answered",
-            None => "not decided yet",
-        },
-        None => &h.status,
+        Some(true) => "changed here, not approved yet, ",
+        Some(false) => "proposed, not approved yet, ",
+        None if h.status == "current" => "",
+        None => &format!("{}, ", h.status),
     };
-    let mut out = format!("- {} [{status}] {}", h.code, h.title);
-    let whole = !old || is_rule(path);
+    let sure = standing(files, index, path, &h, &known);
+    let state = match &answered {
+        Some(_) if approved.is_none() => "answered".to_owned(),
+        // Nobody can check a question.
+        None if approved.is_none() && is_question(path) => "not decided yet".to_owned(),
+        _ => format!("{status}{sure}"),
+    };
+    let mut out = format!("- {} [{state}] {}", h.code, h.title);
+    let idle = file.filter(|f| !is_rule(path) && known.idle(f));
+    let whole = !old && idle.is_none() || is_rule(path);
     if let Some(lead) = lead(text, LEAD).filter(|_| whole) {
         let _ = write!(out, " {lead}");
     }
-    let words = citations(files, index, path, about);
+    let mut words = citations(files, index, path, at).to_owned();
+    if let Some(file) = idle {
+        words += &marks::shortened(known.useless(file));
+    }
     let newer = history::newer(files, path).map_or(String::new(), |day| {
         format!(
             ", changed on {day}, later than this code: undercar read {} --history",
@@ -291,6 +334,9 @@ fn line(files: &Snapshot, index: &Index, path: &str, about: &str) -> Option<Stri
         )
     });
     let _ = writeln!(out, " ({path}{words}{newer})");
+    if let Some(doubt) = known.warning(&h.code) {
+        let _ = writeln!(out, "  {doubt}");
+    }
     let rejected = rejected(text);
     if whole && !rejected.is_empty() {
         let _ = writeln!(out, "  Rejected before: {}", rejected.join("; "));
@@ -330,11 +376,27 @@ pub(crate) fn about(
         return None;
     }
     let mut notes: Vec<_> = notes.into_iter().collect();
-    // A note that links to a lot says little about this file.
-    notes.sort_by_key(|(from, links)| {
+    // A note that links to a lot says little about this file. Among equals, one that may be wrong
+    // comes last, and the one that was written or checked last comes first.
+    notes.sort_by_cached_key(|(from, links)| {
         let all = index.from(from).filter(|l| l.origin == Origin::Files);
         let wide = all.count() / links.len();
-        (!is_rule(from), wide, *from)
+        let text = files.text(from).unwrap_or_default();
+        let header = Header::parse(text).ok().map(|(h, _)| h);
+        let known = header.as_ref().map(|h| Standing::of(files, text, h));
+        let known = known.unwrap_or_default();
+        let useless = if is_rule(from) {
+            0
+        } else {
+            known.useless(path)
+        };
+        let shaky = known.doubt.is_some() || links.iter().any(|l| outdated(l));
+        let made = header.as_ref().and_then(|h| h.id.get_timestamp());
+        let made =
+            made.and_then(|t| jiff::Timestamp::from_second(t.to_unix().0.cast_signed()).ok());
+        let made = made.map(|t| t.strftime("%Y-%m-%d").to_string());
+        let last = made.max(known.checked.map(str::to_owned));
+        (!is_rule(from), useless, wide, shaky, Reverse(last), *from)
     });
     let mut out = format!("{} about {path}:\n", count(notes.len(), "Undercar note"));
     let mut told = Vec::new();
@@ -342,7 +404,7 @@ pub(crate) fn about(
     for from in &here {
         // A link to a whole file says nothing about its text, and almost every file changes.
         let old = stale(index, from, path);
-        out += &line(files, index, from, path)?;
+        out += &line(files, index, from, path, Some(path))?;
         out += &elsewhere(files, index, from, &here, &seen);
         told.push(((*from).to_owned(), old));
     }
@@ -353,7 +415,14 @@ pub(crate) fn about(
     Some((out, told))
 }
 
-fn is_finding(files: &Snapshot, path: &str) -> bool {
+/// Whether an agent has heard how to object to a note.
+fn heard<'a>(rows: impl IntoIterator<Item = &'a Row>) -> bool {
+    let note = |r: &Row| !r.detail.is_empty() && Code::of_file(&r.target).is_some();
+    let mut rows = rows.into_iter();
+    rows.any(|r| r.event == Event::Shown && note(r))
+}
+
+pub(crate) fn is_finding(files: &Snapshot, path: &str) -> bool {
     Code::of_file(path).is_some_and(|c| c.kind == "410") && role(files, path) == Role::Note
 }
 
@@ -382,12 +451,16 @@ pub(crate) fn finding(
         .filter_map(|p| Some((Header::parse(files.text(p)?).ok()?.0, p)))
         .collect();
     // The id begins with the time at which the note was created.
-    all.sort_by_key(|(h, _)| std::cmp::Reverse(h.id));
+    all.sort_by_key(|(h, p)| {
+        let text = files.text(p).unwrap_or_default();
+        (Standing::of(files, text, h).useless(path), Reverse(h.id))
+    });
     let at = all.iter().position(|(_, p)| !seen(p))?;
     let (h, note) = &all[at];
     let which = match (all.len(), at) {
         (1, _) => "",
-        (_, 0) => ", the newest",
+        (_, 0) if all.iter().all(|(other, _)| other.id <= h.id) => ", the newest",
+        (_, 0) => ", the newest that was of use here",
         _ => ", the newest that you have not seen",
     };
     let rest = match all.len() {
@@ -396,11 +469,19 @@ pub(crate) fn finding(
     };
     let old = stale(index, note, path);
     let words = citations(files, index, note, path);
+    let known = Standing::of(files, files.text(note)?, h);
+    let status = match h.status.as_str() {
+        "current" => "",
+        status => &format!("{status}, "),
+    };
+    let doubt = known
+        .warning(&h.code)
+        .map_or(String::new(), |d| format!("  {d}\n"));
     let line = format!(
-        "{} about {path}{which}: {} [{}{words}] Open it if it matters here: undercar read {}{rest}\n",
+        "{} about {path}{which}: {} [{status}{}{words}] Open it if it matters here: undercar read {}{rest}\n{doubt}",
         count(all.len(), "finding"),
         h.title,
-        h.status,
+        standing(files, index, note, h, &known),
         h.code
     );
     Some((line, vec![((*note).to_owned(), old)]))
@@ -419,7 +500,7 @@ pub(crate) fn undecided(
     let all: Vec<_> = from.into_iter().filter(open).collect();
     let (mut out, mut told) = (String::new(), Vec::new());
     for note in all.iter().take(OPEN) {
-        out += &line(files, index, note, path).unwrap_or_default();
+        out += &line(files, index, note, path, Some(path)).unwrap_or_default();
         told.push(((*note).to_owned(), false));
     }
     if all.len() > OPEN {
@@ -512,7 +593,7 @@ fn open_requirements(files: &Snapshot, path: &str) -> Option<String> {
 }
 
 /// The newest unfinished handoffs, which an agent wrote for the next one.
-pub(crate) fn handoffs(files: &Snapshot) -> Option<(String, Vec<String>)> {
+pub(crate) fn handoffs(files: &Snapshot, index: &Index) -> Option<(String, Vec<String>)> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
     let mut found = Vec::new();
     for (path, text) in files.texts() {
@@ -532,6 +613,7 @@ pub(crate) fn handoffs(files: &Snapshot) -> Option<(String, Vec<String>)> {
     if found.is_empty() {
         return None;
     }
+    let others = Others::new(files.root());
     let mut out = "Unfinished work that an earlier agent handed over:\n".to_owned();
     for (_, days, path, text, h) in found.iter().take(2) {
         let age = match days {
@@ -543,6 +625,10 @@ pub(crate) fn handoffs(files: &Snapshot) -> Option<(String, Vec<String>)> {
         if let Some(failed) = labelled(text, "Did not work") {
             let _ = writeln!(out, "  Did not work: {}", short(&failed, LEAD));
         }
+        let after = others
+            .as_ref()
+            .and_then(|o| since::after(files, index, o, path));
+        out += &after.unwrap_or_default();
     }
     out += "Once it is done, run undercar archive CODE.\n";
     if found.len() > 2 {
@@ -625,7 +711,7 @@ fn off(files: &Snapshot) -> bool {
     files.config.as_ref().is_some_and(|c| !c.file_open)
 }
 
-fn shown(log: &Log, tool: &str, note: &str, file: &str, result: &str) -> Row {
+pub(crate) fn shown(log: &Log, tool: &str, note: &str, file: &str, result: &str) -> Row {
     Row {
         tool: tool.into(),
         target: note.into(),
@@ -710,10 +796,11 @@ fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
     const TOOL: &str = "task";
     let prompt = input["prompt"].as_str().unwrap_or_default();
     let first = log.starts();
+    let moved = !first && since::moved(log);
     let mut rows = Vec::new();
     if first {
         rows.push(start_row(input, log));
-    } else if names(prompt).is_empty() && codes::find(prompt).next().is_none() {
+    } else if !moved && names(prompt).is_empty() && codes::find(prompt).next().is_none() {
         // An answer such as "yes" names nothing.
         return Ok((None, rows));
     }
@@ -723,7 +810,14 @@ fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
     }
     let index = Index::build(&files);
     let mut text = String::new();
-    if first && let Some((words, told)) = handoffs(&files) {
+    if first {
+        rows.extend(since::mark(log));
+    } else if moved {
+        let (words, told) = since::news(log, &files, &index)?;
+        text += &words;
+        rows.extend(told);
+    }
+    if first && let Some((words, told)) = handoffs(&files, &index) {
         text += &words;
         rows.extend(told.iter().map(|n| shown(log, TOOL, n, "", "")));
     }
@@ -738,7 +832,7 @@ fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
         if !new || !(binding(&files, note) || is_question(note)) {
             continue;
         }
-        text += &line(&files, &index, note, "").unwrap_or_default();
+        text += &line(&files, &index, note, "", None).unwrap_or_default();
         let known = |p: &str| seen.contains(p) || rows.iter().any(|r| r.target == p);
         text += &elsewhere(&files, &index, note, &asked, known);
         last += &open_requirements(&files, note).unwrap_or_default();
@@ -760,6 +854,10 @@ fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
                     .map(|(n, old)| shown(log, TOOL, n, path, age(*old))),
             );
         }
+    }
+    let mine = log.rows.iter().filter(|r| r.agent.is_empty());
+    if heard(&rows) && !heard(mine) {
+        text += OBJECT;
     }
     if first {
         let (words, told) = choice(&files);
@@ -808,7 +906,8 @@ fn again(log: &Log) -> Result<(Option<String>, Vec<Row>)> {
     order.retain(|r| binding(&files, &r.target) && unique.insert(&r.target));
     let (mut text, mut rows) = (String::new(), Vec::new());
     for row in order.iter().take(AGAIN) {
-        text += &line(&files, &index, &row.target, &row.detail).unwrap_or_default();
+        // The code may have changed since the note was shown.
+        text += &line(&files, &index, &row.target, &row.detail, None).unwrap_or_default();
         let old = age(stale(&index, &row.target, &row.detail));
         rows.push(shown(log, TOOL, &row.target, &row.detail, old));
     }
@@ -904,7 +1003,10 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
         .filter(|p| !seen.contains(p.as_str()))
         .collect();
     let mut text = String::new();
-    if first && let Some((words, told)) = handoffs(&files) {
+    if first {
+        rows.extend(since::mark(log));
+    }
+    if first && let Some((words, told)) = handoffs(&files, &index) {
         text += &words;
         rows.extend(told.iter().map(|n| row(Event::Shown, n)));
     }
@@ -930,6 +1032,9 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
                 ..row(Event::Shown, &note)
             }));
         }
+    }
+    if heard(&rows) && !heard(mine.iter().copied()) {
+        text += OBJECT;
     }
     let known = |p: &str| seen.contains(p) || asked(p) || rows.iter().any(|r| r.file() == Some(p));
     let opened: Vec<_> = new.iter().copied().chain(&fresh).collect();
@@ -1161,7 +1266,7 @@ fn tokens(input: &Value, log: &Log) -> Vec<Row> {
         .collect()
 }
 
-fn settings(root: &Path) -> Option<Config> {
+pub(crate) fn settings(root: &Path) -> Option<Config> {
     let raw = fs::read_to_string(root.join(".undercar.toml")).ok()?;
     Config::parse(&raw).ok()
 }
@@ -1173,7 +1278,10 @@ fn fetch(log: &Log, rows: &mut Vec<Row>) {
     let due = last.is_none() || age.is_some_and(|age| age > EVERY);
     let root = &log.here.root;
     // Without the line about it, the next call would start it again.
-    if due && settings(root).is_some_and(|c| c.file_open || c.finish) && others::fetch(root) {
+    if due
+        && settings(root).is_some_and(|c| c.file_open || c.finish)
+        && others::fetch(root).is_some()
+    {
         rows.push(log.row(Event::Fetch));
     }
 }
@@ -1197,9 +1305,10 @@ fn join(a: Option<String>, b: Option<String>) -> Option<String> {
     }
 }
 
-/// Looks after notes on branches of their own. Fetches them once per session, because a fresh
-/// copy has none, and keeps unsaved ones before a command that could delete them.
-fn notes_first(input: &Value, log: &Log) -> Option<String> {
+/// Looks after notes on branches of their own. Fetches them when a session begins, because a
+/// fresh copy has none, and when a person comes back after a pause. Keeps unsaved ones before
+/// a command that could delete them.
+fn notes_first(input: &Value, log: &Log, paused: bool) -> Option<String> {
     let root = &log.here.root;
     let config = settings(root)?;
     config.branch.as_ref()?;
@@ -1209,9 +1318,11 @@ fn notes_first(input: &Value, log: &Log) -> Option<String> {
         ))
     };
     let notes = Notes::new(root, &config).ok()?;
-    if log.starts() {
+    if log.starts() || paused {
         // Before the newest notes arrive. Without it the agent only gets no warning about drafts.
-        let _ = notes.begin(input["session_id"].as_str().unwrap_or_default());
+        if !paused {
+            let _ = notes.begin(input["session_id"].as_str().unwrap_or_default());
+        }
         let mode = match sync::mode(root, Some(&config), "notes") {
             Ok(mode) => mode,
             Err(e) => return warn(e),
@@ -1269,11 +1380,20 @@ pub fn answer(raw: &str, fallback: Option<&Path>) -> Result<Option<String>> {
         return Ok(None);
     };
     let log = Log::open(id, here)?;
+    let last = log.rows.last().and_then(|r| r.before(SystemTime::now()));
+    let paused = event == "UserPromptSubmit" && last.is_some_and(|age| age > EVERY);
+    // Both at once, because a person waits for the agent now.
+    let wanted = paused && settings(&log.here.root).is_some_and(|c| c.task);
+    let fetching = wanted.then(|| others::fetch(&log.here.root)).flatten();
     // Text at the end would keep the agent from stopping.
     let trouble = match stops {
         true => None,
-        false => notes_first(&input, &log),
+        false => notes_first(&input, &log, wanted),
     };
+    let fetched = fetching.is_some();
+    if let Some(fetching) = fetching {
+        others::wait(fetching, BRANCHES);
+    }
     let done = match event {
         "Stop" => stop(&input, &log).and_then(|(text, mut rows)| {
             let (more, told) = conflicts(&input, &log)?;
@@ -1297,7 +1417,10 @@ pub fn answer(raw: &str, fallback: Option<&Path>) -> Result<Option<String>> {
     if let Some(row) = rows.first_mut() {
         row.ms = Some(crate::log::ms(began));
     }
-    fetch(&log, &mut rows);
+    match fetched {
+        true => rows.push(log.row(Event::Fetch)),
+        false => fetch(&log, &mut rows),
+    }
     let command = input["tool_input"]["command"].as_str();
     let pushes = command.is_some_and(|c| c.contains("git push"));
     if stops || pushes {

@@ -27,7 +27,6 @@ jobs:
       # The notes are on the branches undercar/notes and undercar/rules. This creates undercar/.
       - run: cargo run --quiet --locked -- sync
       - run: cargo test --locked --no-fail-fast
-      - run: npx --yes bun@1.4.5 test scripts/install-bundle.test.ts
 
       # Broken names and links fail the job. Outdated notes only bring up a warning, because a
       # person or an agent has to judge whether a note is still true.

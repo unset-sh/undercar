@@ -49,6 +49,8 @@ pub struct Snapshot {
     pub github: Option<crate::github::Pages>,
     /// Where the notes come from, if they have branches of their own.
     pub notes: Option<Notes>,
+    /// What agents said about notes, guides and skills, the oldest first. They are not in `files`.
+    pub marks: Vec<crate::marks::Mark>,
     pinned: RefCell<HashMap<(String, String), Pinned>>,
 }
 
@@ -341,9 +343,19 @@ impl Snapshot {
             notices: Vec::new(),
             github: None,
             notes: None,
+            marks: Vec::new(),
             pinned: RefCell::default(),
         };
         out.add_notes()?;
+        if let Some(config) = &out.config {
+            let (marks, bad) = crate::marks::take(&mut out.files, &config.notes);
+            out.marks = marks;
+            if bad > 0 {
+                let what = crate::report::count(bad, "file");
+                out.notices
+                    .push(format!("{what} in {}/marks/ cannot be read", config.notes));
+            }
+        }
         Ok(out)
     }
 

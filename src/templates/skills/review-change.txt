@@ -26,20 +26,21 @@ do steps 1 to 5 and report.
    partly or missing, with the place in the code. Then name what the change does that nobody
    asked for or mentioned.
 3. **Ask separately whether the rules are kept,** those of the repository that touch these
-   files. Leave out what a formatter, linter or compiler already checks.
+   files. Leave out what a linter or compiler checks.
 4. **Then look for what goes wrong.** With the callers in view, try:
    - empty and missing input, values around each limit, and the load it really gets
    - a new value or state, in every place that lists or compares its neighbours
    - an early return or error that skips a step which must still happen
    - two runs at the same time, or one that stops halfway
    - input from outside that reaches a command, a query, a path or a page
-   - a test, limit or check that was removed or loosened to get a pass
+   - a test, limit or check removed or loosened to get a pass
+   - code that nothing needs or that exists already
 5. **Report only what you can show:** the place, the input, the wrong result, and whether you
    ran it or only read it. Join findings that have one cause. Leave out style, and change
    nothing yourself. If nothing is wrong, say so and name what you checked.
 6. **As the author, check each finding before you act on it.** Fix the right ones in every
    place, but keep what the task needs. Tell a later reviewer which findings you rejected and
-   why, so that they don't come back.
+   why.
 
 You are done when everything asked for has its line and each finding its proof or, for the
 author, its fix or a reason against it.

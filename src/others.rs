@@ -5,7 +5,8 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write,
     path::Path,
-    process::Stdio,
+    process::{Child, Stdio},
+    time::{Duration, Instant},
 };
 
 /// Undercar's own copies of the branches. Moving `origin/*` in the background would change what
@@ -20,14 +21,14 @@ const BRANCHES: usize = 2;
 const FILES: usize = 5;
 const SUBJECT: usize = 100;
 
-/// Starts to fetch the branches, and does not wait for it. Returns whether it could.
-pub fn fetch(root: &Path) -> bool {
+/// Starts to fetch the branches, and does not wait for it. `None` if it could not.
+pub fn fetch(root: &Path) -> Option<Child> {
     let whole = clean_git(root)
         .args(["rev-parse", "--is-shallow-repository"])
         .output();
     // Into a shallow clone, Git would fetch each branch with its whole history.
     if !whole.is_ok_and(|o| o.stdout.starts_with(b"false")) {
-        return false;
+        return None;
     }
     let mut git = clean_git(root);
     #[cfg(unix)]
@@ -40,7 +41,15 @@ pub fn fetch(root: &Path) -> bool {
         .arg("^refs/heads/undercar/*")
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    git.spawn().is_ok()
+    git.spawn().ok()
+}
+
+/// Waits for a fetch. One that takes longer goes on by itself, and the next call sees it.
+pub fn wait(mut fetch: Child, limit: Duration) {
+    let end = Instant::now() + limit;
+    while Instant::now() < end && fetch.try_wait().is_ok_and(|done| done.is_none()) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 /// Whether the newest commit here was made after this line of the log.
@@ -223,6 +232,63 @@ impl Others {
             }
         }
         out
+    }
+
+    pub fn main_name(&self) -> &str {
+        &self.main
+    }
+
+    pub fn main_reference(&self) -> String {
+        self.reference(&self.main)
+    }
+
+    pub fn own_branch(&self) -> String {
+        let name = self.git(&["branch", "--show-current"]).unwrap_or_default();
+        name.trim().to_owned()
+    }
+
+    /// Whether a commit is part of another one.
+    pub fn within(&self, commit: &str, of: &str) -> bool {
+        self.git(&["merge-base", "--is-ancestor", commit, of])
+            .is_ok()
+    }
+
+    /// Whether the main branch has this commit.
+    pub fn has(&self, commit: &str) -> bool {
+        self.within(commit, &self.main_reference())
+    }
+
+    /// Which of these files the main branch changed since a commit, with the subject of the newest
+    /// change, without what the checkout has too.
+    pub fn newer(&self, since: &str, paths: &[&str]) -> Vec<(String, String)> {
+        if since.is_empty() || paths.is_empty() {
+            return Vec::new();
+        }
+        let main = self.main_reference();
+        let since = format!("^{since}");
+        let found = self.changes(&[&main, &since, "^HEAD"], paths);
+        let found = found.unwrap_or_default().into_iter();
+        let found = found.filter(|(path, _)| {
+            let same = ["diff", "--quiet", "HEAD", &main, "--", path];
+            self.git(&same).is_err()
+        });
+        found
+            .filter_map(|(path, all)| Some((path, all.into_iter().next()?.subject)))
+            .collect()
+    }
+
+    /// How many commits the main branch got in these files after a time, and the newest subject.
+    pub fn commits_since(&self, time: i64, paths: &[&str]) -> Option<(usize, String)> {
+        if paths.is_empty() {
+            return None;
+        }
+        let main = self.main_reference();
+        // Git counts the second itself too, in which the handoff was saved with the work.
+        let since = format!("--since={}", time + 1);
+        let args = ["log", "--no-merges", "--format=%s", &since, &main, "--"];
+        let out = self.git(&[&args[..], paths].concat()).ok()?;
+        let newest = short(out.lines().next()?, SUBJECT);
+        Some((out.lines().count(), newest))
     }
 
     /// The files in which the commits here conflict with the main branch.

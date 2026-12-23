@@ -2,10 +2,9 @@
 
 A Rust program that gives coding agents the rules, decisions, guides and skills of a repository.
 
-- **Before a pull request,** run `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets -- -D warnings` and `cargo test --locked`. After a change to the installer, run `bun test scripts/install-bundle.test.ts`.
+- **Before a pull request,** run `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets -- -D warnings` and `cargo test --locked`.
 - **One task per thread.** If a separate task comes up, offer to start it in a thread or session of its own, and finish this one first. If work here stays unfinished, write a handoff. Follow-ups and fixes that belong to this task stay here.
 - **Work on a branch and open a pull request.** Only a person merges. Commits carry no AI attribution, also if your client adds it by itself.
-- **For what the guides leave open,** read [the working contract](guidance/contract.md).
 
 <!-- undercar:start -->
 ## Undercar

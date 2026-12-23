@@ -242,6 +242,23 @@ pub fn known(files: &Snapshot, name: &str) -> bool {
     config.is_some_and(|c| load(files, c).skills.iter().any(|s| s.name == name))
 }
 
+/// Name, path and text of each skill as everyone here has it. What only this person has stays out.
+pub fn shared(files: &Snapshot) -> Vec<(String, String, String)> {
+    let Some(config) = &files.config else {
+        return Vec::new();
+    };
+    let of = |s: Skill| {
+        let parts = s.parts.iter().filter(|(from, _)| *from != From::Person);
+        let parts: Vec<_> = parts.map(|(_, text)| text.as_str()).collect();
+        (!parts.is_empty()).then(|| (s.name.clone(), s.path.clone(), parts.join("\n\n")))
+    };
+    load(files, config)
+        .skills
+        .into_iter()
+        .filter_map(of)
+        .collect()
+}
+
 /// The names of the kinds of task for which there is a skill, for the text at the start.
 pub fn kinds(files: &Snapshot) -> Vec<String> {
     let Some(config) = &files.config else {
@@ -432,7 +449,7 @@ fn context(files: &Snapshot, words: &[&str], named: Vec<String>) -> String {
     for word in CONTEXT.iter().filter(|w| words.contains(w)) {
         match *word {
             "unfinished" => {
-                out += &hook::handoffs(files)
+                out += &hook::handoffs(files, &Index::build(files))
                     .map(|(text, _)| text)
                     .unwrap_or_default();
             }

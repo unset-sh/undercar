@@ -61,7 +61,7 @@ impl Repo {
 
     fn question(&self, n: u8, title: &str, based_on: &str) {
         let body = format!(
-            "Because of {n}.\n\n**Known:** It runs.\n\n**Options:**\n\n- **Fast:** it wears out.\n- **Slow:** it takes longer.\n\n**Suggested:** Slow, it lasts.\n\n**Against it:** It costs more."
+            "Because of {n}.\n\n**Today:** It runs.\n\n**Options:**\n\n- **Fast:** it wears out.\n- **Slow:** it takes longer.\n\n**Suggested:** Slow, it lasts.\n\n**Against it:** It costs more."
         );
         self.note("540", n, title, based_on, &body);
     }
@@ -142,7 +142,7 @@ fn what_most_work_waits_for_comes_first_and_what_depends_on_it_later() {
     let blocked =
         "Waits for another question:\n- WA-01-01-01-540-003 Which motor? After WA-01-01-01-540-002";
     assert!(list.contains(blocked), "{list}");
-    let known = "   Why:       Because of 2.\n   Known:     It runs.\n   Options:   Fast: it wears out. | Slow: it takes longer.\n   Waits:     WA-01-01-01-540-003\n   Suggested: Slow, it lasts.\n   Against:   It costs more.\n";
+    let known = "   Why:       Because of 2.\n   Today:     It runs.\n   Options:\n     1. Fast: it wears out.\n     2. Slow: it takes longer.\n   Waits:     WA-01-01-01-540-003\n   Suggested: Slow, it lasts.\n   Against:   It costs more.\n";
     assert!(list.contains(known), "{list}");
 
     // Its answer opens the question that waited.
@@ -277,16 +277,53 @@ fn a_person_is_asked_one_question_after_the_other() {
     repo.question(2, "Which motor?", "WA-01-01-01-540-001");
     repo.question(3, "Which colour?", "");
     repo.question(4, "Which sound?", "");
-    let seen = repo.talk("yes\nThe small one\nnever\nstop\n");
+    let seen = repo.talk("Yes.\nThe small one, not 2\nnever\n1\n");
     assert!(before(&seen, "1  How fast?", "2  Which motor?"), "{seen}");
-    assert!(seen.contains("Written down for 3 questions"), "{seen}");
+    assert!(seen.contains("Written down for 4 questions"), "{seen}");
     assert!(
         repo.read(1)
             .contains("**Answer:** Yes. Slow, it lasts. (Kim, 20")
     );
-    assert!(repo.read(2).contains("**Answer:** The small one (Kim, 20"));
+    assert!(
+        repo.read(2)
+            .contains("**Answer:** The small one, not 2 (Kim, 20")
+    );
     assert!(!Path::new(&repo.0.path().join(Repo::path("540", 3))).exists());
-    assert!(!repo.read(4).contains("Answer"));
+    assert!(
+        repo.read(4)
+            .contains("**Answer:** Fast: it wears out. (Kim, 20")
+    );
+    assert!(seen.contains("Written down: Fast: it wears out."), "{seen}");
+    // A person has no use for codes.
+    assert!(!seen.contains("(WA-01-01-01"), "{seen}");
+    assert!(!seen.contains("Waits:"), "{seen}");
+}
+
+#[test]
+fn a_person_can_stop_and_a_number_without_an_option_is_an_answer() {
+    let repo = Repo::new();
+    repo.question(1, "How many?", "");
+    repo.question(2, "Which motor?", "");
+    let seen = repo.talk("30\nstop\n");
+    assert!(repo.read(1).contains("**Answer:** 30 (Kim, 20"));
+    assert!(!repo.read(2).contains("Answer"));
+    assert!(seen.contains("Written down for 1 question."), "{seen}");
+}
+
+#[test]
+fn a_person_can_change_the_last_answer_and_arrow_keys_are_not_words() {
+    let repo = Repo::new();
+    repo.question(1, "How many?", "");
+    repo.question(2, "Which motor?", "");
+    let text = repo.read(1).replace("**Today:**", "**Known:**");
+    repo.write(&Repo::path("540", 1), &text);
+    let seen = repo.talk("2\nback\nTwo\u{1b}[D\nTwo of them\nThe small one\n");
+    assert!(repo.read(1).contains("**Answer:** Two of them (Kim, 20"));
+    assert!(!repo.read(1).contains("Slow: it takes longer. (Kim"));
+    assert!(repo.read(2).contains("**Answer:** The small one (Kim, 20"));
+    assert!(seen.contains("cannot be read"), "{seen}");
+    assert!(seen.contains("Written down for 2 questions."), "{seen}");
+    assert_eq!(seen.matches("Today:     It runs.").count(), 4, "{seen}");
 }
 
 #[test]

@@ -5,6 +5,7 @@ use crate::{
     header::Header,
     hook,
     links::{Index, Source, Trust},
+    marks::Standing,
     passages::{self, Passage},
     report::{self, count, omission, place, resolve},
     snapshot::Snapshot,
@@ -129,6 +130,16 @@ pub fn read(files: &Snapshot, raw: &str) -> Result<String> {
         let _ = writeln!(out, "{} [{}] {}, id {}", h.code, h.status, h.title, h.id);
         if h.is_archived() {
             out += "This note is no longer current. undercar links shows what replaced it, if it says so.\n";
+        } else {
+            let standing = Standing::of(there, text, &h);
+            let _ = writeln!(
+                out,
+                "{}",
+                hook::standing(there, &index, path, &h, &standing)
+            );
+            if let Some(doubt) = standing.warning(&h.code) {
+                let _ = writeln!(out, "{doubt}");
+            }
         }
     }
     let mut trust: BTreeMap<Trust, usize> = BTreeMap::new();
@@ -597,6 +608,11 @@ pub fn search(files: &Snapshot, question: &str, filter: &Filter) -> Result<Strin
             out += ", not committed";
         }
         out += "\n";
+        if let Ok((h, _)) = Header::parse(text)
+            && let Some(doubt) = Standing::of(there, text, &h).warning(&h.code)
+        {
+            let _ = writeln!(out, "   {doubt}");
+        }
         // A long line must not crowd out the other results.
         numbered(text, lines, (1_000, 400), &mut out);
     }

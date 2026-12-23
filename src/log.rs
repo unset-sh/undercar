@@ -55,6 +55,11 @@ pub enum Event {
     Followed,
     /// The skill `target` of this repository was loaded.
     Skill,
+    /// What there was to see on the main branch and in the notes. `detail` holds the commits.
+    Seen,
+    /// The agent saved the note `target`. `detail` stands for its words, so that it is no news to
+    /// this agent later.
+    Saved,
     /// Undercar could not do its work. `detail` says why.
     Failed,
     /// Written by a newer Undercar.
@@ -193,6 +198,10 @@ impl Log {
         Ok(parse(&fs::read_to_string(&self.path)?).0)
     }
 
+    pub fn session(&self) -> &str {
+        &self.session
+    }
+
     /// Whether the hook has not run in this session yet.
     pub fn starts(&self) -> bool {
         !self.rows.iter().any(|r| r.event == Event::Start)
@@ -300,8 +309,8 @@ pub fn call(tool: &str, target: &str, start: Instant, result: std::result::Resul
     };
 }
 
-/// Writes down that the agent saved corrections. Like `call`, it never fails.
-pub fn lessons(root: &Path, saved: &[(String, usize)]) {
+/// Writes down which notes and corrections the agent saved. Like `call`, it never fails.
+pub fn saved(root: &Path, done: &crate::branch::Report) {
     let Some(session) = session() else { return };
     let Ok(here) = crate::snapshot::here(root) else {
         return;
@@ -309,12 +318,17 @@ pub fn lessons(root: &Path, saved: &[(String, usize)]) {
     let Ok(log) = Log::open(&session, here) else {
         return;
     };
-    let rows = saved.iter().map(|(path, times)| Row {
+    let notes = done.saved.iter().map(|(path, words)| Row {
+        target: path.clone(),
+        detail: words.clone(),
+        ..log.row(Event::Saved)
+    });
+    let rows = done.lessons.iter().map(|(path, times)| Row {
         target: path.clone(),
         result: times.to_string(),
         ..log.row(Event::Lesson)
     });
-    let _ = log.add(&rows.collect::<Vec<_>>());
+    let _ = log.add(&notes.chain(rows).collect::<Vec<_>>());
 }
 
 #[cfg(test)]
