@@ -35,6 +35,10 @@ pub enum Event {
     Finish,
     /// Undercar began to send the log to where the logs are collected.
     Share,
+    /// The agent heard that `target` also changed on another branch, or conflicts with the main one.
+    Elsewhere,
+    /// Undercar began to fetch the branches of others.
+    Fetch,
     /// Undercar could not do its work. `detail` says why.
     Failed,
     /// Written by a newer Undercar.

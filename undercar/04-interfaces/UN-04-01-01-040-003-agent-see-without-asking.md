@@ -19,9 +19,9 @@ What an earlier agent left unfinished, the rules and requirements that its task 
 | --- | --- |
 | A person gives the first task | Up to 2 open handoffs from the last 30 days, each with its first sentences and what `Did not work`. Then a line that says how many rules and decisions about files there are, and that they appear by themselves |
 | A task names a file or a note | Up to 3 rules, decisions or tasks for each of up to 3 files, and up to 3 named notes. Last, what a named task (type 120) still has to meet, from its list under `**Done when:**` |
-| Before a file is read or changed | Up to 3 notes that link to the file, rules first, each with its status, title and first sentences, and the options that a decision rejected (`**Instead of:**`). Then the newest change of the file that was taken back within 12 months. For code without any of this, one line that says so |
+| Before a file is read or changed | Up to 3 notes that link to the file, rules first, each with its status, title and first sentences, and the options that a decision rejected (`**Instead of:**`). Then the newest change of the file that was taken back within 12 months. For code without any of this, one line that says so. Last, whether the file is newer on the main branch, and up to 2 other branches that changed it |
 | After the client shortened its history | Up to 5 rules that the agent saw, first those for files that it changed, and what its task still has to meet |
-| The agent finishes | Nothing, unless a test that names a touched rule did not pass |
+| The agent finishes | Nothing, unless a test that names a touched rule did not pass, or its commits conflict with the main branch |
 
 - **Only what the code cannot show.** These are the types 120 (task), 210, 220 and 230 (rules), and 510 and 520 (decisions). `undercar links` lists the other notes about a file.
 - **Each note once per session**, however many of its files are opened. Opening the note itself counts too. A subagent sees it again, because it did not see what its parent saw.
@@ -44,6 +44,20 @@ A test belongs to a rule (210, 220 or 230) when it names the rule's code, in a c
 `undercar check --summary` does the same for a whole branch and prints one page for the review: rules, tests and files that were edited, skipped or deleted, then the touched rules with and without tests, then new tests. A list ends after 8 lines and says how many are missing.
 
 A test that passes does not show that it would notice a broken rule. In a trial with 26 rules that were broken on purpose, the named test noticed 18.
+
+## What others changed
+
+An agent hears that a file also changed elsewhere before it writes its own version, and not at the merge. [others.rs](../../src/others.rs) asks Git, so this works without GitHub.
+
+- **When a file is opened,** once per session: "src/hook.rs also changed on the branch claude/start-brief, 16 minutes ago", with the subject of that commit and a command that shows the change. The command is left out if a name in it holds characters that a shell would act on. If the main branch has a newer version, the line says so first.
+- **When the agent finishes,** Git merges its last commit with the main branch in memory. If files conflict, the agent is held back once for each of them. This happens only if the session made a commit. Uncommitted changes are not compared.
+- **Silent** for branches without a commit in the last 2 days, for changes that the agent's own work or the main branch already has, also after a squash, and for what its own branch once pushed.
+- **The branches are fetched in the background,** at the start of a session and then at most every 10 minutes. They go to `refs/undercar/heads/*`, because moving `origin/*` unseen would change what a rebase or `git push --force-with-lease` does.
+- **`file_open = false` and `finish = false`** under `[hooks]` turn off the two moments, and both together the fetch.
+
+It knows only what somebody pushed, as of the last fetch. A change that arrives after the file was opened is noticed only at the end, and only if it is on the main branch. In a shallow clone all of this is silent, because Git would fetch each branch there with its whole history. The check at the end needs Git 2.38. Asking Git adds about a quarter of a second to the first opening of a file, measured here with Git 2.43.
+
+Replayed on the branches of this repository from 22 and 23 December 2026, 111 of 855 changed files would have brought up a line, and in 57 of them the two versions conflicted. That replay did not leave out closed or forgotten branches. No agent has worked with these lines yet.
 
 ## Handoffs
 
