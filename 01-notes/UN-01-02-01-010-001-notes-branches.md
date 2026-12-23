@@ -10,7 +10,7 @@ tags: [network]
 
 # How can notes live on a branch of their own?
 
-`undercar branch` moves the notes folder out of the code onto two branches, `undercar/notes` and `undercar/rules`. Agents still see one folder. Notes that only inform are shared at once. A changed rule counts only after a person merges its pull request. Alex asked for both on 23 December 2026, for a clean history of the code and a version history of the notes. The rest is an agent's choice. It is off until someone runs `undercar branch`. This repository moved on 23 December 2026.
+`undercar branch` moves the notes folder out of the code onto two branches, `undercar/notes` and `undercar/rules`. Agents still see one folder. Notes that only inform are shared at once. A changed rule counts only after a person merges its pull request. The owner asked for both on 23 December 2026, for a clean history of the code and a version history of the notes. The rest is an agent's choice. It is off until someone runs `undercar branch`. This repository moved on 23 December 2026.
 
 ## Where a note lives
 
@@ -29,7 +29,7 @@ tags: [network]
 
 ## Why a note changed
 
-A reason belongs to a group of notes. If one decision changed five notes, one sentence is true for all five. Alex agreed to this form on 23 December 2026.
+A reason belongs to a group of notes. If one decision changed five notes, one sentence is true for all five. The owner agreed to this form on 23 December 2026.
 
 - **`undercar save "WHY"`** saves everything for one reason. `undercar save CODE CODE "WHY" CODE "WHY" "WHY for the rest"` gives each group its own. Without a reason for the rest, the rest stays unsaved.
 - **Each reason makes one commit,** also if others saved in the meantime, and one pull request for changed rules. So a person can agree to one and refuse another. A later edit of a rule that still waits joins its open pull request.
@@ -65,7 +65,7 @@ An agent with a shell can still get around `undercar approve` with Git commands 
 - **A file can get another name or folder.** `save` knows the note by the `id` in its header. If someone else edited it under the old name, that edit goes along. A rule gets its new name only with a person's yes.
 - **An edited rule is joined with what was approved since,** before it is proposed. Otherwise an old folder would undo another person's yes.
 - **`save` refuses** a text that looks like a secret, also in an earlier commit that would be sent along, a link that leads nowhere, a deleted note, and a rule that changed into a free type.
-- **A push that goes around this is stopped.** `sync` puts a Git hook in the clone, which refuses a push that changes or deletes `undercar/notes`, `undercar/rules` or `undercar/logs`, and says what to run instead. It also works for agents that Undercar cannot reach otherwise, and `undercar remove` takes it away. Alex wants agents to follow the system, not high security: `git push --no-verify` and GitHub's own interface get through, and there the protection on the server helps. Pushes to other servers, such as a backup, are not its business. A clone that already has a hook before a push, or keeps its hooks elsewhere, stays as it is. A tool that wants this place later, such as Git LFS, asks to delete the hook first, and `sync` then leaves the new one alone.
+- **A push that goes around this is stopped.** `sync` puts a Git hook in the clone, which refuses a push that changes or deletes `undercar/notes`, `undercar/rules` or `undercar/logs`, and says what to run instead. It also works for agents that Undercar cannot reach otherwise, and `undercar remove` takes it away. The owner wants agents to follow the system, not high security: `git push --no-verify` and GitHub's own interface get through, and there the protection on the server helps. Pushes to other servers, such as a backup, are not its business. A clone that already has a hook before a push, or keeps its hooks elsewhere, stays as it is. A tool that wants this place later, such as Git LFS, asks to delete the hook first, and `sync` then leaves the new one alone.
 - **Before a command with `git`, `rm` or `mv`,** the hook keeps edits that are not saved, because Git deletes an ignored folder without a question. `undercar status` names them.
 
 ## What was tried

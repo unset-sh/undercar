@@ -10,7 +10,7 @@ based_on: [UN-04-01-01-010-002]
 
 # How do open questions reach a person?
 
-An agent that had to guess saves a note of the type `question` (540). Agents see it at its files as "not decided yet", and `undercar interview` brings it to a person. Alex asked for this on 23 December 2026: "undercar interview could build a list of things that have not been decided yet".
+An agent that had to guess saves a note of the type `question` (540). Agents see it at its files as "not decided yet", and `undercar interview` brings it to a person. The owner asked for this on 23 December 2026: "undercar interview could build a list of things that have not been decided yet".
 
 **Example:** an agent doesn't know whether an old folder may go. It guesses, and saves the question with the folder's files. The next agent there sees that this is open. Later a person runs `undercar interview` in a terminal, reads what is known, the options and a suggestion, and answers "yes".
 

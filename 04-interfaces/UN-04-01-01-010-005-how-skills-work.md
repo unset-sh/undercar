@@ -13,7 +13,7 @@ based_on: [UN-04-01-01-010-004, UN-01-02-01-010-001]
 
 # How does an agent find the few skills for its task?
 
-It names the kind of its task, reads what a good result is, and gets at most six skills to choose from. No list of all skills is ever loaded. Alex asked for this on 23 December 2026: "how can we make it so agents or thread load only the skill they require for the task??"
+It names the kind of its task, reads what a good result is, and gets at most six skills to choose from. No list of all skills is ever loaded. The owner asked for this on 23 December 2026: "how can we make it so agents or thread load only the skill they require for the task??"
 
 **Example:** an agent gets a bug report. `undercar skill bug` says that the case must work, that a test must fail without the fix and that the cause must be named, then lists the skills for bugs. `undercar skill diagnose-bug src/pump.rs` prints one, followed by the rules, last changes and failures of that file.
 
