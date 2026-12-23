@@ -1117,7 +1117,8 @@ fn status_says_when_the_last_fetch_failed() {
         "{line}"
     );
     place.git("b", &["config", "remote.origin.url", &url]);
-    place.good("b", &["sync", "notes"]);
+    // Every command that reaches the server settles it, not only sync.
+    place.good("b", &["save", "Nothing new"]);
     assert!(!place.good("b", &["status"]).contains("last fetch failed"));
 }
 

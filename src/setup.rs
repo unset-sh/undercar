@@ -59,6 +59,8 @@ fn events(config: &Config, wanted: bool) -> Vec<(&'static str, &'static str)> {
     let on = |name: &str| match name {
         "Stop" => config.finish,
         "UserPromptSubmit" => config.task,
+        // Whoever lacks Undercar misses all of them, and hears that from this one.
+        "SessionStart" => config.task || config.file_open || config.finish,
         _ => config.file_open,
     };
     let events = EVENTS.into_iter();
@@ -89,7 +91,11 @@ impl Plan {
         }
     }
 
+    /// The text of a file, with what this plan already changes in it.
     pub(crate) fn read(&self, path: &str) -> Result<Option<String>> {
+        if let Some(c) = self.changes.iter().find(|c| c.path == path) {
+            return Ok(c.after.clone());
+        }
         let file = self.root.join(path);
         if fs::symlink_metadata(&file).is_err() {
             return Ok(None);
@@ -103,7 +109,10 @@ impl Plan {
     }
 
     pub(crate) fn set(&mut self, path: &str, before: Option<String>, after: Option<String>) {
-        if before != after {
+        if let Some(c) = self.changes.iter_mut().find(|c| c.path == path) {
+            c.after = after;
+            self.changes.retain(|c| c.before != c.after);
+        } else if before != after {
             let path = path.to_owned();
             self.changes.push(Change {
                 path,
@@ -743,12 +752,20 @@ pub fn status(root: &Path) -> String {
         } else {
             "Codex"
         };
-        let good = has.is_some_and(|t| wanted.iter().all(|e| has_hook(&t, e.0)));
-        let fix = match good {
-            true => "",
-            false => ". undercar hooks task file_open finish turns them on",
+        let has = has.filter(|t| has_hooks(t));
+        let current = |t: &String| renew(t) == *t && wanted.iter().all(|e| has_hook(t, e.0));
+        let (good, words) = match has {
+            Some(t) if current(&t) => (true, format!("hooks for {client} in {path}")),
+            Some(_) => (
+                false,
+                format!("current hooks for {client} in {path}, run undercar upgrade"),
+            ),
+            None => (
+                false,
+                format!("hooks for {client} in {path}. undercar remove, then init, adds them"),
+            ),
         };
-        say(good, &format!("hooks for {client} in {path}{fix}"));
+        say(good, &words);
     }
     match tools::on_path("undercar") {
         true => say(

@@ -438,9 +438,11 @@ fn a_session_without_undercar_says_so_once() {
     assert_eq!(start(&repo, "startup"), "");
 }
 
+/// The hook for a session start as earlier versions wrote it.
+const OLD: &str = "{ \"matcher\": \"^compact$\", \"hooks\": [{ \"type\": \"command\", \"command\": \"if command -v undercar >/dev/null; then undercar hook; fi\", \"timeout\": 20 }] }";
+
 #[test]
 fn upgrade_and_remove_know_the_start_hook_of_earlier_versions() {
-    const OLD: &str = "{ \"matcher\": \"^compact$\", \"hooks\": [{ \"type\": \"command\", \"command\": \"if command -v undercar >/dev/null; then undercar hook; fi\", \"timeout\": 20 }] }";
     let repo = Repo::new(&[]);
     repo.good(&["init", "--yes"]);
     for path in [".claude/settings.json", ".codex/hooks.json"] {
@@ -448,6 +450,10 @@ fn upgrade_and_remove_know_the_start_hook_of_earlier_versions() {
         let at = new.find("{ \"matcher\": \"^(startup").expect(&new);
         let end = at + new[at..].find('\n').unwrap();
         repo.write(path, &format!("{}{OLD}{}", &new[..at], &new[end..]));
+        assert!(
+            repo.good(&["status"])
+                .contains(&format!("in {path}, run undercar upgrade"))
+        );
         repo.good(&["upgrade", "--yes"]);
         assert_eq!(repo.read(path), new);
         repo.write(path, &format!("{}{OLD}{}", &new[..at], &new[end..]));
@@ -459,6 +465,30 @@ fn upgrade_and_remove_know_the_start_hook_of_earlier_versions() {
             .iter()
             .any(|f| format!("{f:?}").contains("undercar hook"))
     );
+}
+
+#[test]
+fn an_upgrade_can_renew_one_hook_and_take_out_another() {
+    let repo = Repo::new(&[]);
+    repo.good(&["init", "--yes"]);
+    let path = ".claude/settings.json";
+    let config = repo.read(".undercar.toml");
+    repo.write(
+        ".undercar.toml",
+        &format!("{config}\n[hooks]\nfinish = false\nfile_open = false\n"),
+    );
+    let text = repo.read(path);
+    let at = text.find("{ \"matcher\": \"^(startup").unwrap();
+    let end = at + text[at..].find('\n').unwrap();
+    repo.write(path, &format!("{}{OLD}{}", &text[..at], &text[end..]));
+    repo.good(&["upgrade", "--yes"]);
+    let now = repo.read(path);
+    assert!(now.contains("^(startup|compact)$"), "{now}");
+    assert!(
+        !now.contains("\"Stop\"") && !now.contains("PreToolUse"),
+        "{now}"
+    );
+    assert!(repo.good(&["upgrade", "--yes"]).contains("up to date"));
 }
 
 #[test]

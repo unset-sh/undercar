@@ -320,6 +320,12 @@ impl<'a> Notes<'a> {
 
     /// Fetches both branches. A history that was rewritten on the server is not taken over.
     fn fetch(&self, limit: Duration) -> Result<Option<String>> {
+        let done = self.fetch_now(limit);
+        self.remember(done.as_ref().err().map(ToString::to_string));
+        done
+    }
+
+    fn fetch_now(&self, limit: Duration) -> Result<Option<String>> {
         let git = self.code();
         if git.run(&["config", "remote.origin.url"]).is_err() {
             return Ok(None);
@@ -485,9 +491,7 @@ impl<'a> Notes<'a> {
         let begin = Instant::now();
         let mut out = String::new();
         let mut good = true;
-        let fetched = self.fetch(limit);
-        self.remember(fetched.as_ref().err().map(|e| e.to_string()));
-        match fetched {
+        match self.fetch(limit) {
             Ok(None) => {}
             Ok(Some(warning)) => {
                 good = false;
