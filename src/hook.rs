@@ -15,6 +15,7 @@ use crate::{
     log::{Event, Log, Row},
     named::Said,
     others::{self, Others},
+    procedures,
     report::{LEAD, Role, count, labelled, lead, rejected, requirements, role, short},
     share::{EVERY, start},
     snapshot::{self, Snapshot},
@@ -989,6 +990,34 @@ fn branch(log: &Log) -> Option<Row> {
     })
 }
 
+/// The runbooks that were followed and the skills that were loaded, each once per session.
+fn followed(input: &Value, log: &Log) -> Vec<Row> {
+    let path = input["transcript_path"].as_str().unwrap_or_default();
+    let found = procedures::read(Path::new(path));
+    let root = &log.here.root;
+    let skills = found.skills.iter();
+    let skills = skills.filter_map(|s| procedures::skill(s, root));
+    let mut all: BTreeSet<_> = skills.map(|s| (Event::Skill, s)).collect();
+    // Without a readable repository, the other lines about the session still count.
+    if !found.scripts.is_empty()
+        && settings(root).is_some()
+        && let Ok(files) = Snapshot::worktree_in(root)
+    {
+        let runbooks = procedures::followed(&files, &found.scripts);
+        all.extend(runbooks.into_iter().map(|r| (Event::Followed, r)));
+    }
+    let known = |(event, target): &(Event, String)| {
+        let mut old = log.rows.iter();
+        old.any(|r| r.event == *event && r.target == *target)
+    };
+    let new = all.into_iter().filter(|new| !known(new));
+    let rows = new.map(|(event, target)| Row {
+        target,
+        ..log.row(event)
+    });
+    rows.collect()
+}
+
 /// What the session cost so far, by model.
 fn tokens(input: &Value, log: &Log) -> Vec<Row> {
     let path = input["transcript_path"].as_str().unwrap_or_default();
@@ -1130,6 +1159,7 @@ pub fn answer(raw: &str, fallback: Option<&Path>) -> Result<Option<String>> {
             rows.extend(told);
             rows.extend(counts(&input, &log));
             rows.extend(tokens(&input, &log));
+            rows.extend(followed(&input, &log));
             Ok((join(text, more), rows))
         }),
         "UserPromptSubmit" => asked(&input, cwd, &log),
