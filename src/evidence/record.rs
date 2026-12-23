@@ -32,7 +32,7 @@ pub fn classification(project: &str, component: &str) -> Result<AtaClassificatio
         system,
         subsystem,
         component,
-        information_code: 420,
+        information_code: 410,
         sequence: 0,
     })
 }

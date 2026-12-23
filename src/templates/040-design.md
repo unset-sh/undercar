@@ -4,7 +4,7 @@ Create it with `undercar new COMPONENT design "Title"`, or use the [shared heade
 
 ## Approach
 
-Describe affected components, boundaries and data flow. Link the specification and relevant constraints.
+Describe affected components, boundaries and data flow. Link the relevant constraints.
 
 ## Tradeoffs
 

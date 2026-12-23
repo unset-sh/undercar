@@ -271,10 +271,16 @@ impl Checkout {
             Some(c) if c.status.as_deref() == Some("retired") => {
                 Err(format!("component {component} is retired").into())
             }
-            Some(_) => codes::type_number(kind).ok_or_else(|| {
-                let list = self.config.codes_path();
-                format!("unknown type {kind:?}. Use a number or name from {list}").into()
-            }),
+            Some(_) => {
+                let number = codes::type_number(kind).ok_or_else(|| {
+                    let list = self.config.codes_path();
+                    format!("unknown type {kind:?}. Use a number or name from {list}")
+                })?;
+                match codes::retired(number) {
+                    Some(why) => Err(why.into()),
+                    None => Ok(number),
+                }
+            }
         }
     }
 

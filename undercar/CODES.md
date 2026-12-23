@@ -38,27 +38,18 @@ UN-SS-SS-CC-TTT-NNN = product, component, type, number. Use 00 at any level, or 
 
 - 000 what it is
   - 010 concept: What does this term mean?
-  - 020 concept-map: How do these concepts connect?
-  - 030 code-reference: Where is this behavior implemented?
+  - 030 code-note: Why is this piece of code the way it is?
   - 040 design: How will this change work?
 - 100 how to do it
   - 110 runbook: How do I perform this operation?
   - 120 task: What remains for this task?
-  - 130 checklist: What must I check before proceeding?
   - 140 handoff: Where can another contributor resume?
 - 200 what must hold
-  - 210 specification: What behavior is required?
   - 220 invariant: What must remain true across changes?
   - 230 standard: Which rule applies here?
-  - 240 pattern: How can I reuse this approach?
 - 300 tests and results
-  - 310 test-scenario: How could we check this behavior?
-  - 320 evaluation: How well did an approach work?
   - 330 research: What solutions already exist?
-  - 340 evidence: What did we observe for this claim?
 - 400 problems
   - 410 finding: What actionable issue did we find?
-  - 420 warning: What does a tool report here?
 - 500 decisions
-  - 510 architecture-decision: Why did we choose this architecture?
-  - 520 design-decision: Why this product or interaction choice?
+  - 520 decision: Why was this chosen?

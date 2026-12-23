@@ -2,7 +2,8 @@
 id: 01a28d6c-3280-7f35-a27d-8f45dfe1d2b6
 ata: UN-02-03-01-030-002
 title: When does task search open approved code files?
-status: current
+status: historical
+archived: {from: current, reason: "Only repeated what the code shows. The type changed on 23 December 2026"}
 scope: unset-sh/undercar
 tags: [code-search]
 code_refs:
