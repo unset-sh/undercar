@@ -157,7 +157,7 @@ fn every_way_to_name_a_file_works_and_the_rest_is_silent() {
 #[test]
 fn only_rules_decisions_and_planned_work_are_shown() {
     let repo = Repo::new();
-    for (n, kind) in (2..).zip(["010", "040", "110", "140", "330", "410"]) {
+    for (n, kind) in (2..).zip(["010", "040", "110", "140", "330"]) {
         repo.cite(n, "current", kind);
     }
     fs::remove_file(repo.0.path().join("undercar/WA-01-01-01-220-001-slow.md")).unwrap();
@@ -172,6 +172,76 @@ fn only_rules_decisions_and_planned_work_are_shown() {
     let repo = Repo::new();
     repo.cite(1, "archived", "220");
     assert_eq!(repo.tool(open), "");
+}
+
+#[test]
+fn a_finding_is_named_in_one_line() {
+    let open = json!({ "relative_path": "src/pump.rs" });
+    let repo = Repo::new();
+    let rule = repo.0.path().join("undercar/WA-01-01-01-220-001-slow.md");
+    fs::remove_file(&rule).unwrap();
+    repo.cite(2, "archived", "410");
+    assert_eq!(repo.tool(open.clone()), "");
+    repo.cite(3, "current", "410");
+    let sub = |id: &str| json!({ "agent_id": id, "tool_input": open.clone() });
+    let text = repo.hook("PreToolUse", sub("a"));
+    assert_eq!(
+        text,
+        "1 finding about src/pump.rs: Why does the pump start slowly? [current] Open it if it matters here: undercar read WA-01-01-01-410-003\n"
+    );
+    assert_eq!(repo.hook("PreToolUse", sub("a")), "", "once");
+    // A task that names the file brings it too, and then the file does not.
+    let task = json!({ "prompt": "Look at src/pump.rs" });
+    assert!(repo.hook("UserPromptSubmit", task).contains("410-003"));
+    assert_eq!(repo.tool(open.clone()), "");
+    // Several are one line with the newest, and a rule comes first.
+    repo.cite(4, "proposed", "410");
+    repo.cite(1, "current", "220");
+    let text = repo.hook("PreToolUse", sub("b"));
+    let lines: Vec<_> = text.lines().collect();
+    assert_eq!(lines.len(), 3, "{text}");
+    assert!(lines[1].contains("220-001"), "{text}");
+    assert!(
+        lines[2].starts_with("2 findings about src/pump.rs, the newest: ")
+            && lines[2].contains("[proposed]")
+            && lines[2]
+                .ends_with("undercar read WA-01-01-01-410-004. All: undercar links src/pump.rs"),
+        "{text}"
+    );
+    assert_eq!(repo.hook("PreToolUse", sub("b")), "", "one line per file");
+    // The count stays true for an agent that has opened the newest itself.
+    let newest = json!({ "agent_id": "d", "tool_input": { "file_path": "undercar/WA-01-01-01-410-004-slow.md" } });
+    repo.hook("PreToolUse", newest);
+    let text = repo.hook("PreToolUse", sub("d"));
+    assert!(
+        text.contains("2 findings about src/pump.rs, the newest that you have not seen: ")
+            && text.contains("410-003"),
+        "{text}"
+    );
+    // A task that names the file brings the line, and opening the file does not bring the other.
+    let task = json!({ "session_id": "t", "prompt": "Look at src/pump.rs" });
+    let text = repo.hook("UserPromptSubmit", task.clone());
+    assert!(text.contains("2 findings about"), "{text}");
+    let file = json!({ "session_id": "t", "tool_input": open.clone() });
+    assert_eq!(repo.hook("PreToolUse", file), "");
+    assert_eq!(repo.hook("UserPromptSubmit", task), "");
+    repo.write("src/pump.rs", "// pump\nfn start() { run(6) }\n// end\n");
+    let text = repo.hook("PreToolUse", sub("c"));
+    assert!(
+        text.contains("[proposed, cites code that has changed since]"),
+        "{text}"
+    );
+    // A file with a finding is not one that nothing is known about.
+    let other = json!({ "relative_path": "src/valve.rs" });
+    assert!(repo.tool(other.clone()).contains("no rule"));
+    let repo = Repo::new();
+    repo.cite(2, "current", "410");
+    let note = "undercar/WA-01-01-01-410-002-slow.md";
+    let text = fs::read_to_string(repo.0.path().join(note)).unwrap();
+    repo.write(note, &text.replace("[src/pump.rs]", "[src/valve.rs]"));
+    let text = repo.tool(other);
+    assert!(text.starts_with("1 finding about src/valve.rs"), "{text}");
+    assert_eq!(text.lines().count(), 1, "{text}");
 }
 
 #[test]

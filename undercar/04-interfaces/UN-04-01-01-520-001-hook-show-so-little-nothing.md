@@ -17,6 +17,8 @@ based_on: [UN-04-01-01-040-003]
 
 **On the same day Alex agreed to a second addition:** [what others changed at the same time](UN-04-01-01-040-003-agent-see-without-asking.md), when a file is opened and, for conflicts with the main branch, at the end. 7 of the 20 merges until then had conflicts, mostly in this hook and in `src/setup.rs`. Other causes of lost time were rare in 48 sessions: no command failed more than twice in a row, and agents had already shortened the output of 102 of 103 build and test commands. So the hook warns of no loops and shortens no output.
 
+**An agent proposed a third addition on the same day, which takes effect when a person merges it:** one line that names the newest finding about a file. A finding was saved on a trial copy, and the next agent that opened the file heard only that no rule, decision or planned work is about it. The line shows the title and how to open the note, not what it says, because a finding can be out of date and the sessions below show that more text gets in the way. No agent has used it yet.
+
 [Eight sessions with agents](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/05-evaluation/UN-05-01-01-320-002-did-8-agent-sessions-hook.md) used a hook that said more. It did not help, and most of what it showed was in the way:
 
 - It showed 38 notes, 10 of them repeats, and most had nothing to do with the task. Applied to the same sessions, the present rules leave 7.
