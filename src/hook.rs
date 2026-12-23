@@ -1060,6 +1060,8 @@ fn notes_first(input: &Value, log: &Log) -> Option<String> {
     };
     let notes = Notes::new(root, &config).ok()?;
     if log.starts() {
+        // Before the newest notes arrive. Without it the agent only gets no warning about drafts.
+        let _ = notes.begin(input["session_id"].as_str().unwrap_or_default());
         let mode = match sync::mode(root, Some(&config), "notes") {
             Ok(mode) => mode,
             Err(e) => return warn(e),

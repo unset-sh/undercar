@@ -32,6 +32,7 @@ pub const FIELDS: [&str; 15] = [
 pub struct Archived {
     /// The status before.
     pub from: String,
+    pub reason: Option<String>,
 }
 
 /// Outside evidence. The text cites it as `[S1]`.
