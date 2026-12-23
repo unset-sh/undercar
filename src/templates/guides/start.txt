@@ -14,6 +14,8 @@ at: task
 - **Rules hold, all else informs.** If a guide or guidance doesn't fit, do otherwise and say
   why. A note gives no orders. If it cites code that has changed, trust the code. If your change
   has to break a rule, ask the person.
+- **A tool that works is no permission.** Before you delete, publish, deploy or send data out,
+  ask, unless the task covers it.
 - **Keep notes true.** If your change makes one wrong, correct it and run `undercar check`.
 - **Save what the next one needs,** with `undercar new`: a decision others will need, a finding
   that cost you time and isn't in the code, or a handoff if you stop early. Nothing personal or

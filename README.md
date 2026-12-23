@@ -11,11 +11,10 @@
 <p align="center">
   <a href="#set-up-a-repository">Set it up</a> ·
   <a href="#ask-from-an-agent">Use it from an agent</a> ·
-  <a href="#agent-guidance">Agent guidance</a> ·
-  <a href="docs/local-installation.md">Install the bundle</a>
+  <a href="#agent-guidance">Agent guidance</a>
 </p>
 
-Undercar keeps notes beside the code, in Git. It says which notes are about a file, and whether the code that they cite has changed since. You can also use the [guidance bundle](#agent-guidance) on its own.
+Undercar keeps notes beside the code, in Git. It says which notes are about a file, and whether the code that they cite has changed since.
 
 ## Set up a repository
 
@@ -241,12 +240,12 @@ cargo test --locked
 
 ## Agent guidance
 
-Start at [AGENTS.md](AGENTS.md). The [working contract](guidance/contract.md) defines shared boundaries. Only Investigation and Resume/handoff are custom skills.
-
-The guidance bundle works locally without the Rust CLI, services, or a database. A [local bundle installer](docs/local-installation.md) can copy pinned guidance into an explicit directory; it does not configure clients or migrate repositories. Claude has a thin [entrypoint](CLAUDE.md); other clients should read AGENTS.md through their supported repository-instruction mechanism. Actual discovery and behavior have not yet been verified across Codex, Claude Code and Cursor. No global client settings are changed.
+Start at [AGENTS.md](AGENTS.md). How to work here comes from the guides and skills of Undercar itself, and from this repository's own lines in `undercar/guides/`.
 
 The [development questions](evaluations/datasets) were written for the first search. Their CSV files name lines at commit [`4dba147`](https://github.com/unset-sh/undercar/tree/4dba147eedc59431905e892733faa046d8339215).
 
 The first design and plan, for a shared server with PostgreSQL, were dropped. [Their last version](https://github.com/unset-sh/undercar/tree/22db1ecfaf52ccbeb38b42a954476f4821984a8b/docs) is in Git.
 
-Ponytail is vendored at a fixed revision with its MIT notice; see [provenance](vendor/ponytail/PROVENANCE.md). A repository-wide licence has not yet been selected. Third-party files retain their own licence.
+The guide for code takes ideas from [Ponytail](https://github.com/DietrichGebert/ponytail/tree/c01848810e995f356b91dfcf5d1d24fa8c5dda67) (MIT). The earlier copy of its text, the first guidance and their installer [are in Git](https://github.com/unset-sh/undercar/tree/7265d725bdb446db41fb8a2c72a8ef731a8b3e92/guidance).
+
+A repository-wide licence has not yet been selected. Third-party files retain their own licence.
