@@ -11,13 +11,15 @@ tags: [] # a subject that the title, the type and the files do not show
 
 # 
 
-<!-- Why it matters: what goes wrong if someone guesses. -->
+<!-- The title asks one thing. A person reads it without this repository in mind: use everyday
+words, no codes and no terms of its own. If no answer changes anything that the person would
+notice, decide it yourself. Here: what goes wrong if someone guesses. -->
 
-**Known:** <!-- what the code, the notes and the history say about it -->
+**Today:** <!-- what happens now, as the person sees it -->
 
 **Options:**
 
-- **<!-- short name of an answer -->:** <!-- what follows from it -->
+- **<!-- short name of an answer -->:** <!-- what the person would notice then -->
 
 **Suggested:** <!-- the answer that you would give, and why, so that "yes" is enough -->
 
