@@ -18,14 +18,14 @@ The reader has a minute to decide. Write what the code can't show.
    that could be merged apart, tell the person.
 2. **Give it a short title that says what was done and what it brings,** in the style of the last
    merged ones. "Keep the draft when the connection drops" says more than "Fix editor".
-3. **Use the repository's template** if it has one. Otherwise write these five parts, in this
-   order, and leave out the empty ones:
+3. **Use the repository's template** if it has one, otherwise these five parts in this order.
+   Leave out what stays empty:
    - **Why:** the problem in one or two sentences, in the user's words, with a link to the
      request.
    - **What changed:** a few bullets, first for the user, then for the code. Mark what nobody
      asked for.
-   - **Look here:** what deserves the reader's attention, such as a changed rule, a removed test, a
-     new dependency, deleted data, or something that is hard to undo or that others must do first.
+   - **Look here:** what could break, and what deserves attention, such as a changed rule, a removed
+     test, a new dependency, deleted data, or what is hard to undo or others must do first.
    - **Checked:** what you really ran, and its result. For a bug, the test that fails without the
      fix. For something visible, a picture of before and after.
    - **Not certain:** weak points, what nobody has checked, what you left out on purpose, and

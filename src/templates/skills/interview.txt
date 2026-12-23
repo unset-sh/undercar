@@ -19,29 +19,27 @@ metadata:
 Each question costs the person time, so its answer must change something for them.
 
 1. **Say in one sentence what you understood.**
-2. **List what is open.** Before a feature: who uses it, what happens at the edges, what it
-   leaves alone, how one sees it work. About a repository: aims, limits and decisions
-   that nobody wrote down. For both: decisions whose reason may no longer hold. Start from
-   an earlier list.
-3. **Answer all you can yourself** from the notes, the code, the history or a small trial, and
-   look up what respected sources recommend. Don't ask what that settles.
-4. **Decide what is easy to undo,** and say so. Aim, risk and taste that users
-   notice stay with the person.
-5. **Ask one question at a time,** first the one that most depends on. Use a question tool if
-   you have one, or a short message:
-   - one matter, in everyday words, without codes or names of functions
+2. **List what is open,** from an earlier list if there is one. Before a feature: who uses it, what
+   happens at the edges, what stays out, how one sees it work. About a repository: aims, limits
+   and decisions that nobody wrote down. For both: decisions whose reason may no longer hold.
+3. **Settle what you can** from the notes, the code, the history, a small trial and what respected
+   sources recommend. Decide what is easy to undo. Say briefly what, with the source.
+4. **Leave to the person** aim, risk, outside facts and taste that users notice, whatever a
+   source says.
+5. **Ask one question at a time,** first the one that others wait for. Use a question tool if you
+   have one:
+   - one matter, in everyday words, without codes or function names
    - what happens today, and what changes for them with each answer. A case helps: "Two people
      edit the same draft. Who wins?"
-   - your suggestion with its reason and source, so that "yes" is enough. If it is hard to
+   - your suggestion, marked as recommended, with its reason and any source. If it is hard to
      undo, also the best reason against it
 6. **For taste, show two real examples.** Ask which is better, and why.
-7. **Take the answer as it is.** "Not now", "doesn't matter" and a skipped question are answers, so
-   don't ask again without news. If one contradicts an earlier decision, ask which holds.
-   If they don't understand, ask more simply.
+7. **Take the answer as it is.** "Not now", "doesn't matter" and a skipped question are answers. If
+   one contradicts the code or an earlier decision, ask which holds. If they don't
+   understand, ask more simply. After "just do it", follow your suggestions.
 8. **Write down each decision** at once, with the reason in their words, in the note that covers
-   it or a new one, and show it.
-9. **Stop after about five questions,** or when they want. Save what is still open.
+   it or a new one, and show it. See what it opens.
+9. **Stop after about five questions,** or when they want. Save the rest for the next round.
 
-You are done when no open question would change your next step, or the round is over and the rest
-saved. A pause is no permission: before you build, show the decisions and wait for a yes,
-unless told to go on.
+You are done when no open question would change your next step, or the round is over. That is no
+permission to build: show the decisions and wait for a yes, unless told to go on.
