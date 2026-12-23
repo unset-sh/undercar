@@ -13,7 +13,7 @@ based_on: [UN-00-01-00-230-001]
 ## Prerequisites
 
 - Rust, in the version that `rust-toolchain.toml` names. `rustup` installs it.
-- Git. In a partial clone it has to be 2.45 or newer, because an older one cannot be told to leave missing objects alone. Version 2.43 passes all Rust tests in a full clone. The installer test needs 2.45 everywhere.
+- Git. In a partial clone it has to be 2.45 or newer, because an older one cannot be told to leave missing objects alone. Version 2.43 passes all Rust tests in a full clone.
 - The full history. In a shallow clone, tests that read old commits fail, and `undercar new` could reuse the number of a deleted note.
 
 ## Procedure
@@ -31,11 +31,10 @@ cargo test --locked
 - `cargo run -- check --since origin/main` lists citations that your change made out of date. After the merge, `cargo run -- repin` updates the ones whose text only moved. Before the merge they would point to a commit that a squash removes from `main`.
 - After a change to `.undercar.toml` or to the types, run `cargo run -- codes --write`.
 - To see whether tests notice a broken line, run [cargo-mutants](https://mutants.rs) with `--copy-vcs true`, because tests here read the Git history.
-- After a change to the installer, run `bun test scripts/install-bundle.test.ts`.
 
 ## In CI
 
-[The workflow](../../.github/workflows/ci.yml) runs these commands, the installer test and `undercar check` on every pull request. Broken names and links fail it. Notes that the change made out of date bring up a warning and are listed in the run's summary. Run the commands yourself first, because that is faster.
+[The workflow](../../.github/workflows/ci.yml) runs these commands and `undercar check` on every pull request. Broken names and links fail it. Notes that the change made out of date bring up a warning and are listed in the run's summary. Run the commands yourself first, because that is faster.
 
 ## What the checks don't show
 

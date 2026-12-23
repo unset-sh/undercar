@@ -21,7 +21,7 @@ Follow these steps for any change. [AGENTS.md](../../AGENTS.md) holds the bindin
 
 ## Stop and ask
 
-Ask before changing shared guidance, adding a service or dependency on the network, or anything in [the list of things Undercar never does](UN-00-04-00-220-001-limits.md).
+Ask before adding a service or dependency on the network, or anything in [the list of things Undercar never does](UN-00-04-00-220-001-limits.md).
 
 ## If two agents work at once
 
