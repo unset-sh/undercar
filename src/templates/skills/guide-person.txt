@@ -1,0 +1,39 @@
+---
+name: guide-person
+description: Lead a person through steps that only they can do, such as accounts, keys and settings.
+metadata:
+  tasks: release
+  context: runbooks
+  sources: >-
+    https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/engineering/wizard/SKILL.md
+---
+
+# Guide a person through a setup
+
+1. **Take off their hands what you can do.** Only what needs their account, money, device or
+   decision is left for them.
+2. **Look up today's way** in the provider's documentation. Menus move, and a wrong path costs
+   more trust than a missing one. If you couldn't check a step, say so.
+3. **Put the steps in order,** so that each has what it needs from the one before. Say at the
+   start how many there are, about how long they take, what it costs, and what they should have at
+   hand.
+4. **Write each step in the same way:**
+   - what to do, with a direct link and the exact names of the buttons
+   - what they should see afterwards
+   - which value to take with them, and where exactly it goes
+   - only if it isn't plain, why it is needed
+5. **Keep secrets out of the conversation.** Let the person put a key straight into the place
+   where it belongs, such as the secret settings of the service or a prompt that doesn't show
+   it. Don't ask them to send it to you. Suggest the smallest rights that are enough.
+6. **Stop before what can't be undone** or costs money, and say what happens.
+7. **Check after each step yourself** where you can, with a call that only reads.
+8. **Let them stop and go on later.** Note what is done and what comes next, without secrets. If
+   they start again, check what is there instead of doing it twice.
+
+If others will need this again, make a script of it that asks for the values and checks them.
+Try it as far as you can without real keys.
+
+If a step looks different for them, ask what they see, and correct the text for the next one.
+
+You are done when a check shows that the whole works, and the person knows where the values are
+and how to take back the access.

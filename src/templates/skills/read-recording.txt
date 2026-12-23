@@ -1,0 +1,41 @@
+---
+name: read-recording
+description: Find the cause in a trace, profile, dump or log, or by recording a program that misbehaves right now.
+metadata:
+  tasks: bug, speed
+  context: changes, findings
+  next: diagnose-bug, make-faster
+  sources: >-
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/poteto-mode/playbooks/runtime-forensics.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/poteto-mode/playbooks/trace-forensics.md
+---
+
+# Read a recording
+
+A recording shows what the program really did. Your idea from reading the code is only a
+guess beside it.
+
+1. **Get the right kind.** A processor profile shows a busy program, a memory snapshot shows
+   what keeps growing, stacks of all threads show one that hangs, and a trace shows what waits
+   for what. If you were given a file, work with that and don't record a new one without need.
+2. **Take care with the live program.** Recording can slow it down or stop it. In production,
+   ask first. Don't restart it before you have saved what it shows, because the state is gone
+   afterwards.
+3. **Treat the file as private.** Dumps and logs hold passwords and data of users. Keep it out of
+   the repository and off other people's services, and quote only the lines that you need.
+4. **Turn it into something that you can ask,** such as a small database, and count and sort
+   there. Scrolling through a large file finds what stands out, and not what adds up.
+5. **Narrow it down:**
+   - slow: where most of the time goes, and which call leads there
+   - memory: which object holds on to the ones that should be gone
+   - hanging: what each thread waits for, and who has it
+   - wrong: the first event that isn't as it should be. Later ones often only follow from it.
+6. **Tie it to a line in the code.** If you see only addresses, load the debug
+   information of exactly this build. If there is none, say how far you came.
+7. **Check the cause.** Compare with a recording of a good run, or change one thing in a copy
+   and see whether the sign goes away. Without either, call it the best explanation so far.
+
+Report the cause, and repair it only if that was asked.
+
+You are done when you can name the place in the code, the numbers or events that point to it,
+and what you did to check it.
