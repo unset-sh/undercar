@@ -9,6 +9,7 @@ use crate::{
     header::Header,
     links::Source,
     report,
+    report::learned,
     snapshot::Snapshot,
     sync,
 };
@@ -177,6 +178,8 @@ pub struct Notes<'a> {
 pub struct Report {
     pub text: String,
     pub good: bool,
+    /// Guidance that got new corrections, and how many it holds now.
+    pub lessons: Vec<(String, usize)>,
 }
 
 /// Ends a sentence about something that `send` holds back.
@@ -519,7 +522,11 @@ impl<'a> Notes<'a> {
                 proposed.join(", ")
             );
         }
-        Ok(Report { text: out, good })
+        Ok(Report {
+            text: out,
+            good,
+            lessons: Vec::new(),
+        })
     }
 
     /// Notes that were saved here and are not on the server, as far as this machine knows.
@@ -988,6 +995,27 @@ impl<'a> Notes<'a> {
         let (mine, proposed) = (free(self)?, self.proposed()?);
         self.refuse(&[&mine[..], &proposed].concat())?;
 
+        let lessons = mine.iter().filter_map(|path| {
+            let text = self.read(path)?;
+            // A note that moved still has its ID.
+            let same = |id: &str| {
+                let old = self.blob(id)?;
+                let old = String::from_utf8_lossy(&old).into_owned();
+                (Header::parse(&old).ok()?.0.id == Header::parse(&text).ok()?.0.id).then_some(old)
+            };
+            let new = learned(&text).len();
+            if new == 0 {
+                return None;
+            }
+            let old = match ours.get(path) {
+                Some(id) => same(id),
+                None => ours.values().find_map(|id| same(id)),
+            };
+            let old = old.map_or(0, |t| learned(&t).len());
+            (new > old).then(|| (format!("{}/{path}", self.config.notes), new))
+        });
+        // They are kept here even if the server refuses them, so they count now.
+        let lessons: Vec<_> = lessons.collect();
         let mut good = self.share(&mine, why, &mut out, limit)?;
         self.hold()?;
         if !proposed.is_empty() {
@@ -1000,7 +1028,11 @@ impl<'a> Notes<'a> {
         if good && self.proposed()?.is_empty() {
             let _ = git.run(&["update-ref", "-d", &self.unsaved()?]);
         }
-        Ok(Report { text: out, good })
+        Ok(Report {
+            text: out,
+            good,
+            lessons,
+        })
     }
 
     /// Commits every changed note that needs no approval.

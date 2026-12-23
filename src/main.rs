@@ -371,6 +371,7 @@ fn run(args: &clap::ArgMatches) -> Result<bool> {
         let notes = branch::Notes::new(&root, &config)?;
         let done = notes.save(args.get_one::<String>("WHY").unwrap(), WAIT)?;
         print!("{}", done.text);
+        log::lessons(&root, &done.lessons);
         return Ok(done.good);
     }
     if matches!(name, "connect" | "disconnect") {

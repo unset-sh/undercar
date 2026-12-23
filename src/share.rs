@@ -8,7 +8,7 @@ use crate::{
     snapshot::Snapshot,
 };
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::Path,
     process::{Command, Stdio},
@@ -36,7 +36,7 @@ pub fn failure() -> Option<String> {
 
 /// What may leave this machine: no reasons of failures, which can quote anything, and no names of
 /// files that the last commit does not have.
-fn clean(row: Row, here: &Snapshot) -> Row {
+fn clean(row: Row, here: &Snapshot, branches: &BTreeSet<String>) -> Row {
     let known = |path: &String| match here.files.contains_key(path) {
         true => path.clone(),
         false => String::new(),
@@ -48,6 +48,9 @@ fn clean(row: Row, here: &Snapshot) -> Row {
     };
     let target = match row.event {
         Event::Run => row.target.clone(),
+        // The name of a branch that nobody has pushed is not meant for others yet.
+        Event::Branch if !branches.contains(&row.target) => String::new(),
+        Event::Branch => row.target.clone(),
         _ => known(&row.target),
     };
     Row {
@@ -58,12 +61,32 @@ fn clean(row: Row, here: &Snapshot) -> Row {
 }
 
 /// The files of this checkout's sessions, by their path on the branch.
-fn mine(here: &Snapshot) -> Result<BTreeMap<String, String>> {
+fn mine(here: &Snapshot, place: &str) -> Result<BTreeMap<String, String>> {
     let mut out = BTreeMap::new();
     let root = fs::canonicalize(here.root())?;
+    let args = [
+        "for-each-ref",
+        "--format=%(refname:lstrip=3)",
+        "refs/remotes/origin",
+    ];
+    let mut branches = BTreeSet::new();
+    // Those who read the log somewhere else may not know the branches of this repository.
+    if place == "origin" {
+        let there = git(&root, &args, &[], None)?;
+        branches.extend(there.lines().map(str::to_owned));
+        // A branch is often deleted once it is merged, and then its name still counts.
+        for (_, text) in fetched(&root) {
+            let (rows, _) = log::parse(&text);
+            let named = rows.into_iter().filter(|r| r.event == Event::Branch);
+            branches.extend(named.map(|r| r.target).filter(|b| !b.is_empty()));
+        }
+    }
     for path in log::files(&log::folder()?) {
         let (rows, _) = log::parse(&fs::read_to_string(&path)?);
-        let rows: Vec<_> = rows.into_iter().map(|r| clean(r, here)).collect();
+        let rows: Vec<_> = rows
+            .into_iter()
+            .map(|r| clean(r, here, &branches))
+            .collect();
         let (Some(first), Some(name)) = (rows.first(), path.file_name()) else {
             continue;
         };
@@ -148,7 +171,7 @@ pub fn answer(root: &Path, answer: &str) -> Result<()> {
 /// What `sync` would do with logs. `when` says what happens to the ones that are new.
 pub fn plan(root: &Path, place: &str, when: &str) -> Result<String> {
     let old: BTreeMap<_, _> = fetched(root).into_iter().collect();
-    let files = mine(&Snapshot::at_in(root, "HEAD")?)?;
+    let files = mine(&Snapshot::at_in(root, "HEAD")?, place)?;
     let new = files.iter().filter(|(path, text)| {
         let name = path.rsplit('/').next().unwrap_or(path);
         old.get(name) != Some(*text)
@@ -187,7 +210,7 @@ pub fn sync(root: &Path, place: &str, send: bool) -> Result<String> {
         });
     }
     // Files as committed, because names of new files may not be meant for others yet.
-    let files = mine(&Snapshot::at_in(root, "HEAD")?)?;
+    let files = mine(&Snapshot::at_in(root, "HEAD")?, place)?;
     if files.is_empty() {
         return Ok("no log of an agent to share yet\n".into());
     }
