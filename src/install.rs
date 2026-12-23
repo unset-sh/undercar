@@ -48,7 +48,7 @@ const ALWAYS: [Program; 5] = [
     Program {
         name: "prek",
         command: "prek",
-        what: "runs the hooks of undercar hooks",
+        what: "runs hooks before a commit or push",
     },
 ];
 

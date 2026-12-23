@@ -510,7 +510,7 @@ impl Checkout {
         ))
     }
 
-    /// Search leaves a historical note out, and says that it did. Links to it keep working.
+    /// `list` leaves a historical note out, and says that it did. Links to it keep working.
     pub fn archive(&self, code: &str, reason: Option<&str>) -> Result<String> {
         self.set_status(code, |header| {
             let from = header.status.as_str();
@@ -538,9 +538,35 @@ impl Checkout {
         })
     }
 
-    pub fn write_codes(&self) -> Result<()> {
-        let path = self.root.join(self.config.codes_path());
+    /// The title and first sentences of a note that waits for a person's yes.
+    pub fn waiting(&self, code: &str) -> Result<String> {
+        let notes = self.notes().0;
+        let note = notes.iter().find(|n| n.header.ata == code);
+        let note = note.ok_or_else(|| format!("no note has the code {code}"))?;
+        let (h, path) = (&note.header, &note.path);
+        if h.status != "proposed" {
+            return Err(format!("{code} is {}, so it waits for no approval", h.status).into());
+        }
+        let lead = report::lead(&self.read(path).unwrap_or_default(), 2 * report::LEAD);
+        let lead = lead.unwrap_or_default();
+        Ok(format!("{code} {}\n  {path}\n\n{lead}\n", h.title))
+    }
+
+    pub fn approve(&self, code: &str) -> Result<String> {
+        self.waiting(code)?;
+        self.set_status(code, |_| Ok("status: current\n".into()))
+    }
+
+    /// Writes the list of topics if the settings have changed. Returns its path then.
+    pub fn update_codes(&self) -> Result<Option<String>> {
+        let at = self.config.codes_path();
+        let list = self.config.list();
+        if self.read(&at).as_ref() == Some(&list) {
+            return Ok(None);
+        }
+        let path = self.root.join(&at);
         fs::create_dir_all(path.parent().ok_or("expected a notes directory")?)?;
-        Ok(fs::write(path, self.config.list())?)
+        fs::write(path, list)?;
+        Ok(Some(at))
     }
 }

@@ -1,4 +1,4 @@
-# Written by `undercar hooks pull_request`. It runs the hooks of the stage `manual`.
+# Written by `undercar install hooks pull_request`. It runs the hooks of the stage `manual`.
 name: Hooks
 
 on: pull_request

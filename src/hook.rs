@@ -6,7 +6,7 @@ use crate::{
     connect::home,
     header::Header,
     links::{Index, Source, Trust},
-    report::{LEAD, Role, count, lead, role},
+    report::{LEAD, RULES, Role, count, lead, role},
     snapshot::{self, Snapshot},
 };
 use serde_json::{Value, json};
@@ -20,9 +20,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-/// The types of a rule: specification, invariant and standard. A pattern is only advice.
-const RULES: [&str; 3] = ["210", "220", "230"];
-/// Notes shown for one file. `links` lists all of them.
+/// Notes shown for one file. `show` lists all of them.
 const NOTES: usize = 3;
 /// Files that one tool call can bring up. More than this is a listing, not reading.
 const FILES: usize = 3;
@@ -163,7 +161,7 @@ fn about(
     }
     if notes.len() > NOTES {
         let more = notes.len() - NOTES;
-        let _ = writeln!(out, "{more} more: undercar links {path}");
+        let _ = writeln!(out, "{more} more: undercar show {path}");
     }
     Some((out, told))
 }
@@ -196,12 +194,24 @@ fn handoffs(files: &Snapshot) -> Option<String> {
             n => count(usize::try_from(*n).ok()?, "day") + " ago",
         };
         let lead = lead(text, 2 * LEAD).unwrap_or_default();
-        let _ = writeln!(out, "- {} {} {lead} ({path}, {age})", h.ata, h.title);
+        let _ = writeln!(
+            out,
+            "- {} {} {lead} ({path}, {age}). Run undercar archive {} once it is done",
+            h.ata, h.title, h.ata
+        );
     }
     if found.len() > 2 {
         let _ = writeln!(out, "{} more in the notes of type 140", found.len() - 2);
     }
     Some(out)
+}
+
+/// All that an agent gets by itself when it opens a file. `None` if that is nothing.
+pub fn package(files: &Snapshot, path: &str) -> Option<String> {
+    if files.config.as_ref().is_some_and(|c| !c.file_open) {
+        return None;
+    }
+    about(files, &Index::build(files), path, |_| false).map(|(text, _)| text)
 }
 
 fn before(input: &Value, cwd: &Path, root: &Path, session: &Session) -> Result<Option<String>> {
@@ -212,7 +222,10 @@ fn before(input: &Value, cwd: &Path, root: &Path, session: &Session) -> Result<O
     paths.retain(|p| !session.lines.contains(&seen(p)));
     paths.truncate(FILES);
     let first = session.lines.is_empty();
-    if paths.is_empty() && !first {
+    // Without this, an agent cannot tell a silent hook from one that never ran.
+    let on = seen("on");
+    let new = !session.lines.contains(&on);
+    if paths.is_empty() && !new {
         return Ok(None);
     }
     let files = Snapshot::worktree_in(root)?;
@@ -222,8 +235,14 @@ fn before(input: &Value, cwd: &Path, root: &Path, session: &Session) -> Result<O
     let index = Index::build(&files);
     let mut lines: BTreeSet<_> = paths.iter().map(|p| seen(p)).collect();
     // Nothing else marks a session whose first call names no file.
-    lines.insert("began".into());
-    let mut text = if first { handoffs(&files) } else { None }.unwrap_or_default();
+    lines.insert(on);
+    let mut text = String::new();
+    if new && files.config.is_some() {
+        text += "Undercar is on.\n";
+    }
+    if first {
+        text += &handoffs(&files).unwrap_or_default();
+    }
     for path in &paths {
         let known = |note: &str| {
             let key = seen(note);

@@ -518,7 +518,7 @@ pub fn whole(files: &Snapshot, tags: &Tags) -> Result<String> {
     }
     let mut omitted = Vec::new();
     if folders {
-        omitted.push("links within the folders shown, see undercar links PATH --dot".to_owned());
+        omitted.push("links within the folders shown, see undercar show PATH --graph".to_owned());
     }
     omitted.extend(unclear(&graph, None));
     Ok(format!(

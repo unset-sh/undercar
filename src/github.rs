@@ -404,7 +404,7 @@ impl Pages {
         let more = order.len().saturating_sub(MATCHES);
         let _ = writeln!(
             out,
-            "  {more} more fit less. undercar search '#{}' shows one",
+            "  {more} more fit less. undercar show '#{}' shows one",
             numbers[order[0]]
         );
         Ok(out)

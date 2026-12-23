@@ -264,7 +264,7 @@ fn tools_of(there: &Snapshot, here: &Snapshot) -> (Vec<Offer>, Vec<String>) {
             left.push(format!("{title}, which is set up here already"));
             continue;
         }
-        let about = entries.iter().map(|e| format!("tells agents: {}", safe(e)));
+        let about = entries.iter().map(|e| format!("uses here: {}", safe(e)));
         offers.push(Offer {
             about: about.collect(),
             part: Part::Tool(tool.name, entries.clone()),

@@ -638,7 +638,7 @@ pub fn tests(files: &Snapshot) -> Vec<(String, String, usize, bool)> {
     let own = files.config.iter().flat_map(|c| &c.reports);
     let all: BTreeSet<_> = own.map(String::as_str).chain(USUAL).collect();
     for report in all.into_iter().filter(|r| r.ends_with(".json")) {
-        // `links` on a file says why a report cannot be read.
+        // `show` on a file says why a report cannot be read.
         let Ok(Some(text)) = read(files.root(), report) else {
             continue;
         };

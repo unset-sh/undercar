@@ -12,6 +12,7 @@ pub mod import;
 pub mod install;
 pub mod links;
 pub mod passages;
+pub mod records;
 mod related;
 pub mod report;
 pub mod reports;
@@ -24,9 +25,9 @@ pub mod trace;
 
 use std::process::Command as Git;
 /// What an agent should remember. The MCP server says it, and `undercar init` writes it.
-pub const HABIT: &str = "Where Undercar's hook runs, the rules, decisions and planned work about a file appear when you open it, and you \
-need no call for that. Use search for a question about why or how. Without the hook, call links before you change a \
-file. Call check before you finish a change. If a citation says changed or gone, trust the code and not the note.";
+pub const HABIT: &str = "Rules and decisions about a file appear when you open it, so do not search for them. Only if this repository holds \
+notes and you have not seen \"Undercar is on\", call show before you change a file. If a citation says changed or gone, \
+trust the code and not the note.";
 pub const BUDGET: usize = 8192;
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 

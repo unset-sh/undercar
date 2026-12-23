@@ -14,6 +14,8 @@ pub struct Tool {
     line: fn(&[String]) -> String,
     /// A program that one of those entries needs.
     needs: fn(&str) -> Option<Need>,
+    /// Whether `undercar install tools` sets it up without being given its name.
+    pub usual: bool,
     /// What a person should do once it is set up.
     pub advice: fn(&Snapshot) -> Vec<String>,
     /// The instructions of an agent that uses it apart from the main one.
@@ -31,28 +33,17 @@ struct Agent {
     body: fn(&[String]) -> String,
 }
 
-/// Shows that `undercar tools` wrote a file.
-const MARK: &str = "Written by `undercar tools`.";
+/// Shows that Undercar wrote a file.
+const MARK: &str = "Written by Undercar.";
 
 pub const TOOLS: [Tool; 4] = [
     Tool {
         name: "checks",
-        what: "Compiler errors, lints and tests, once before an agent finishes",
+        usual: false,
+        what: "The commands that check this repository, for a hook before each push and for running single tests",
         fits: checks,
-        line: |all| {
-            let all: Vec<_> = all.iter().map(|c| format!("`{c}`")).collect();
-            let capitals = all
-                .iter()
-                .any(|c| c.contains("PACKAGE") || c.contains("FILES"));
-            let names = match capitals {
-                true => " Put what you changed in place of the capitals.",
-                false => "",
-            };
-            format!(
-                "- **When the change is complete,** run {} once, unless this repository names other commands.{names}",
-                all.join(", ")
-            )
-        },
+        // Told to run these at the end, agents ran every test of a package and found nothing.
+        line: |_| String::new(),
         needs: |command| {
             let (programs, install): (&[&str], _) = match command {
                 c if c.contains("cargo clippy") => {
@@ -63,7 +54,7 @@ pub const TOOLS: [Tool; 4] = [
             Some(Need { programs, install })
         },
         advice: |files| {
-            let mut all = vec!["Run each command once now. If one fails or prints old warnings, change it in .undercar.toml and run undercar upgrade. An agent could not tell those from its own mistakes.".into()];
+            let mut all = vec!["Run each command once now. If one fails or prints old warnings, change it in .undercar.toml and try again".into()];
             let fit = PLUGINS.iter().filter(|p| nearest(files, p.1).is_some());
             all.extend(fit.map(|(plugin, _)| {
                 format!("Claude Code can also show compiler errors after each edit, except in the cloud: claude plugin install {plugin}@claude-plugins-official --scope project")
@@ -74,23 +65,11 @@ pub const TOOLS: [Tool; 4] = [
     },
     Tool {
         name: "ast-grep",
+        usual: true,
         what: "Finds and rewrites code by its shape, also where it spans lines",
         fits: main_shape,
-        line: |languages| {
-            let main = languages.first().map_or("", String::as_str);
-            let pattern = match main {
-                // By itself, Go could read the pattern as a conversion.
-                "go" => "-l go --selector call_expression -p 'func _() { $X.Save($$$) }'",
-                "php" => "-p '$X->save($$$)'",
-                _ => "-p '$X.save($$$)'",
-            };
-            let macros = match main {
-                "rust" => " It does not see into macros such as `println!`.",
-                _ => "",
-            };
-            format!(
-                "- **To find or change code by its shape,** such as calls or error handlers that span lines, run `ast-grep run {pattern}`. `$X` is one part and `$$$` any number. Add `--files-with-matches` for a short answer, `-r 'NEW CODE'` to see a rewrite, and `-U` to apply it. Text search is better for names and comments. No match can also mean a wrong pattern, so try it on code that must match.{macros}"
-            )
+        line: |_| {
+            "- **To find or change many places of the same shape,** use `ast-grep`. `undercar show ast-grep` explains how.".into()
         },
         needs: |_| {
             Some(Need {
@@ -103,6 +82,7 @@ pub const TOOLS: [Tool; 4] = [
     },
     Tool {
         name: "trace",
+        usual: false,
         what: "Which functions a failing test really ran, the likeliest first",
         fits: |files| {
             let found = |(name, manifests): &(&str, &[&str])| {
@@ -142,6 +122,7 @@ pub const TOOLS: [Tool; 4] = [
     },
     Tool {
         name: "debugger",
+        usual: false,
         what: "A separate agent that runs a failing test to a line and reads the values there",
         fits: |files| {
             let found = |(name, manifests): &(&str, &[&str])| {
@@ -269,6 +250,48 @@ dlv test ./PACKAGE --allow-non-terminal-interactive --init /tmp/dlv.txt -- -test
 "#,
     ),
 ];
+
+/// How to use ast-grep. Too long for `AGENTS.md`, and rarely needed.
+fn shapes(languages: &[String]) -> String {
+    let main = languages.first().map_or("", String::as_str);
+    let pattern = match main {
+        // By itself, Go could read the pattern as a conversion.
+        "go" => "-l go --selector call_expression -p 'func _() { $X.Save($$$) }'",
+        "php" => "-p '$X->save($$$)'",
+        _ => "-p '$X.save($$$)'",
+    };
+    let macros = match main {
+        "rust" => "It does not see into macros such as println!.\n",
+        _ => "",
+    };
+    format!(
+        "ast-grep run {pattern}\n\n\
+         This finds every call of save, also where it spans lines. $X is one part and $$$ any number.\n\
+         --files-with-matches gives a short answer, -r 'NEW CODE' shows a rewrite, and -U applies it.\n\
+         Text search is better for names and comments. No match can also mean a wrong pattern, so try it on code that must match.\n{macros}"
+    )
+}
+
+/// How an agent uses a tool. `None` if there is no such tool.
+pub fn usage(files: &Snapshot, name: &str) -> Option<String> {
+    let tool = find(name)?;
+    let chosen = files.config.as_ref().and_then(|c| tool.chosen(c));
+    let fits = tool.fits(files);
+    let entries = chosen.unwrap_or(&fits);
+    let mut out = format!("{name}: {}\n", tool.what);
+    for line in tool.missing(entries) {
+        let _ = writeln!(out, "{line}");
+    }
+    out += "\n";
+    if name == "ast-grep" {
+        return Some(out + &shapes(entries));
+    }
+    let _ = writeln!(out, "{}", (tool.line)(entries));
+    for entry in entries {
+        let _ = writeln!(out, "  {entry}");
+    }
+    Some(out)
+}
 
 /// The highest folder with one of these files, and that file's text.
 fn nearest<'a>(files: &'a Snapshot, names: &[&str]) -> Option<(&'a str, &'a str)> {
@@ -478,7 +501,8 @@ pub fn find(name: &str) -> Option<&'static Tool> {
 /// The lines for `AGENTS.md`, one per tool that is set up.
 pub fn lines(config: &Config) -> String {
     let set = TOOLS.iter().filter_map(|t| Some((t, t.chosen(config)?)));
-    set.map(|(t, entries)| (t.line)(entries) + "\n").collect()
+    let all = set.map(|(t, entries)| (t.line)(entries));
+    all.filter(|l| !l.is_empty()).map(|l| l + "\n").collect()
 }
 
 pub fn on_path(program: &str) -> bool {
@@ -496,7 +520,7 @@ pub fn write(raw: &str, tools: &BTreeMap<String, Vec<String>>) -> String {
     let line = |(name, entries)| format!("{name} = {}\n", serde_json::json!(entries));
     section(
         raw,
-        "# What agents are told about existing tools. Change it, then run `undercar upgrade`.\n[tools]\n",
+        "# Existing tools that agents use here. Change it, then run `undercar upgrade`.\n[tools]\n",
         &tools.iter().map(line).collect::<String>(),
     )
 }
@@ -550,8 +574,8 @@ pub fn list(files: &Snapshot, config: &Config) -> String {
     if !open.is_empty() {
         let _ = writeln!(
             out,
-            "\nundercar tools {} sets that up, after showing the changes",
-            open.join(" ")
+            "undercar install tools NAME sets one up, such as {}",
+            open[0]
         );
     }
     out

@@ -312,6 +312,17 @@ fn moment(name: &str) -> Result<(&'static str, Option<&'static str>)> {
     Ok((found.0, found.1))
 }
 
+/// The hooks that are on.
+pub fn on(files: &Snapshot, config: &Config) -> Result<Vec<&'static str>> {
+    let text = settings(&Plan::new(files.root()))?.1.unwrap_or_default();
+    let on = |name: &str, stage: Option<_>| match stage {
+        None => config.file_open,
+        Some(_) => part(&text, name).is_some(),
+    };
+    let all = MOMENTS.iter().filter(|m| on(m.0, m.1));
+    Ok(all.map(|m| m.0).collect())
+}
+
 /// Plans what turns hooks on, or off with `out`.
 pub fn choose(files: &Snapshot, names: &[&str], out: bool) -> Result<Plan> {
     let config = files.config.as_ref();
@@ -576,6 +587,7 @@ pub fn list(files: &Snapshot, config: &Config) -> Result<String> {
             "\n{other} runs the Git hooks of this repository, and stays."
         );
     }
-    out += "\nundercar hooks NAME turns one on, after showing the changes. Add --remove to turn it off.\n";
+    out +=
+        "undercar install hooks NAME turns one on, and undercar remove hooks NAME turns it off\n";
     Ok(out)
 }

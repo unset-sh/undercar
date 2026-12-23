@@ -98,6 +98,12 @@ impl Plan {
         self.says.push(line);
     }
 
+    /// The settings as they will be, if this changes them.
+    pub fn config(&self) -> Option<Config> {
+        let change = self.changes.iter().find(|c| c.path == CONFIG)?;
+        Config::parse(change.after.as_deref()?).ok()
+    }
+
     /// Whether there is nothing to write.
     pub fn is_empty(&self) -> bool {
         self.changes.is_empty()
@@ -334,7 +340,7 @@ pub fn init(
         let has = path == CONFIG || plan.read(path)?.is_some_and(|t| part(&t).is_some());
         if has && there(path) {
             return Err(format!(
-                "Undercar is already set up here, see {path}. undercar remove takes it out"
+                "Undercar is already set up here, see {path}. undercar remove undercar takes it out"
             )
             .into());
         }
@@ -359,7 +365,7 @@ pub fn init(
         let product = product.ok_or("give the two letters of this repository with --product")?;
         let quoted = serde_json::to_string(name)?;
         format!(
-            "# Undercar's names. Run `undercar codes --write` after a change here.\n\
+            "# Undercar's names. Run `undercar check --fix` after a change here.\n\
              # The two letters start every code, and cannot change once there are notes.\n\
              name = {quoted}\nproduct = \"{product}\"\nnotes = \"{folder}\"\n\n\
              # Topics of this repository. System 00 is built in and enough to begin with.\n\
@@ -425,7 +431,7 @@ pub fn init(
     tool_files(&mut plan, &config, clients)?;
     if config.tools.is_empty() && TOOLS.iter().any(|t| !t.fits(files).is_empty()) {
         plan.says
-            .push("undercar tools and undercar hooks list what else fits this repository.".into());
+            .push("undercar status lists the tools and hooks that fit this repository.".into());
     }
     if !tools::on_path("undercar") {
         plan.says.push(
@@ -527,7 +533,7 @@ pub(crate) fn file_open(plan: &mut Plan, on: bool) -> Result<()> {
     let raw = plan.read(CONFIG)?.ok_or("Undercar is not set up here")?;
     // Being on is the usual state and needs no line.
     let body = if on { "" } else { "file_open = false\n" };
-    let head = "# What runs by itself. `undercar hooks` lists all of it.\n[hooks]\n";
+    let head = "# What runs by itself. `undercar status` lists all of it.\n[hooks]\n";
     let new = tools::section(&raw, head, body);
     plan.set(CONFIG, Some(raw), Some(new));
     if on {
@@ -659,7 +665,7 @@ pub fn status(root: &Path) -> String {
         Ok(None) => {
             say(
                 false,
-                "settings. Run undercar init. search, read, links and check work without",
+                "settings. Run undercar init. show and check work without",
             );
             None
         }
@@ -682,20 +688,13 @@ pub fn status(root: &Path) -> String {
             Some(false) => say(false, &format!("current instructions in AGENTS.md, {old}")),
             None => say(
                 false,
-                "instructions in AGENTS.md. undercar remove, then init, adds them",
+                "instructions in AGENTS.md. undercar remove undercar, then init, adds them",
             ),
         }
         for tool in &TOOLS {
             let Some(entries) = tool.chosen(config) else {
                 continue;
             };
-            say(
-                true,
-                &format!("{} for agents: {}", tool.name, entries.join(", ")),
-            );
-            for line in tool.missing(entries) {
-                say(false, &format!("a program for it: {line}"));
-            }
             let there = clients(&plan).unwrap_or_default();
             for (client, path, text) in tool.files(entries) {
                 if there.contains(&client) && plan.read(&path).ok().flatten() != Some(text) {
@@ -874,7 +873,7 @@ pub fn remove(files: &Snapshot, notes: bool) -> Result<Plan> {
         } else {
             plan.set(&format!("{inside}{SAVED}"), None, Some(raw));
             plan.says.push(format!(
-                "{} in {inside} with their list of topics. undercar init continues with them, and undercar remove --notes deletes them.",
+                "{} in {inside} with their list of topics. undercar init continues with them, and undercar remove undercar --notes deletes them.",
                 match own.len() {
                     1 => "1 note file stays".to_owned(),
                     n => format!("{n} note files stay"),

@@ -1,11 +1,12 @@
-//! What agents read first: the answers of `overview`, `search` and `read`.
+//! The text of a target for `show`, and the ranking of texts. `search` has no command for now, because
+//! agents asked it about repositories that had nothing to find.
 use crate::{
     Result,
     codes::{self, Code, type_number},
     header::Header,
     links::{Index, Source, Trust},
     passages::{self, Passage},
-    report::{self, count, omission, place, resolve},
+    report::{self, Address, count, omission, place, resolve},
     snapshot::Snapshot,
     symbols::symbols,
 };
@@ -22,7 +23,7 @@ use tantivy::{
     tokenizer::TokenStream,
 };
 
-/// Results of one search. Each is a short excerpt, and `read` returns the rest.
+/// Results of one search. Each is a short excerpt, and `show` returns the rest.
 const MAX_RESULTS: usize = 10;
 const EXCERPT_LINES: usize = 8;
 /// About 5,000 tokens. Clients cut longer answers, and then nobody says what is missing.
@@ -54,20 +55,15 @@ fn numbered(
     last
 }
 
-/// Returns the text of a file, lines, function or note, with what is known about it.
-pub fn read(files: &Snapshot, raw: &str) -> Result<String> {
-    // `path@commit` reads an old version. A path can contain an @ itself.
-    let old = raw.rsplit_once('@').filter(|_| files.text(raw).is_none());
-    if let Some((path, commit)) = old {
-        if path.contains("//") {
-            return Err("old versions can only be read in this repository".into());
-        }
-        let then = Snapshot::at_in(files.root(), commit)?;
-        return read(&then, path);
-    }
-    let (there, rest) = resolve(files, raw)?;
-    let index = Index::build(there);
-    let target = report::address(there, &index, rest)?;
+/// The text of a file, lines, function or record, with what is known about it, and what was
+/// left out. `prefix` is what the address had in front of the path.
+pub(crate) fn text(
+    here: &Snapshot,
+    there: &Snapshot,
+    index: &Index,
+    target: &Address,
+    prefix: &str,
+) -> Result<(String, Vec<String>)> {
     let path = &target.path;
     let file = &there.files[path];
     let text = file
@@ -76,8 +72,8 @@ pub fn read(files: &Snapshot, raw: &str) -> Result<String> {
         .map_err(|why| format!("{path} was not read: {why}"))?;
     let total = text.lines().count();
     let lines = target.lines.unwrap_or((1, total));
-    let mut out = format!("{}\n\n{}", files.headline(), place(path, target.lines));
-    if !std::ptr::eq(files, there) {
+    let mut out = format!("{}\n\n{}", here.headline(), place(path, target.lines));
+    if !std::ptr::eq(here, there) {
         let _ = write!(out, " in {}", there.state());
     }
     if let Some(name) = &target.name {
@@ -90,7 +86,7 @@ pub fn read(files: &Snapshot, raw: &str) -> Result<String> {
     if let Ok((h, _)) = Header::parse(text) {
         let _ = writeln!(out, "{} [{}] {}, id {}", h.ata, h.status, h.title, h.id);
         if matches!(h.status.as_str(), "historical" | "superseded") {
-            out += "This note is no longer current. undercar links shows what replaced it, if it says so.\n";
+            out += "This record is no longer current. A link below shows what replaced it, if it says so.\n";
         }
     }
     let mut trust: BTreeMap<Trust, usize> = BTreeMap::new();
@@ -101,25 +97,33 @@ pub fn read(files: &Snapshot, raw: &str) -> Result<String> {
         let list: Vec<_> = trust.iter().map(|(t, n)| format!("{n} {t}")).collect();
         let _ = writeln!(out, "its citations: {}", list.join(", "));
     }
-    let into = index.to(path).count();
-    if into > 0 {
-        let _ = writeln!(out, "{} to this file, see links", count(into, "link"));
-    }
     out += "\n";
     let last = numbered(text, lines, (MAX_READ, MAX_LINE), &mut out);
     let mut omitted = Vec::new();
     if last < lines.1 {
-        let prefix = raw.strip_suffix(rest).unwrap_or_default();
-        omitted.push(format!(
-            "lines {}-{}, read {prefix}{path}:{}-{}",
-            last + 1,
-            lines.1,
-            last + 1,
-            lines.1
-        ));
+        let rest = format!("{prefix}{path}:{}-{}", last + 1, lines.1);
+        omitted.push(format!("lines {}-{}, show {rest}", last + 1, lines.1));
     }
-    let _ = writeln!(out, "\n{}", omission(&omitted));
-    Ok(out)
+    Ok((out, omitted))
+}
+
+/// Only the text of a target. `path@commit` gives an old version.
+pub fn read(files: &Snapshot, raw: &str) -> Result<String> {
+    // A path can contain an @ itself.
+    let old = raw.rsplit_once('@').filter(|_| files.text(raw).is_none());
+    if let Some((path, commit)) = old {
+        if path.contains("//") {
+            return Err("old versions can only be read in this repository".into());
+        }
+        let then = Snapshot::at_in(files.root(), commit)?;
+        return read(&then, path);
+    }
+    let (there, rest) = resolve(files, raw)?;
+    let index = Index::build(there);
+    let target = report::address(there, &index, rest)?;
+    let prefix = raw.strip_suffix(rest).unwrap_or_default();
+    let (out, omitted) = text(files, there, &index, &target, prefix)?;
+    Ok(format!("{out}\n{}\n", omission(&omitted)))
 }
 
 /// Limits a search. An empty filter lets everything through.
@@ -190,9 +194,7 @@ impl Filter {
         if let Some(component) = &self.component {
             let known = files.config.iter().flat_map(|c| c.components.keys());
             if !known.into_iter().any(|c| within(c, component)) {
-                return Err(
-                    format!("no component {component:?}. undercar codes lists them").into(),
-                );
+                return Err(format!("no component {component:?}. undercar new lists them").into());
             }
         }
         Ok(Self {
@@ -560,67 +562,5 @@ pub fn search(files: &Snapshot, question: &str, filter: &Filter) -> Result<Strin
         }
     }
     let _ = writeln!(out, "\n{}", omission(&omitted));
-    Ok(out)
-}
-
-/// What a repository holds and how far its notes can be trusted, for the start of a session.
-pub fn overview(files: &Snapshot) -> Result<String> {
-    let index = Index::build(files);
-    let mut out = files.headline() + "\n";
-    let mut notes: BTreeMap<String, usize> = BTreeMap::new();
-    let (mut folders, mut unpinned) = (BTreeMap::new(), 0);
-    let is_note = |path: &str| files.text(path).is_some_and(|t| Header::parse(t).is_ok());
-    for path in files.files.keys() {
-        let top = path.split_once('/').map_or("(top)", |(top, _)| top);
-        *folders.entry(top).or_insert(0) += 1;
-        if path.ends_with(".md") && is_note(path) {
-            if let Some(code) = Code::of_file(path) {
-                *notes.entry(code.component).or_default() += 1;
-            }
-            unpinned += usize::from(index.from(path).all(|l| l.pin.is_none()));
-        }
-    }
-    let list: Vec<_> = folders.iter().map(|(f, n)| format!("{f} {n}")).collect();
-    let _ = writeln!(out, "\nfiles by folder: {}", list.join(", "));
-    if let Some(config) = &files.config {
-        let total = notes.values().sum();
-        let _ = writeln!(
-            out,
-            "\n{} in {}/. A code is {}-SS-SS-CC-TTT-NNN: component, type, number.",
-            count(total, "note"),
-            config.notes,
-            config.product
-        );
-        for (code, c) in &config.components {
-            let n = notes.get(code).copied().unwrap_or(0);
-            let _ = writeln!(out, "  {code} {} ({n}): {}", c.name, c.holds);
-        }
-        let types = codes::TYPES
-            .iter()
-            .map(|t| format!("{} {}", t.number, t.name));
-        let _ = writeln!(out, "types: {}", types.collect::<Vec<_>>().join(", "));
-        if total > 0 {
-            let _ = writeln!(
-                out,
-                "{} cite no pinned source, so nothing shows whether they are out of date",
-                count(unpinned, "note")
-            );
-        }
-    } else {
-        out += "\nno .undercar.toml, so notes have no codes here. A person can run undercar init\n";
-    }
-    let trust = |want| {
-        let pinned = index.links.iter().filter(|l| l.pin.is_some());
-        pinned.filter(|l| l.trust == want).count()
-    };
-    let _ = writeln!(
-        out,
-        "\ncitations of code: {} exact, {} moved, {} changed, {} gone, {} unverified. check lists them",
-        trust(Trust::Exact),
-        trust(Trust::Moved),
-        trust(Trust::Changed),
-        trust(Trust::Gone),
-        trust(Trust::Unverified)
-    );
     Ok(out)
 }

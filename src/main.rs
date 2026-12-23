@@ -19,43 +19,47 @@ use tantivy::{
 use undercar::{
     BUDGET, Result, check_commit,
     checkout::Checkout,
-    connect, find, graph, hook, hooks, import, install, passages,
+    connect, graph, hook, hooks, import, install, passages,
     passages::Passage,
-    read_blob, report, setup,
+    read_blob, records, report, setup,
     snapshot::{self, Snapshot},
     tools, trace,
 };
 
 const MAX_HITS: usize = 3;
 
-/// Commands that work on the whole checkout. Searching keeps its own flags.
-const COMMANDS: [&str; 25] = [
-    "install",
-    "import",
-    "hooks",
-    "trace",
-    "tools",
-    "hook",
-    "status",
-    "upgrade",
-    "init",
-    "remove",
-    "archive",
-    "restore",
-    "overview",
-    "search",
-    "read",
-    "mcp",
-    "new",
-    "move",
-    "codes",
-    "links",
-    "check",
-    "repin",
-    "connect",
-    "disconnect",
-    "sync",
-];
+/// What `undercar` alone prints. Each command is in it, except those that only clients run.
+const HELP: &str = "\
+Usage: undercar COMMAND, or undercar help COMMAND
+
+Work on the code
+  show        What is known about a file, function or record
+  trace       Run a failing test, and show which functions ran
+  check       What a change made untrue, and broken links
+
+Records
+  list        Open work, what waits for a person, and all topics
+  new         Write a rule, decision, handoff or other record
+  approve     Accept a proposed record, only for people
+  move        Give a record another topic or type
+  archive     Put a record away
+  restore     Bring it back
+
+Set up a project
+  init        Add Undercar to this repository
+  status      What works, what is on, and what is connected
+  upgrade     Bring the setup up to this version
+
+Add or remove parts
+  install     Get tools, or turn hooks on
+  import      Take over the tools or hooks of another repository
+  remove      Take out tools, hooks, or Undercar itself
+
+Other repositories
+  connect     Let agents read another repository, or GitHub issues
+  disconnect  Stop that
+  sync        Fetch what is new there
+";
 
 // Only the simple scalar fields used by the pinned notes are supported.
 fn header<'a>(front_matter: &'a str, key: &str) -> Option<&'a str> {
@@ -111,42 +115,80 @@ fn offer(yes: bool) -> Result<()> {
 }
 
 fn checkout_command() -> Command {
+    let yes = || arg!(--yes "Do not ask");
+    let code = || arg!(<CODE> "The record's code");
     Command::new("undercar")
         .subcommand_required(true)
         .subcommand(
+            Command::new("show")
+                .about("Show the rules, decisions, tests, links and history of a file or function, or a record")
+                .arg(arg!([TARGET] "PATH, PATH#function, PATH:START-END, PATH@COMMIT, a record's code, a tool, or '#7' for an issue"))
+                .arg(arg!(--agent "Only what an agent gets by itself when it opens the file").conflicts_with_all(["to", "graph", "tag", "depth"]))
+                .arg(arg!(--to <TARGET> "Show how it reaches this place instead").id("to"))
+                .arg(arg!(--graph "Print a graph in DOT, with calls. Without a target, of the whole repository"))
+                .arg(arg!(--depth <N> "Steps from the target in the graph").default_value("1").value_parser(clap::value_parser!(usize)))
+                .arg(arg!(--tag <TAG> ... "Only links with this kind, source or state, such as calls, note or outdated"))
+                .arg(arg!(--at <COMMIT> "Read that commit instead of the checkout")),
+        )
+        .subcommand(
+            Command::new("trace")
+                .about("Run a failing test, and show which functions ran that fit its error best")
+                .arg(arg!(--limit <N> "Functions to show").default_value("10").value_parser(clap::value_parser!(usize)))
+                .arg(arg!(--timeout <SECONDS> "How long the test may run, without building it").default_value("60").value_parser(clap::value_parser!(u64)))
+                .arg(arg!(<COMMAND> ... "The test's command, after --").last(true)),
+        )
+        .subcommand(
+            Command::new("check")
+                .about("Find broken names and links, and citations whose text has changed")
+                .arg(arg!(--since <COMMIT> "Report only what is new since that commit"))
+                .arg(arg!(--at <COMMIT> "Read that commit instead of the checkout").conflicts_with("fix"))
+                .arg(arg!(--fix "First correct what needs no judgement: citations whose text only moved, and CODES.md"))
+                .arg(arg!([PATH] ... "Correct only these files, even if they record results").requires("fix")),
+        )
+        .subcommand(
+            Command::new("list")
+                .about("Show open work, what waits for a person and all topics, or the records that some words name")
+                .arg(arg!([WORD] ... "In the title, or a topic, type, status or start of a code")),
+        )
+        .subcommand(
             Command::new("new")
-                .about("Create a proposed note and print its code and path")
-                .arg(arg!(<COMPONENT> "Component from CODES.md, such as 01-02-01"))
-                .arg(arg!(<TYPE> "Type number or name, such as 040 or design"))
-                .arg(arg!(<TITLE> "The question or claim the note answers"))
-                .arg(arg!(--related <CODE> "Code of a related note").action(ArgAction::Append))
+                .about("Create a proposed record and print its code and path. Alone, list the components and types")
+                .arg(arg!([COMPONENT] "Component from CODES.md, such as 01-02-01").requires("TITLE"))
+                .arg(arg!([TYPE] "Type number or name, such as 040 or design"))
+                .arg(arg!([TITLE] "The question or claim that it answers"))
+                .arg(arg!(--related <CODE> "Code of a related record").action(ArgAction::Append))
                 .arg(
                     arg!(--cite <LINES> "PATH:START-END or PATH#function, pinned to a commit with that text")
                         .action(ArgAction::Append),
                 ),
         )
         .subcommand(
+            Command::new("approve")
+                .about("Accept a proposed record. Only a person at a terminal can")
+                .arg(code()),
+        )
+        .subcommand(
             Command::new("move")
-                .about("Give a note a new code and update every mention of the old one")
+                .about("Give a record a new code and update every mention of the old one")
                 .arg(arg!(<CODE> "Current code"))
                 .arg(arg!(<COMPONENT> "New component"))
                 .arg(arg!([TYPE] "New type, if it changes")),
         )
         .subcommand(
             Command::new("archive")
-                .about("Mark a note historical, so that search leaves it out")
-                .arg(arg!(<CODE> "The note's code"))
+                .about("Put a record away, so that agents no longer see it. Links to it keep working")
+                .arg(code())
                 .arg(arg!(--reason <TEXT> "Why it no longer applies")),
         )
         .subcommand(
             Command::new("restore")
-                .about("Give an archived note its earlier status back")
-                .arg(arg!(<CODE> "The note's code")),
+                .about("Give an archived record its earlier status back")
+                .arg(code()),
         )
         .subcommand(
             Command::new("init")
                 .about("Add Undercar to this repository, after showing the changes and asking")
-                .arg(arg!(--yes "Do not ask"))
+                .arg(yes())
                 .arg(arg!(--product <LETTERS> "Two capital letters that start every code"))
                 .arg(arg!(--folder <NAME> "Folder for the notes").default_value("undercar"))
                 .arg(
@@ -157,55 +199,34 @@ fn checkout_command() -> Command {
                 ),
         )
         .subcommand(
+            Command::new("status")
+                .about("Show whether Undercar works here, its tools and hooks, and the connected repositories"),
+        )
+        .subcommand(
+            Command::new("upgrade")
+                .about("Bring the setup up to this version, after showing the changes and asking")
+                .arg(yes()),
+        )
+        .subcommand(
+            Command::new("install")
+                .about("Get the tools that agents need, or turn hooks on, after showing the changes and asking")
+                .arg(arg!(<WHAT> "What to add").value_parser(["tools", "hooks"]))
+                .arg(arg!([NAME] ... "Only these, as undercar status names them"))
+                .arg(yes()),
+        )
+        .subcommand(
+            Command::new("import")
+                .about("Show the hooks or tools of another repository, and add those you agree to")
+                .arg(arg!(<WHAT> "What to take over").value_parser(["hooks", "tools", "all"]))
+                .arg(arg!(<REPOSITORY> "A folder, a connected OWNER/NAME, or github.com/OWNER/NAME")),
+        )
+        .subcommand(
             Command::new("remove")
-                .about("Take Undercar out of this repository, after showing the changes and asking")
-                .arg(arg!(--yes "Do not ask"))
-                .arg(arg!(--notes "Delete the notes too")),
-        )
-        .subcommand(
-            Command::new("codes")
-                .about("Print the list of components and types")
-                .arg(arg!(--write "Write CODES.md instead")),
-        )
-        .subcommand(
-            Command::new("links")
-                .about("Show what cites a file, lines, function or note, what it cites, and when it changed")
-                .arg(arg!([TARGET] "PATH, PATH:START-END, PATH#function or a note's code"))
-                .arg(arg!(--to <TARGET> "Show how it reaches this place instead").id("to"))
-                .arg(arg!(--dot "Print a graph in DOT, with calls. Without a target, of the whole repository"))
-                .arg(arg!(--depth <N> "Steps from the target in the graph").default_value("1").value_parser(clap::value_parser!(usize)))
-                .arg(arg!(--tag <TAG> ... "Only links with this kind, source or state, such as calls, note or outdated"))
-                .arg(arg!(--at <COMMIT> "Read that commit instead of the checkout")),
-        )
-        .subcommand(
-            Command::new("check")
-                .about("Find broken names and links, and citations whose text has changed")
-                .arg(arg!(--since <COMMIT> "Report only what is new since that commit"))
-                .arg(arg!(--at <COMMIT> "Read that commit instead of the checkout")),
-        )
-        .subcommand(
-            Command::new("overview").about("Show the topics with notes and how many are out of date"),
-        )
-        .subcommand(
-            Command::new("search")
-                .about("Find notes, documents and code about a question")
-                .arg(arg!(<QUESTION> "A question or words to look for"))
-                .arg(arg!(--at <COMMIT> "Search the files of a commit instead"))
-                .arg(arg!(--component <CODE> "Only notes of this component, such as 02-03-01 or 02"))
-                .arg(arg!(--kind <KIND> "Only code, document, or a note type such as design"))
-                .arg(arg!(--status <STATUS> "Only notes with this status"))
-                .arg(arg!(--repository <NAME> "Only this repository, as OWNER/NAME")),
-        )
-        .subcommand(
-            Command::new("read")
-                .about("Print a note, file, function or lines, and whether its citations hold")
-                .arg(arg!(<TARGET> "PATH, PATH:START-END, PATH#function, PATH@COMMIT or a note's code")),
-        )
-        .subcommand(
-            Command::new("hook").about("Answer a hook of an agent's client. Reads its JSON from stdin"),
-        )
-        .subcommand(
-            Command::new("mcp").about("Serve search, links and check over stdio"),
+                .about("Take out tools, hooks or Undercar itself, after showing the changes and asking")
+                .arg(arg!(<WHAT> "What to take out").value_parser(["tools", "hooks", "undercar"]))
+                .arg(arg!([NAME] ... "Only these tools or hooks"))
+                .arg(arg!(--notes "With undercar, delete the notes too"))
+                .arg(yes()),
         )
         .subcommand(
             Command::new("connect")
@@ -218,206 +239,239 @@ fn checkout_command() -> Command {
                 .arg(arg!(<NAME> "OWNER/NAME, as undercar status lists it, or github")),
         )
         .subcommand(
-            Command::new("status")
-                .about("Show whether Undercar works here, and which repositories are connected"),
-        )
-        .subcommand(
-            Command::new("upgrade")
-                .about("Bring the setup up to this version, after showing the changes and asking")
-                .arg(arg!(--yes "Do not ask")),
-        )
-        .subcommand(
-            Command::new("tools")
-                .about("List checks and a debugger that fit here, or set some up for agents")
-                .arg(arg!([TOOL] ... "Set these up, such as checks debugger"))
-                .arg(arg!(--yes "Do not ask"))
-                .arg(arg!(--remove "Take them out instead")),
-        )
-        .subcommand(
-            Command::new("hooks")
-                .about("List what runs by itself, or turn some of it on")
-                .arg(arg!([HOOK] ... "Turn these on, such as pre_commit pull_request"))
-                .arg(arg!(--yes "Do not ask"))
-                .arg(arg!(--remove "Turn them off instead")),
-        )
-        .subcommand(
-            Command::new("install")
-                .about("Install the programs for agents that are missing here, after listing them and asking")
-                .arg(arg!([WHAT] "What to install").value_parser(["tools"]))
-                .arg(arg!(--yes "Do not ask"))
-                .arg(arg!(--remove "Take out what this command installed")),
-        )
-        .subcommand(
-            Command::new("import")
-                .about("Show the hooks or tools of another repository, and add those you agree to")
-                .arg(arg!(<WHAT> "What to take over").value_parser(["hooks", "tools", "all"]))
-                .arg(arg!(<REPOSITORY> "A folder, a connected OWNER/NAME, or github.com/OWNER/NAME")),
-        )
-        .subcommand(
-            Command::new("trace")
-                .about("Run a failing test, and show which functions ran that fit its error best")
-                .arg(arg!(--limit <N> "Functions to show").default_value("10").value_parser(clap::value_parser!(usize)))
-                .arg(arg!(--timeout <SECONDS> "How long the test may run, without building it").default_value("60").value_parser(clap::value_parser!(u64)))
-                .arg(arg!(<COMMAND> ... "The test's command, after --").last(true)),
-        )
-        .subcommand(
             Command::new("sync")
                 .about("Fetch connected repositories and GitHub texts, without touching branches or files"),
         )
         .subcommand(
-            Command::new("repin")
-                .about("Update citations in notes whose text has only moved")
-                .arg(arg!([PATH] ... "Only these files, even if they record results")),
+            Command::new("hook")
+                .hide(true)
+                .about("Answer a hook of an agent's client. Reads its JSON from stdin"),
         )
+        .subcommand(
+            Command::new("mcp")
+                .hide(true)
+                .about("Serve show and check over stdio"),
+        )
+}
+
+/// Shows changes to files, asks unless `yes` is set, and makes them. Returns whether it did.
+fn carry_out(plan: &setup::Plan, yes: bool) -> Result<bool> {
+    if plan.is_empty() {
+        print!("{}", plan.preview());
+        return Ok(false);
+    }
+    if yes {
+        println!("{}\n{REVIEW}", plan.apply()?);
+        return Ok(true);
+    }
+    print!("{}", plan.preview());
+    if !agreed("Make these changes?")? {
+        return Ok(false);
+    }
+    plan.apply()?;
+    println!("Done. {REVIEW}");
+    Ok(true)
+}
+
+/// Adds or takes out tools without a name: what is usual in this repository, and the programs on
+/// this machine. Both are shown together and take one answer.
+fn all_tools(add: bool, yes: bool) -> Result<()> {
+    // The programs help outside a repository too, for a machine that has none yet.
+    let files = Snapshot::worktree().ok().filter(|f| f.config.is_some());
+    let config = files.as_ref().and_then(|f| f.config.as_ref());
+    let plan = match (&files, config) {
+        (Some(files), Some(config)) => {
+            let all = tools::TOOLS.iter().filter(|t| match add {
+                true => t.usual && t.chosen(config).is_none() && !t.fits(files).is_empty(),
+                false => t.chosen(config).is_some(),
+            });
+            let names: Vec<_> = all.map(|t| t.name).collect();
+            match names.is_empty() {
+                true => None,
+                false => Some(setup::choose(files, &names, !add)?),
+            }
+        }
+        _ => None,
+    };
+    let programs = match add {
+        true => install::missing(config)?.is_some(),
+        false => install::any()?,
+    };
+    if !yes || (plan.is_none() && !programs) {
+        if let Some(plan) = &plan {
+            println!("in this repository:\n{}", plan.preview());
+        }
+        println!("on this machine:");
+        match add {
+            true => print!("{}", install::list(config)?),
+            false => print!("{}", install::installed()?),
+        }
+    }
+    let question = match (add, programs) {
+        (true, true) => "Do this, and get the missing programs from GitHub?",
+        _ => "Do this?",
+    };
+    if (plan.is_none() && !programs) || !(yes || agreed(question)?) {
+        return Ok(());
+    }
+    if let Some(plan) = &plan {
+        println!("{}\n{REVIEW}", plan.apply()?);
+    }
+    if programs {
+        match add {
+            true => print!("{}", install::install(config)?),
+            false => print!("{}", install::remove()?),
+        }
+    }
+    Ok(())
+}
+
+/// `install` and `remove`, for tools and hooks.
+fn parts(add: bool, args: &clap::ArgMatches) -> Result<()> {
+    let what = args.get_one::<String>("WHAT").unwrap().as_str();
+    let yes = args.get_flag("yes");
+    let names = args.get_many::<String>("NAME").into_iter().flatten();
+    let mut names: Vec<_> = names.map(String::as_str).collect();
+    if !add {
+        if what == "undercar" {
+            if !names.is_empty() {
+                return Err("undercar remove undercar takes no names".into());
+            }
+            let files = Snapshot::worktree()?;
+            carry_out(&setup::remove(&files, args.get_flag("notes"))?, yes)?;
+            return Ok(());
+        }
+        if args.get_flag("notes") {
+            return Err("--notes goes with undercar remove undercar".into());
+        }
+    }
+    if what == "tools" {
+        if names.is_empty() {
+            return all_tools(add, yes);
+        }
+        let plan = setup::choose(&Snapshot::worktree()?, &names, !add)?;
+        carry_out(&plan, yes)?;
+        return Ok(());
+    }
+    let files = Snapshot::worktree()?;
+    let config = files.config.as_ref();
+    let config = config.ok_or("Undercar is not set up here. Run undercar init")?;
+    if names.is_empty() && add {
+        if yes {
+            return Err("name the hooks, such as undercar install hooks pre_commit".into());
+        }
+        // Each one runs something else, so a person picks.
+        print!("{}", hooks::list(&files, config)?);
+        return Ok(());
+    }
+    if names.is_empty() {
+        names = hooks::on(&files, config)?;
+    }
+    carry_out(&hooks::choose(&files, &names, !add)?, yes)?;
+    Ok(())
 }
 
 fn run(args: &clap::ArgMatches) -> Result<()> {
     let (name, args) = args.subcommand().unwrap();
-    if name == "mcp" {
+    let word = |key: &str| args.get_one::<String>(key).unwrap().as_str();
+    match name {
         #[cfg(feature = "mcp")]
-        return mcp::serve();
+        "mcp" => mcp::serve(),
         #[cfg(not(feature = "mcp"))]
-        return Err("this Undercar was built without its mcp feature".into());
-    }
-    if name == "trace" {
-        let command = args.get_many::<String>("COMMAND").into_iter().flatten();
-        let options = trace::Options {
-            limit: *args.get_one("limit").unwrap(),
-            timeout: std::time::Duration::from_secs(*args.get_one("timeout").unwrap()),
-        };
-        let text = trace::run(&command.cloned().collect::<Vec<_>>(), &options)?;
-        print!("{text}");
-        return Ok(());
-    }
-    if name == "hook" {
-        if let Some(text) = hook::answer(&std::io::read_to_string(std::io::stdin())?)? {
-            println!("{text}");
-        }
-        return Ok(());
-    }
-    if matches!(
-        name,
-        "overview" | "search" | "read" | "links" | "check" | "repin"
-    ) {
-        return inspect(name, args);
-    }
-    if matches!(name, "connect" | "disconnect" | "sync") {
-        let here = Snapshot::worktree()?;
-        let word = |key: &str| args.get_one::<String>(key).unwrap().as_str();
-        let text = match name {
-            "connect" => connect::connect(&here, word("REPOSITORY"))?,
-            "disconnect" => connect::disconnect(&here, word("NAME"))?,
-            _ => {
-                let (text, good) = connect::sync(&here)?;
-                print!("{text}");
-                std::process::exit(if good { 0 } else { 1 });
+        "mcp" => Err("this Undercar was built without its mcp feature".into()),
+        "hook" => {
+            if let Some(text) = hook::answer(&std::io::read_to_string(std::io::stdin())?)? {
+                println!("{text}");
             }
-        };
-        print!("{text}");
-        return Ok(());
-    }
-    if name == "install" {
-        if !args.contains_id("WHAT") {
-            return Err("say what to install: undercar install tools".into());
+            Ok(())
         }
-        // It works outside a repository too, for a machine that has none yet.
-        let config = Snapshot::worktree().ok().and_then(|files| files.config);
-        let config = config.as_ref();
-        let (out, yes) = (args.get_flag("remove"), args.get_flag("yes"));
-        let (nothing, question) = match out {
-            true => (!install::any()?, "Remove these?"),
-            false => (
-                install::missing(config)?.is_none(),
-                "Install these from GitHub?",
-            ),
-        };
-        if nothing || !yes {
-            match out {
-                true => print!("{}", install::installed()?),
-                false => print!("{}", install::list(config)?),
-            }
+        "trace" => {
+            let command = args.get_many::<String>("COMMAND").into_iter().flatten();
+            let options = trace::Options {
+                limit: *args.get_one("limit").unwrap(),
+                timeout: std::time::Duration::from_secs(*args.get_one("timeout").unwrap()),
+            };
+            let text = trace::run(&command.cloned().collect::<Vec<_>>(), &options)?;
+            print!("{text}");
+            Ok(())
         }
-        if !nothing && (yes || agreed(question)?) {
-            match out {
-                true => print!("{}", install::remove()?),
-                false => print!("{}", install::install(config)?),
-            }
+        "show" => show(args),
+        "check" => check(args),
+        "list" => {
+            let words = args.get_many::<String>("WORD").into_iter().flatten();
+            let words: Vec<_> = words.cloned().collect();
+            print!("{}", records::list(&Snapshot::worktree()?, &words)?);
+            Ok(())
         }
-        return Ok(());
-    }
-    if name == "import" {
-        let word = |key: &str| args.get_one::<String>(key).unwrap();
-        let here = Snapshot::worktree()?;
-        print!("{}", import::run(&here, word("WHAT"), word("REPOSITORY"))?);
-        return Ok(());
-    }
-    if name == "status" {
-        print!("{}", setup::status(&snapshot::root(Path::new("."))?));
-        // A broken config stops this part, and the first part has said why.
-        match Snapshot::worktree().and_then(|mut here| connect::list(&mut here)) {
-            Ok(text) => print!("\n{text}"),
-            Err(e) => println!("\nconnected repositories cannot be listed: {e}"),
+        "install" => parts(true, args),
+        "remove" => parts(false, args),
+        "import" => {
+            let here = Snapshot::worktree()?;
+            print!("{}", import::run(&here, word("WHAT"), word("REPOSITORY"))?);
+            Ok(())
         }
-        return Ok(());
-    }
-    if matches!(name, "init" | "remove" | "upgrade" | "tools" | "hooks") {
-        let files = Snapshot::worktree()?;
-        let plan = if matches!(name, "tools" | "hooks") {
-            let tools = name == "tools";
-            let key = if tools { "TOOL" } else { "HOOK" };
-            let names = args.get_many::<String>(key).into_iter().flatten();
-            let names: Vec<_> = names.map(String::as_str).collect();
-            if names.is_empty() {
-                if args.get_flag("yes") || args.get_flag("remove") {
-                    let such = if tools {
-                        "checks debugger"
-                    } else {
-                        "pre_commit"
-                    };
-                    return Err(format!("name the {name}, such as undercar {name} {such}").into());
-                }
-                let config = files.config.as_ref();
-                let config = config.ok_or("Undercar is not set up here. Run undercar init")?;
-                match tools {
-                    true => print!("{}", tools::list(&files, config)),
-                    false => print!("{}", hooks::list(&files, config)?),
-                }
-                return Ok(());
-            }
-            let out = args.get_flag("remove");
-            match tools {
-                true => setup::choose(&files, &names, out)?,
-                false => hooks::choose(&files, &names, out)?,
-            }
-        } else if name == "init" {
+        "status" => status(),
+        "init" => {
             let clients = args.get_many::<String>("client").into_iter().flatten();
             let clients: Vec<_> = clients.map(String::as_str).collect();
             let product = args.get_one::<String>("product").map(String::as_str);
-            let folder = args.get_one::<String>("folder").unwrap();
-            setup::init(&files, product, folder.trim_matches('/'), &clients)?
-        } else if name == "upgrade" {
-            setup::upgrade(&files)?
-        } else {
-            setup::remove(&files, args.get_flag("notes"))?
-        };
-        let yes = args.get_flag("yes");
-        if plan.is_empty() {
-            print!("{}", plan.preview());
-        } else if yes {
-            println!("{}\n{REVIEW}", plan.apply()?);
-        } else {
-            print!("{}", plan.preview());
-            if !agreed("Make these changes?")? {
-                return Ok(());
+            let folder = word("folder").trim_matches('/');
+            let plan = setup::init(&Snapshot::worktree()?, product, folder, &clients)?;
+            let yes = args.get_flag("yes");
+            if carry_out(&plan, yes)? {
+                offer(yes)?;
             }
-            plan.apply()?;
-            println!("Done. {REVIEW}");
+            Ok(())
         }
-        if name == "init" || name == "tools" {
-            offer(yes)?;
+        "upgrade" => {
+            carry_out(
+                &setup::upgrade(&Snapshot::worktree()?)?,
+                args.get_flag("yes"),
+            )?;
+            Ok(())
         }
-        return Ok(());
+        "connect" | "disconnect" | "sync" => {
+            let here = Snapshot::worktree()?;
+            let text = match name {
+                "connect" => connect::connect(&here, word("REPOSITORY"))?,
+                "disconnect" => connect::disconnect(&here, word("NAME"))?,
+                _ => {
+                    let (text, good) = connect::sync(&here)?;
+                    print!("{text}");
+                    std::process::exit(if good { 0 } else { 1 });
+                }
+            };
+            print!("{text}");
+            Ok(())
+        }
+        _ => edit(name, args),
     }
+}
+
+/// Whether Undercar works here, what it uses, and what it can read besides this repository.
+fn status() -> Result<()> {
+    print!("{}", setup::status(&snapshot::root(Path::new("."))?));
+    // A broken config stops these parts, and the first part has said why.
+    let mut here = match Snapshot::worktree() {
+        Ok(here) => here,
+        Err(e) => {
+            println!("\ntools, hooks and connected repositories cannot be listed: {e}");
+            return Ok(());
+        }
+    };
+    if let Some(config) = &here.config {
+        print!("\nTOOLS\n{}", tools::list(&here, config));
+        print!("\nHOOKS\n{}", hooks::list(&here, config)?);
+    }
+    match connect::list(&mut here) {
+        Ok(text) => print!("\nOTHER REPOSITORIES\n{text}"),
+        Err(e) => println!("\nconnected repositories cannot be listed: {e}"),
+    }
+    Ok(())
+}
+
+/// The commands that change records.
+fn edit(name: &str, args: &clap::ArgMatches) -> Result<()> {
     let checkout = Checkout::open()?;
     let text = |key: &str| args.get_one::<String>(key).map(String::as_str);
     let list = |key: &str| -> Vec<&str> {
@@ -427,14 +481,35 @@ fn run(args: &clap::ArgMatches) -> Result<()> {
     let must = |key: &str| text(key).unwrap();
     match name {
         "new" => {
-            let (component, kind, title) = (must("COMPONENT"), must("TYPE"), must("TITLE"));
+            let (Some(component), Some(kind), Some(title)) =
+                (text("COMPONENT"), text("TYPE"), text("TITLE"))
+            else {
+                print!("{}", checkout.config.list());
+                return Ok(());
+            };
             let (code, path) =
                 checkout.create(component, kind, title, &list("related"), &list("cite"))?;
             println!("{code} {path}");
+            if let Some(codes) = checkout.update_codes()? {
+                eprintln!("updated {codes}");
+            }
             if kind.starts_with('2') && checkout.has_rules() {
                 println!(
                     "If the shape of code can break this, add an ast-grep rule whose message names {code}. undercar check then says when the rule and the note part"
                 );
+            }
+        }
+        "approve" => {
+            let code = must("CODE");
+            let waiting = checkout.waiting(code)?;
+            print!("{waiting}");
+            // An agent that could approve its own rules would make the status worthless.
+            let mut person = import::Person::new().map_err(|_| {
+                format!("Nothing has changed. Only a person at a terminal can run undercar approve {code}")
+            })?;
+            match person.agrees("\nAccept this?")? {
+                true => print!("{}", checkout.approve(code)?),
+                false => println!("Nothing has changed"),
             }
         }
         "move" => print!(
@@ -442,75 +517,81 @@ fn run(args: &clap::ArgMatches) -> Result<()> {
             checkout.relocate(must("CODE"), must("COMPONENT"), text("TYPE"))?
         ),
         "archive" => print!("{}", checkout.archive(must("CODE"), text("reason"))?),
-        "restore" => print!("{}", checkout.restore(must("CODE"))?),
-        _ if args.get_flag("write") => checkout.write_codes()?,
-        _ => print!("{}", checkout.config.list()),
+        _ => print!("{}", checkout.restore(must("CODE"))?),
     }
     Ok(())
 }
 
-fn inspect(name: &str, args: &clap::ArgMatches) -> Result<()> {
-    // Asking clap for an argument that a command does not have is a panic.
-    let text = |key: &str| args.try_get_one::<String>(key).ok().flatten().cloned();
-    let mut files = match text("at") {
-        Some(commit) => Snapshot::at(&commit)?,
+/// The files of the checkout or of a commit, with the connected repositories.
+fn files(args: &clap::ArgMatches) -> Result<Snapshot> {
+    let mut files = match args.get_one::<String>("at") {
+        Some(commit) => Snapshot::at(commit)?,
         None => Snapshot::worktree()?,
     };
     connect::attach(&mut files)?;
-    let target = text("TARGET").unwrap_or_default();
-    let answer = match name {
-        "overview" => find::overview(&files)?,
-        "read" => find::read(&files, &target)?,
-        "links" => {
-            let tags = args.get_many::<String>("tag").into_iter().flatten();
-            let tags = graph::Tags::parse(&tags.cloned().collect::<Vec<_>>())?;
-            let depth = *args.get_one("depth").unwrap();
-            match (target.as_str(), text("to"), args.get_flag("dot")) {
-                ("", None, true) => graph::whole(&files, &tags)?,
-                ("", ..) => {
-                    return Err("name a TARGET, or use --dot for the whole repository".into());
-                }
-                (_, Some(_), true) => return Err("use --to or --dot, not both".into()),
-                (from, Some(to), _) => graph::way(&files, from, &to, &tags)?,
-                (at, None, true) => graph::near(&files, at, depth, &tags)?,
-                (at, None, false) => report::links(&files, at, &tags)?,
+    Ok(files)
+}
+
+fn show(args: &clap::ArgMatches) -> Result<()> {
+    let files = files(args)?;
+    let text = |key: &str| args.get_one::<String>(key).map(String::as_str);
+    let tags = args.get_many::<String>("tag").into_iter().flatten();
+    let tags = graph::Tags::parse(&tags.cloned().collect::<Vec<_>>())?;
+    let depth = *args.get_one("depth").unwrap();
+    let answer = match (text("TARGET"), text("to"), args.get_flag("graph")) {
+        (None, None, true) => graph::whole(&files, &tags)?,
+        (None, ..) => {
+            return Err("name a TARGET, or use --graph for the whole repository".into());
+        }
+        (Some(path), ..) if args.get_flag("agent") => {
+            let path = path.strip_prefix("./").unwrap_or(path);
+            if !files.files.contains_key(path) {
+                return Err(format!("no file {path:?} here. --agent takes a path").into());
             }
+            let nothing = || format!("An agent that opens {path} gets nothing by itself\n");
+            hook::package(&files, path).unwrap_or_else(nothing)
         }
-        "search" => {
-            let filter = find::Filter {
-                component: text("component"),
-                kind: text("kind"),
-                status: text("status"),
-                repository: text("repository"),
-            };
-            find::search(&files, &text("QUESTION").unwrap_or_default(), &filter)?
-        }
-        "repin" => {
-            let paths = args.get_many::<String>("PATH").into_iter().flatten();
-            report::repin(&files, &paths.map(String::as_str).collect::<Vec<_>>())?
-        }
-        _ => {
-            let result = report::check_since(&files, text("since").as_deref())?;
-            print!("{}", result.text);
-            std::process::exit(i32::from(result.failed));
-        }
+        (_, Some(_), true) => return Err("use --to or --graph, not both".into()),
+        (Some(from), Some(to), _) => graph::way(&files, from, to, &tags)?,
+        (Some(at), None, true) => graph::near(&files, at, depth, &tags)?,
+        (Some(at), None, false) => report::show(&files, at, &tags)?,
     };
     print!("{answer}");
     Ok(())
 }
 
+fn check(args: &clap::ArgMatches) -> Result<()> {
+    if args.get_flag("fix") {
+        let paths = args.get_many::<String>("PATH").into_iter().flatten();
+        let paths: Vec<_> = paths.map(String::as_str).collect();
+        let files = files(args)?;
+        print!("{}", report::repin(&files, &paths)?);
+        if files.config.is_some()
+            && let Some(codes) = Checkout::open()?.update_codes()?
+        {
+            println!("updated  {codes}");
+        }
+        println!();
+    }
+    let since = args.get_one::<String>("since").map(String::as_str);
+    let result = report::check_since(&files(args)?, since)?;
+    print!("{}", result.text);
+    std::process::exit(i32::from(result.failed));
+}
+
 fn main() -> Result<()> {
-    if std::env::args()
-        .nth(1)
-        .is_some_and(|a| COMMANDS.contains(&a.as_str()))
-    {
+    let words: Vec<_> = std::env::args().skip(1).collect();
+    let first = words.first().map_or("help", String::as_str);
+    if words.len() < 2 && matches!(first, "help" | "--help" | "-h") {
+        print!("{HELP}");
+        return Ok(());
+    }
+    // The older search over chosen files has flags and no command.
+    if !words.iter().any(|w| w.starts_with("--repo")) {
         return run(&checkout_command().get_matches());
     }
     let command = Command::new("undercar")
         .about("Search explicitly selected Markdown at a local Git commit")
-        .after_help(
-            "For this checkout: undercar overview, search, read, links, check, mcp, repin, new, move, archive, restore, codes, init, remove, status, upgrade, connect, disconnect and sync. Each has --help",
-        )
         .arg(arg!(--repo <NAME> "Repository label for citations").required(true))
         .arg(arg!(--commit <SHA> "Full local Git commit").required(true))
         .arg(

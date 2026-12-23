@@ -1,7 +1,8 @@
-//! What agents read: the answers of `links` and `check`, and the edits of `repin`.
+//! What agents read: the answers of `show` and `check`, and the edits of `check --fix`.
 use crate::{
     Result,
     codes::Code,
+    find,
     graph::{self, Tags},
     header::Header,
     history,
@@ -12,6 +13,7 @@ use crate::{
     related, reports, rules,
     snapshot::Snapshot,
     symbols::symbols,
+    tools,
 };
 use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 use std::{
@@ -19,12 +21,14 @@ use std::{
     fmt::Write,
 };
 
-/// Files that `links` lists for one direction before it only counts them.
+/// Files that `show` lists for one direction before it only counts them.
 const MAX_FILES: usize = 50;
 /// A file with more links than this is a hub. It says little about any one target.
 const HUB: usize = 20;
 /// Bytes of a note's first paragraph that an answer shows.
 pub(crate) const LEAD: usize = 240;
+/// The types of a rule: specification, invariant and standard. A pattern is only advice.
+pub(crate) const RULES: [&str; 3] = ["210", "220", "230"];
 
 pub(crate) fn place(path: &str, lines: Option<Lines>) -> String {
     match lines {
@@ -315,12 +319,67 @@ fn past(files: &Snapshot, target: &Address) -> (Vec<String>, Vec<u64>) {
     (out, pulls)
 }
 
-/// Answers what points to a file, lines, function or note, and where it points itself.
-pub fn links(here: &Snapshot, raw: &str, tags: &Tags) -> Result<String> {
-    let (files, raw) = resolve(here, raw)?;
+/// The part of an answer that a linking file belongs in, in the order of the answer. Only records
+/// have one.
+const GROUPS: [&str; 6] = [
+    "RULES",
+    "DECISIONS",
+    "OPEN WORK",
+    "CODE NOTES",
+    "OTHER RECORDS",
+    "OLD RECORDS",
+];
+
+fn group(files: &Snapshot, path: &str) -> Option<usize> {
+    let (h, _) = Header::parse(text_of(files, path)?).ok()?;
+    if matches!(h.status.as_str(), "historical" | "superseded") {
+        return Some(5);
+    }
+    let kind = Code::parse(&h.ata).map_or("", |c| c.kind);
+    Some(match kind {
+        k if RULES.contains(&k) => 0,
+        k if k.starts_with('5') => 1,
+        "120" | "130" | "140" => 2,
+        "030" => 3,
+        _ => 4,
+    })
+}
+
+/// Answers what is known about a file, lines, function or record: the records about it, its tests,
+/// its links and its history. A record comes with its text, and so does what lies in another
+/// repository, because an agent has no other way to read that here.
+pub fn show(here: &Snapshot, raw: &str, tags: &Tags) -> Result<String> {
+    if let Some(number) = raw.strip_prefix('#').and_then(|n| n.parse().ok()) {
+        let pages = here.github.as_ref();
+        let pages =
+            pages.ok_or("GitHub is not connected. A person can run undercar connect github")?;
+        return Ok(format!("{}\n{}", here.headline(), pages.show(number)?));
+    }
+    if raw.contains('@') && here.text(raw).is_none() {
+        return find::read(here, raw);
+    }
+    if !here.files.contains_key(raw)
+        && let Some(text) = tools::usage(here, raw)
+    {
+        return Ok(text);
+    }
+    let (files, rest) = resolve(here, raw)?;
     let index = Index::build(files);
-    let target = address(files, &index, raw)?;
+    let target = address(files, &index, rest)?;
     let (path, lines) = (&target.path, target.lines);
+    let away = !std::ptr::eq(here, files);
+    let record = files.text(path).is_some_and(|t| Header::parse(t).is_ok());
+    let (mut out, mut omitted) = if away || record {
+        let prefix = raw.strip_suffix(rest).unwrap_or_default();
+        find::text(here, files, &index, &target, prefix)?
+    } else {
+        let mut out = format!("{}\n{}", here.headline(), place(path, lines));
+        if let Some(name) = &target.name {
+            let _ = write!(out, " ({name})");
+        }
+        (out + "\n", Vec::new())
+    };
+    out += "\n";
     // Changed text has no place any more, so compare with the lines it was cited at.
     let at = |l: &Link| l.lines.or(l.pin.as_ref().and_then(|p| p.lines));
     let wanted = |l: &&Link| match (lines, at(l)) {
@@ -336,39 +395,53 @@ pub fn links(here: &Snapshot, raw: &str, tags: &Tags) -> Result<String> {
         .from(path)
         .filter(tagged)
         .partition(|l| lines.is_none_or(|want| overlap(want, (l.line, l.line))));
-    let mut out = format!("{}\nlinks for {}", here.headline(), place(path, lines));
-    let away = !std::ptr::eq(here, files);
-    if away {
-        let _ = write!(out, " in {}", files.state());
+    for (n, title) in GROUPS.iter().enumerate() {
+        let own = into.iter().filter(|l| group(files, &l.from) == Some(n));
+        let own: Vec<_> = own.copied().collect();
+        let sources: BTreeSet<_> = own.iter().map(|l| &l.from).collect();
+        if own.is_empty() {
+            continue;
+        }
+        let _ = writeln!(out, "{title} ({})", sources.len());
+        let more = list(files, &index, &own, |l| &l.from, true, &mut out);
+        if more > 0 {
+            omitted.push(count(more, "more record") + " about this");
+        }
     }
-    if let Some(name) = &target.name {
-        let _ = write!(out, " ({name})");
+    if tags.is_empty() {
+        out += &related::section(files, &index, &target.place(), &into);
     }
-    let mut omitted = Vec::new();
-    out += "\n\n";
     if away {
         let ours = Index::build(here);
         let to = abroad(&files.name, path);
         let ours_in = ours.links.iter().filter(|l| l.to == to);
         let ours_in: Vec<_> = ours_in.filter(wanted).collect();
-        let _ = writeln!(out, "IN from {} ({})", here.name, ours_in.len());
-        let more = list(here, &ours, &ours_in, |l| &l.from, true, &mut out);
+        if !ours_in.is_empty() {
+            let _ = writeln!(out, "LINKS IN from {} ({})", here.name, ours_in.len());
+            let more = list(here, &ours, &ours_in, |l| &l.from, true, &mut out);
+            if more > 0 {
+                omitted.push(count(more, "more file") + " with links to this");
+            }
+        }
+    }
+    let plain = into.iter().filter(|l| group(files, &l.from).is_none());
+    let plain: Vec<_> = plain.copied().collect();
+    if !plain.is_empty() {
+        let _ = writeln!(out, "LINKS IN ({})", plain.len());
+        let more = list(files, &index, &plain, |l| &l.from, true, &mut out);
         if more > 0 {
             omitted.push(count(more, "more file") + " with links to this");
         }
     }
-    let _ = writeln!(out, "IN ({})", into.len());
-    let more = list(files, &index, &into, |l| &l.from, true, &mut out);
-    if more > 0 {
-        omitted.push(count(more, "more file") + " with links to this");
+    if !out_of.is_empty() {
+        let _ = writeln!(out, "LINKS OUT ({})", out_of.len());
+        let more = list(files, &index, &out_of, |l| &l.to, false, &mut out);
+        if more > 0 {
+            omitted.push(count(more, "more file") + " this links to");
+        }
     }
-    let _ = writeln!(out, "OUT ({})", out_of.len());
-    let more = list(files, &index, &out_of, |l| &l.to, false, &mut out);
-    if more > 0 {
-        omitted.push(count(more, "more file") + " this links to");
-    }
-    if tags.is_empty() {
-        out += &related::section(files, &index, &target.place(), &into);
+    if into.is_empty() && out_of.is_empty() {
+        out += "no record or link names this\n";
     }
     let (mut facts, pulls) = past(files, &target);
     // Reports are about the files in this checkout, not about a commit or another repository.
@@ -385,7 +458,7 @@ pub fn links(here: &Snapshot, raw: &str, tags: &Tags) -> Result<String> {
         out += &pages.about(&pulls, path, target.name(), lines.is_none());
     }
     if !away && symbols(path, "").is_some() {
-        omitted.push(format!("calls, see undercar links {raw} --dot"));
+        omitted.push(format!("calls, see undercar show {raw} --graph"));
     }
     if hidden > 0 {
         omitted.push(count(hidden, "link") + " without these tags");
@@ -394,7 +467,7 @@ pub fn links(here: &Snapshot, raw: &str, tags: &Tags) -> Result<String> {
     if elsewhere > 0 {
         let what = count(elsewhere, "link");
         omitted.push(format!(
-            "{what} for the rest of the file, see undercar links {path}"
+            "{what} for the rest of the file, see undercar show {path}"
         ));
     }
     if let Some(Err(why)) = files.files.get(path).map(|f| f.text.as_ref()) {
@@ -477,7 +550,7 @@ pub fn problems(files: &Snapshot, index: &Index) -> Vec<String> {
     out.extend(rules::problems(files));
     if files.text(&config.codes_path()) != Some(&config.list()) {
         out.push(format!(
-            "{}: out of date, run undercar codes --write",
+            "{}: out of date, run undercar check --fix",
             config.codes_path()
         ));
     }
@@ -577,7 +650,7 @@ pub fn check(files: &Snapshot, since: Option<&Snapshot>) -> Check {
         ),
         (
             Trust::Moved,
-            "The text is identical. undercar repin updates notes, and other files if you name them.",
+            "The text is identical. undercar check --fix updates notes, and other files if you name them.",
         ),
     ] {
         let found: Vec<_> = stale(&index).filter(|(l, _)| l.trust == trust).collect();
