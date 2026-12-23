@@ -2,7 +2,7 @@
 
 ## Outcome and scope
 
-The narrow CLI trial passed on December 18, 2026, from 09:07:02 to 09:10:39 UTC, including setup and cleanup (under four minutes, within the 20-minute budget). It exercised the [worked mapping](../design.md#worked-mapping-to-basic-memory) after [PR #7](https://github.com/unset-sh/undercar/pull/7) merged. Native filters and full reads supplied enough evidence for agent-assisted identity and Git-target checks in a small synthetic fixture. This does not establish automatic validation or shared-service readiness.
+The narrow CLI trial passed on December 18, 2026, from 09:07:02 to 09:10:39 UTC, including setup and cleanup (under four minutes, within the 20-minute budget). It exercised the [worked mapping](https://github.com/unset-sh/undercar/blob/22db1ecfaf52ccbeb38b42a954476f4821984a8b/docs/design.md#worked-mapping-to-basic-memory) after [PR #7](https://github.com/unset-sh/undercar/pull/7) merged. Native filters and full reads supplied enough evidence for agent-assisted identity and Git-target checks in a small synthetic fixture. This does not establish automatic validation or shared-service readiness.
 
 Basic Memory **1.1.0**, Python **3.12.13**, disposable SQLite on macOS. The parent agent invoked native CLI commands; this was not another configured MCP-client or cheaper-model trial. Dependencies were resolved for this run, not installed from a previously frozen lockfile.
 

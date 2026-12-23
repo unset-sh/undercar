@@ -432,7 +432,7 @@ fn rank(files: &Snapshot, question: &str, filter: &Filter) -> Result<Found> {
         }
         let item = item(path, text);
         let split = match path.ends_with(".md") {
-            true => passages::for_ranking(path, text),
+            true => passages::split(path, text),
             false => code_passages(path, text),
         };
         let current = filter.admits_status(&item);

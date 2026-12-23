@@ -18,7 +18,7 @@ pub mod links;
 pub mod log;
 mod named;
 mod others;
-pub mod passages;
+mod passages;
 mod related;
 pub mod report;
 pub mod reports;
@@ -37,7 +37,6 @@ use std::{
     sync::atomic::{AtomicBool, Ordering::Relaxed},
 };
 
-pub const BUDGET: usize = 8192;
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 /// Whether Git could fetch objects of this repository while it reads. A Git before 2.45 cannot
@@ -88,42 +87,5 @@ pub(crate) fn git_output(args: &[&str]) -> Result<Output> {
             Err("this is a partial clone, and Undercar needs Git 2.45 or newer for it".into())
         }
         None => Ok(run(&[])?),
-    }
-}
-
-pub fn read_blob(commit: &str, path: &str, code: bool) -> Result<String> {
-    let allowed = if code {
-        matches!(path.rsplit_once('.'), Some((_, "rs" | "py" | "ts")))
-    } else {
-        path.ends_with(".md")
-    };
-    if !allowed
-        || path.chars().any(char::is_control)
-        || path.split('/').any(|s| matches!(s, "" | "." | ".."))
-    {
-        return Err(format!("expected an approved repository-relative file: {path:?}").into());
-    }
-    let entry = git(&["ls-tree", "--full-tree", "-z", commit, "--", path])?;
-    let (meta, name) = entry
-        .split_once('\t')
-        .ok_or_else(|| format!("missing path: {path}"))?;
-    let oid = meta
-        .strip_prefix("100644 blob ")
-        .or_else(|| meta.strip_prefix("100755 blob "))
-        .ok_or_else(|| format!("expected a regular file: {path}"))?;
-    if name.strip_suffix('\0') != Some(path) {
-        return Err(format!("expected a regular file: {path}").into());
-    }
-    git(&["cat-file", "blob", oid])
-}
-
-/// Fails with the reason, because an old Git and a wrong ID need different help.
-pub fn check_commit(commit: &str) -> Result<()> {
-    if commit.len() != 40 || !commit.bytes().all(|c| c.is_ascii_hexdigit()) {
-        return Err("expected a full 40-digit commit ID".into());
-    }
-    match git(&["cat-file", "-t", commit])?.trim() {
-        "commit" => Ok(()),
-        kind => Err(format!("{commit} is a {kind} and not a commit").into()),
     }
 }

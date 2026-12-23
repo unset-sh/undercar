@@ -3,15 +3,6 @@ name = "undercar"
 version = "0.1.0"
 edition = "2024"
 publish = false
-default-run = "undercar"
-
-[[bin]]
-name = "undercar-evidence"
-path = "src/evidence/main.rs"
-required-features = ["evidence"]
-
-[features]
-evidence = ["dep:syn", "dep:proc-macro2", "dep:prost", "dep:prost-types", "dep:prost-build", "dep:protoc-bin-vendored", "dep:rusqlite"]
 
 [dependencies]
 clap = "=4.6.10"
@@ -25,8 +16,6 @@ serde-saphyr = { version = "=3.1.0", default-features = false, features = ["dese
 tempfile = "=3.27.0"
 sha2 = "=0.11.3"
 toml_edit = { version = "=0.25.22", default-features = false, features = ["parse"] }
-prost = { version = "=0.14.6", optional = true }
-rusqlite = { version = "=0.43.0", optional = true, features = ["bundled"] }
 tree-sitter = "=0.27.3"
 tree-sitter-javascript = "=0.25.0"
 tree-sitter-python = "=0.25.0"
@@ -34,10 +23,6 @@ tree-sitter-rust = "=0.24.2"
 tree-sitter-tags = "=0.27.3"
 tree-sitter-typescript = "=0.23.2"
 uuid = { version = "=1.29.3", features = ["serde", "v7"] }
-prost-types = { version = "=0.14.6", optional = true }
-
-syn = { version = "=2.0.119", optional = true, features = ["full", "visit"] }
-proc-macro2 = { version = "=1.0.107", optional = true, features = ["span-locations"] }
 lcov = "=0.8.2"
 quick-xml = "=0.41.0"
 jiff = { version = "=1.1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
@@ -45,7 +30,3 @@ csv = "=1.4.0"
 
 [dev-dependencies]
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
-
-[build-dependencies]
-prost-build = { version = "=0.14.6", optional = true }
-protoc-bin-vendored = { version = "=3.2.0", optional = true }

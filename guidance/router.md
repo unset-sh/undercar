@@ -6,7 +6,7 @@ For mechanical edits with no behavior change, such as a typo or formatting corre
 
 | Task | Read |
 | --- | --- |
-| Answer from approved documents or gather evidence for a development decision | [Local retrieval](references/retrieval.md) before opening source files |
+| Find out why something is so, or gather evidence for a development decision | [Finding reasons](references/retrieval.md) |
 | Write, fix or refactor code | [Ponytail adaptation](ponytail.md), then [core](../vendor/ponytail/skills_ponytail_SKILL.md) |
 | Review a change | [Ponytail adaptation](ponytail.md), then [review](../vendor/ponytail/skills_ponytail-review_SKILL.md) |
 | Substantial feature, unclear approach or unexplained failure | [Investigation](../skills/investigation/SKILL.md) |

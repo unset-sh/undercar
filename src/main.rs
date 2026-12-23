@@ -1,83 +1,17 @@
-mod notes;
-mod task;
-
 use clap::{ArgAction, Command, arg};
-use serde_json::json;
-use std::collections::{BTreeMap, BTreeSet};
 use std::io::IsTerminal;
 use std::{path::Path, time::Duration};
-use tantivy::{
-    Index, TantivyDocument, Term,
-    collector::TopDocs,
-    doc,
-    query::{BooleanQuery, Query, TermQuery},
-    schema::{IndexRecordOption, STORED, Schema, TEXT, Value},
-    tokenizer::TokenStream,
-};
 use undercar::{
-    BUDGET, Result, branch, check_commit,
+    Result, branch,
     checkout::{Checkout, New},
-    codes, connect, find, finish, graph, hook, hooks, import, install, log, passages,
-    passages::Passage,
-    read_blob, report, review, setup, share,
+    codes, connect, find, finish, graph, hook, hooks, import, install, log, report, review, setup,
+    share,
     snapshot::{self, Snapshot},
     tools, usage,
 };
 
-const MAX_HITS: usize = 3;
 /// How long a person or agent waits for a server.
 const WAIT: std::time::Duration = std::time::Duration::from_secs(60);
-
-/// Commands that work on the whole checkout. Searching keeps its own flags.
-const COMMANDS: [&str; 29] = [
-    "list",
-    "log",
-    "watch",
-    "branch",
-    "save",
-    "approve",
-    "install",
-    "import",
-    "hooks",
-    "tools",
-    "hook",
-    "status",
-    "upgrade",
-    "init",
-    "remove",
-    "archive",
-    "restore",
-    "overview",
-    "search",
-    "read",
-    "new",
-    "move",
-    "codes",
-    "links",
-    "check",
-    "repin",
-    "connect",
-    "disconnect",
-    "sync",
-];
-
-// Only the simple scalar fields used by the pinned notes are supported.
-fn header<'a>(front_matter: &'a str, key: &str) -> Option<&'a str> {
-    let mut fields = front_matter
-        .lines()
-        .filter_map(|line| line.strip_prefix(key).map(str::trim));
-    let value = fields.next()?;
-    (!value.is_empty() && fields.next().is_none()).then_some(value)
-}
-
-/// A note's code, which old commits call `ata`.
-fn name(front_matter: &str) -> Option<&str> {
-    header(front_matter, "code: ").or_else(|| header(front_matter, "ata: "))
-}
-
-fn is_id(id: &str) -> bool {
-    undercar::codes::Code::parse(id).is_some()
-}
 
 /// How long the tests in a summary may run. They may have to be built first.
 const SUMMARY: Duration = Duration::from_secs(15 * 60);
@@ -145,7 +79,9 @@ fn offer(yes: bool) -> Result<()> {
 
 fn checkout_command() -> Command {
     Command::new("undercar")
+        .about("Notes about a repository, and what they have to do with its code")
         .subcommand_required(true)
+        .arg_required_else_help(true)
         .subcommand(
             Command::new("new")
                 .about("Create a note from the template of its type, and print its code and path")
@@ -537,6 +473,9 @@ fn run(args: &clap::ArgMatches) -> Result<bool> {
             plan.apply()?;
             println!("Done. {REVIEW}");
         }
+        if name == "remove" {
+            branch::unguard(files.root())?;
+        }
         if name == "init" || name == "tools" {
             offer(yes)?;
         }
@@ -645,299 +584,8 @@ fn inspect(name: &str, args: &clap::ArgMatches) -> Result<bool> {
 }
 
 fn main() -> Result<()> {
-    if std::env::args()
-        .nth(1)
-        .is_some_and(|a| COMMANDS.contains(&a.as_str()))
-    {
-        if !logged(&checkout_command().get_matches())? {
-            std::process::exit(1);
-        }
-        return Ok(());
-    }
-    let command = Command::new("undercar")
-        .about("Search explicitly selected Markdown at a local Git commit")
-        .after_help(
-            "For this checkout: undercar overview, list, search, read, links, check, repin, new, move, archive, restore, codes, init, remove, status, upgrade, connect, disconnect and sync. Each has --help",
-        )
-        .arg(arg!(--repo <NAME> "Repository label for citations").required(true))
-        .arg(arg!(--commit <SHA> "Full local Git commit").required(true))
-        .arg(
-            arg!(--path <FILE> "Approved Markdown path, repeat per file")
-                .required(true)
-                .action(ArgAction::Append),
-        )
-        .arg(
-            arg!(--note <ID> "Return one complete note and its direct links")
-                .conflicts_with("QUESTION"),
-        )
-        .arg(
-            arg!(--"include-status" <STATUS> "Also admit this note status")
-                .requires("note-mode")
-                .action(ArgAction::Append)
-                .value_parser(["proposed", "archived"]),
-        )
-        .arg(arg!(--structured "Rank eligible notes and return the best note and its direct links"))
-        .arg(arg!(--unified "Rank headerless Markdown and eligible structured notes together"))
-        .arg(arg!(--task "Prefer complementary development evidence").group("code-mode"))
-        .arg(
-            arg!(--"refs-from" <ID> "Read code spans cited by one note")
-                .groups(["code-mode", "ref-input"]),
-        )
-        .arg(
-            arg!(--"refs-at" <RANGE> "Find notes overlapping START-END")
-                .groups(["code-mode", "ref-input"]),
-        )
-        .arg(
-            arg!(--"code-commit" <SHA> "Full local commit for code references")
-                .requires("ref-input"),
-        )
-        .group(
-            clap::ArgGroup::new("refs")
-                .args(["refs-from", "refs-at"])
-                .requires_all(["code", "code-commit"])
-                .conflicts_with_all(["QUESTION", "note-mode", "include-status"]),
-        )
-        .arg(
-            arg!(--code <FILE> "Approved code path (repeatable for task search)")
-                .requires("code-mode")
-                .conflicts_with_all(["unified", "structured", "note"])
-                .action(ArgAction::Append),
-        )
-        .group(clap::ArgGroup::new("note-mode").args(["note", "structured", "unified", "task"]))
-        .arg(
-            arg!([QUESTION] ... "One or more quoted questions")
-                .required_unless_present_any(["note", "refs"]),
-        );
-    let args = command.get_matches();
-    let commit = args.get_one::<String>("commit").unwrap();
-    check_commit(commit)?;
-
-    if args.contains_id("refs") {
-        let row = notes::refs::cli(&args).map_err(|_| "invalid code reference input")?;
-        println!("{row}");
-        return Ok(());
-    }
-
-    retrieve(
-        &args,
-        args.get_one::<String>("note").map(String::as_str),
-        args.get_many::<String>("QUESTION")
-            .into_iter()
-            .flatten()
-            .map(String::as_str),
-        |row| println!("{row}"),
-    )
-}
-
-// A batch can reuse the index.
-fn retrieve<'a>(
-    args: &clap::ArgMatches,
-    note_id: Option<&str>,
-    questions: impl Iterator<Item = &'a str>,
-    mut emit: impl FnMut(serde_json::Value),
-) -> Result<()> {
-    let repo = args.get_one::<String>("repo").unwrap();
-    let commit = args.get_one::<String>("commit").unwrap();
-    let paths = args
-        .get_many::<String>("path")
-        .unwrap()
-        .collect::<BTreeSet<_>>();
-    let task_mode = args.contains_id("code-mode");
-    let unified = args.get_flag("unified") || task_mode;
-    let structured = args.get_flag("structured");
-    let ordinary = !structured && !unified;
-    let statuses = args
-        .get_many::<String>("include-status")
-        .into_iter()
-        .flatten()
-        .map(String::as_str)
-        .collect::<Vec<_>>();
-    let mut records = BTreeMap::new();
-    let mut ids_by_path = BTreeMap::new();
-    let mut notes = BTreeMap::new();
-    let mut passages = Vec::new();
-    for path in paths {
-        let source = read_blob(commit, path, false)?;
-        if unified
-            && source
-                .trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
-                .lines()
-                .next()
-                .map(str::trim_end)
-                != Some("---")
-        {
-            if note_id.is_none() {
-                passages.extend(passages::for_ranking(path, &source));
-            }
-        } else if structured || unified || note_id.is_some() {
-            let note = notes::Note::parse(path, source)?;
-            if records.insert(note.header.code.clone(), note).is_some() {
-                return Err("duplicate note ID".into());
-            }
-        } else {
-            let (chunks, front_matter) = passages::split(path, &source);
-            passages.extend(chunks);
-            notes.insert(path.as_str(), front_matter.to_owned());
-        }
-    }
-    if let Some(id) = note_id {
-        emit(notes::lookup(&records, repo, commit, id, &statuses));
-        return Ok(());
-    }
-    for (id, note) in &records {
-        if notes::visible(&records, repo, id, &statuses) {
-            ids_by_path.insert(note.path, id);
-            passages.extend(passages::for_ranking(note.path, &note.text));
-        }
-    }
-    let mut schema = Schema::builder();
-    let body = schema.add_text_field("body", TEXT);
-    let ordinal = schema.add_u64_field("ordinal", STORED);
-    let index = Index::create_in_ram(schema.build());
-    let mut writer = index.writer_with_num_threads(1, 20_000_000)?;
-    for (i, p) in passages.iter().enumerate() {
-        writer.add_document(
-            doc!(ordinal => i as u64, body => format!("{}\n{}", p.heading, p.text)),
-        )?;
-    }
-    writer.commit()?;
-    let searcher = index.reader()?.searcher();
-    let mut analyzer = index.tokenizer_for_field(body)?;
-
-    let code_paths = args
-        .get_many::<String>("code")
-        .into_iter()
-        .flatten()
-        .collect::<BTreeSet<_>>();
-    let mut code = Vec::new();
-    let mut loaded = false;
-    for original in questions {
-        let question = original.trim();
-        if question.is_empty() {
-            return Err("empty question".into());
-        }
-        let mut terms = BTreeSet::new();
-        analyzer.token_stream(question).process(&mut |t| {
-            terms.insert(t.text.clone());
-        });
-        let query = BooleanQuery::union(
-            terms
-                .iter()
-                .map(|s| {
-                    Box::new(TermQuery::new(
-                        Term::from_field_text(body, s),
-                        IndexRecordOption::WithFreqs,
-                    )) as Box<dyn Query>
-                })
-                .collect(),
-        );
-        let mut ranked: Vec<(f32, &Passage)> = Vec::new();
-        // A literal path or record identifier selects that note in source order.
-        let exact = ordinary
-            && ((!question.contains(char::is_whitespace) && question.ends_with(".md"))
-                || is_id(question));
-        if ordinary {
-            for p in &passages {
-                let id = name(&notes[p.path.as_str()]);
-                if p.path == question || id == Some(question) {
-                    ranked.push((1.0, p));
-                }
-            }
-        }
-        if !exact && ranked.is_empty() && !terms.is_empty() && !passages.is_empty() {
-            // Keep all matches in this small snapshot so ties at the cutoff use source order.
-            for (score, addr) in searcher.search(
-                &query,
-                &TopDocs::with_limit(passages.len()).order_by_score(),
-            )? {
-                let doc: TantivyDocument = searcher.doc(addr)?;
-                let i = doc
-                    .get_first(ordinal)
-                    .and_then(|v| v.as_u64())
-                    .ok_or("missing ordinal")?;
-                ranked.push((score, &passages[i as usize]));
-            }
-            ranked.sort_by(|(a, x), (b, y)| {
-                b.total_cmp(a)
-                    .then_with(|| (&x.path, x.start).cmp(&(&y.path, y.start)))
-            });
-        }
-        if !ordinary {
-            let mut evidence = notes::Evidence::default();
-            if task_mode {
-                let task = task::Task::new(question);
-                task.complement(&mut ranked, |path| {
-                    ids_by_path.get(path).is_some_and(|id| {
-                        matches!(
-                            records[*id].header.kind(),
-                            "research" | "decision" | "evaluation" | "architecture-decision"
-                        )
-                    })
-                });
-                if task.locate {
-                    if !loaded {
-                        for path in &code_paths {
-                            code.extend(task::code_passages(path, &read_blob(commit, path, true)?));
-                        }
-                        loaded = true;
-                    }
-                    evidence.add_code(task.code(&code));
-                }
-            }
-            let mut expanded = false;
-            for (_, p) in ranked {
-                if let Some(id) = ids_by_path.get(p.path.as_str()) {
-                    if !expanded {
-                        evidence.expand(&records, id);
-                        expanded = true;
-                    }
-                } else {
-                    evidence.document(p);
-                }
-                if structured {
-                    break;
-                }
-            }
-            if unified {
-                evidence.label_sources();
-            }
-            emit(evidence.response(repo, commit, original));
-            continue;
-        }
-        let mut remaining = BUDGET;
-        let mut hits = Vec::new();
-        for (_, p) in ranked {
-            if p.bytes > remaining {
-                continue;
-            }
-            let note = &notes[p.path.as_str()];
-            hits.push(
-                json!({"path":p.path, "start":p.start, "end":p.end, "text":p.text,
-                "id":name(note), "status":header(note,"status: ")}),
-            );
-            remaining -= p.bytes;
-            if hits.len() == MAX_HITS {
-                break;
-            }
-        }
-        emit(
-            json!({"repository":repo, "commit":commit, "question":question,
-            "source_bytes":BUDGET-remaining,"hits":hits}),
-        );
+    if !logged(&checkout_command().get_matches())? {
+        std::process::exit(1);
     }
     Ok(())
-}
-
-#[test]
-fn unclosed_front_matter_cannot_supply_metadata() {
-    let source = "---\ncode: UN-00-00-00-040-555\nstatus: accepted\n# Body\n";
-    let (_, metadata) = passages::split("note.md", source);
-    assert_eq!(name(metadata), None);
-    assert_eq!(header(metadata, "status: "), None);
-    let (_, metadata) = passages::split(
-        "note.md",
-        "---\nata: UN-00-00-00-040-001\n---\nstatus: accepted\n",
-    );
-    assert_eq!(name(metadata), Some("UN-00-00-00-040-001"));
-    assert_eq!(header(metadata, "status: "), None);
 }

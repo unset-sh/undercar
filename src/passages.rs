@@ -1,7 +1,6 @@
 use pulldown_cmark::{Event, Options, Parser, Tag};
 
-pub use crate::BUDGET;
-// Keep BM25 grouping independent of how much evidence fits in a response.
+// A search result shows a few lines of a passage, so this only groups what is ranked together.
 const GROUP_BYTES: usize = 4096;
 
 pub struct Passage {
@@ -13,18 +12,8 @@ pub struct Passage {
     pub bytes: usize,
 }
 
-pub fn split<'a>(path: &str, source: &'a str) -> (Vec<Passage>, &'a str) {
-    split_blocks(path, source, false)
-}
-
-// Rank even oversized blocks so output selection can report omissions.
-pub fn for_ranking(path: &str, source: &str) -> Vec<Passage> {
-    split_blocks(path, source, true).0
-}
-
 // Keep source lines verbatim. Only top-level blocks and list items can start a passage.
-fn split_blocks<'a>(path: &str, source: &'a str, keep_oversized: bool) -> (Vec<Passage>, &'a str) {
-    let mut front_matter = "";
+pub fn split(path: &str, source: &str) -> Vec<Passage> {
     let mut offsets = vec![0];
     offsets.extend(source.match_indices('\n').map(|(i, _)| i + 1));
     if offsets.last() != Some(&source.len()) {
@@ -41,9 +30,6 @@ fn split_blocks<'a>(path: &str, source: &'a str, keep_oversized: bool) -> (Vec<P
     {
         match event {
             Event::Start(tag) => {
-                if span.start == 0 && matches!(tag, Tag::MetadataBlock(_)) {
-                    front_matter = &source[span.clone()];
-                }
                 if depth == 0 || (depth == 1 && list && matches!(tag, Tag::Item)) {
                     let line = offsets.partition_point(|&n| n <= span.start) - 1;
                     let heading = match tag {
@@ -82,11 +68,6 @@ fn split_blocks<'a>(path: &str, source: &'a str, keep_oversized: bool) -> (Vec<P
             continue;
         }
         let bytes = text.lines().map(str::len).sum::<usize>();
-        if bytes > BUDGET && !keep_oversized {
-            eprintln!("omitted oversized block {path}:{}-{last}", first + 1);
-            fresh = true;
-            continue;
-        }
         if !fresh
             && let Some(prev) = out.last_mut()
             && prev.bytes + bytes <= GROUP_BYTES
@@ -110,7 +91,7 @@ fn split_blocks<'a>(path: &str, source: &'a str, keep_oversized: bool) -> (Vec<P
         }
         fresh = false;
     }
-    (out, front_matter)
+    out
 }
 
 #[cfg(test)]
@@ -123,7 +104,7 @@ mod tests {
             "# Policy\r\n- {}\r\n- purge\r\n  - nested\r\n",
             "a".repeat(4080)
         );
-        let (p, _) = split("a.md", &input);
+        let p = split("a.md", &input);
         assert_eq!(p.len(), 2);
         assert_eq!((p[1].start, p[1].end), (3, 4));
         assert!(p[1].heading.contains("Policy"));
@@ -131,22 +112,10 @@ mod tests {
     }
 
     #[test]
-    fn indivisible_block_can_use_the_full_response_budget() {
+    fn a_block_that_cannot_be_split_stays_whole() {
         let input = "é".repeat(4096);
-        let (passages, _) = split("a.md", &input);
+        let passages = split("a.md", &input);
         assert_eq!(passages.len(), 1);
         assert_eq!(passages[0].text, input);
-    }
-
-    #[test]
-    fn skip_whole_oversized_fence_without_bridging_the_gap() {
-        let (p, _) = split(
-            "a.md",
-            &format!("before\n\n```\n{}\n```\nafter", "x".repeat(BUDGET)),
-        );
-        assert_eq!(p.len(), 2);
-        assert_eq!(p[0].end, 2);
-        assert_eq!(p[1].start, 6);
-        assert_eq!(p[1].text, "after");
     }
 }
