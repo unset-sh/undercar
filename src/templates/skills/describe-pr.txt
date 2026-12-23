@@ -11,27 +11,27 @@ metadata:
 
 # Describe a pull request
 
-The reader has a minute and wants to decide. The code shows what changed, so write what it
-can't show.
+The reader has a minute to decide. Write what the code can't show.
 
 1. **Read the whole change again,** against the branch that it goes into. Describe what is
-   there now, not what you planned or tried on the way. You only write here, so leave the
-   code alone. If it holds two changes that could be merged apart, tell the person.
-2. **Use the repository's template** if it has one, and drop headings that stay empty.
-   Otherwise write these, in this order:
-   - **Why:** the problem in the words of the person who has it, with a link to the request.
-   - **What is different:** first for the user, then for the code. Name what goes
-     beyond the task.
-   - **How you know that it works:** what happened before and what happens now. A picture for
-     something visible, otherwise the command and its result. For a bug, the test that fails
-     without the fix.
-   - **What it could break,** and whether it can be undone. Say it clearly if data is changed
-     or deleted, or if others must do something first.
-   - **What nobody has checked,** and what you left out on purpose.
-3. **Add a picture only if it is quicker to read than a sentence,** and take the smallest: a
-   few lines of a before and after, a short tree of files, or a flow with the changed step.
-4. **Make the title say the result,** in the style of the last merged ones. "Keep the draft
-   when the connection drops" says more than "Fix editor".
+   there now, not what you planned or tried. Leave the code alone. If it holds two changes
+   that could be merged apart, tell the person.
+2. **Give it a short title that says what was done and what it brings,** in the style of the last
+   merged ones. "Keep the draft when the connection drops" says more than "Fix editor".
+3. **Use the repository's template** if it has one. Otherwise write these five parts, in this
+   order, and leave out the empty ones:
+   - **Why:** the problem in one or two sentences, in the user's words, with a link to the
+     request.
+   - **What changed:** a few bullets, first for the user, then for the code. Mark what nobody
+     asked for.
+   - **Look here:** what deserves the reader's attention, such as a changed rule, a removed test, a
+     new dependency, deleted data, or something that is hard to undo or that others must do first.
+   - **Checked:** what you really ran, and its result. For a bug, the test that fails without the
+     fix. For something visible, a picture of before and after.
+   - **Not certain:** weak points, what nobody has checked, what you left out on purpose, and
+     what changed after the review.
+4. **Fold the rest away,** such as long lists, output and details of the review. A small change
+   needs only a few lines. Draw something only if it is quicker to read than a sentence.
 5. **Check every claim.** Run what you say you ran, on the last commit. Take out secrets,
    private names and internal addresses.
 6. **Shorten it.** Cut what repeats the code, the story of your work and praise. When the
