@@ -21,6 +21,7 @@ mod named;
 mod others;
 mod outcome;
 mod passages;
+mod procedures;
 mod related;
 pub mod report;
 pub mod reports;

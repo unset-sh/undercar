@@ -351,6 +351,145 @@ fn numbers_of_a_session_are_logged_and_shared_without_its_text() {
     assert!(!shared.contains("hunter2"), "{shared}");
 }
 
+/// Logs can be public, so this also checks UN-00-04-00-220-001: a command, a person's own skill
+/// and a skill that is not committed yet stay out.
+#[test]
+fn followed_runbooks_and_loaded_skills_are_logged_by_name_only() {
+    let all = origin("\n[log]\nshare = \"origin\"\n");
+    let here = Machine::clone(all.path(), "a");
+    let write = |path: &str, text: &str| {
+        let path = here.folder.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    };
+    let runbook = |number: &str, commands: &str| {
+        let path = format!("undercar/WA-01-01-01-110-{number}-test.md");
+        write(
+            &path,
+            &format!(
+                "---\nid: 019b4794-4c05-7000-8000-000000000{number}\ncode: WA-01-01-01-110-{number}\ntitle: How {number}?\nby: agent\nstatus: current\n---\n\n# How {number}?\n\n```sh\n{commands}\n```\n"
+            ),
+        );
+        path
+    };
+    let own = runbook("101", "cargo test\npython3 try-pump.py &\nsh both.sh");
+    let plain = runbook("102", "cargo test\ncargo fmt");
+    let other = runbook("103", "sh both.sh");
+    // An archived one is out of use, so its script identifies the runbook that is left.
+    let old = runbook("104", "python3 try-pump.py");
+    let text = fs::read_to_string(here.folder.join(&old)).unwrap();
+    write(&old, &text.replace("status: current", "status: archived"));
+    let skill = "undercar/skills/pump/SKILL.md";
+    write(skill, "---\nname: pump\n---\n");
+    git(&here.folder, &["add", "."]);
+    git(&here.folder, &["commit", "--quiet", "-m", "x"]);
+    write("undercar/skills/draft-hunter5/SKILL.md", "x");
+    let personal = all.path().join("home/skills/hunter6");
+    fs::create_dir_all(&personal).unwrap();
+    fs::write(personal.join("SKILL.md"), "x").unwrap();
+
+    let session = all.path().join("session.jsonl");
+    let runs = |command: &str| {
+        let call = json!({ "type": "tool_use", "id": "1", "name": "Bash", "input": { "command": command } });
+        let answer = json!({ "type": "tool_result", "tool_use_id": "1", "content": "" });
+        let lines = [call, answer].map(|p| json!({ "message": { "content": [p] } }).to_string());
+        lines.join("\n") + "\n"
+    };
+    let loads = |folder: &Path, meta: bool| {
+        let text = format!(
+            "Base directory for this skill: {}\n\nhunter7",
+            folder.display()
+        );
+        json!({ "isMeta": meta, "message": { "content": [{ "type": "text", "text": text }] } })
+            .to_string()
+            + "\n"
+    };
+    let stop = || {
+        let input = json!({ "hook_event_name": "Stop", "session_id": "s1", "cwd": here.folder, "transcript_path": session });
+        let (good, text) = here.run(&["hook"], None, &input.to_string());
+        assert!(good, "{text}");
+    };
+    here.tool("s1", "Read", json!({ "file_path": "src/valve.rs" }));
+
+    // Two runbooks name both.sh, and a person can quote what the client says.
+    let nothing = [
+        runs("cargo test && cargo fmt; cat try-pump.py"),
+        runs("sh both.sh; sh elsewhere.sh"),
+        loads(&here.folder.join("undercar/skills/pump"), false),
+        loads(&personal, true),
+    ];
+    fs::write(&session, nothing.concat()).unwrap();
+    stop();
+    let csv = here.csv();
+    assert!(
+        !csv.contains(",followed,") && !csv.contains(",skill,"),
+        "{csv}"
+    );
+
+    // A helper followed the runbook, and Claude Code finds the skill through a link.
+    let helpers = all.path().join("session/subagents");
+    fs::create_dir_all(&helpers).unwrap();
+    let command = runs("KEY=hunter8 python3 /tmp/hunter9/try-pump.py hunter10");
+    fs::write(helpers.join("agent-1.jsonl"), command).unwrap();
+    let skills = here.folder.join("undercar/skills");
+    #[cfg(unix)]
+    let linked = {
+        fs::create_dir_all(here.folder.join(".claude")).unwrap();
+        std::os::unix::fs::symlink(&skills, here.folder.join(".claude/skills")).unwrap();
+        here.folder.join(".claude/skills/pump")
+    };
+    #[cfg(not(unix))]
+    let linked = skills.join("pump");
+    let lines = loads(&linked, true) + &loads(&skills.join("draft-hunter5"), true);
+    fs::write(&session, nothing.concat() + &lines).unwrap();
+    stop();
+    stop();
+    let csv = here.csv();
+    assert_eq!(
+        csv.matches(&format!(",followed,,{own},")).count(),
+        1,
+        "{csv}"
+    );
+    assert_eq!(
+        csv.matches(&format!(",skill,,{skill},")).count(),
+        1,
+        "{csv}"
+    );
+    assert_eq!(csv.matches(",followed,").count(), 1, "{csv}");
+    assert!(!csv.contains(&plain) && !csv.contains(&other), "{csv}");
+    assert!(
+        !csv.contains("hunter6") && !csv.contains("try-pump"),
+        "{csv}"
+    );
+
+    let report = here.good(&["log"]);
+    for line in [
+        format!("- {own}: in 1 session on 1 day\n"),
+        format!("- {skill}: in 1 session on 1 day\n"),
+    ] {
+        assert!(report.contains(&line), "{line} {report}");
+    }
+    here.tool("s2", "Read", json!({ "file_path": skill }));
+    let report = here.good(&["log"]);
+    let head = "Skills that an agent opened as a file and did not change:";
+    let line = format!("{head}\n- {skill}: in 1 session on 1 day\n");
+    assert!(report.contains(&line), "{report}");
+    here.tool("s1", "Edit", json!({ "file_path": own }));
+    let report = here.good(&["log"]);
+    let line = format!("- {own}: in 1 session on 1 day, 1 of them also changed it\n");
+    assert!(report.contains(&line), "{report}");
+
+    here.good(&["sync", "logs", "--yes"]);
+    let there = all.path().join("origin.git");
+    let shared = git(&there, &["log", "-p", "undercar/logs"]);
+    assert!(shared.contains(&format!(",followed,,{own},,")), "{shared}");
+    assert!(shared.contains(&format!(",skill,,{skill},,")), "{shared}");
+    assert!(
+        !shared.contains("hunter") && !shared.contains("try-pump"),
+        "{shared}"
+    );
+}
+
 /// A cloud machine can be deleted after the agent's last word.
 #[test]
 fn the_end_shares_the_models_and_tokens_of_a_session() {
