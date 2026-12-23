@@ -5,6 +5,7 @@ metadata:
   tasks: feature
   context: rules
   next: review-change
+  files: "**/*.ts, **/*.tsx"
   sources: >-
     https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/typescript-best-practices/SKILL.md
 ---
