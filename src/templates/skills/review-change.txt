@@ -16,18 +16,18 @@ metadata:
 
 # Review a change
 
-If you wrote the change, give steps 1 to 5 to someone who starts fresh. Hand over the task in
-the person's own words and the commit to look at, but not your opinion of the change. Then do
-step 6.
+If you wrote the change, commit it and give steps 1 to 5 to someone who starts fresh. Hand over
+the task in the person's own words and the commit, but not your opinion. Then do step 6. If
+someone else wrote it, do steps 1 to 5 and report.
 
 1. **Get the whole change.** Compare with the point where the branch began, and include edits
-   that aren't committed and new files that Git doesn't track yet.
+   and new files that aren't committed.
 2. **Ask first whether the task is done.** Give each thing that was asked for one line: done,
    partly or missing, with the place in the code. Then name what the change does that nobody
    asked for or mentioned.
 3. **Ask separately whether the rules are kept,** those of the repository that touch these
    files. Leave out what a formatter, linter or compiler already checks.
-4. **Then look for what goes wrong.** Read the changed code with its callers, and try:
+4. **Then look for what goes wrong.** With the callers in view, try:
    - empty, missing, zero and very large input
    - a new value or state, in every place that lists or compares its neighbours
    - an early return or error that skips a step which must still happen
@@ -37,9 +37,9 @@ step 6.
 5. **Report only what you can show:** the place, the input, the wrong result, and whether you
    ran it or only read it. Join findings that have one cause. Leave out style, and change
    nothing yourself. If nothing is wrong, say so and name what you checked.
-6. **Check each finding before you act on it.** Fix the right ones in every place where they
-   occur, but never by removing something that the task needs. If you review again, hand over
-   the rejected findings with your reasons, so that they don't come back.
+6. **As the author, check each finding before you act on it.** Fix the right ones in every
+   place, but keep what the task needs. Tell a later reviewer which findings you rejected and
+   why, so that they don't come back.
 
-You are done when each thing that was asked for has its line, and each finding is fixed or
-has a reason why not.
+You are done when everything asked for has its line and each finding its proof or, for the
+author, its fix or a reason against it.

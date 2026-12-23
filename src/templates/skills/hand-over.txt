@@ -14,17 +14,17 @@ metadata:
 
 # Hand over
 
-The next one knows nothing of this session. If the person told you to keep going, don't stop
-for a handoff.
+The next one knows nothing of this session. If the person told you to keep going, do that.
 
 1. **Stop at a clean point.** Finish the step that you are in, or take it back. Start nothing
    new, and stop the helpers and programs that you started.
 2. **Do nothing final just because you stop:** no merge, release, deletion or message to
    others.
-3. **Save the work.** Commit it on its own branch and mark it as unfinished. If it doesn't
-   build or a test fails, say so in the message. Push it if the machine may go away and you
-   may push there.
-4. **Write one short handoff** that answers, in this order:
+3. **Save the work.** Commit your own files by name, without secrets, on the branch of the
+   work, and mark the commit as unfinished. If it doesn't build or a test fails, say so in the
+   message.
+4. **Write one short handoff** where this repository keeps them, or else in the pull request.
+   It answers, in this order:
    - **Goal:** what the person wants, in their words.
    - **Done:** what works, and how you know. Mark each claim as run, read or assumed.
    - **Next:** the first step, exact enough to start, with file and command.
@@ -33,10 +33,13 @@ for a handoff.
    - **Did not work:** each way that you dropped, with the reason.
    - **Check first:** what may have changed by the time someone reads this.
 5. **Link instead of repeating.** The request, the pull request, the notes and the commits are
-   there already. Leave out the story of the session, secrets and private data.
+   there already. Leave out the session's story, secrets and private data.
 6. **Read it as a stranger.** Does each name, path and command work without your memory? Open
    the paths and run the command of the next step, if that changes nothing.
-7. **Replace the older handoff of this work,** so that only one is left. Tell the person in two
-   sentences where it stands and what comes next.
+7. **Leave one handoff for this work.** Move what still holds from an older one into yours, then
+   retire the old one.
+8. **Bring both to where the next one looks.** Push them if you may, because this
+   machine can go away. Tell the person in two sentences where it stands and what comes next.
 
-You are done when the work is saved, and the next one could start from the handoff alone.
+You are done when work and handoff are saved, and the next one could start from the handoff
+alone.

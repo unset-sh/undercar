@@ -25,8 +25,9 @@ Passing tests and a clean build don't show that the program works. Use it as a u
 3. **Wait until it is usable,** not only until it answers: load one page or run one command
    that needs its data.
 4. **Take the user's way.** Click, type, call the command or send the request. Don't set
-   the state from inside or use an entry made for tests. For a bug, do the reported steps on
-   the old version first, so that you have seen the failure.
+   the state from inside or use an entry made for tests. For a bug, see
+   the failure too: do the reported steps on the old version, in a copy of its own beside
+   your work.
 5. **Look at the result and at what it leaves behind:** the screen or output, then the file,
    row or message, and the errors in the log. Try one wrong input too. A test mode may skip
    the part that matters, so check what it really does.

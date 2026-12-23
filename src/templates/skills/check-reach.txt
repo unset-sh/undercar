@@ -14,10 +14,11 @@ metadata:
 A list of callers is only the start. You look for damage that a text search doesn't show.
 
 1. **Say what behaves differently now,** including what the change doesn't mention: other
-   results, errors, order, timing or defaults. Without a difference in behaviour, you are done.
-2. **Find the one fact that makes the change safe.** Most changes have one, such as "nothing
-   reads this field after it is saved". If it holds, most of the risks fall away together, so
-   spend your time here and not on a long list of doubts.
+   results, errors, order, timing or defaults. If nothing should, then that is the fact to
+   prove in step 4.
+2. **Name what the safety rests on.** Often it is a single fact, such as "nothing reads this
+   field after it is saved". Look for it before you collect doubts, because it can settle many
+   of them at once.
 3. **Look where a text search stops:**
    - data that is already stored, and files, messages or answers in the old form
    - other programs and languages that read the same data
@@ -27,12 +28,13 @@ A list of callers is only the start. You look for damage that a text search does
    - old and new versions that run side by side during an update
    - open branches that change the same files
 4. **Prove the fact by running real code.** A short script that calls the real function, and
-   fails if you are wrong, is usually enough. If you can't run it, follow the failure step
+   fails if you are wrong, is usually enough. Give it test data, because real data and other
+   people's services can't be put back. If you can't run it, follow the failure step
    by step through the code to where it stops. If that doesn't settle it either, call the
    fact **unproven**.
-5. **Sort what you found.** A risk names how it breaks, where, how likely and how bad it is,
-   and how to notice it. Keep the ones that you checked and cleared in a list of their own,
-   with the reason. Never fill a gap with a caller or function that you haven't seen.
+5. **Make two lists.** Open risks: what fails and in which place, whether it will happen often
+   or seldom, what it costs, and how someone would notice. Cleared ones: what you checked, and
+   why it is fine. List only callers and functions that you have seen.
 6. **Name the cheapest check that would catch the worst risk,** and run it now if you can.
 
 You are done when the fact stands there with its proof or as unproven, and every risk is

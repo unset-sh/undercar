@@ -115,7 +115,9 @@ fn a_source_is_pinned_to_one_commit() {
         for source in sources {
             // https://github.com/OWNER/REPOSITORY/blob/COMMIT/PATH
             let parts: Vec<_> = source.splitn(8, '/').collect();
-            assert!(parts.len() == 8 && parts[5] == "blob", "{file}: {source}");
+            let one = parts.len() == 8 && parts[5] == "blob";
+            let plain = !source.contains(char::is_whitespace);
+            assert!(one && plain, "{file}: {source}");
             let commit = parts[6];
             let hex = commit.bytes().all(|b| b.is_ascii_hexdigit());
             assert!(commit.len() == 40 && hex, "{file}: {source}");
@@ -128,10 +130,10 @@ fn a_text_is_short_and_fits_any_agent() {
     for (file, head, text) in all() {
         let words = text.split_whitespace().count();
         assert!(words <= 350, "{file} has {words} words");
-        assert!(
-            text.contains("\nYou "),
-            "{file} doesn't say when it is done"
-        );
+        let last = text.trim_end().rsplit("\n\n").next().unwrap();
+        let done = ["You are done when ", "You have taken over when "];
+        let says = done.iter().any(|d| last.starts_with(d));
+        assert!(says, "{file} doesn't end with when it is done");
         let said = format!("{} {text}", head.description).to_lowercase();
         for word in FOREIGN {
             assert!(!said.contains(word), "{file} names {word}");

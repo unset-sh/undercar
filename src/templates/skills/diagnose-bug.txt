@@ -14,29 +14,27 @@ metadata:
 
 # Diagnose a bug
 
-If you can already point at the faulty line and say why it fails, go to step 5.
+If the cause is plain at a first look, do only steps 1, 5, 6 and 7.
 
-1. **Make it fail on command.** Before you explain anything, find one command that fails
-   because of this bug, and run it. It must check the symptom that was reported, not only
-   that something went wrong. Cheap ways first: an existing test with the reported input,
-   the program itself, a saved request. If the bug comes and goes, repeat the command until
-   you know how often it fails.
-   **If you can't make it fail, stop.** Say what you tried and ask for what is missing, such
-   as access or a recording without secrets.
+1. **Make it fail on command.** Before you explain anything, find and run one command
+   that fails because of this bug. It checks the symptom that was reported, not only that
+   something went wrong. Cheap ways first: an existing test with the reported input, the
+   program itself, a saved request without its secrets. If the bug comes and goes, make it
+   fail more often with a loop, more load or a fixed time or seed, and note how often it does.
+   **If you can't make it fail, stop.** Say what you tried and ask for what is missing.
 2. **Make the case small.** Take away one input, setting or step at a time, and keep only
    what the failure needs.
 3. **Write down about three causes, each with what it predicts.** "If the cache is stale, the
    failure is gone after emptying it." Recent changes come first. If you know a version that
    worked, let `git bisect run` find the change with your command.
 4. **Try what rules out the most.** Change one thing per try, and print the real values.
-   Take back every change whose guess was wrong. After two fixes that failed, write down
-   what both assumed, and test that.
+   Take back every wrong guess. After two failed fixes, test what both assumed.
 5. **Fix the first place that goes wrong,** which is often not where the failure shows.
-   Search every caller of the function that you change. Add a retry, default or extra check
-   only if the state that it catches may exist.
-6. **Turn the small case into a test,** at a level where the real fault happens. Run it
-   without the fix to see it fail. Then run the reported case. If no test can reach
-   the fault, say so, because that is a finding about the code.
+   Search every caller of the function that you change, and search once for the same mistake
+   elsewhere. Add a retry, default or extra check only if the state that it catches may exist.
+6. **Turn the failing case into a test,** at a level where the real fault happens. Run it
+   without the fix to see it fail. Then run the reported case, often enough that luck
+   can't explain the pass. If no test can reach the fault, say so.
 7. **Remove what you added to look around,** and write the cause into the commit, with the
    causes that you ruled out.
 

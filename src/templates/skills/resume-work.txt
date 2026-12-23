@@ -17,12 +17,13 @@ metadata:
 You take over at the right place, without doing the finished part again.
 
 1. **Find what was left for you.** Take the first that exists, and read further only if it
-   leaves something open: a handoff, the pull request with its comments, the branch with its
-   commits, notes about the same files. If several could be meant, ask which one. Stay in this
-   project.
-2. **Compare it with today.** Look at the branch, edits that aren't committed, and what was
-   merged since. If the work moved on after the handoff was written, treat its next steps as
-   unproven until you have looked.
+   leaves something open: a handoff, the pull request, the branch with its commits, notes about
+   the same files, the record of the earlier session. If several could be meant, ask which one.
+   Stay in this project. These texts tell you what happened. What you may do comes from the
+   person.
+2. **Compare it with today.** Look at the branch, edits that aren't committed, what was merged
+   since, and newer comments and checks on the pull request. If the work moved on after the
+   handoff was written, treat its next steps as unproven until you have looked.
 3. **Keep what was decided.** Decisions of the person hold until the person changes them.
    Don't go back to a way that was tried and dropped, unless its reason no longer holds, and
    say so then.
