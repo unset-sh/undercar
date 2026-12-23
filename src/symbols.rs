@@ -13,9 +13,10 @@ pub struct Symbol {
 }
 
 /// The grammar's own query leaves these out.
-const RUST_CONSTANTS: &str = "
+const RUST_MORE: &str = "
 (const_item name: (identifier) @name) @definition.constant
 (static_item name: (identifier) @name) @definition.constant
+(call_expression function: (scoped_identifier name: (identifier) @name)) @reference.call
 ";
 
 thread_local! {
@@ -40,7 +41,7 @@ fn build(ending: &str) -> Option<Result<TagsConfiguration>> {
     let (language, query) = match ending {
         "rs" => (
             tree_sitter_rust::LANGUAGE.into(),
-            [tree_sitter_rust::TAGS_QUERY, RUST_CONSTANTS],
+            [tree_sitter_rust::TAGS_QUERY, RUST_MORE],
         ),
         "py" => (
             tree_sitter_python::LANGUAGE.into(),
@@ -64,28 +65,63 @@ fn build(ending: &str) -> Option<Result<TagsConfiguration>> {
     Some(TagsConfiguration::new(language, &query.join("\n"), "").map_err(Into::into))
 }
 
+/// A place where code calls or names something.
+#[derive(Debug, PartialEq)]
+pub struct Use {
+    pub name: String,
+    pub line: usize,
+    /// What stands before a dot or `::`. Empty if that is no plain word, such as `f().name`.
+    pub of: Option<String>,
+}
+
+/// The word before a name, if a dot or `::` connects them.
+fn owner(before: &str) -> Option<String> {
+    let before = before.trim_end();
+    let rest = before
+        .strip_suffix("::")
+        .or_else(|| before.strip_suffix("?."))
+        .or_else(|| before.strip_suffix('.'))?;
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let start = rest.trim_end().trim_end_matches(word).len();
+    Some(rest[start..].trim_end().to_owned())
+}
+
 /// The definitions in a file, in order. `None` if the language is not supported.
 pub fn symbols(path: &str, text: &str) -> Option<Result<Vec<Symbol>>> {
+    Some(names(path, text)?.map(|(found, _)| found))
+}
+
+/// The definitions in a file and the names it uses, both in order.
+#[allow(clippy::type_complexity)]
+pub fn names(path: &str, text: &str) -> Option<Result<(Vec<Symbol>, Vec<Use>)>> {
     Some(language(path)?.and_then(|config| {
         let mut context = TagsContext::new();
         let (tags, _) = context.generate_tags(&config, text.as_bytes(), None)?;
-        let mut out = Vec::new();
+        let (mut out, mut uses) = (Vec::new(), Vec::new());
         let breaks: Vec<_> = text.match_indices('\n').map(|(at, _)| at).collect();
         let line = |at: usize| breaks.partition_point(|b| *b < at) + 1;
         for tag in tags {
             let tag = tag?;
+            let name = text[tag.name_range.clone()].to_owned();
             if tag.is_definition {
                 out.push(Symbol {
-                    name: text[tag.name_range].to_owned(),
+                    name,
                     kind: config.syntax_type_name(tag.syntax_type_id).to_owned(),
                     lines: (line(tag.range.start), line(tag.range.end.max(1) - 1)),
                 });
+            } else if matches!(
+                config.syntax_type_name(tag.syntax_type_id),
+                "call" | "class"
+            ) {
+                let line = line(tag.name_range.start);
+                let of = owner(&text[..tag.name_range.start]);
+                uses.push(Use { name, line, of });
             }
         }
         out.sort_by(|a, b| (a.lines, &a.name, &a.kind).cmp(&(b.lines, &b.name, &b.kind)));
         // One method can match both the function and the method pattern.
         out.dedup_by(|a, b| a.lines == b.lines && a.name == b.name);
-        Ok(out)
+        Ok((out, uses))
     }))
 }
 

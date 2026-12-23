@@ -9,6 +9,7 @@ use rmcp::{
 use undercar::{
     connect,
     find::{self, Filter},
+    graph::{self, Tags},
     report,
     snapshot::Snapshot,
 };
@@ -18,6 +19,23 @@ use undercar::{
 struct Target {
     /// PATH, PATH:START-END, PATH#function or a note's code. OWNER/NAME// in front names a connected repository.
     target: String,
+    /// Another place. Shows the shortest way from the target to it, through calls and citations.
+    to: Option<String>,
+    /// Shows a small graph in DOT instead, with the calls around the target.
+    #[serde(default)]
+    dot: bool,
+    /// Only links with these tags: a kind such as calls, tests or cites, a source such as note, or current, outdated or unchecked.
+    #[serde(default)]
+    tags: Vec<String>,
+}
+
+fn links(files: &Snapshot, t: &Target) -> undercar::Result<String> {
+    let tags = Tags::parse(&t.tags)?;
+    match (&t.to, t.dot) {
+        (Some(to), _) => graph::way(files, &t.target, to, &tags),
+        (None, true) => graph::near(files, &t.target, 1, &tags),
+        (None, false) => report::links(files, &t.target, &tags),
+    }
 }
 
 #[derive(serde::Deserialize, schemars::JsonSchema)]
@@ -92,7 +110,7 @@ impl Server {
     /// Lists the decisions, tests and notes about a file, lines or function, what it links to, its last changes, and which tests run it or fail in it, and what lint or security tools found. Call it before you change a file.
     #[tool(annotations(read_only_hint = true, open_world_hint = false))]
     async fn links(&self, Parameters(t): Parameters<Target>) -> CallToolResult {
-        answer(move |files| report::links(&files, &t.target)).await
+        answer(move |files| links(&files, &t)).await
     }
 
     /// Lists notes that your change made out of date, and broken links. Call it before you finish, with since.

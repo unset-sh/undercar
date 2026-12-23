@@ -24,7 +24,7 @@ struct Rule {
 }
 
 /// Whether ast-grep reads this file as rules.
-fn is_rule(files: &Snapshot, path: &str) -> bool {
+pub(crate) fn is_rule(files: &Snapshot, path: &str) -> bool {
     let yaml = path.ends_with(".yml") || path.ends_with(".yaml");
     let mut above = path.rsplit_once('/').map(|(folder, _)| folder);
     while let (true, Some(folder)) = (yaml, above) {

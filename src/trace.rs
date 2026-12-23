@@ -549,7 +549,7 @@ fn words(text: &str) -> Vec<String> {
 }
 
 /// Whether a file holds tests, from its name alone.
-fn is_test(path: &str) -> bool {
+pub(crate) fn is_test(path: &str) -> bool {
     let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
     let stem = name.split('.').next().unwrap_or(name);
     folder.split('/').any(|f| {

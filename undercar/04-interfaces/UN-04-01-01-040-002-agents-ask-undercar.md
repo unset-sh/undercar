@@ -14,7 +14,7 @@ Rarely: [a hook](UN-04-01-01-040-003-agent-see-without-asking.md) brings up the 
 | Call | When | Returns |
 | --- | --- | --- |
 | `search` | there is a question | up to 10 short excerpts from notes, documents and code |
-| `links` | the other notes about a file matter, or the client runs no hook | the notes, decisions and tests about it, what it links to, and [facts such as its last changes and failing tests](../03-collection/UN-03-03-01-040-002-facts-about-code-reach-agent.md) |
+| `links` | the other notes about a file matter, or the client runs no hook | the notes and decisions about it, what it links to, its [closest tests, or a graph](../03-collection/UN-03-04-01-040-001-links-form-graph.md), and [facts such as its last changes and failing tests](../03-collection/UN-03-03-01-040-002-facts-about-code-reach-agent.md) |
 | `check` | a change is finished | notes that are now out of date, and broken links |
 
 `undercar overview` and `undercar read` are commands only. [The first test](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/05-evaluation/UN-05-01-01-320-001-did-first-16-agent-sessions.md) had both over MCP. Every agent called `overview` and none used what it said. None called `read`, because they already have a tool that reads files.

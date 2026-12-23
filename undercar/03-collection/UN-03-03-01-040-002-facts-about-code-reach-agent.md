@@ -18,10 +18,11 @@ Alex asked on 23 December 2026 for these facts. How they are shown is an agent's
 | Fact | Comes from | Read in |
 | --- | --- | --- |
 | How often a file or function changed in the last 12 months, and the subjects of its last three commits | Git, through `gix` | [history.rs](../../src/history.rs) |
-| How many lines ran in tests, functions that never ran, and which tests ran the lines | A coverage report in LCOV, or the JSON of [coverage.py](https://coverage.readthedocs.io) | [reports.rs](../../src/reports.rs) |
+| How many lines ran in tests, and functions that never ran | A coverage report in LCOV, or the JSON of [coverage.py](https://coverage.readthedocs.io) | [reports.rs](../../src/reports.rs) |
 | Tests that failed in the file, or passed only when run again, and why | A test report in the JUnit format | [reports.rs](../../src/reports.rs) |
 | Problems that a security or lint tool found | A report in [SARIF](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html) | [reports.rs](../../src/reports.rs) |
 
+- **The closest tests of a file have a section of their own**, which [the note about links](UN-03-04-01-040-001-links-form-graph.md) describes.
 - **Only [`links`](../04-interfaces/UN-04-01-01-040-002-agents-ask-undercar.md) shows them.** [The hook](../04-interfaces/UN-04-01-01-040-003-agent-see-without-asking.md) stays with rules, decisions and planned work, because tests showed that more text distracts.
 - **No fact is stored.** Each call reads the source again, so a fact cannot be older than its source, and there is no index to rebuild or repair.
 - **Changes are counted as `git log` counts them.** A merge counts only if it differs from every side. For a function, its text is compared in each version of the file, so moving it is no change.
@@ -46,5 +47,5 @@ Alex asked on 23 December 2026 for these facts. How they are shown is an agent's
 
 - A renamed file starts a new history. The answer then says since when the path exists.
 - A function is found by its name, in the languages of [symbols.rs](../../src/symbols.rs). Where a file defines the name twice, only lines can be asked about, and the count is for the whole file.
-- In Django, with about 1,000 commits a year, this adds less than 0.1 seconds to a call for a file, and 0.4 for a function
+- In Django, with about 1,000 commits a year, this adds less than 0.1 seconds to a call for a file, and 0.4 for a function.
 - No test shows yet that agents do better with these facts.

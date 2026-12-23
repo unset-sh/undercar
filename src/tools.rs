@@ -317,7 +317,7 @@ fn mainly_javascript(files: &Snapshot) -> bool {
 }
 
 /// The commands that check a change, as far as the manifests give them away.
-fn checks(files: &Snapshot) -> Vec<String> {
+pub(crate) fn checks(files: &Snapshot) -> Vec<String> {
     let mut all = Vec::new();
     let mut add = |folder: &str, command: String| {
         all.push(match folder {

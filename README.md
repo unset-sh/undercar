@@ -65,7 +65,16 @@ cargo run --locked -- repin                        # follow cited text that only
 
 `links` shows what cites a file and what it cites, with uncommitted files included. A citation pinned to a commit is labeled exact, moved, changed, gone or unverified. [This note](undercar/03-collection/UN-03-02-01-040-002-local-link-index.md) explains the labels. `check` exits with 1 only for broken names and links. `repin` edits notes and never commits. It leaves tests, results and old notes alone unless you name the file. Add `--at COMMIT` to `links` or `check` to read a commit instead of the checkout.
 
-`links` ends with facts from Git and from reports that your tools wrote: how often the code changed, whether tests run it, what fails there, and what a security or lint tool found. Undercar finds `coverage.lcov`, `coverage.json`, `junit.xml`, `results.sarif` and [a few more](src/reports.rs). Name others in `.undercar.toml`, such as `reports = ["build/coverage.lcov"]`. [This note](undercar/03-collection/UN-03-03-01-040-002-facts-about-code-reach-agent.md) explains the facts.
+`links` ends with facts from Git and from reports that your tools wrote: how often the code changed, whether tests run it, what fails there, and what a security or lint tool found. Undercar finds `coverage.lcov`, `coverage.json`, `junit.xml`, `results.sarif` and [a few more](src/reports.rs). Name others in `.undercar.toml`, such as `reports = ["build/coverage.lcov"]`. [This note](undercar/03-collection/UN-03-03-01-040-002-facts-about-code-reach-agent.md) explains the facts. It also names the closest tests of a file, and the command that runs them.
+
+```sh
+undercar links src/task.rs --dot                   # a small graph around it, with calls
+undercar links src/main.rs --to src/task.rs        # how one place reaches another
+undercar links src/task.rs --tag cites,outdated    # only some links
+undercar links --dot | dot -Tsvg > links.svg       # the whole repository, with Graphviz
+```
+
+[This note](undercar/03-collection/UN-03-04-01-040-001-links-form-graph.md) explains the graph and its tags.
 
 ### Connect other repositories
 

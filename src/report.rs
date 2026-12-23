@@ -2,13 +2,14 @@
 use crate::{
     Result,
     codes::Code,
+    graph::{self, Tags},
     header::Header,
     history,
     links::{
         Index, Lines, Link, Origin, Pin, Pinned, Reference, Source, Target, Trust, abroad, extract,
         parse_lines,
     },
-    reports, rules,
+    related, reports, rules,
     snapshot::Snapshot,
     symbols::symbols,
 };
@@ -112,7 +113,7 @@ pub(crate) struct Address {
 
 impl Address {
     /// The bare name of what was asked about, without its kind.
-    fn name(&self) -> Option<&str> {
+    pub fn name(&self) -> Option<&str> {
         self.name.as_ref().and_then(|n| n.rsplit(' ').next())
     }
 
@@ -274,7 +275,7 @@ fn list(
         // Links that differ only by line share a row.
         let mut rows: Vec<(String, Vec<String>)> = Vec::new();
         for link in links {
-            let mut words = vec![link.origin.to_string()];
+            let mut words = vec![graph::tags(files, link)[0].to_owned()];
             if link.trust != Trust::Unpinned {
                 words.push(link.trust.to_string());
             }
@@ -315,7 +316,7 @@ fn past(files: &Snapshot, target: &Address) -> (Vec<String>, Vec<u64>) {
 }
 
 /// Answers what points to a file, lines, function or note, and where it points itself.
-pub fn links(here: &Snapshot, raw: &str) -> Result<String> {
+pub fn links(here: &Snapshot, raw: &str, tags: &Tags) -> Result<String> {
     let (files, raw) = resolve(here, raw)?;
     let index = Index::build(files);
     let target = address(files, &index, raw)?;
@@ -327,9 +328,13 @@ pub fn links(here: &Snapshot, raw: &str) -> Result<String> {
         (Some(want), Some(have)) => overlap(want, have),
         (Some(_), None) => false,
     };
-    let (into, other): (Vec<_>, Vec<_>) = index.to(path).partition(wanted);
+    let tagged = |l: &&Link| tags.is_empty() || tags.admit(graph::tags(files, l));
+    let hidden = index.to(path).chain(index.from(path));
+    let hidden = hidden.filter(|l| !tagged(l)).count();
+    let (into, other): (Vec<_>, Vec<_>) = index.to(path).filter(tagged).partition(wanted);
     let (out_of, rest): (Vec<_>, Vec<_>) = index
         .from(path)
+        .filter(tagged)
         .partition(|l| lines.is_none_or(|want| overlap(want, (l.line, l.line))));
     let mut out = format!("{}\nlinks for {}", here.headline(), place(path, lines));
     let away = !std::ptr::eq(here, files);
@@ -362,6 +367,9 @@ pub fn links(here: &Snapshot, raw: &str) -> Result<String> {
     if more > 0 {
         omitted.push(count(more, "more file") + " this links to");
     }
+    if tags.is_empty() {
+        out += &related::section(files, &index, &target.place(), &into);
+    }
     let (mut facts, pulls) = past(files, &target);
     // Reports are about the files in this checkout, not about a commit or another repository.
     if files.worktree {
@@ -375,6 +383,12 @@ pub fn links(here: &Snapshot, raw: &str) -> Result<String> {
     }
     if let Some(pages) = &files.github {
         out += &pages.about(&pulls, path, target.name(), lines.is_none());
+    }
+    if !away && symbols(path, "").is_some() {
+        omitted.push(format!("calls, see undercar links {raw} --dot"));
+    }
+    if hidden > 0 {
+        omitted.push(count(hidden, "link") + " without these tags");
     }
     let elsewhere = other.len() + rest.len();
     if elsewhere > 0 {

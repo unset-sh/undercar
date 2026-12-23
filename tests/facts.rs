@@ -227,7 +227,13 @@ fn coverage_names_the_tests_behind_a_function_if_the_report_does() {
     );
     assert_eq!(
         tests(&repo, "pkg/calc.py#add"),
-        "  tests ran 1 of 1 line, says coverage.json\n    2 tests: pkg/test_calc.py::test_add, t::b"
+        "  tests ran 1 of 1 line, says coverage.json"
+    );
+    // `t::b` is no file here, so only the other can be named.
+    let text = repo.run(&["links", "pkg/calc.py#add"]);
+    assert!(
+        text.contains("  pkg/test_calc.py: test_add ran it [test-run]"),
+        "{text}"
     );
 }
 

@@ -1,5 +1,5 @@
 //! When and why a file or function changed, from the commits themselves. Nothing is stored.
-use crate::{Result, github, snapshot::Snapshot, symbols::symbols};
+use crate::{Result, github, snapshot::Snapshot, symbols::symbols, trace::is_test};
 use gix::{
     ObjectId, Repository, revision::walk::Sorting, traverse::commit::simple::CommitTimeOrder,
 };
@@ -14,6 +14,12 @@ const DAYS: u64 = 365;
 /// Changes that an answer names. It counts the others.
 const SHOWN: usize = 3;
 const SUBJECT: usize = 100;
+/// Commits that say which tests change with a file, how far back they are taken, and how many files
+/// make one too wide to say it. On 229 fixes of Django and Nushell this found the right test more
+/// often than its name did. For files that are no tests it was mostly wrong.
+const COMMITS: usize = 200;
+const TESTED: u64 = 2 * 365;
+const WIDE: usize = 20;
 
 pub struct Change {
     pub day: String,
@@ -79,15 +85,15 @@ impl Reader<'_> {
     }
 }
 
-/// The changes of a path, or of one function in it, within the last year. Like `git log`, it
+/// The changes of a path, or of one function in it, within some days. Like `git log`, it
 /// leaves out a merge that only takes over what one side already had.
-pub fn history(files: &Snapshot, path: &str, name: Option<&str>) -> Result<History> {
+pub fn history(files: &Snapshot, path: &str, name: Option<&str>, days: u64) -> Result<History> {
     let mut repo = files.repository().clone();
     repo.object_cache_size_if_unset(32 << 20);
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
     let sorting = Sorting::ByCommitTimeCutoff {
         order: CommitTimeOrder::NewestFirst,
-        seconds: i64::try_from(now.saturating_sub(DAYS * 24 * 60 * 60))?,
+        seconds: i64::try_from(now.saturating_sub(days * 24 * 60 * 60))?,
     };
     // The oldest commits of a shallow clone look as if they had added every file.
     let oldest = repo.shallow_commits()?;
@@ -140,7 +146,7 @@ pub fn history(files: &Snapshot, path: &str, name: Option<&str>) -> Result<Histo
 /// A few lines about the changes, for an answer that also names notes.
 /// Also returns the pull requests that these changes name.
 pub fn about(files: &Snapshot, path: &str, name: Option<&str>) -> Result<(Vec<String>, Vec<u64>)> {
-    let found = history(files, path, name)?;
+    let found = history(files, path, name, DAYS)?;
     let times = match found.changes.len() {
         0 => "not changed".to_owned(),
         1 => "changed once".to_owned(),
@@ -161,4 +167,31 @@ pub fn about(files: &Snapshot, path: &str, name: Option<&str>) -> Result<(Vec<St
         out.push(format!("  {} {} {subject}", c.day, &c.commit[..7]));
     }
     Ok((out, pulls))
+}
+
+/// Test files that changed in the same commits, and how often.
+pub fn tests(files: &Snapshot, path: &str, name: Option<&str>) -> Result<HashMap<String, usize>> {
+    let repo = files.repository();
+    let found = history(files, path, name, TESTED)?;
+    let mut counts = HashMap::<String, usize>::new();
+    for change in found.changes.iter().take(COMMITS) {
+        let commit = repo.find_commit(ObjectId::from_hex(change.commit.as_bytes())?)?;
+        let Some(parent) = commit.parent_ids().next() else {
+            continue;
+        };
+        let (new, old) = (commit.tree()?, repo.find_commit(parent)?.tree()?);
+        let mut options = gix::diff::Options::default();
+        options.track_rewrites(None);
+        let changes = repo.diff_tree_to_tree(&old, &new, options)?;
+        let names = changes.iter().filter(|c| c.entry_mode().is_blob());
+        let names: Vec<_> = names.map(|c| c.location().to_string()).collect();
+        if names.len() > WIDE {
+            continue;
+        }
+        let known = |n: &String| is_test(n) && n != path && files.files.contains_key(n);
+        for name in names.into_iter().filter(known) {
+            *counts.entry(name).or_default() += 1;
+        }
+    }
+    Ok(counts)
 }

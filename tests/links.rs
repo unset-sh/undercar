@@ -337,16 +337,19 @@ fn an_agent_sees_the_checkout_as_it_is() {
     );
     assert!(found.contains("links for a.rs:4 (function two)"), "{found}");
     assert!(
-        found.contains("IN (1)\n  new.md\n      line 1, text, moved, cites a.rs:3 at"),
+        found.contains("IN (1)\n  new.md\n      line 1, cites, moved, cites a.rs:3 at"),
         "{found}"
     );
     assert!(
-        found.contains("omitted: 1 link for the rest of the file"),
+        found.contains(
+            "omitted: calls, see undercar links a.rs#two --dot; 1 link for the rest of the file"
+        ),
         "{found}"
     );
     let all = ok(dir, &["links", "a.rs"]);
     assert!(
-        all.ends_with("omitted: none\n") && !all.contains("ignored"),
+        all.ends_with("omitted: calls, see undercar links a.rs --dot\n")
+            && !all.contains("ignored"),
         "{all}"
     );
     // A commit is read without any of this.
@@ -421,7 +424,7 @@ fn long_answers_say_what_they_leave_out() {
     commit(dir);
     let text = ok(dir, &["links", "a.rs"]);
     assert!(
-        text.contains("IN (106)") && text.contains("lines 1 3, text"),
+        text.contains("IN (106)") && text.contains("lines 1 3, cites"),
         "{text}"
     );
     assert!(

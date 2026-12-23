@@ -19,7 +19,7 @@ use tantivy::{
 use undercar::{
     BUDGET, Result, check_commit,
     checkout::Checkout,
-    connect, find, hook, hooks, import, install, passages,
+    connect, find, graph, hook, hooks, import, install, passages,
     passages::Passage,
     read_blob, report, setup,
     snapshot::{self, Snapshot},
@@ -170,7 +170,11 @@ fn checkout_command() -> Command {
         .subcommand(
             Command::new("links")
                 .about("Show what cites a file, lines, function or note, what it cites, and when it changed")
-                .arg(arg!(<TARGET> "PATH, PATH:START-END, PATH#function or a note's code"))
+                .arg(arg!([TARGET] "PATH, PATH:START-END, PATH#function or a note's code"))
+                .arg(arg!(--to <TARGET> "Show how it reaches this place instead").id("to"))
+                .arg(arg!(--dot "Print a graph in DOT, with calls. Without a target, of the whole repository"))
+                .arg(arg!(--depth <N> "Steps from the target in the graph").default_value("1").value_parser(clap::value_parser!(usize)))
+                .arg(arg!(--tag <TAG> ... "Only links with this kind, source or state, such as calls, note or outdated"))
                 .arg(arg!(--at <COMMIT> "Read that commit instead of the checkout")),
         )
         .subcommand(
@@ -457,7 +461,21 @@ fn inspect(name: &str, args: &clap::ArgMatches) -> Result<()> {
     let answer = match name {
         "overview" => find::overview(&files)?,
         "read" => find::read(&files, &target)?,
-        "links" => report::links(&files, &target)?,
+        "links" => {
+            let tags = args.get_many::<String>("tag").into_iter().flatten();
+            let tags = graph::Tags::parse(&tags.cloned().collect::<Vec<_>>())?;
+            let depth = *args.get_one("depth").unwrap();
+            match (target.as_str(), text("to"), args.get_flag("dot")) {
+                ("", None, true) => graph::whole(&files, &tags)?,
+                ("", ..) => {
+                    return Err("name a TARGET, or use --dot for the whole repository".into());
+                }
+                (_, Some(_), true) => return Err("use --to or --dot, not both".into()),
+                (from, Some(to), _) => graph::way(&files, from, &to, &tags)?,
+                (at, None, true) => graph::near(&files, at, depth, &tags)?,
+                (at, None, false) => report::links(&files, at, &tags)?,
+            }
+        }
         "search" => {
             let filter = find::Filter {
                 component: text("component"),

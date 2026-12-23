@@ -47,7 +47,7 @@ pub struct Place<'a> {
 }
 
 impl Place<'_> {
-    fn holds(&self, line: usize) -> bool {
+    pub fn holds(&self, line: usize) -> bool {
         self.lines.is_none_or(|(a, b)| (a..=b).contains(&line))
     }
 }
@@ -162,25 +162,19 @@ impl<'a> Paths<'a> {
 struct Coverage {
     /// Every line that can run, and whether it did.
     lines: BTreeMap<usize, bool>,
-    /// The tests that ran each line, if the report tells them apart.
-    tests: BTreeMap<usize, BTreeSet<String>>,
 }
 
 fn lcov_report(text: &str, paths: &Paths, path: &str) -> Result<Coverage> {
     let mut out = Coverage::default();
-    let (mut test, mut here) = (String::new(), false);
+    let mut here = false;
     for record in lcov::Reader::new(text.as_bytes()) {
         match record {
-            Ok(lcov::Record::TestName { name }) => test = name,
             Ok(lcov::Record::SourceFile { path: file }) => {
                 here = paths.find(&file.to_string_lossy()).as_deref() == Some(path);
             }
             Ok(lcov::Record::LineData { line, count, .. }) if here => {
                 let line = line as usize;
                 *out.lines.entry(line).or_default() |= count > 0;
-                if count > 0 && !test.is_empty() {
-                    out.tests.entry(line).or_default().insert(test.clone());
-                }
             }
             // A newer version of the format can hold other kinds of lines.
             Ok(_)
@@ -219,17 +213,6 @@ fn python_report(text: &str, paths: &Paths, path: &str) -> Result<Coverage> {
             .extend(file.missing_lines.into_iter().map(|l| (l, false)));
         out.lines
             .extend(file.executed_lines.into_iter().map(|l| (l, true)));
-        for (line, names) in file.contexts {
-            // `test|setup` and `test|run` are parts of one test, and no name means no test.
-            let names = names.into_iter().filter_map(|n| {
-                let name = n.rsplit_once('|').map_or(n.as_str(), |(name, _)| name);
-                (!name.is_empty()).then(|| name.to_owned())
-            });
-            let names: BTreeSet<_> = names.collect();
-            if !names.is_empty() {
-                out.tests.insert(line, names);
-            }
-        }
     }
     Ok(out)
 }
@@ -262,12 +245,6 @@ impl Coverage {
             0 => "no test ran this".to_owned(),
             _ => format!("tests ran {ran} of {}", count(lines.len(), "line")),
         }];
-        let tests = lines.keys().filter_map(|l| self.tests.get(l)).flatten();
-        let tests: BTreeSet<_> = tests.map(String::as_str).collect();
-        if !tests.is_empty() {
-            let names = some(tests.iter().copied());
-            out.push(format!("  {}: {names}", count(tests.len(), "test")));
-        }
         if place.lines.is_none() && ran > 0 {
             let text = files.text(place.path).unwrap_or_default();
             let all = symbols(place.path, text).and_then(Result::ok);
@@ -286,7 +263,7 @@ impl Coverage {
 }
 
 /// The first few names, and how many more there are.
-fn some<'a>(names: impl ExactSizeIterator<Item = &'a str>) -> String {
+pub(crate) fn some<'a>(names: impl ExactSizeIterator<Item = &'a str>) -> String {
     let more = names.len().saturating_sub(NAMES);
     let first: Vec<_> = names.take(NAMES).collect();
     match more {
@@ -652,6 +629,47 @@ fn say(files: &Snapshot, report: &str, text: &str, place: &Place) -> Result<Vec<
         false => lcov_report(start, &paths, place.path)?,
     };
     Ok(coverage.say(files, place))
+}
+
+/// The lines of every file that each test ran, as `(test, path, line, still current)`. Only the
+/// reports of coverage.py know this.
+pub fn tests(files: &Snapshot) -> Vec<(String, String, usize, bool)> {
+    let mut out = Vec::new();
+    let own = files.config.iter().flat_map(|c| &c.reports);
+    let all: BTreeSet<_> = own.map(String::as_str).chain(USUAL).collect();
+    for report in all.into_iter().filter(|r| r.ends_with(".json")) {
+        // `links` on a file says why a report cannot be read.
+        let Ok(Some(text)) = read(files.root(), report) else {
+            continue;
+        };
+        let Ok(all) = serde_json::from_str::<Python>(&text) else {
+            continue;
+        };
+        let paths = Paths::new(files, report);
+        let written = modified(&files.root().join(report));
+        for (path, file) in all.files {
+            let Some(path) = paths.find(&path) else {
+                continue;
+            };
+            let current = written >= modified(&files.root().join(&path));
+            for (line, names) in file.contexts {
+                for name in names {
+                    let name = name.rsplit_once('|').map_or(name.as_str(), |(n, _)| n);
+                    // `test|setup` and `test|run` are parts of one test, and no name means no test.
+                    let bare = name.split('[').next().unwrap_or(name);
+                    let Some((file, rest)) = bare.split_once("::") else {
+                        continue;
+                    };
+                    let Some(file) = paths.find(file) else {
+                        continue;
+                    };
+                    let name = rest.rsplit("::").next().unwrap_or(rest);
+                    out.push((format!("{file}#{name}"), path.clone(), line, current));
+                }
+            }
+        }
+    }
+    out
 }
 
 /// What the reports in this checkout say about a place, in a few lines each.
