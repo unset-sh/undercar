@@ -951,16 +951,27 @@ impl<'a> Notes<'a> {
         self.refuse(&[&mine[..], &proposed].concat())?;
 
         let lessons = mine.iter().filter_map(|path| {
-            let old = ours.get(path).and_then(|id| self.blob(id));
-            let old = old.map_or(0, |t| learned(&String::from_utf8_lossy(&t)).len());
-            let new = learned(&self.read(path)?).len();
+            let text = self.read(path)?;
+            // A note that moved still has its ID.
+            let same = |id: &str| {
+                let old = self.blob(id)?;
+                let old = String::from_utf8_lossy(&old).into_owned();
+                (Header::parse(&old).ok()?.0.id == Header::parse(&text).ok()?.0.id).then_some(old)
+            };
+            let new = learned(&text).len();
+            if new == 0 {
+                return None;
+            }
+            let old = match ours.get(path) {
+                Some(id) => same(id),
+                None => ours.values().find_map(|id| same(id)),
+            };
+            let old = old.map_or(0, |t| learned(&t).len());
             (new > old).then(|| (format!("{}/{path}", self.config.notes), new))
         });
-        let mut lessons: Vec<_> = lessons.collect();
+        // They are kept here even if the server refuses them, so they count now.
+        let lessons: Vec<_> = lessons.collect();
         let mut good = self.share(&mine, why, &mut out, limit)?;
-        if !good {
-            lessons.clear();
-        }
         if !proposed.is_empty() {
             good &= self.propose(&proposed, why, &mut out)?;
         }

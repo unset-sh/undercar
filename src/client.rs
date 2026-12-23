@@ -44,8 +44,10 @@ pub struct Counts {
     pub missing: BTreeSet<String>,
     /// Searches with Undercar whose answer the agent saw from its start.
     pub searches: usize,
-    /// Searches without a result, those with one that the agent then opened or named, and those
-    /// that it followed with another search instead.
+    /// The results of all searches together.
+    pub results: usize,
+    /// Searches without a result, those where the agent opened one within the next calls, and
+    /// those where it searched again within them instead.
     pub empty: usize,
     pub opened: usize,
     pub again: usize,
@@ -67,6 +69,8 @@ struct Asked {
     builds: bool,
     /// It searches with Undercar.
     searches: bool,
+    /// How many calls came before it.
+    at: usize,
 }
 
 /// The last search with Undercar.
@@ -74,7 +78,12 @@ struct Asked {
 struct Search {
     results: Vec<String>,
     opened: bool,
+    /// How many calls the agent had made when the answer came.
+    at: usize,
 }
+
+/// How many calls after a search can still come from it.
+const SOON: usize = 5;
 
 impl Counts {
     /// Each number with its name, and what may stay on this machine only.
@@ -87,12 +96,16 @@ impl Counts {
             (REPEATED, self.stuck),
             (LIBRARIES, self.libraries),
             ("searches", self.searches),
+            ("searches, results of all", self.results),
             ("searches without a result", self.empty),
             (
-                "searches with a result that a later call named",
+                "searches with a result that one of the next 5 calls opened",
                 self.opened,
             ),
-            ("searches followed by another instead", self.again),
+            (
+                "searches with another one in the next 5 calls instead",
+                self.again,
+            ),
         ];
         let plain = plain.map(|(what, n)| (what.into(), n, String::new()));
         let failed = self.failed.iter();
@@ -110,7 +123,7 @@ pub fn count(path: &Path) -> Option<Counts> {
     }
     let mut out = Counts::default();
     let (mut shell, mut names) = (HashMap::new(), HashMap::new());
-    let mut search = None;
+    let (mut search, mut calls) = (None, 0);
     let mut errors: BTreeMap<String, usize> = BTreeMap::new();
     let mut found = false;
     for line in BufReader::new(file).lines() {
@@ -129,15 +142,23 @@ pub fn count(path: &Path) -> Option<Counts> {
                 "tool_use" => {
                     found = true;
                     names.insert(part["id"].to_string(), part["name"].clone());
-                    out.follows(&part["input"], &mut search);
-                    out.called(&part["id"], &part["name"], &part["input"], &mut shell);
+                    calls += 1;
+                    out.follows(&part["input"], calls, &mut search);
+                    out.called(
+                        &part["id"],
+                        &part["name"],
+                        &part["input"],
+                        calls,
+                        &mut shell,
+                    );
                 }
                 "function_call" | "custom_tool_call" => {
                     found = true;
                     let raw = part["arguments"].as_str().unwrap_or_default();
                     let input = serde_json::from_str(raw).unwrap_or_default();
-                    out.follows(&input, &mut search);
-                    out.called(&part["call_id"], &part["name"], &input, &mut shell);
+                    calls += 1;
+                    out.follows(&input, calls, &mut search);
+                    out.called(&part["call_id"], &part["name"], &input, calls, &mut shell);
                 }
                 "tool_result" => {
                     let name = names.remove(&part["tool_use_id"].to_string());
@@ -151,12 +172,12 @@ pub fn count(path: &Path) -> Option<Counts> {
                         &part["content"],
                         &mut shell,
                         &mut errors,
-                        &mut search,
+                        (calls, &mut search),
                     );
                 }
                 "function_call_output" | "custom_tool_call_output" => {
                     let (id, output) = (&part["call_id"], &part["output"]);
-                    out.answered(id, output, &mut shell, &mut errors, &mut search);
+                    out.answered(id, output, &mut shell, &mut errors, (calls, &mut search));
                 }
                 _ => {}
             }
@@ -167,29 +188,39 @@ pub fn count(path: &Path) -> Option<Counts> {
 }
 
 impl Counts {
-    /// Whether a call uses a result of the last search.
-    fn follows(&mut self, input: &Value, search: &mut Option<Search>) {
-        let Some(search) = search.as_mut().filter(|s| !s.opened) else {
+    /// Whether a call opens a result of the last search.
+    fn follows(&mut self, input: &Value, at: usize, search: &mut Option<Search>) {
+        let Some(search) = search.as_mut().filter(|s| !s.opened && at <= s.at + SOON) else {
             return;
         };
-        let input = input.to_string();
-        search.opened = search.results.iter().any(|r| input.contains(r.as_str()));
+        let place = input["file_path"].as_str().or(input["path"].as_str());
+        let command = ["command", "cmd"].iter().find(|k| !input[**k].is_null());
+        let command = command.map(|k| input[*k].to_string());
+        // Git names files that the agent worked on anyway.
+        let command = command.filter(|c| !c.contains("git "));
+        let Some(names) = place.or(command.as_deref()) else {
+            return;
+        };
+        search.opened = search.results.iter().any(|r| names.contains(r.as_str()));
         self.opened += usize::from(search.opened);
     }
 
-    fn searched(&mut self, text: &str, search: &mut Option<Search>) {
+    fn searched(&mut self, text: &str, asked: usize, calls: usize, search: &mut Option<Search>) {
         let Some((_, found)) = text.split_once("\nsearch for \"") else {
             return;
         };
-        let before = search.take();
-        let unused = before.is_some_and(|s| !s.opened && !s.results.is_empty());
-        self.again += usize::from(unused);
-        let results = results(found);
+        // Two at the same time are no second try.
+        let again = |s: Search| !s.opened && asked > s.at && asked <= s.at + SOON;
+        self.again += usize::from(search.take().is_some_and(again));
+        let (n, results) = results(found);
         self.searches += 1;
-        self.empty += usize::from(results.is_empty());
+        self.results += n;
+        // An answer that was cut says nothing about the rest.
+        self.empty += usize::from(n == 0 && found.contains("\nno match"));
         *search = Some(Search {
             results,
             opened: false,
+            at: calls,
         });
     }
 
@@ -198,6 +229,7 @@ impl Counts {
         id: &Value,
         name: &Value,
         input: &Value,
+        at: usize,
         shell: &mut HashMap<String, Asked>,
     ) {
         let command = ["command", "cmd"].iter().map(|k| &input[*k]);
@@ -208,7 +240,14 @@ impl Counts {
             let words = command.to_string().replace("\",\"", " ");
             let builds = BUILDS.iter().any(|b| words.contains(b));
             let searches = searches(command);
-            shell.insert(id.into(), Asked { builds, searches });
+            shell.insert(
+                id.into(),
+                Asked {
+                    builds,
+                    searches,
+                    at,
+                },
+            );
         }
         // What a tool writes can name such a folder without looking into it.
         let keys = ["command", "cmd", "file_path", "path", "url"];
@@ -225,16 +264,21 @@ impl Counts {
         output: &Value,
         shell: &mut HashMap<String, Asked>,
         errors: &mut BTreeMap<String, usize>,
-        search: &mut Option<Search>,
+        (calls, search): (usize, &mut Option<Search>),
     ) {
         // A session that goes on elsewhere can hold the same answer twice.
-        let Some(Asked { builds, searches }) = id.as_str().and_then(|id| shell.remove(id)) else {
+        let Some(Asked {
+            builds,
+            searches,
+            at,
+        }) = id.as_str().and_then(|id| shell.remove(id))
+        else {
             return;
         };
         let text = text(output);
         self.commands += 1;
         if searches {
-            self.searched(&text, search);
+            self.searched(&text, at, calls, search);
         }
         // Claude Code puts an even longer one into a file and shows its start.
         let cut = text.starts_with("<persisted-output>");
@@ -413,17 +457,18 @@ fn searches(command: &Value) -> bool {
     })
 }
 
-/// The files and codes that an answer of `undercar search` lists.
-fn results(found: &str) -> Vec<String> {
-    let mut out = Vec::new();
+/// How many results an answer of `undercar search` lists, and their files and codes.
+fn results(found: &str) -> (usize, Vec<String>) {
+    let (mut n, mut out) = (0, Vec::new());
     let mut lines = found.lines().peekable();
     while let Some(line) = lines.next() {
-        let Some((n, rest)) = line.split_once(". ") else {
+        let Some((number, rest)) = line.split_once(". ") else {
             continue;
         };
-        if n.is_empty() || !n.chars().all(|c| c.is_ascii_digit()) {
+        if number.is_empty() || !number.chars().all(|c| c.is_ascii_digit()) {
             continue;
         }
+        n += 1;
         let place = |text: &str| {
             let first = text.trim().split([' ', ':']).next().unwrap_or_default();
             // A shorter word could stand in any command.
@@ -436,7 +481,7 @@ fn results(found: &str) -> Vec<String> {
             .filter(|l| l.starts_with("   ") && l.contains('/'));
         out.extend(below.and_then(|l| place(l)).filter(|p| p.contains('/')));
     }
-    out
+    (n, out)
 }
 
 /// Which tool failed and how, in fixed words. The exit code of a command says little, because
@@ -457,12 +502,16 @@ fn failure(name: &Value, text: &str) -> Option<String> {
         ("does not exist", "no such file"),
         ("exceeds maximum", "too large"),
         ("ermission", "not allowed"),
-        ("doesn't want to", "not allowed"),
+        ("doesn't want to", "stopped by the person"),
         ("hook error", "stopped by a hook"),
     ];
     // Only the start is the client's own message.
     let start = &text[..text.floor_char_boundary(400)];
     let kind = kinds.iter().find(|(words, _)| start.contains(words));
+    // It never ran, because another one failed.
+    if start.contains("Cancelled: parallel tool call") {
+        return None;
+    }
     let name = name.as_str().unwrap_or_default();
     if matches!(name, "Bash" | "PowerShell") {
         let own = text.starts_with("<tool_use_error>") || !text.starts_with("Exit code");
@@ -584,7 +633,7 @@ mod tests {
     #[test]
     fn it_counts_what_became_of_a_search_and_which_calls_failed() {
         let found = "x files read\nsearch for \"pump\"\n\n1. WA-01-01-01-220-001 [current] Why?\n   undercar/01/WA-01-01-01-220-001-slow.md:7-9\n   7| 1. Text\n\n2. src/pump.rs:1-3\n    1| fn\n";
-        let none = "x\nsearch for \"x\"\n\nnothing found\n";
+        let none = "x\nsearch for \"x\"\n\nno match. Use other words\n";
         let read = |id: &str, path: &str| json!({ "message": { "content": [{ "type": "tool_use", "id": id, "name": "Read", "input": { "file_path": path } }] } });
         let error = |id: &str, text: &str| json!({ "message": { "content": [{ "type": "tool_result", "tool_use_id": id, "is_error": true, "content": text }] } });
         let mut lines = Vec::new();
@@ -605,10 +654,21 @@ mod tests {
         let mail =
             json!({ "type": "tool_use", "id": "8", "name": "mcp__Secret__send", "input": {} });
         lines.push(json!({ "message": { "content": [mail] } }));
+        lines.push(read("9", "/x/y"));
+        lines.push(error(
+            "9",
+            "<tool_use_error>Cancelled: parallel tool call Bash(x) errored",
+        ));
+        // An answer that was cut is not one without a result.
+        lines.extend(claude(
+            "10",
+            "undercar search y | head -3",
+            "x\nsearch for \"y\"\n",
+        ));
         lines.push(error("8", "Permission denied for hunter2"));
         let counts = counted(&lines).unwrap();
         let searches = [counts.searches, counts.opened, counts.again, counts.empty];
-        assert_eq!(searches, [3, 1, 1, 1]);
+        assert_eq!((searches, counts.results), ([4, 1, 2, 1], 4));
         let failed = [("Read: no such file", 1), ("a connector: not allowed", 1)];
         assert_eq!(counts.failed, failed.map(|(k, n)| (k.into(), n)).into());
     }

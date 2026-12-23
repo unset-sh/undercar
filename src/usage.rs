@@ -333,6 +333,7 @@ pub fn report(here: &Snapshot, rows: &[Row], bad: usize) -> String {
     let (failures, counts): (Vec<_>, Vec<_>) = counts
         .into_iter()
         .partition(|(what, _)| what.starts_with(FAILED));
+    let counted: BTreeSet<_> = of(Event::Count).map(|r| &r.session).collect();
     let say = |(what, sessions): &(&str, BTreeMap<&str, (usize, &str)>)| {
         let all: usize = sessions.values().map(|(n, _)| n).sum();
         let some = sessions.values().filter(|(n, _)| *n > 0).count();
@@ -344,7 +345,14 @@ pub fn report(here: &Snapshot, rows: &[Row], bad: usize) -> String {
         };
         format!(
             "{what}: {all}, in {some} of {}{names}",
-            count(sessions.len(), "session")
+            // A failure is only written down where it happened.
+            count(
+                match what.starts_with(FAILED) {
+                    true => counted.len(),
+                    false => sessions.len(),
+                },
+                "session"
+            )
         )
     };
     let head = "What happened in the sessions, as their own files say:";
@@ -354,7 +362,8 @@ pub fn report(here: &Snapshot, rows: &[Row], bad: usize) -> String {
     list(&mut out, head, &counts, say);
     let head = "Searches with Undercar, and what the agent did next:";
     list(&mut out, head, &searches, say);
-    let head = "Calls of tools that failed, without the exit codes of commands:";
+    let head =
+        "Calls of tools that failed, without the exit codes of commands. Codex does not tell:";
     list(&mut out, head, &failures, say);
 
     told(&mut out, rows);

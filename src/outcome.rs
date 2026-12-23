@@ -30,17 +30,21 @@ impl Merges {
             }
         };
         let all = log("--merges", "--format=%H%x1f%s").unwrap_or_default();
-        let bodies = log("--grep=This reverts commit", "--format=%b").unwrap_or_default();
-        Self::parse(&all, &bodies)
+        let reverts = log("--grep=This reverts commit", "--format=%x1e%H%x1f%b");
+        Self::parse(&all, &reverts.unwrap_or_default())
     }
 
-    fn parse(all: &str, bodies: &str) -> Self {
-        let undone: Vec<_> = bodies
-            .split("This reverts commit ")
-            .skip(1)
-            .filter_map(|t| t.split(|c: char| !c.is_ascii_hexdigit()).next())
-            .filter(|t| t.len() >= 7)
-            .collect();
+    fn parse(all: &str, reverts: &str) -> Self {
+        let mut undone: Vec<&str> = Vec::new();
+        // The newest comes first, so it is known whether a revert was itself taken back.
+        for (commit, body) in reverts.split('\x1e').filter_map(|r| r.split_once('\x1f')) {
+            if undone.iter().any(|u| commit.starts_with(u)) {
+                continue;
+            }
+            let named = body.split("This reverts commit ").skip(1);
+            let named = named.filter_map(|t| t.split(|c: char| !c.is_ascii_hexdigit()).next());
+            undone.extend(named.filter(|t| t.len() >= 7));
+        }
         let mut by_branch: BTreeMap<String, Vec<Merge>> = BTreeMap::new();
         for line in all.lines() {
             let Some((commit, subject)) = line.split_once('\x1f') else {
@@ -64,14 +68,15 @@ impl Merges {
 
     /// What became of a branch whose newest commit was this one when the session last saw it.
     pub fn of(&self, root: &Path, branch: &str, commit: &str) -> String {
-        // A name can be used again, so the merge has to hold the commit. The oldest one that does
-        // brought it in.
-        let holds = |m: &&Merge| {
-            let args = ["merge-base", "--is-ancestor", commit, &m.commit];
+        let within = |of: &str| {
+            let args = ["merge-base", "--is-ancestor", commit, of];
             git(root, &args, &[], None).is_ok()
         };
-        let merges = self.by_branch.get(branch).into_iter().flatten();
-        match merges.rev().find(holds) {
+        // A name can be used again, so this merge has to be the one that brought the commit in.
+        let holds =
+            |m: &&Merge| within(&format!("{}^2", m.commit)) && !within(&format!("{}^1", m.commit));
+        let mut merges = self.by_branch.get(branch).into_iter().flatten();
+        match merges.find(holds) {
             Some(m) if m.reverted => format!("merged as pull request {}, then reverted", m.pull),
             Some(m) => format!("merged as pull request {}", m.pull),
             None => "no merge seen".into(),
@@ -86,9 +91,14 @@ mod tests {
     #[test]
     fn a_merge_names_its_branch_and_a_later_commit_can_take_it_back() {
         let all = "aaaaaaaa1\x1fRevert \"Pump\"\nbbbbbbbb2\x1fMerge pull request #7 from org/claude/pump\ncccccccc3\x1fMerge branch 'x'\n";
-        let merges = Merges::parse(all, "This reverts commit bbbbbbbb2, reversing\n");
+        let merges = Merges::parse(
+            all,
+            "\x1edddddddd4\x1fThis reverts commit bbbbbbbb2, reversing\n",
+        );
         let merge = &merges.by_branch["claude/pump"][0];
         assert_eq!((merge.pull.as_str(), merge.reverted), ("7", true));
         assert_eq!(merges.by_branch.len(), 1);
+        let again = "\x1eeeeeeeee5\x1fThis reverts commit dddddddd4.\n\x1edddddddd4\x1fThis reverts commit bbbbbbbb2.\n";
+        assert!(!Merges::parse(all, again).by_branch["claude/pump"][0].reverted);
     }
 }

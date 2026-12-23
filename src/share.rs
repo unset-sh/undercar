@@ -58,7 +58,7 @@ fn clean(row: Row, here: &Snapshot, branches: &BTreeSet<String>) -> Row {
 }
 
 /// The files of this checkout's sessions, by their path on the branch.
-fn mine(here: &Snapshot) -> Result<BTreeMap<String, String>> {
+fn mine(here: &Snapshot, place: &str) -> Result<BTreeMap<String, String>> {
     let mut out = BTreeMap::new();
     let root = fs::canonicalize(here.root())?;
     let args = [
@@ -66,8 +66,18 @@ fn mine(here: &Snapshot) -> Result<BTreeMap<String, String>> {
         "--format=%(refname:lstrip=3)",
         "refs/remotes/origin",
     ];
-    let branches = git(&root, &args, &[], None)?;
-    let branches = branches.lines().map(str::to_owned).collect();
+    let mut branches = BTreeSet::new();
+    // Those who read the log somewhere else may not know the branches of this repository.
+    if place == "origin" {
+        let there = git(&root, &args, &[], None)?;
+        branches.extend(there.lines().map(str::to_owned));
+        // A branch is often deleted once it is merged, and then its name still counts.
+        for (_, text) in fetched(&root) {
+            let (rows, _) = log::parse(&text);
+            let named = rows.into_iter().filter(|r| r.event == Event::Branch);
+            branches.extend(named.map(|r| r.target).filter(|b| !b.is_empty()));
+        }
+    }
     for path in log::files(&log::folder()?) {
         let (rows, _) = log::parse(&fs::read_to_string(&path)?);
         let rows: Vec<_> = rows
@@ -156,7 +166,7 @@ pub fn sync(root: &Path) -> Result<String> {
         &[],
         None,
     )?;
-    let files = mine(&here)?;
+    let files = mine(&here, &place)?;
     if files.is_empty() {
         return Ok("no log of an agent to share yet\n".into());
     }
