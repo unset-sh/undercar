@@ -19,12 +19,12 @@ What an earlier agent left unfinished, the rules and requirements that its task 
 | Moment | What the agent sees |
 | --- | --- |
 | A person gives the first task | Up to 2 open handoffs from the last 30 days, each with its first sentences and what `Did not work`. Then a line that says how many rules and decisions about files there are, and that they appear by themselves |
-| A task names a file or a note | Up to 3 rules, decisions or tasks for each of up to 3 files, and up to 3 named notes. Last, what a named task (type 120) still has to meet, from its list under `**Done when:**` |
-| Before a file is read or changed | Up to 3 notes that name the file under `files`, rules first, each with its status, title and first sentences, and the options that a decision rejected (`**Instead of:**`). Then the newest change of the file that was taken back within 12 months. For code without any of this, one line that says so. Last, whether the file is newer on the main branch, and up to 2 other branches that changed it |
+| A task names a file or a note | Up to 3 rules, decisions or tasks for each of up to 3 files, and up to 3 named notes. For each file also the line about findings, as below. Last, what a named task (type 120) still has to meet, from its list under `**Done when:**` |
+| Before a file is read or changed | Up to 3 notes that name the file under `files`, rules first, each with its status, title and first sentences, and the options that a decision rejected (`**Instead of:**`). Then one line with the number of findings about the file, the title of the newest and how to open it. Then the newest change of the file that was taken back within 12 months. For code without any of these notes, one line that says so. Last, whether the file is newer on the main branch, and up to 2 other branches that changed it |
 | After the client shortened its history | Up to 5 rules that the agent saw, first those for files that it changed, and what its task still has to meet |
 | The agent finishes | Nothing, unless a test that names a touched rule did not pass, or its commits conflict with the main branch |
 
-- **Only what the code cannot show.** These are the types 120 (task), 210, 220 and 230 (rules), and 510 and 520 (decisions). `undercar links` lists the other notes about a file.
+- **Only what the code cannot show.** These are the types 120 (task), 210, 220 and 230 (rules), and 510 and 520 (decisions). Of a finding (410), only the title appears. `undercar links` lists the other notes about a file.
 - **Each note once per session**, however many of its files are opened. Opening the note itself counts too. A subagent sees it again, because it did not see what its parent saw.
 - **Silent without news.** Archived and superseded notes bring up nothing. A repository without notes brings up only changes that were taken back.
 - **A task names a file or note only by its path, its name or its code.** A name that fits two files names none. Undercar does not guess from other words: in 400 past changes of four repositories, the first guess for the right file was right in 42% and the test for it in 27%.
