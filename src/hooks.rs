@@ -23,7 +23,7 @@ pub const MOMENTS: [(&str, Option<&str>, &str); 4] = [
 
 const PREK: &str = "prek.toml";
 /// The files that prek reads, in its own order. pre-commit reads the last two.
-const SETTINGS: [&str; 3] = [PREK, ".pre-commit-config.yaml", ".pre-commit-config.yml"];
+pub const SETTINGS: [&str; 3] = [PREK, ".pre-commit-config.yaml", ".pre-commit-config.yml"];
 const WORKFLOW: (&str, &str) = (
     ".github/workflows/undercar.yml",
     include_str!("templates/workflow.txt"),
@@ -35,6 +35,8 @@ pub struct Entry {
     /// The repository that it comes from, the commit, and the name of that commit. `None` for a
     /// command of this repository.
     pub from: Option<(String, String, String)>,
+    /// What stands in place of a repository without one, such as `local`.
+    pub own: String,
     /// Its `id` and settings.
     pub hook: BTreeMap<String, Value>,
     /// The command in words that another hook manager can use.
@@ -48,6 +50,7 @@ fn remote(what: &str, repo: &str, commit: &str, version: &str, hook: Value) -> E
     Entry {
         what: what.into(),
         from: Some((repo, commit, version)),
+        own: String::new(),
         hook: hook
             .as_object()
             .into_iter()
@@ -78,6 +81,7 @@ fn local(what: String, command: &str, files: bool) -> Entry {
     Entry {
         what,
         from: None,
+        own: "local".into(),
         hook: hook.map(|(k, v)| (k.to_owned(), v)).into(),
         command: command.to_owned(),
     }
@@ -169,19 +173,21 @@ const LOCKS: [&str; 12] = [
 ];
 
 /// The entries as text for one file. JSON values are valid in both TOML and YAML.
-fn written(path: &str, indent: &str, stage: &str, entries: &[Entry]) -> String {
+fn written(path: &str, indent: &str, stage: Option<&str>, entries: &[Entry]) -> String {
     let mut out = String::new();
     let toml = path.ends_with(".toml");
     for e in entries {
         let mut hook = e.hook.clone();
-        hook.entry("stages".into())
-            .or_insert_with(|| json!([stage]));
+        if let Some(stage) = stage {
+            hook.entry("stages".into())
+                .or_insert_with(|| json!([stage]));
+        }
         let id = hook.remove("id").unwrap_or_default();
         let fields = [("id".to_owned(), id)].into_iter().chain(hook);
         let between = if toml { " = " } else { ": " };
         let fields: Vec<_> = fields.map(|(k, v)| format!("{k}{between}{v}")).collect();
         let fields = fields.join(", ");
-        let local = ("local".to_owned(), String::new(), String::new());
+        let local = (e.own.clone(), String::new(), String::new());
         let (repo, commit, version) = e.from.as_ref().unwrap_or(&local);
         let (repo, what) = (json!(repo), &e.what);
         let _ = match toml {
@@ -190,9 +196,13 @@ fn written(path: &str, indent: &str, stage: &str, entries: &[Entry]) -> String {
         };
         if !commit.is_empty() {
             // The form that `prek update --freeze` keeps up to date.
+            let frozen = match version == commit {
+                true => String::new(),
+                false => format!("  # frozen: {version}"),
+            };
             let _ = match toml {
-                true => writeln!(out, "rev = \"{commit}\"  # frozen: {version}"),
-                false => writeln!(out, "{indent}  rev: {commit}  # frozen: {version}"),
+                true => writeln!(out, "rev = \"{commit}\"{frozen}"),
+                false => writeln!(out, "{indent}  rev: {commit}{frozen}"),
             };
         }
         let _ = match toml {
@@ -220,8 +230,14 @@ fn part(text: &str, moment: &str) -> Option<(usize, usize)> {
 }
 
 /// Puts entries into a settings file. `None` if it has no place for them.
-fn insert(path: &str, old: &str, moment: &str, stage: &str, entries: &[Entry]) -> Option<String> {
-    let (start, end) = marks(moment);
+fn insert(
+    path: &str,
+    old: &str,
+    moment: Option<(&str, &str)>,
+    entries: &[Entry],
+) -> Option<String> {
+    let (start, end) = moment.map(|m| marks(m.0)).unwrap_or_default();
+    let stage = moment.map(|m| m.1);
     if path.ends_with(".toml") {
         let gap = if old.trim().is_empty() { "" } else { "\n" };
         let body = written(path, "", stage, entries);
@@ -247,11 +263,15 @@ fn insert(path: &str, old: &str, moment: &str, stage: &str, entries: &[Entry]) -
     let first = lines.find(|l| l.trim_start().starts_with("- "))?;
     let indent = &first[..first.len() - first.trim_start().len()];
     let body = written(path, indent, stage, entries);
-    let new = format!(
-        "{}{indent}{start}{body}{indent}{end}{}",
-        &old[..at],
-        &old[at..]
-    );
+    let mark = |line: String| {
+        if line.is_empty() {
+            line
+        } else {
+            format!("{indent}{line}")
+        }
+    };
+    let (start, end) = (mark(start), mark(end));
+    let new = format!("{}{start}{body}{end}{}", &old[..at], &old[at..]);
     // The text was edited by position, so make sure that it still says the rest.
     (count(&new)? == count(old)? + entries.len()).then_some(new)
 }
@@ -274,7 +294,7 @@ fn other(files: &Snapshot) -> Option<&'static str> {
         .then_some("simple-git-hooks")
 }
 
-fn settings(plan: &Plan) -> Result<(&'static str, Option<String>)> {
+pub fn settings(plan: &Plan) -> Result<(&'static str, Option<String>)> {
     for path in SETTINGS {
         if let Some(text) = plan.read(path)? {
             return Ok((path, Some(text)));
@@ -327,18 +347,7 @@ pub fn choose(files: &Snapshot, names: &[&str], out: bool) -> Result<Plan> {
     }
     plan.set(path, before, now);
     if !run.is_empty() {
-        let program = match path {
-            PREK => "prek",
-            _ if tools::on_path("prek") || !tools::on_path("pre-commit") => "prek",
-            _ => "pre-commit",
-        };
-        if program == "prek" && !tools::on_path("prek") {
-            plan.say("prek is not installed. Get it with: cargo install --locked prek, npm install --global @j178/prek, or uv tool install prek".into());
-        }
-        plan.say(format!(
-            "Git does not share hooks, so each person runs this once in their clone: {program} install -t {}. Hooks that are there already keep running.",
-            run.join(" -t ")
-        ));
+        install(&mut plan, path, &run);
     }
     if plan.is_empty() {
         plan.say("Nothing to change.".into());
@@ -353,7 +362,7 @@ fn add(
     (name, stage): (&str, &'static str),
     path: &str,
     now: &mut Option<String>,
-    run: &mut Vec<&'static str>,
+    run: &mut Vec<String>,
 ) -> Result<()> {
     let old = now.clone().unwrap_or_default();
     let mut entries = fitting(files, config, name);
@@ -387,19 +396,100 @@ fn add(
     if entries.is_empty() {
         return Ok(());
     }
-    match insert(path, &old, name, stage, &entries) {
+    match insert(path, &old, Some((name, stage)), &entries) {
         Some(new) => {
             *now = Some(new);
             if stage != "manual" {
-                run.push(stage);
+                run.push(stage.to_owned());
             }
         }
         None => plan.say(format!(
             "Add this to {path} by hand:\n{}",
-            written(path, "  ", stage, &entries)
+            written(path, "  ", Some(stage), &entries)
         )),
     }
     Ok(())
+}
+
+/// Reads settings in either format as one kind of value.
+pub fn parse(path: &str, raw: &str) -> Result<Value> {
+    let wrong = |e: String| format!("cannot read {path}: {e}");
+    if !path.ends_with(".toml") {
+        return Ok(serde_saphyr::from_str(raw).map_err(|e| wrong(e.to_string()))?);
+    }
+    fn plain(item: &toml_edit::Item) -> Value {
+        use toml_edit::{Item, Value as V};
+        let table = |t: &dyn toml_edit::TableLike| {
+            Value::Object(t.iter().map(|(k, v)| (k.to_owned(), plain(v))).collect())
+        };
+        match item {
+            Item::None => Value::Null,
+            Item::Table(t) => table(t),
+            Item::ArrayOfTables(all) => all.iter().map(|t| table(t)).collect(),
+            Item::Value(V::InlineTable(t)) => table(t),
+            Item::Value(V::Array(a)) => a.iter().map(|v| plain(&Item::Value(v.clone()))).collect(),
+            Item::Value(V::String(s)) => json!(s.value()),
+            Item::Value(V::Integer(i)) => json!(i.value()),
+            Item::Value(V::Float(f)) => json!(f.value()),
+            Item::Value(V::Boolean(b)) => json!(b.value()),
+            Item::Value(V::Datetime(d)) => json!(d.value().to_string()),
+        }
+    }
+    let doc = raw.parse::<toml_edit::DocumentMut>();
+    let doc = doc.map_err(|e| wrong(e.to_string()))?;
+    Ok(plain(doc.as_item()))
+}
+
+/// Whether settings already hold this hook, in any version.
+pub fn has(all: &Value, entry: &Entry) -> bool {
+    let from = entry.from.as_ref().map_or(&entry.own, |f| &f.0);
+    let same = |url: &str| {
+        url.trim_end_matches('/').trim_end_matches(".git")
+            == from.trim_end_matches('/').trim_end_matches(".git")
+    };
+    let repos = all["repos"].as_array().into_iter().flatten();
+    let mut repos = repos.filter(|r| r["repo"].as_str().is_some_and(same));
+    repos.any(|r| {
+        let mut hooks = r["hooks"].as_array().into_iter().flatten();
+        hooks.any(|h| Some(&h["id"]) == entry.hook.get("id"))
+    })
+}
+
+/// Plans to add entries that a person agreed to. They are that person's from then on, so they
+/// carry no marks and stay when Undercar goes.
+pub fn adopt(files: &Snapshot, entries: &[Entry]) -> Result<Plan> {
+    let mut plan = Plan::new(files.root());
+    let (path, old) = settings(&plan)?;
+    match insert(path, old.as_deref().unwrap_or_default(), None, entries) {
+        Some(new) => {
+            plan.set(path, old, Some(new));
+            let stages = crate::import::stages(entries);
+            if !stages.is_empty() {
+                install(&mut plan, path, &stages);
+            }
+        }
+        None => plan.say(format!(
+            "Add this to {path} by hand:\n{}",
+            written(path, "  ", None, entries)
+        )),
+    }
+    Ok(plan)
+}
+
+/// Says how a person gets the hooks into their clone.
+fn install(plan: &mut Plan, path: &str, stages: &[String]) {
+    let program = match path {
+        PREK => "prek",
+        _ if tools::on_path("prek") || !tools::on_path("pre-commit") => "prek",
+        _ => "pre-commit",
+    };
+    if program == "prek" && !tools::on_path("prek") {
+        plan.say("prek is not installed. Get it with: cargo install --locked prek, npm install --global @j178/prek, or uv tool install prek".into());
+    }
+    plan.say(format!(
+    "Git does not share hooks, so each person runs this once in their clone: {program} install -t {}. Hooks that are there already keep running.",
+    stages.join(" -t ")
+));
 }
 
 /// The settings without Undercar's part. `None` if nothing else is left.

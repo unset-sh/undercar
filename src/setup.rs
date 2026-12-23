@@ -10,7 +10,7 @@ use crate::{
     tools::{self, TOOLS},
 };
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fmt::Write,
     fs,
     path::{Path, PathBuf},
@@ -235,8 +235,23 @@ fn clients(plan: &Plan) -> Result<Vec<&'static str>> {
     Ok(found)
 }
 
+/// Plans to set up tools with the entries that a person agreed to.
+pub fn adopt(files: &Snapshot, tools: BTreeMap<String, Vec<String>>) -> Result<Plan> {
+    let names: Vec<_> = tools.keys().map(String::as_str).collect();
+    change(files, &names, false, &tools)
+}
+
 /// Plans what sets existing tools up for agents, or takes them out again.
 pub fn choose(files: &Snapshot, names: &[&str], out: bool) -> Result<Plan> {
+    change(files, names, out, &BTreeMap::new())
+}
+
+fn change(
+    files: &Snapshot,
+    names: &[&str],
+    out: bool,
+    given: &BTreeMap<String, Vec<String>>,
+) -> Result<Plan> {
     let mut plan = Plan::new(files.root());
     let raw = plan.read(CONFIG)?;
     let raw = raw.ok_or("Undercar is not set up here. Run undercar init")?;
@@ -246,7 +261,8 @@ pub fn choose(files: &Snapshot, names: &[&str], out: bool) -> Result<Plan> {
         if out {
             config.tools.remove(*name);
         } else if tool.chosen(&config).is_none() {
-            let fits = tool.fits(files);
+            let given = given.get(*name).cloned();
+            let fits = given.unwrap_or_else(|| tool.fits(files));
             if fits.is_empty() {
                 return Err(format!("{name} does not fit: no known project file is here").into());
             }

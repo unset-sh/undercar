@@ -1,5 +1,6 @@
 //! Which other repositories an agent may read from here, and how fresh their copies are.
-//! `connect` with an address and `sync` are the only parts of Undercar that use the network.
+//! `connect` with an address, `sync` and `import` are the only parts of Undercar that use the
+//! network.
 use crate::{Result, snapshot::Snapshot};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -207,6 +208,64 @@ fn address(raw: &str) -> Option<(String, String, PathBuf)> {
     let all = all && port.chars().all(|c| c.is_ascii_digit());
     let name = format!("{owner}/{name}");
     all.then(|| (url, name, [&[host], &parts[1..]].concat().iter().collect()))
+}
+
+/// Another repository, open for one command. A copy that was fetched for it goes with it.
+pub struct Lent {
+    pub files: Snapshot,
+    _copy: Option<tempfile::TempDir>,
+}
+
+/// Fetches one version of a repository into a folder that is deleted afterwards.
+pub fn borrow(raw: &str, revision: Option<&str>) -> Result<Lent> {
+    let (url, ..) = address(raw).ok_or("only https and ssh addresses can be fetched")?;
+    let revision = revision.unwrap_or("HEAD");
+    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/');
+    if revision.is_empty() || revision.starts_with('-') || !revision.chars().all(plain) {
+        return Err("its version is not a plain name".into());
+    }
+    let copy = tempfile::tempdir()?;
+    run_git(copy.path(), &["init", "--quiet", "--bare"])?;
+    run_git(copy.path(), &["remote", "add", "origin", &url])?;
+    let fetch = |from: &str| {
+        let to = format!("+{from}:{MAIN}");
+        run_git(
+            copy.path(),
+            &["fetch", "--quiet", "--depth=1", "--no-tags", "origin", &to],
+        )
+    };
+    // A branch can have the name of a tag, and a hook's version is a tag.
+    match revision {
+        "HEAD" => fetch(revision)?,
+        _ => fetch(&format!("refs/tags/{revision}")).or_else(|_| fetch(revision))?,
+    }
+    Ok(Lent {
+        files: Snapshot::at_in(copy.path(), MAIN)?,
+        _copy: Some(copy),
+    })
+}
+
+/// Opens a repository that a person named: a folder, a connected repository or an address.
+pub fn lend(here: &Snapshot, raw: &str, online: bool) -> Result<Lent> {
+    let own = |files| Lent { files, _copy: None };
+    if Path::new(raw).is_dir() {
+        return Ok(own(Snapshot::at_in(Path::new(raw), "HEAD")?));
+    }
+    for (name, path, place) in Connections::read()?.of(here)? {
+        if name.eq_ignore_ascii_case(raw) {
+            let mut there = place.open(&path)?;
+            there.name = name;
+            return Ok(own(there));
+        }
+    }
+    let known = address(raw).is_some();
+    if known && !online {
+        return Err(format!("{raw} has to be fetched, and only a person at a terminal can do that. They can also connect it first, with undercar connect {raw}").into());
+    }
+    borrow(raw, None).map_err(|e| match known {
+        true => format!("cannot fetch {raw}: {e}").into(),
+        false => format!("{raw:?} is not a folder, a connected repository or an address. Use github.com/OWNER/NAME").into(),
+    })
 }
 
 /// Lets agents in this repository read another one. Returns what to tell the person.

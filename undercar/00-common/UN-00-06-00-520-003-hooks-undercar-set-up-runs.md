@@ -4,7 +4,7 @@ ata: UN-00-06-00-520-003
 title: "Which hooks does undercar set up, and who runs them?"
 status: proposed
 scope: unset-sh/undercar
-related: [UN-00-06-00-520-001]
+related: [UN-00-06-00-520-001, UN-00-06-00-520-004]
 ---
 
 # Which hooks does undercar set up, and who runs them?
@@ -19,6 +19,8 @@ A person asked on 23 December 2026 for hooks that save agents actions and follow
 | `pre_commit` | Betterleaks, and ast-grep where the repository has rules | `prek.toml` or `.pre-commit-config.yaml` |
 | `pre_push` | The [checks](UN-00-06-00-520-001-undercar-offer-existing-tools-agents.md) that need no names filled in | the same |
 | `pull_request` | actionlint, zizmor, ShellCheck and OSV-Scanner, where they fit | the same, and one workflow for GitHub |
+
+[Hooks of another repository](UN-00-06-00-520-004-person-take-over-hooks-another.md) can be added to the same file.
 
 ## Choices
 

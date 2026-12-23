@@ -18,7 +18,7 @@ use tantivy::{
 use undercar::{
     BUDGET, Result, check_commit,
     checkout::Checkout,
-    connect, find, hook, hooks, passages,
+    connect, find, hook, hooks, import, passages,
     passages::Passage,
     read_blob, report, setup,
     snapshot::{self, Snapshot},
@@ -28,7 +28,8 @@ use undercar::{
 const MAX_HITS: usize = 3;
 
 /// Commands that work on the whole checkout. Searching keeps its own flags.
-const COMMANDS: [&str; 23] = [
+const COMMANDS: [&str; 24] = [
+    "import",
     "hooks",
     "trace",
     "tools",
@@ -194,6 +195,12 @@ fn checkout_command() -> Command {
                 .arg(arg!(--remove "Turn them off instead")),
         )
         .subcommand(
+            Command::new("import")
+                .about("Show the hooks or tools of another repository, and add those you agree to")
+                .arg(arg!(<WHAT> "What to take over").value_parser(["hooks", "tools", "all"]))
+                .arg(arg!(<REPOSITORY> "A folder, a connected OWNER/NAME, or github.com/OWNER/NAME")),
+        )
+        .subcommand(
             Command::new("trace")
                 .about("Run a failing test, and show which functions ran that fit its error best")
                 .arg(arg!(--limit <N> "Functions to show").default_value("10").value_parser(clap::value_parser!(usize)))
@@ -254,6 +261,12 @@ fn run(args: &clap::ArgMatches) -> Result<()> {
             }
         };
         print!("{text}");
+        return Ok(());
+    }
+    if name == "import" {
+        let word = |key: &str| args.get_one::<String>(key).unwrap();
+        let here = Snapshot::worktree()?;
+        print!("{}", import::run(&here, word("WHAT"), word("REPOSITORY"))?);
         return Ok(());
     }
     if name == "status" {
