@@ -74,7 +74,7 @@ They go to the branch `undercar/logs` there, after `undercar sync` ran once on t
 From any folder of a Git repository, with no setup:
 
 ```sh
-cargo run --locked -- links src/task.rs            # or PATH:START-END, PATH#function, a note's code
+cargo run --locked -- links src/find.rs            # or PATH:START-END, PATH#function, a note's code
 cargo run --locked -- check --since origin/main    # broken links and outdated citations
 cargo run --locked -- repin                        # follow cited text that only moved
 ```
@@ -84,9 +84,9 @@ cargo run --locked -- repin                        # follow cited text that only
 `links` ends with facts from Git and from reports that your tools wrote: how often the code changed, whether tests run it, what fails there, and what a security or lint tool found. Undercar finds `coverage.lcov`, `coverage.json`, `junit.xml`, `results.sarif` and [a few more](src/reports.rs). Name others in `.undercar.toml`, such as `reports = ["build/coverage.lcov"]`. [This note](undercar/03-collection/UN-03-03-01-040-002-facts-about-code-reach-agent.md) explains the facts. It also names the closest tests of a file, and the command that runs them.
 
 ```sh
-undercar links src/task.rs --dot                   # a small graph around it, with calls
-undercar links src/main.rs --to src/task.rs        # how one place reaches another
-undercar links src/task.rs --tag cites,outdated    # only some links
+undercar links src/find.rs --dot                   # a small graph around it, with calls
+undercar links src/main.rs --to src/find.rs        # how one place reaches another
+undercar links src/find.rs --tag cites,outdated    # only some links
 undercar links --dot | dot -Tsvg > links.svg       # the whole repository, with Graphviz
 ```
 
@@ -112,7 +112,7 @@ undercar sync                                    # fetch all of them
 
 ```sh
 undercar new 02-03-01 design "How should code search rank test files?" \
-  --based-on UN-02-00-00-040-001 --file src/task.rs
+  --based-on UN-02-02-01-520-001 --file src/find.rs
 undercar move UN-02-03-01-040-001 02-00-00
 undercar codes --write
 ```
