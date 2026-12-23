@@ -403,11 +403,17 @@ pub(crate) fn order(texts: &[(String, String)], question: &str) -> Result<Vec<us
 }
 
 fn rank(files: &Snapshot, question: &str, filter: &Filter) -> Result<Found> {
-    let (mut items, mut passages, mut data) = (Vec::new(), Vec::new(), 0);
-    let mut texts = Vec::new();
+    let mut found = Found {
+        hits: Vec::new(),
+        filtered: 0,
+        old: 0,
+        data: 0,
+        terms: asked(question),
+    };
+    let (mut texts, mut any) = (Vec::new(), false);
     for (path, text) in files.texts() {
         if DATA.iter().any(|e| path.ends_with(&format!(".{e}"))) {
-            data += 1;
+            found.data += 1;
             continue;
         }
         let item = item(path, text);
@@ -415,47 +421,37 @@ fn rank(files: &Snapshot, question: &str, filter: &Filter) -> Result<Found> {
             true => passages::for_ranking(path, text),
             false => code_passages(path, text),
         };
-        for p in split {
+        let current = filter.admits_status(&item);
+        let out = !filter.admits(&item) || (filter.status.is_some() && !current);
+        for passage in split {
             let title = item.title.as_deref().unwrap_or_default();
-            texts.push((format!("{path} {title} {}", p.heading), p.text.clone()));
-            passages.push((items.len(), p));
+            let name = format!("{path} {title} {}", passage.heading);
+            let terms = &found.terms;
+            let shared = || shares(&name, terms) || shares(&passage.text, terms);
+            if out {
+                found.filtered += usize::from(shared());
+            } else if !current {
+                found.old += usize::from(shared());
+            } else {
+                any = any || shared();
+                texts.push((name, passage.text.clone()));
+                let title = item.title.clone();
+                found.hits.push(Hit { title, passage });
+            }
         }
-        items.push(item);
     }
-    let terms = asked(question);
-    // The model finds something for any text. If no passage has a word of it, that is no match.
-    let shared = |(name, body): &(String, String)| shares(name, &terms) || shares(body, &terms);
-    let order = match texts.iter().any(shared) {
+    // The models find something for any text. If no passage has a word of it, that is no match.
+    let order = match any {
         true => weigh::order(&texts, question)?,
         false => Vec::new(),
     };
-    let mut passages: Vec<_> = passages.into_iter().map(Some).collect();
-    let mut found = Found {
-        hits: Vec::new(),
-        filtered: 0,
-        old: 0,
-        data,
-        terms,
-    };
-    for at in order {
-        let Some((i, passage)) = passages[at].take() else {
-            continue;
-        };
-        let item = &items[i];
-        if !filter.admits(item) || (filter.status.is_some() && !filter.admits_status(item)) {
-            found.filtered += 1;
-        } else if !filter.admits_status(item) {
-            found.old += 1;
-        } else {
-            let title = item.title.clone();
-            found.hits.push(Hit { title, passage });
-        }
-    }
+    let path = |at: &usize| found.hits[*at].passage.path.as_str();
+    let paths: Vec<_> = order.iter().map(path).collect();
     let tests = found.terms.iter().any(|w| w.starts_with("test"));
-    let paths: Vec<_> = found.hits.iter().map(|h| h.passage.path.as_str()).collect();
-    let order = weigh::spread(&paths, tests);
+    let places = weigh::spread(&paths, tests);
     let mut hits: Vec<_> = found.hits.into_iter().map(Some).collect();
-    found.hits = order.into_iter().filter_map(|at| hits[at].take()).collect();
+    let places = places.into_iter().filter_map(|at| hits[order[at]].take());
+    found.hits = places.collect();
     Ok(found)
 }
 
@@ -589,6 +585,13 @@ pub fn search(files: &Snapshot, question: &str, filter: &Filter) -> Result<Strin
     let mut omitted = Vec::new();
     for ((place, rest), found) in places.iter().zip(&mut left).zip(&found) {
         let more = rest.count();
+        if more > 0 {
+            omitted.push(format!(
+                "{} in {} that ranked lower",
+                count(more, "passage"),
+                place.name
+            ));
+        }
         let mut say = |n: usize, what: &str| {
             if n > 0 {
                 omitted.push(format!(
@@ -602,7 +605,6 @@ pub fn search(files: &Snapshot, question: &str, filter: &Filter) -> Result<Strin
                 ));
             }
         };
-        say(more, "that ranked lower");
         say(found.filtered, "that the filters removed");
         say(found.old, "from historical or superseded notes, see status");
         if found.data > 0 {
