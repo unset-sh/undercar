@@ -81,11 +81,12 @@ fn rejects_symbolic_revisions_and_incomplete_corpora_before_output() {
 
 #[test]
 fn standalone_selectors_and_prose_queries_are_distinct() {
-    let commit = git(&["rev-parse", "HEAD"]);
+    // The last commit of the code that still held the notes.
+    let commit = "2c09e918fe7fca3053f2f0f412a3fdf87ce529ba";
     let path = "undercar/00-common/UN-00-06-00-040-001-minimal-rust-notes-index.md";
     let output = cli()
         .args([
-            commit.trim(),
+            commit,
             "--path",
             path,
             "UN-00-06-00-040-001",
