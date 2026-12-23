@@ -13,7 +13,7 @@ use std::{
 /// Files of sessions that ended are deleted after this time.
 const KEEP: Duration = Duration::from_secs(90 * 24 * 60 * 60);
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Event {
     /// The first task or tool call of a session. `tool` is the client.
@@ -51,6 +51,10 @@ pub enum Event {
     /// The agent saved what a person corrected in the guidance `target`. `result` says how many
     /// corrections it holds now.
     Lesson,
+    /// A command of the session ran a script that only the runbook `target` says to run.
+    Followed,
+    /// The skill `target` of this repository was loaded.
+    Skill,
     /// Undercar could not do its work. `detail` says why.
     Failed,
     /// Written by a newer Undercar.

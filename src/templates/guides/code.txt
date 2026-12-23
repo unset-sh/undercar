@@ -23,6 +23,7 @@ When two ways work, take the one that is easier to change or undo later.
 - **For a bug, search every caller of the function first.** Fix it where they all pass through.
 - **Delete what your change makes useless.** Adding is easy, and the leftovers mislead.
 - **Know why it works.** A passing test that you can't explain is luck.
+- **Show that a bug's new test fails without the fix,** and say so in the pull request.
 - **After you fix a bug, search once for the same mistake.** Write it as one `ast-grep` pattern.
   If it matches 5 or fewer other places, read them. If it matches more, drop it. Call a match
   a bug only if you can show an example that fails.

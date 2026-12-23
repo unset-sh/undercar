@@ -6,7 +6,7 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     fs::File,
     io::{BufRead, BufReader},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 /// Characters of one output that count as long, about 2,500 tokens.
@@ -31,7 +31,7 @@ const BUILDS: [&str; 14] = [
     "make ",
 ];
 /// A larger file is not read, because the agent waits meanwhile.
-const LARGEST: u64 = 100 * 1024 * 1024;
+pub(crate) const LARGEST: u64 = 100 * 1024 * 1024;
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Counts {
@@ -345,22 +345,29 @@ impl Tokens {
 /// What each model used, first in the session itself and then in all its helpers together. Claude
 /// Code keeps the files of helpers in a folder beside the session's own.
 pub fn tokens(path: &Path) -> [BTreeMap<String, Tokens>; 2] {
-    let mut helpers = BTreeMap::new();
-    let mut folders = vec![path.with_extension("").join("subagents")];
+    let mut sums = BTreeMap::new();
+    for (model, more) in helpers(path).iter().flat_map(|p| used(p)) {
+        let sum: &mut Tokens = sums.entry(model).or_default();
+        *sum = sum.plus(more);
+    }
+    [used(path), sums]
+}
+
+/// The files of a session's helpers.
+pub(crate) fn helpers(session: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut folders = vec![session.with_extension("").join("subagents")];
     while let Some(folder) = folders.pop() {
         for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
             let path = entry.path();
             if entry.file_type().is_ok_and(|t| t.is_dir()) {
                 folders.push(path);
             } else if path.extension().is_some_and(|e| e == "jsonl") {
-                for (model, more) in used(&path) {
-                    let sum: &mut Tokens = helpers.entry(model).or_default();
-                    *sum = sum.plus(more);
-                }
+                out.push(path);
             }
         }
     }
-    [used(path), helpers]
+    out
 }
 
 fn used(path: &Path) -> BTreeMap<String, Tokens> {
@@ -441,20 +448,30 @@ fn plain(name: &str) -> String {
     }
 }
 
-/// Whether a command searches with Undercar, and does not only name such a command.
-fn searches(command: &Value) -> bool {
-    let command = match command {
+/// A command as one text. Older versions of Codex give a list of words.
+pub(crate) fn shell(command: &Value) -> String {
+    match command {
+        // As in `["bash", "-lc", "cargo test"]`.
+        Value::Array(words) if words.len() == 3 && words[1] == "-lc" => {
+            words[2].as_str().unwrap_or_default().to_owned()
+        }
         Value::Array(words) => {
             let words: Vec<_> = words.iter().filter_map(Value::as_str).collect();
             words.join(" ")
         }
         other => other.as_str().unwrap_or_default().to_owned(),
-    };
-    command.split(['|', ';', '&', '\n', '(']).any(|part| {
-        let mut words = part.split_whitespace().skip_while(|w| w.contains('='));
-        let program = words.next().unwrap_or_default().rsplit('/').next();
-        program == Some("undercar") && words.next() == Some("search")
-    })
+    }
+}
+
+/// Whether a command searches with Undercar, and does not only name such a command.
+fn searches(command: &Value) -> bool {
+    shell(command)
+        .split(['|', ';', '&', '\n', '('])
+        .any(|part| {
+            let mut words = part.split_whitespace().skip_while(|w| w.contains('='));
+            let program = words.next().unwrap_or_default().rsplit('/').next();
+            program == Some("undercar") && words.next() == Some("search")
+        })
 }
 
 /// How many results an answer of `undercar search` lists, and their files and codes.
@@ -525,7 +542,7 @@ fn failure(name: &Value, text: &str) -> Option<String> {
 }
 
 /// Codex wraps some outputs in JSON, and both clients can split one into parts.
-fn text(output: &Value) -> String {
+pub(crate) fn text(output: &Value) -> String {
     match output {
         Value::String(s) => match serde_json::from_str::<Value>(s) {
             Ok(inner) if inner["output"].is_string() => text(&inner["output"]),
