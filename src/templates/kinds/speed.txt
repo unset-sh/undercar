@@ -1,0 +1,5 @@
+---
+when: "something is too slow or uses too much"
+---
+
+A real case is faster by more than it varies anyway, measured the same way before and after, and the results are the same. Ask first if speed costs clarity, memory or freshness.

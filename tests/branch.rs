@@ -740,6 +740,30 @@ fn a_guide_needs_a_yes_and_keeps_its_history() {
     );
 }
 
+#[test]
+fn a_skill_needs_a_yes_and_its_scripts_still_run() {
+    let place = Place::new();
+    place.clone("b");
+    let script = "notes/skills/try-pump/scripts/start.sh";
+    let text = "---\ndescription: Try it.\nmetadata:\n  tasks: test\n---\nRun it.\n";
+    place.write("b", "notes/skills/try-pump/SKILL.md", text);
+    place.write("b", script, "#!/bin/sh\necho pumping\n");
+    let text = place.good("b", &["save", "How to try the pump"]);
+    assert!(text.contains("a person's yes"), "{text}");
+    let branch = change(&text);
+    assert!(branch.contains("change/skills-"), "{text}");
+    place.good("a", &["sync"]);
+    assert!(!place.exists("a", script));
+    merge(&place, &branch);
+    place.good("a", &["sync"]);
+    assert!(place.good("a", &["skill", "test"]).contains("try-pump"));
+    #[cfg(unix)]
+    {
+        let out = place.command("a", &format!("./{script}")).output();
+        assert_eq!(out.unwrap().stdout, b"pumping\n");
+    }
+}
+
 /// Runs a command where a person can answer.
 fn at_terminal(place: &Place, clone: &str, args: &str, answer: &str) -> String {
     let program = format!("{} {args}", env!("CARGO_BIN_EXE_undercar"));

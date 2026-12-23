@@ -1,0 +1,5 @@
+---
+when: "you want to know how something works or why it is so"
+---
+
+The answer comes first, with its places in the code, and what you know stands apart from what you suppose. It fits what the person wants to do with it. Nothing was changed.

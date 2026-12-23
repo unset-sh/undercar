@@ -5,7 +5,7 @@ use undercar::{
     Result, branch,
     checkout::{Checkout, New},
     codes, connect, find, finish, graph, guides, hook, hooks, import, install, log, report, review,
-    setup,
+    setup, skills,
     snapshot::{self, Snapshot},
     sync, tools, usage,
 };
@@ -300,6 +300,13 @@ fn checkout_command() -> Command {
                 .arg(arg!([TARGET] "The name of a guide, such as git")),
         )
         .subcommand(
+            Command::new("skill")
+                .about("List the kinds of task, the skills for one of them, or print one skill with what is true right now")
+                .arg(arg!([TARGET] "A kind of task, such as bug, or the name of a skill"))
+                .arg(arg!([PATH] ... "The files that the work is about. Otherwise those that you changed"))
+                .arg(arg!(--all "Every skill for a kind, not only the first ones")),
+        )
+        .subcommand(
             Command::new("hook")
                 .about("Answer a hook of an agent's client. Reads its JSON from stdin")
                 .arg(arg!([REPOSITORY] "The checkout to use when the client works in a folder without Undercar")),
@@ -457,7 +464,7 @@ fn run(args: &clap::ArgMatches) -> Result<bool> {
     }
     if matches!(
         name,
-        "overview" | "guide" | "list" | "search" | "read" | "links" | "check" | "repin"
+        "overview" | "guide" | "skill" | "list" | "search" | "read" | "links" | "check" | "repin"
     ) {
         return inspect(name, args);
     }
@@ -650,6 +657,12 @@ fn inspect(name: &str, args: &clap::ArgMatches) -> Result<bool> {
     let answer = match name {
         "overview" => find::overview(&files)?,
         "guide" => guides::read(&files, args.get_one::<String>("TARGET").map(String::as_str))?,
+        "skill" => {
+            let paths = args.get_many::<String>("PATH").into_iter().flatten();
+            let paths: Vec<_> = paths.map(String::as_str).collect();
+            let wanted = args.get_one::<String>("TARGET").map(String::as_str);
+            skills::read(&files, wanted, &paths, args.get_flag("all"))?
+        }
         "read" if args.get_flag("history") => find::versions(&files, &target)?,
         "read" => find::read(&files, &target)?,
         "links" => {

@@ -1,4 +1,5 @@
-//! Guides for kinds of task: how their layers join, when an agent gets one, and what `check` says.
+//! Guides and skills for kinds of task: how their layers join, when an agent gets one, and what
+//! `check` says.
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -172,9 +173,20 @@ fn a_guide_comes_once_with_its_first_command() {
     let repo = Repo::new();
     let start = repo.hook("UserPromptSubmit", json!({ "prompt": "Do it" }));
     assert!(
-        start.contains("- code: when you write") && !start.contains("- git:"),
+        start.contains("- research: when you look")
+            && !start.contains("- git:")
+            && !start.contains("- code:"),
         "{start}"
     );
+    // The guide for code comes with the first code file, and only its first part.
+    repo.write("repo/a.rs", "fn a() {}\n");
+    repo.write("repo/b.rs", "fn b() {}\n");
+    let text = repo.open("a.rs");
+    assert!(
+        text.contains("**First list**") && !text.contains("## While you work"),
+        "{text}"
+    );
+    assert_eq!(repo.open("b.rs"), "");
     assert_eq!(repo.command("git status"), "");
     let text = repo.command("cd . && git add -A && git commit -m x");
     assert!(text.contains("One commit, one purpose"), "{text}");
@@ -282,10 +294,223 @@ fn check_names_each_mistake_in_a_guide() {
     assert!(!out.status.success());
     for want in [
         "guides/git.md: a guide has no field \"command\"",
-        "guides/tests.md: no general guide has this name",
+        "guides/tests.md: no general text has this name",
         "guides/docs.md: replaces is set",
         "guides/code.md: the header is not valid",
     ] {
         assert!(text.contains(want), "{want}: {text}");
+    }
+}
+
+fn skill(description: &str, more: &str, body: &str) -> String {
+    format!("---\ndescription: {description}\nmetadata:\n{more}---\n\n# Title\n\n{body}\n")
+}
+
+#[test]
+fn a_kind_of_task_lists_its_skills_best_first() {
+    let repo = Repo::new();
+    let here = |name: &str, text: &str| {
+        repo.write(&format!("repo/undercar/skills/{name}/SKILL.md"), text);
+    };
+    let text = repo.good(&["skill", "bug"]);
+    assert!(
+        text.contains("a test fails without the fix") && text.contains("- diagnose-bug: "),
+        "{text}"
+    );
+    here(
+        "ask-support",
+        &skill("Ask support.", "  tasks: docs, bug\n", "Call them."),
+    );
+    here(
+        "read-dump",
+        &skill("Read a dump.", "  tasks: bug\n", "Open it."),
+    );
+    here(
+        "old",
+        &skill("Old.", "  tasks: bug\n  status: archived\n", "x"),
+    );
+    here(
+        "go",
+        &skill("For Go.", "  tasks: bug\n  files: \"*.go\"\n", "x"),
+    );
+    repo.write("repo/undercar/skills/bug.md", "Name the customer.\n");
+    repo.write("person/undercar/skills/bug.md", "Tell me in German.\n");
+    let text = repo.good(&["skill", "bug"]);
+    let at = |word: &str| text.find(word).unwrap_or_else(|| panic!("{word}: {text}"));
+    assert!(at("without the fix") < at("Name the customer"));
+    assert!(at("Name the customer") < at("in German"));
+    // First what the repository wrote for this kind, and last what is mainly for another.
+    assert!(at("- read-dump") < at("- diagnose-bug") && at("- diagnose-bug") < at("- ask-support"));
+    assert!(!text.contains("- old") && !text.contains("- go"), "{text}");
+    // The repository can choose. The others stay one step away.
+    let config = "name = \"org/app\"\nproduct = \"AP\"\nnotes = \"undercar\"\n[skills]\nbug = [\"ask-support\"]\n";
+    repo.write("repo/.undercar.toml", config);
+    let text = repo.good(&["skill", "bug"]);
+    assert!(
+        text.contains("- ask-support") && !text.contains("- read-dump"),
+        "{text}"
+    );
+    assert!(text.contains("more: undercar skill bug --all"), "{text}");
+    assert!(
+        repo.good(&["skill", "bug", "--all"])
+            .contains("- read-dump")
+    );
+}
+
+#[test]
+fn a_skill_comes_with_what_is_true_now_and_a_repository_adds_to_it() {
+    let repo = Repo::new();
+    repo.write(
+        "repo/undercar/skills/diagnose-bug/SKILL.md",
+        "---\nmetadata:\n  next: try-pump\n---\nThe pump has a log.\n",
+    );
+    repo.write(
+        "repo/undercar/skills/diagnose-bug/scripts/log.sh",
+        "#!/bin/sh\n",
+    );
+    repo.write(
+        "repo/undercar/skills/try-pump/SKILL.md",
+        &skill("Try it.", "  tasks: test\n", "Turn it on."),
+    );
+    let text = repo.good(&["skill", "diagnose-bug", "src/pump.rs"]);
+    for part in [
+        "Make it fail on command",
+        "From this repository (undercar/skills/diagnose-bug/SKILL.md). Where it differs",
+        "The pump has a log.",
+        "Its other files are in undercar/skills/diagnose-bug/",
+        "What is true right now about src/pump.rs",
+        "src/pump.rs changed once",
+        "Often next: undercar skill try-pump",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+    // One that asks for nothing gets nothing.
+    let text = repo.good(&["skill", "try-pump", "src/pump.rs"]);
+    assert!(
+        text.contains("Turn it on.") && !text.contains("right now"),
+        "{text}"
+    );
+    assert!(!repo.run(&["skill", "nothing"]).status.success());
+    assert!(
+        !repo
+            .run(&["skill", "diagnose-bug", "src/none.rs"])
+            .status
+            .success()
+    );
+    // An agent hears of the kinds once, at its first task.
+    let text = repo.hook("UserPromptSubmit", json!({ "prompt": "fix it" }));
+    assert!(
+        text.contains("undercar skill KIND") && text.contains("bug, continue"),
+        "{text}"
+    );
+}
+
+#[test]
+fn check_names_what_is_wrong_with_a_skill() {
+    let repo = Repo::new();
+    let here = |name: &str, text: &str| {
+        repo.write(&format!("repo/undercar/skills/{name}/SKILL.md"), text);
+    };
+    here(
+        "good",
+        &skill("Good.", "  tasks: bug\n  next: diagnose-bug\n", "x"),
+    );
+    repo.good(&["check"]);
+    here("test", &skill("A kind.", "  tasks: test\n", "x"));
+    here("Big", &skill("A name.", "  tasks: test\n", "x"));
+    here(
+        "lost",
+        &skill("No task.", "  context: rules, weather\n", "x"),
+    );
+    here("none", "Only text.\n");
+    here("other", "---\nname: another\ndescription: x\n---\nx\n");
+    here(
+        "words",
+        &skill(
+            "x",
+            "  tasks: cooking\n  next: nowhere\n  replaces: true\n  status: new\n",
+            "x",
+        ),
+    );
+    let out = repo.run(&["check"]);
+    assert!(!out.status.success());
+    let text = String::from_utf8(out.stdout).unwrap();
+    for part in [
+        "test/SKILL.md: a kind of task has this name",
+        "Big/SKILL.md: a skill has a name of small letters",
+        "lost/SKILL.md: metadata needs tasks",
+        "lost/SKILL.md: context has weather",
+        "none/SKILL.md: no general skill has this name",
+        "other/SKILL.md: its name must be that of its folder",
+        "words/SKILL.md: tasks has cooking",
+        "words/SKILL.md: next has nowhere",
+        "words/SKILL.md: replaces is set",
+        "words/SKILL.md: status must be",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+}
+
+#[test]
+fn a_skill_shows_the_rules_of_every_file_and_says_what_it_left_out() {
+    let repo = Repo::new();
+    let rule = "---\nid: 01985b1c-0000-7000-8000-000000000001\ncode: AP-00-04-00-220-001\ntitle: \"What must the pump never do?\"\nstatus: current\nfiles: [\"src/pump.rs\"]\n---\n\n# What must the pump never do?\n\nIt must never run dry.\n";
+    let at = "repo/undercar/00-common/AP-00-04-00-220-001-limits.md";
+    repo.write(at, rule);
+    for name in ["a", "b", "c"] {
+        repo.write(&format!("repo/src/{name}.rs"), "fn x() {}\n");
+    }
+    let root = fs::canonicalize(repo.0.path().join("repo")).unwrap();
+    let pump = root.join("src/pump.rs");
+    let all = ["src/a.rs", "./src/b.rs", "src/c.rs", pump.to_str().unwrap()];
+    let text = repo.good(&[&["skill", "diagnose-bug"], &all[..]].concat());
+    assert!(text.contains("never run dry"), "{text}");
+    assert!(
+        text.contains("Not looked up, except for their rules: 1 more file"),
+        "{text}"
+    );
+}
+
+#[test]
+fn an_agent_gets_the_first_part_of_a_guide_once_with_the_first_code_file() {
+    let repo = Repo::new();
+    repo.here(
+        "pumps",
+        "---\nwhen: you change a pump\nfiles: [code]\n---\n# Pumps\n\nStop it first.\n\n## Details\n\nA long text.\n",
+    );
+    repo.write("repo/notes.txt", "x\n");
+    repo.good(&["check"]);
+    assert!(!repo.open("notes.txt").contains("Stop it first"));
+    let text = repo.open("src/pump.rs");
+    assert!(
+        text.contains("Stop it first.") && !text.contains("A long text"),
+        "{text}"
+    );
+    assert!(text.contains("More: undercar guide pumps"), "{text}");
+    repo.write("repo/src/tank.rs", "fn fill() {}\n");
+    assert!(!repo.open("src/tank.rs").contains("Stop it first"));
+    assert!(repo.good(&["guide", "pumps"]).contains("A long text"));
+}
+
+#[test]
+fn the_code_guide_comes_in_any_language_and_with_a_new_file() {
+    let patch = "*** Begin Patch\n*** Add File: lib/new/main.go\n+package main\n*** End Patch";
+    for (tool, input) in [
+        ("Write", json!({ "file_path": "lib/new/main.go" })),
+        ("apply_patch", json!({ "command": patch })),
+        ("Read", json!({ "file_path": "run.sh" })),
+    ] {
+        let repo = Repo::new();
+        repo.write("repo/run.sh", "echo\n");
+        let input = json!({ "tool_name": tool, "tool_input": input });
+        let text = repo.hook("PreToolUse", input.clone());
+        assert!(text.contains("**First list**"), "{tool}: {text}");
+        assert_eq!(repo.hook("PreToolUse", input), "", "{tool}");
+    }
+    let repo = Repo::new();
+    for path in ["notes.txt", "../outside.go"] {
+        let input = json!({ "tool_name": "Write", "tool_input": { "file_path": path } });
+        let text = repo.hook("PreToolUse", input);
+        assert!(!text.contains("**First list**"), "{path}: {text}");
     }
 }

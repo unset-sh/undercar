@@ -593,7 +593,7 @@ fn logs_leave_only_after_a_yes_and_never_where_a_machine_or_the_repository_says_
     let text = here.good(&["sync", "--dry-run"]);
     assert!(
         text.contains("logs: send, once a person agrees, to origin (")
-            && text.contains(".csv, 5 lines"),
+            && text.contains(".csv, 6 lines"),
         "{text}"
     );
     assert!(!arrived(all.path()));
