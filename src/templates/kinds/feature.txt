@@ -1,0 +1,5 @@
+---
+when: "something new is built"
+---
+
+It was seen working, the request is met completely, and nothing was added that nobody asked for. Ask first if the request allows two different products.

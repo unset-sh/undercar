@@ -60,16 +60,21 @@ fn split(text: &str) -> Result<(Head, &str)> {
             (head, text[raw.len()..].trim_start_matches("---"))
         }
     };
-    let body = body.trim();
-    let body = match body.strip_prefix("# ") {
-        Some(rest) => rest.split_once('\n').map_or("", |(_, rest)| rest.trim()),
-        None => body,
-    };
-    Ok((head, body))
+    Ok((head, below_title(body)))
 }
 
+/// The text below its heading, because an answer already says what it is.
+pub(crate) fn below_title(body: &str) -> &str {
+    let body = body.trim();
+    match body.strip_prefix("# ") {
+        Some(rest) => rest.split_once('\n').map_or("", |(_, rest)| rest.trim()),
+        None => body,
+    }
+}
+
+/// Who wrote a layer. A later one goes on top.
 #[derive(Clone, Copy, PartialEq)]
-enum From {
+pub(crate) enum From {
     Program,
     Repository,
     Person,
@@ -84,8 +89,8 @@ pub struct Guide {
     pub when: String,
     files: Vec<String>,
     commands: Vec<String>,
-    on: bool,
-    parts: Vec<(From, String)>,
+    pub(crate) on: bool,
+    pub(crate) parts: Vec<(From, String)>,
 }
 
 impl Guide {
@@ -112,53 +117,9 @@ impl Guide {
             "Undercar guide {}, for when {}. It is advice, and a rule goes before it.\n",
             self.name, self.when
         );
-        let mut left = max.unwrap_or(usize::MAX);
-        for (from, text) in &self.parts {
-            match from {
-                From::Program => {}
-                From::Repository => {
-                    let approved = files
-                        .notes
-                        .as_ref()
-                        .and_then(|n| n.proposed.get(&self.path));
-                    let state = match approved {
-                        Some(true) => ", changed here and not approved yet",
-                        Some(false) => ", not approved yet",
-                        None => "",
-                    };
-                    let below = self.parts[0].0 == From::Program;
-                    let goes = if below {
-                        ". Where it differs from the text above, this counts"
-                    } else {
-                        ""
-                    };
-                    let _ = writeln!(out, "\nFrom this repository ({}{state}){goes}:", self.path);
-                }
-                From::Person => {
-                    let below = |from| self.parts.iter().any(|(f, _)| *f == from);
-                    let goes = match (below(From::Program), below(From::Repository)) {
-                        (_, true) => {
-                            ". Where it differs from the repository, the repository counts"
-                        }
-                        (true, false) => ". Where it differs from the text above, this counts",
-                        (false, false) => "",
-                    };
-                    let _ = writeln!(
-                        out,
-                        "\nFrom the person you work for ({}.md){goes}:",
-                        self.name
-                    );
-                }
-            }
-            let start = &text[..text.floor_char_boundary(left)];
-            left -= start.len();
-            if start.len() == text.len() {
-                let _ = writeln!(out, "{text}");
-            } else {
-                let start = start.rfind('\n').map_or(start, |end| &start[..end]);
-                let _ = writeln!(out, "{start}\n[The rest: undercar guide {}]", self.name);
-            }
-        }
+        let own = format!("{}.md", self.name);
+        let more = format!("undercar guide {}", self.name);
+        out += &layered(files, &self.parts, &self.path, &own, max, &more);
         out
     }
 
@@ -167,7 +128,7 @@ impl Guide {
         let (head, body) = split(text)?;
         let first = self.when.is_empty();
         if first && head.when.as_ref().is_none_or(|w| w.trim().is_empty()) {
-            return Err("no general guide has this name, so its header needs when".into());
+            return Err("no general text has this name, so its header needs when".into());
         }
         if let Some(status) = &head.status {
             self.on = self.on && status == "current";
@@ -186,6 +147,56 @@ impl Guide {
         }
         Ok(())
     }
+}
+
+/// The texts of all layers, with where each comes from. `max` limits all of it, and `more` is the
+/// command that prints the rest.
+pub(crate) fn layered(
+    files: &Snapshot,
+    parts: &[(From, String)],
+    path: &str,
+    own: &str,
+    max: Option<usize>,
+    more: &str,
+) -> String {
+    let mut out = String::new();
+    let below = |from| parts.iter().any(|(f, _)| *f == from);
+    let mut left = max.unwrap_or(usize::MAX);
+    for (from, text) in parts {
+        match from {
+            From::Program => {}
+            From::Repository => {
+                let approved = files.notes.as_ref().and_then(|n| n.proposed.get(path));
+                let state = match approved {
+                    Some(true) => ", changed here and not approved yet",
+                    Some(false) => ", not approved yet",
+                    None => "",
+                };
+                let goes = match below(From::Program) {
+                    true => ". Where it differs from the text above, this counts",
+                    false => "",
+                };
+                let _ = writeln!(out, "\nFrom this repository ({path}{state}){goes}:");
+            }
+            From::Person => {
+                let goes = match (below(From::Program), below(From::Repository)) {
+                    (_, true) => ". Where it differs from the repository, the repository counts",
+                    (true, false) => ". Where it differs from the text above, this counts",
+                    (false, false) => "",
+                };
+                let _ = writeln!(out, "\nFrom the person you work for ({own}){goes}:");
+            }
+        }
+        let start = &text[..text.floor_char_boundary(left)];
+        left -= start.len();
+        if start.len() == text.len() {
+            let _ = writeln!(out, "{text}");
+        } else {
+            let start = start.rfind('\n').map_or(start, |end| &start[..end]);
+            let _ = writeln!(out, "{start}\n[The rest: {more}]");
+        }
+    }
+    out
 }
 
 /// The name of a guide, which is its file name.
@@ -263,11 +274,11 @@ fn runs(command: &str, want: &str) -> bool {
 }
 
 /// Where a person keeps lines of their own, for every repository on this machine.
-fn own_folder() -> Option<PathBuf> {
+pub(crate) fn own_folder(what: &str) -> Option<PathBuf> {
     let set = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty());
     let config = set.map(PathBuf::from);
     let config = config.or_else(|| Some(std::env::home_dir()?.join(".config")))?;
-    Some(config.join("undercar/guides"))
+    Some(config.join("undercar").join(what))
 }
 
 /// The guides in a folder, by their file names.
@@ -282,20 +293,28 @@ fn in_folder(folder: &Path) -> Vec<(String, String)> {
     all
 }
 
-/// Joins the layers. Returns the guides by name, and which file was left out for what reason.
-fn join(config: &Config, here: Vec<(String, String)>) -> (Vec<Guide>, Vec<String>) {
-    let general = GENERAL.map(|(name, text)| (name.to_owned(), text.to_owned()));
-    let own = own_folder().map(|f| in_folder(&f)).unwrap_or_default();
+/// Joins the layers of all texts in one folder, such as `guides`. Returns them by name, and which
+/// file was left out for what reason.
+pub(crate) fn join(
+    config: &Config,
+    folder: &str,
+    general: &[(&str, &str)],
+    here: Vec<(String, String)>,
+) -> (Vec<Guide>, Vec<String>) {
+    let general = general.iter();
+    let general = general.map(|(name, text)| ((*name).to_owned(), (*text).to_owned()));
+    let own = own_folder(folder).map(|f| in_folder(&f));
+    let own = own.unwrap_or_default();
     let mut all = BTreeMap::<String, Guide>::new();
     let mut bad = Vec::new();
     for (from, layer) in [
-        (From::Program, general.to_vec()),
+        (From::Program, general.collect()),
         (From::Repository, here),
         (From::Person, own),
     ] {
         for (name, text) in layer {
             let mut guide = all.remove(&name).unwrap_or_else(|| Guide {
-                path: format!("{}/guides/{name}.md", config.notes),
+                path: format!("{}/{folder}/{name}.md", config.notes),
                 name: name.clone(),
                 when: String::new(),
                 files: Vec::new(),
@@ -324,7 +343,7 @@ fn load(files: &Snapshot) -> (Vec<Guide>, Vec<String>) {
     };
     let here = files.texts().filter(|(p, _)| config.is_guide(p));
     let here = here.map(|(p, text)| (name(p).to_owned(), text.to_owned()));
-    join(config, here.collect())
+    join(config, "guides", &GENERAL, here.collect())
 }
 
 /// The guides that count in these files, without those that are switched off.
@@ -342,7 +361,7 @@ pub fn called(root: &Path, command: &str) -> Vec<String> {
         return Vec::new();
     };
     let here = in_folder(&root.join(&config.notes).join("guides"));
-    let (all, _) = join(&config, here);
+    let (all, _) = join(&config, "guides", &GENERAL, here);
     let named = all.into_iter().filter(|g| g.called(command).is_some());
     named.map(|g| g.path).collect()
 }
@@ -391,7 +410,7 @@ pub fn read(files: &Snapshot, wanted: Option<&str>) -> Result<String> {
     for why in &bad {
         let _ = writeln!(out, "left out: {why}");
     }
-    let folder = own_folder().map_or(String::new(), |f| {
+    let folder = own_folder("guides").map_or(String::new(), |f| {
         format!(" Lines only for you go in {}.", f.display())
     });
     let notes = files.config.as_ref().map_or("", |c| c.notes.as_str());

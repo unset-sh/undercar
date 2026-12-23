@@ -1,0 +1,5 @@
+---
+when: "an idea or a question is still open"
+---
+
+The open questions are answered, with facts where facts exist. Ask the person only what only they can know.

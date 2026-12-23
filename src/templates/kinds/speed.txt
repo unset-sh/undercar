@@ -1,0 +1,5 @@
+---
+when: "something is too slow or uses too much"
+---
+
+A number before and after, measured the same way. Ask first if speed costs clarity or memory.

@@ -1,0 +1,5 @@
+---
+when: "you want to know how something works or why it is so"
+---
+
+An answer that names the places in the code, with facts kept apart from guesses. Reading is free, so there is no need to ask first.

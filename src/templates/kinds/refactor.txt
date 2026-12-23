@@ -1,0 +1,5 @@
+---
+when: "code gets another shape and does the same"
+---
+
+The same tests pass before and after, and there is less to read. Ask first if behaviour would change.

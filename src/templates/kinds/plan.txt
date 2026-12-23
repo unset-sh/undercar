@@ -1,0 +1,5 @@
+---
+when: "work is prepared that someone does later"
+---
+
+Someone else could build it without asking. Ask first where a step can't be undone.

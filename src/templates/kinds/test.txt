@@ -1,0 +1,5 @@
+---
+when: "tests are written, repaired or thinned out"
+---
+
+Each test fails when the behaviour that it is for breaks. Ask first if a test needs a real account.

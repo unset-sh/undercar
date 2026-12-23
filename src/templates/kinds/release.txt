@@ -1,0 +1,5 @@
+---
+when: "a version goes to users"
+---
+
+It arrived, it works there, and the way back is known. Always ask before users see it.

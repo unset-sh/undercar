@@ -1,0 +1,5 @@
+---
+when: "something does the wrong thing"
+---
+
+The reported case works, a test fails without the fix, and the cause is named. Ask first if you can't make it fail.

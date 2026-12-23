@@ -1,4 +1,5 @@
-//! Guides for kinds of task: how their layers join, when an agent gets one, and what `check` says.
+//! Guides and skills for kinds of task: how their layers join, when an agent gets one, and what
+//! `check` says.
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -282,10 +283,159 @@ fn check_names_each_mistake_in_a_guide() {
     assert!(!out.status.success());
     for want in [
         "guides/git.md: a guide has no field \"command\"",
-        "guides/tests.md: no general guide has this name",
+        "guides/tests.md: no general text has this name",
         "guides/docs.md: replaces is set",
         "guides/code.md: the header is not valid",
     ] {
         assert!(text.contains(want), "{want}: {text}");
+    }
+}
+
+fn skill(description: &str, more: &str, body: &str) -> String {
+    format!("---\ndescription: {description}\nmetadata:\n{more}---\n\n# Title\n\n{body}\n")
+}
+
+#[test]
+fn a_kind_of_task_lists_its_skills_best_first() {
+    let repo = Repo::new();
+    let here = |name: &str, text: &str| {
+        repo.write(&format!("repo/undercar/skills/{name}/SKILL.md"), text);
+    };
+    let text = repo.good(&["skill", "bug"]);
+    assert!(
+        text.contains("a test fails without the fix") && text.contains("- diagnose-bug: "),
+        "{text}"
+    );
+    here(
+        "ask-support",
+        &skill("Ask support.", "  tasks: docs, bug\n", "Call them."),
+    );
+    here(
+        "read-dump",
+        &skill("Read a dump.", "  tasks: bug\n", "Open it."),
+    );
+    here(
+        "old",
+        &skill("Old.", "  tasks: bug\n  status: archived\n", "x"),
+    );
+    here(
+        "go",
+        &skill("For Go.", "  tasks: bug\n  files: \"*.go\"\n", "x"),
+    );
+    repo.write("repo/undercar/skills/bug.md", "Name the customer.\n");
+    repo.write("person/undercar/skills/bug.md", "Tell me in German.\n");
+    let text = repo.good(&["skill", "bug"]);
+    let at = |word: &str| text.find(word).unwrap_or_else(|| panic!("{word}: {text}"));
+    assert!(at("without the fix") < at("Name the customer"));
+    assert!(at("Name the customer") < at("in German"));
+    // First what the repository wrote for this kind, and last what is mainly for another.
+    assert!(at("- read-dump") < at("- diagnose-bug") && at("- diagnose-bug") < at("- ask-support"));
+    assert!(!text.contains("- old") && !text.contains("- go"), "{text}");
+    // The repository can choose. The others stay one step away.
+    let config = "name = \"org/app\"\nproduct = \"AP\"\nnotes = \"undercar\"\n[skills]\nbug = [\"ask-support\"]\n";
+    repo.write("repo/.undercar.toml", config);
+    let text = repo.good(&["skill", "bug"]);
+    assert!(
+        text.contains("- ask-support") && !text.contains("- read-dump"),
+        "{text}"
+    );
+    assert!(text.contains("2 more: undercar skill bug --all"), "{text}");
+    assert!(
+        repo.good(&["skill", "bug", "--all"])
+            .contains("- read-dump")
+    );
+}
+
+#[test]
+fn a_skill_comes_with_what_is_true_now_and_a_repository_adds_to_it() {
+    let repo = Repo::new();
+    repo.write(
+        "repo/undercar/skills/diagnose-bug/SKILL.md",
+        "---\nmetadata:\n  next: try-pump\n---\nThe pump has a log.\n",
+    );
+    repo.write(
+        "repo/undercar/skills/diagnose-bug/scripts/log.sh",
+        "#!/bin/sh\n",
+    );
+    repo.write(
+        "repo/undercar/skills/try-pump/SKILL.md",
+        &skill("Try it.", "  tasks: test\n", "Turn it on."),
+    );
+    let text = repo.good(&["skill", "diagnose-bug", "src/pump.rs"]);
+    for part in [
+        "Make it fail on command",
+        "From this repository (undercar/skills/diagnose-bug/SKILL.md). Where it differs",
+        "The pump has a log.",
+        "Its other files are in undercar/skills/diagnose-bug/",
+        "What is true right now about src/pump.rs",
+        "src/pump.rs changed once",
+        "Often next: undercar skill try-pump",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+    // One that asks for nothing gets nothing.
+    let text = repo.good(&["skill", "try-pump", "src/pump.rs"]);
+    assert!(
+        text.contains("Turn it on.") && !text.contains("right now"),
+        "{text}"
+    );
+    assert!(!repo.run(&["skill", "nothing"]).status.success());
+    assert!(
+        !repo
+            .run(&["skill", "diagnose-bug", "src/none.rs"])
+            .status
+            .success()
+    );
+    // An agent hears of the kinds once, at its first task.
+    let text = repo.hook("UserPromptSubmit", json!({ "prompt": "fix it" }));
+    assert!(
+        text.contains("undercar skill KIND") && text.contains("bug, test"),
+        "{text}"
+    );
+}
+
+#[test]
+fn check_names_what_is_wrong_with_a_skill() {
+    let repo = Repo::new();
+    let here = |name: &str, text: &str| {
+        repo.write(&format!("repo/undercar/skills/{name}/SKILL.md"), text);
+    };
+    here(
+        "good",
+        &skill("Good.", "  tasks: bug\n  next: diagnose-bug\n", "x"),
+    );
+    repo.good(&["check"]);
+    here("test", &skill("A kind.", "  tasks: test\n", "x"));
+    here("Big", &skill("A name.", "  tasks: test\n", "x"));
+    here(
+        "lost",
+        &skill("No task.", "  context: rules, weather\n", "x"),
+    );
+    here("none", "Only text.\n");
+    here("other", "---\nname: another\ndescription: x\n---\nx\n");
+    here(
+        "words",
+        &skill(
+            "x",
+            "  tasks: cooking\n  next: nowhere\n  replaces: true\n  status: new\n",
+            "x",
+        ),
+    );
+    let out = repo.run(&["check"]);
+    assert!(!out.status.success());
+    let text = String::from_utf8(out.stdout).unwrap();
+    for part in [
+        "test/SKILL.md: test is a kind of task",
+        "Big/SKILL.md: a skill has a name of small letters",
+        "lost/SKILL.md: metadata needs tasks",
+        "lost/SKILL.md: context has weather",
+        "none/SKILL.md: no general skill has this name",
+        "other/SKILL.md: its name must be that of its folder",
+        "words/SKILL.md: tasks has cooking",
+        "words/SKILL.md: next has nowhere",
+        "words/SKILL.md: replaces is set",
+        "words/SKILL.md: status must be",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
     }
 }

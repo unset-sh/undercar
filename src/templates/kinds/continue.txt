@@ -1,0 +1,5 @@
+---
+when: "you take up, pause or hand over work"
+---
+
+The next one can start without asking. Ask first if the earlier plan no longer fits.

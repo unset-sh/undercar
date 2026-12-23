@@ -17,6 +17,7 @@ use crate::{
     others::{self, Others},
     report::{LEAD, Role, count, labelled, lead, rejected, requirements, role, short},
     share::{EVERY, start},
+    skills,
     snapshot::{self, Snapshot},
     symbols, sync,
 };
@@ -250,7 +251,7 @@ fn line(files: &Snapshot, path: &str, old: bool) -> Option<String> {
 /// The rules, decisions and planned work about a file, without those that `seen` knows. Returns
 /// a few lines, and the notes in them with whether each is out of date. `None` if there is
 /// nothing to say.
-fn about(
+pub(crate) fn about(
     files: &Snapshot,
     index: &Index,
     path: &str,
@@ -307,7 +308,7 @@ fn told<'a>(rows: impl IntoIterator<Item = &'a Row>, path: &str) -> bool {
 /// One line with the number of findings about a file and the newest that `seen` does not know.
 /// Only its title, because a finding describes what was seen once, and the agent can judge from
 /// that whether to open it.
-fn finding(
+pub(crate) fn finding(
     files: &Snapshot,
     index: &Index,
     path: &str,
@@ -430,7 +431,7 @@ fn open_requirements(files: &Snapshot, path: &str) -> Option<String> {
 }
 
 /// The newest unfinished handoffs, which an agent wrote for the next one.
-fn handoffs(files: &Snapshot) -> Option<(String, Vec<String>)> {
+pub(crate) fn handoffs(files: &Snapshot) -> Option<(String, Vec<String>)> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
     let mut found = Vec::new();
     for (path, text) in files.texts() {
@@ -560,8 +561,16 @@ fn age(old: bool) -> &'static str {
 fn choice(files: &Snapshot) -> Option<String> {
     let mut all = guides::all(files);
     all.retain(Guide::quiet);
+    let kinds = skills::kinds(files);
+    let skills = match kinds.is_empty() {
+        true => String::new(),
+        false => format!(
+            "For a task of one of these kinds, undercar skill KIND says what a good result is and which skills help: {}\n",
+            kinds.join(", ")
+        ),
+    };
     if all.is_empty() {
-        return None;
+        return Some(skills).filter(|s| !s.is_empty());
     }
     let mut out =
         "Guides for a kind of task. Read the one that fits before you start, with undercar guide NAME:\n"
@@ -572,7 +581,7 @@ fn choice(files: &Snapshot) -> Option<String> {
     if all.len() > CHOICE {
         let _ = writeln!(out, "{} more: undercar guide", all.len() - CHOICE);
     }
-    Some(out)
+    Some(out + &skills)
 }
 
 /// The guides for files that are being opened and for a command, without those that `seen`

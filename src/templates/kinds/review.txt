@@ -1,0 +1,5 @@
+---
+when: "you judge a change"
+---
+
+Each point of the task has an answer, and each fault has its place and an example. A review changes nothing.

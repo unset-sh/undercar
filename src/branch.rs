@@ -238,6 +238,11 @@ pub fn unguard(root: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Whether a file is started by itself, as the script of a skill can be.
+fn script(text: &[u8]) -> bool {
+    text.starts_with(b"#!")
+}
+
 /// Holds why the last fetch of the notes failed. All worktrees of a clone share it.
 fn trouble_file(root: &Path) -> Option<PathBuf> {
     let git = Git {
@@ -351,7 +356,14 @@ impl<'a> Notes<'a> {
     fn write(&self, path: &str, text: &[u8]) -> Result<()> {
         let file = self.folder.join(path);
         fs::create_dir_all(file.parent().ok_or("expected a folder")?)?;
-        Ok(fs::write(file, text)?)
+        fs::write(&file, text)?;
+        #[cfg(unix)]
+        if script(text) {
+            use std::os::unix::fs::PermissionsExt;
+            let now = fs::metadata(&file)?.permissions().mode();
+            fs::set_permissions(&file, fs::Permissions::from_mode(now | (now & 0o444) >> 2))?;
+        }
+        Ok(())
     }
 
     /// Fetches both branches. A history that was rewritten on the server is not taken over.
