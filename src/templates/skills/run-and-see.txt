@@ -1,0 +1,44 @@
+---
+name: run-and-see
+description: See a change work in the real program, the way a user meets it, and keep the evidence.
+metadata:
+  tasks: test, feature, bug
+  context: runbooks, failures
+  next: review-change
+  sources: >-
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/create-verification-skill/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/maintain-verification-skill/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/principle-prove-it-works/SKILL.md,
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/browse/SKILL.md,
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/ios-qa/SKILL.md
+---
+
+# Run it and see
+
+Passing tests and a clean build don't show that the program works. Use it as a user would.
+
+1. **Decide what you must see.** Write one sentence before you start: "After X, the user sees
+   Y, and Z is saved."
+2. **Start it the way this repository describes.** Take the first that exists: a runbook, a
+   documented command, the way the automatic checks start it. Use your own port, data folder
+   and test account. If it can't run beside a copy that someone uses, ask first.
+3. **Wait until it is usable,** not only until it answers: load one page or run one command
+   that needs its data.
+4. **Take the user's way.** Click, type, call the command or send the request. Don't set
+   the state from inside or use an entry made for tests. For a bug, do the reported steps on
+   the old version first, so that you have seen the failure.
+5. **Look at the result and at what it leaves behind:** the screen or output, then the file,
+   row or message, and the errors in the log. Try one wrong input too. A test mode may skip
+   the part that matters, so check what it really does.
+6. **If something looks wrong, check your way of looking first:** the right version, the right
+   copy, an old cache, a page that wasn't ready. Do the same when it works at once and
+   you expected trouble.
+7. **Keep the evidence** where the person can open it: the command with its output, or a
+   picture before and after. Leave out secrets and private data.
+8. **Stop only what you started,** by its process number, and remove your test data. Then
+   check that the evidence is still there.
+
+If nobody had written down how to start it, save the steps that worked as a runbook.
+
+You are done when you saw the sentence from step 1 come true. If you couldn't, say which part
+nobody has seen.
