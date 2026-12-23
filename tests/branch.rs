@@ -12,7 +12,7 @@ const FREE: &str = "notes/00-common/XX-00-03-00-110-001-build.md";
 struct Place(tempfile::TempDir);
 
 fn note(code: &str, id: u8, title: &str, body: &str) -> String {
-    let files = match ["-120-", "-220-", "-530-"].iter().any(|t| code.contains(t)) {
+    let files = match code.contains("-220-") || code.contains("-120-") {
         true => "files: [src/pump.rs]\n",
         false => "",
     };
@@ -813,6 +813,7 @@ fn saved_corrections_are_logged_once() {
     let save = |learned: &str| {
         let body = format!("Build first.\n\n**Learned from:**\n\n{learned}");
         let text = note("XX-00-03-00-530-001", 31, "When to build?", &body);
+        let text = text.replacen("current\n", "current\nfiles: [src/pump.rs]\n", 1);
         place.write("b", path, &text);
         let mut run = place.command("b", env!("CARGO_BIN_EXE_undercar"));
         run.env("CLAUDE_CODE_SESSION_ID", "s1");
