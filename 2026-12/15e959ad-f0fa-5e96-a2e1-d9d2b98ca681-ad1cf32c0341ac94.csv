@@ -126,3 +126,90 @@ time,session,repository,commit,agent,event,tool,target,result,ms,detail
 2026-12-23T20:25:51.699Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,run,Bash,cargo tail grep,,,
 2026-12-23T20:27:44.715Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,run,Bash,grep tail,,2,
 2026-12-23T20:27:44.715Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,share,,,,,
+2026-12-23T20:29:30.535Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,run,Bash,timeout sleep ps grep undercar git cut tail,,608,
+2026-12-23T20:29:30.535Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,open,Bash,,,,
+2026-12-23T20:30:33.445Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,run,Bash,python3,,2,
+2026-12-23T20:30:33.452Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,fetch,,,,,
+2026-12-23T20:32:18.712Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,change,,src/main.rs,,2,seen on disk
+2026-12-23T20:32:18.712Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,change,,,,,seen on disk
+2026-12-23T20:32:18.712Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,change,,tests/branch.rs,,,seen on disk
+2026-12-23T20:32:18.712Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,run,Bash,cat grep cut,,,
+2026-12-23T20:32:46.356Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,run,Bash,python3,,2,
+2026-12-23T20:33:17.558Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,change,,src/branch.rs,,202,seen on disk
+2026-12-23T20:33:17.559Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,run,Bash,cargo grep head git cat,,,
+2026-12-23T20:33:58.393Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,run,Bash,python3,,2,
+2026-12-23T20:34:49.698Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,change,,AGENTS.md,,2,seen on disk
+2026-12-23T20:34:49.698Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,change,,src/templates/own-branch.txt,,,seen on disk
+2026-12-23T20:34:49.698Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,change,,,,,seen on disk
+2026-12-23T20:34:49.698Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,change,,tests/branch.rs,,,seen on disk
+2026-12-23T20:34:49.698Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,run,Bash,cargo echo sleep grep head ls undercar,,,
+2026-12-23T20:34:59.984Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,3c48e1afed5b93ba68667373026b6e00dcbd6807,,run,Bash,git,,371,
+2026-12-23T20:35:07.386Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,run,Bash,echo git head,,584,
+2026-12-23T20:35:07.386Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,open,Bash,,,,
+2026-12-23T20:35:19.697Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,,run,Bash,python3,,253,
+2026-12-23T20:35:32.715Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,,call,check,,ok,24936,
+2026-12-23T20:35:34.333Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,,change,,undercar/00-common/UN-00-04-00-220-001-limits.md,,413,seen on disk
+2026-12-23T20:35:34.333Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,run,Bash,cat,,,
+2026-12-23T20:35:34.333Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,open,Bash,src/branch/reasons.rs,,,
+2026-12-23T20:35:34.744Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,,told,PreToolUse,,98,,
+2026-12-23T20:35:34.806Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,run,Bash,sed,,498,
+2026-12-23T20:35:34.806Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,open,Bash,src/branch.rs,,,
+2026-12-23T20:35:34.981Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,shown,Bash,undercar/00-common/UN-00-04-00-220-001-limits.md,current,,src/branch.rs
+2026-12-23T20:35:35.301Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,elsewhere,Bash,src/branch.rs,branch,,
+2026-12-23T20:35:35.302Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,,told,PreToolUse,,576,,
+2026-12-23T20:35:35.040Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,run,Bash,sed,,304,
+2026-12-23T20:35:35.040Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,open,Bash,src/branch.rs,,,
+2026-12-23T20:35:35.507Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,run,Bash,sed,,1,
+2026-12-23T20:35:35.507Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,open,Bash,src/branch.rs,,,
+2026-12-23T20:35:36.626Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,run,Bash,git,,1442,
+2026-12-23T20:35:36.626Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,open,Bash,src/main.rs,,,
+2026-12-23T20:35:36.626Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,open,Bash,src/history.rs,,,
+2026-12-23T20:35:36.626Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,open,Bash,src/hook.rs,,,
+2026-12-23T20:35:36.860Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,shown,Bash,undercar/04-interfaces/UN-04-01-01-520-002-no-mcp-or-debugger.md,current,,src/main.rs
+2026-12-23T20:35:36.860Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,shown,Bash,undercar/00-common/UN-00-00-00-120-001-build-order.md,current,,src/hook.rs
+2026-12-23T20:35:36.860Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,shown,Bash,undercar/04-interfaces/UN-04-01-01-520-001-hook-stays-quiet.md,current,,src/hook.rs
+2026-12-23T20:35:36.860Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,shown,Bash,undercar/04-interfaces/UN-04-01-01-520-003-corrections-become-guidance.md,current,,src/hook.rs
+2026-12-23T20:35:36.860Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,shown,Bash,undercar/04-interfaces/UN-04-01-01-410-002-unchecked-names.md,current,,src/hook.rs
+2026-12-23T20:35:37.299Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,elsewhere,Bash,src/main.rs,branch,,
+2026-12-23T20:35:37.299Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,elsewhere,Bash,src/history.rs,branch,,
+2026-12-23T20:35:37.299Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,elsewhere,Bash,src/hook.rs,branch,,
+2026-12-23T20:35:37.300Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,,told,PreToolUse,,2951,,
+2026-12-23T20:35:39.430Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,run,Bash,sed wc,,1,
+2026-12-23T20:35:39.430Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,open,Bash,src/branch.rs,,,
+2026-12-23T20:35:40.039Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,run,Bash,sed git,,971,
+2026-12-23T20:35:40.039Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,open,Bash,src/branch.rs,,,
+2026-12-23T20:35:40.039Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,open,Bash,tests/branch.rs,,,
+2026-12-23T20:35:40.599Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,elsewhere,Bash,tests/branch.rs,branch,,
+2026-12-23T20:35:40.601Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,,told,PreToolUse,,227,,
+2026-12-23T20:35:40.740Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,run,Bash,sed git grep head,,677,
+2026-12-23T20:35:40.740Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,open,Bash,tests/branch.rs,,,
+2026-12-23T20:35:40.740Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,open,Bash,src/branch.rs,,,
+2026-12-23T20:35:42.924Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,run,Bash,sed grep,,1,
+2026-12-23T20:35:42.924Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,open,Bash,tests/branch.rs,,,
+2026-12-23T20:35:43.803Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,run,Bash,git sed,,432,
+2026-12-23T20:35:43.803Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,open,Bash,src/branch.rs,,,
+2026-12-23T20:35:44.121Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,run,Bash,grep sed head,,527,
+2026-12-23T20:35:44.121Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,open,Bash,src/log.rs,,,
+2026-12-23T20:35:44.121Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,open,Bash,src/hook.rs,,,
+2026-12-23T20:35:44.317Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,shown,Bash,undercar/04-interfaces/UN-04-01-01-410-001-exit-status-misleads.md,current,,src/log.rs
+2026-12-23T20:35:44.644Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,elsewhere,Bash,src/log.rs,branch,,
+2026-12-23T20:35:44.646Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,,told,PreToolUse,,364,,
+2026-12-23T20:36:06.905Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,,run,Bash,seq sleep grep head,,2,
+2026-12-23T20:36:54.123Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,run,Bash,sed grep,,2,
+2026-12-23T20:36:54.123Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,open,Bash,src/hook.rs,,,
+2026-12-23T20:36:54.123Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,open,Bash,src/log.rs,,,
+2026-12-23T20:36:55.019Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,run,Bash,git grep,,421,
+2026-12-23T20:36:56.544Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,run,Bash,sed grep,,468,
+2026-12-23T20:36:56.544Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,open,Bash,src/log.rs,,,
+2026-12-23T20:36:56.544Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,open,Bash,src/import.rs,,,
+2026-12-23T20:36:56.708Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,shown,Bash,undercar/00-common/UN-00-06-00-520-004-import-hooks.md,current,,src/import.rs
+2026-12-23T20:36:57.010Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,elsewhere,Bash,src/import.rs,branch,,
+2026-12-23T20:36:57.011Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,,told,PreToolUse,,577,,
+2026-12-23T20:36:59.625Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,run,Bash,grep head which,,1,
+2026-12-23T20:36:59.625Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,open,Bash,src/hook.rs,,,
+2026-12-23T20:36:59.625Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,open,Bash,src/log.rs,,,
+2026-12-23T20:37:00.677Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,run,Bash,sed,,1,
+2026-12-23T20:37:00.677Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,open,Bash,src/hook.rs,,,
+2026-12-23T20:37:37.169Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,a457ed55d9ac98d3b,run,Bash,cat,,361,
+2026-12-23T20:37:37.169Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,,branch,,claude/project-thread-i60zlx,,,
+2026-12-23T20:37:37.169Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,17d9128e2cbe74d4f98a3c2dd7b4af7590c2591f,,share,,,,,
