@@ -225,6 +225,16 @@ pub fn unguard(root: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Holds why the last fetch of the notes failed. All worktrees of a clone share it.
+fn trouble_file(root: &Path) -> Option<PathBuf> {
+    let git = Git {
+        folder: root,
+        index: None,
+    };
+    let args = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+    Some(Path::new(&git.run(&args).ok()?).join("undercar-fetch-failed"))
+}
+
 /// Whether the folder is a working tree of its own.
 pub(crate) fn mounted(root: &Path, config: &Config) -> bool {
     root.join(&config.notes).join(".git").is_file()
@@ -458,12 +468,26 @@ impl<'a> Notes<'a> {
         Ok(out.split_terminator('\0').map(str::to_owned).collect())
     }
 
+    /// Keeps why the last fetch failed, so that `status` can say it without the network.
+    fn remember(&self, trouble: Option<String>) {
+        let Some(file) = trouble_file(self.root) else {
+            return;
+        };
+        // This only informs, so a folder that nobody can write to is no reason to stop.
+        let _ = match trouble {
+            Some(text) => fs::write(file, text),
+            None => fs::remove_file(file),
+        };
+    }
+
     /// Fetches the notes and shows the newest ones in the folder. Edits that are not saved stay.
     pub fn sync(&self, limit: Duration) -> Result<Report> {
         let begin = Instant::now();
         let mut out = String::new();
         let mut good = true;
-        match self.fetch(limit) {
+        let fetched = self.fetch(limit);
+        self.remember(fetched.as_ref().err().map(|e| e.to_string()));
+        match fetched {
             Ok(None) => {}
             Ok(Some(warning)) => {
                 good = false;
@@ -1635,9 +1659,13 @@ pub fn status(root: &Path, config: &Config) -> Vec<(bool, String)> {
     let git = notes.code();
     let mut out = Vec::new();
     for (name, own) in [("notes", FREE), ("rules", RULES)] {
+        let (good, fix) = match git.id(own) {
+            Some(_) => (true, ""),
+            None => (false, ". undercar sync fetches them"),
+        };
         out.push((
-            git.id(own).is_some(),
-            format!("notes of the branch {}/{name}", notes.prefix),
+            good,
+            format!("notes of the branch {}/{name}{fix}", notes.prefix),
         ));
     }
     let there = mounted(root, config);
@@ -1648,6 +1676,13 @@ pub fn status(root: &Path, config: &Config) -> Vec<(bool, String)> {
             config.notes
         ),
     ));
+    if let Some(why) = trouble_file(root).and_then(|f| fs::read_to_string(f).ok()) {
+        let why = why.lines().next().unwrap_or_default();
+        out.push((
+            false,
+            format!("newest notes, because the last fetch failed: {why}. When the server can be reached, run undercar sync"),
+        ));
+    }
     let own = notes.unsaved().unwrap_or_default();
     if let Err(e) = sync::mode(root, Some(config), "notes") {
         out.push((false, format!("sending notes, because {e}")));
