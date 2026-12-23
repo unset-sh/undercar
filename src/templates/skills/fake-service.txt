@@ -9,7 +9,7 @@ metadata:
     https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/digital-twin/SKILL.md
 ---
 
-# Build a stand-in for a service
+# Fake an outside service
 
 1. **Take the first that fits:**
    - the test mode or simulator that the provider offers

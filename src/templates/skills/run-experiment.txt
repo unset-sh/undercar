@@ -11,7 +11,7 @@ metadata:
     https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/benchmark-models/SKILL.md
 ---
 
-# Plan an experiment
+# Run an experiment
 
 1. **Write down the question and what you will do** if the answer is yes, no or unclear. If you
    would do the same each time, you don't need it.

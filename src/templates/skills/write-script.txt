@@ -9,7 +9,7 @@ metadata:
     https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/skillify/SKILL.md
 ---
 
-# Build a small tool
+# Write a small script
 
 1. **See whether it pays.** For two or three plain edits, use your hands. For many places, for
    something that comes again, or for a claim that others should be able to check, use a

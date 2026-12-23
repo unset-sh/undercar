@@ -9,7 +9,7 @@ metadata:
     https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/engineering/triage/SKILL.md
 ---
 
-# Sort the issues
+# Triage the issues
 
 1. **Take those that nobody has judged,** the oldest first, and those where an answer has come
    since. Read each with all its comments.

@@ -1,5 +1,5 @@
 ---
-name: prevent-mistakes
+name: prevent-repeat-mistakes
 description: Change the repository so that a mistake that keeps coming back can't be made so easily.
 metadata:
   tasks: improve
@@ -11,7 +11,7 @@ metadata:
     https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/principle-encode-lessons-in-structure/SKILL.md
 ---
 
-# Stop a mistake from coming back
+# Prevent a repeated mistake
 
 A rule that one has to remember will be forgotten. Change the place where it happens.
 

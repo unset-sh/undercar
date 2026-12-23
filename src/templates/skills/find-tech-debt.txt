@@ -11,7 +11,7 @@ metadata:
     https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/deslop-shared-libs/SKILL.md
 ---
 
-# Find the weak spots
+# Find the tech debt that matters
 
 You suggest, and the person chooses. Change nothing yet.
 

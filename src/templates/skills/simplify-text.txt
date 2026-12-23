@@ -9,7 +9,7 @@ metadata:
     https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/productivity/wait-what/SKILL.md
 ---
 
-# Write plainly
+# Simplify a text
 
 1. **Know what must stay:** facts, numbers, names, conditions, how sure it is, and the author's
    voice. A smoother text that says something else is worse.
