@@ -41,7 +41,7 @@ A test belongs to a rule (210, 220 or 230) when it names the rule's code, in a c
 - **It stays silent** if everything passes, if no test names a touched rule, if the files are the same as last time, or if Undercar cannot run the test. The log says which.
 - **Two minutes at most.** A test that takes longer counts as one that Undercar could not run.
 
-`undercar check --summary` does the same for a whole branch and prints one page for the review: rules, tests and files that were edited, skipped or deleted, then the touched rules with and without tests, then new tests. A list ends after 8 lines and says how many are missing.
+`undercar check --summary` does the same for a whole branch and prints one page for the review: rules, tests and files that were edited, skipped or deleted, then the touched rules with and without tests, then new tests. A list ends after 8 lines and says how many are missing. `undercar check --review` prints [a page for a second agent](UN-04-01-01-040-004-second-agent-review-change.md) instead.
 
 A test that passes does not show that it would notice a broken rule. In a trial with 26 rules that were broken on purpose, the named test noticed 18.
 

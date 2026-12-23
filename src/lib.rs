@@ -19,6 +19,7 @@ pub mod passages;
 mod related;
 pub mod report;
 pub mod reports;
+pub mod review;
 pub mod rules;
 pub mod setup;
 pub mod share;
