@@ -153,8 +153,8 @@ pub fn plan(root: &Path, place: &str, when: &str) -> Result<String> {
         let name = path.rsplit('/').next().unwrap_or(path);
         old.get(name) != Some(*text)
     });
-    let place = shown(root, place);
-    let mut out = format!("logs: fetch undercar/logs from {place}\n");
+    let from = shown(root, place, false);
+    let mut out = format!("logs: fetch undercar/logs from {from}\n");
     let lines: Vec<_> = new
         .map(|(path, text)| {
             // The first line names the columns.
@@ -163,7 +163,10 @@ pub fn plan(root: &Path, place: &str, when: &str) -> Result<String> {
         })
         .collect();
     if !lines.is_empty() {
-        out += &format!("logs: {when} to {place}, branch undercar/logs:\n");
+        out += &format!(
+            "logs: {when} to {}, branch undercar/logs:\n",
+            shown(root, place, true)
+        );
         out.extend(lines);
     }
     Ok(out)

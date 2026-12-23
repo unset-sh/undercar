@@ -938,13 +938,13 @@ fn notes_first(input: &Value, log: &Log) -> Option<String> {
             "WARNING: {e}. Tell the person you work for before you change anything.\n"
         ))
     };
-    let notes = match Notes::new(root, &config) {
-        Ok(notes) => notes,
-        Err(e) => return log.starts().then(|| warn(e)).flatten(),
-    };
+    let notes = Notes::new(root, &config).ok()?;
     if log.starts() {
-        let mode = sync::mode(root, Some(&config), "notes");
-        if mode.is_ok_and(|m| m == sync::Mode::Off) {
+        let mode = match sync::mode(root, Some(&config), "notes") {
+            Ok(mode) => mode,
+            Err(e) => return warn(e),
+        };
+        if mode == sync::Mode::Off {
             let there = root.join(&config.notes).join("CODES.md").is_file();
             return (!there).then(|| "The notes of this repository are not here, and nothing fetches them by itself. undercar sync notes does\n".into());
         }

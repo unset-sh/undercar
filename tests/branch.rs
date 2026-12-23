@@ -847,11 +847,42 @@ fn a_machine_can_keep_its_notes_and_still_get_those_of_others() {
     }
     assert_eq!(there(), before);
 
+    // Neither the folder nor the clone's settings can lose what was saved.
+    fs::remove_dir_all(place.at("b").join("notes")).unwrap();
+    place.good("b", &["sync"]);
+    assert!(place.read("b", FREE).contains("twice"));
+
+    // Both changed the same line. That can be settled here too.
+    place.swap("c", FREE, "Run cargo.", "Run cargo once.");
+    place.good("c", &["save", "Once"]);
+    let before = there();
+    assert!(!place.run("b", &["sync"]).status.success());
+    let text = place.says("b", &["save", "Join"]);
+    assert!(text.contains("Write one text"), "{text}");
+    let both = place.read("b", FREE);
+    let start = both.find("<<<<<<<").unwrap();
+    let end = both.rfind(">>>>>>>").unwrap();
+    let end = end + both[end..].find('\n').unwrap();
+    let one = both.replace(&both[start..end], "Run cargo twice.");
+    place.write("b", FREE, &one);
+    place.good("b", &["save", "Twice after all"]);
+    assert_eq!(there(), before);
+
+    // A wrong word sends nothing, and edits are still kept from a command that deletes them.
+    place.git("b", &["config", "undercar.sync.notes", "of"]);
+    place.swap("b", FREE, "twice", "thrice");
+    place.hook("b", "s", "{\"command\":\"git clean -fdx\"}");
+    let kept = place.git("b", &["for-each-ref", "refs/undercar/unsaved"]);
+    assert_eq!(kept.lines().count(), 2, "{kept}");
+    assert!(place.says("b", &["status"]).contains("undercar.sync.notes"));
+    place.swap("b", FREE, "thrice", "twice");
+
     // Once it may send again, nothing is missing.
     place.git("b", &["config", "--unset", "undercar.sync.notes"]);
     place.good("b", &["sync", "notes", "--fetch"]);
     assert_eq!(there(), before);
     assert!(place.good("b", &["sync"]).contains("Shared the notes"));
+    place.swap("b", RULE, "never leak", "leak a little");
     place.good("b", &["save", "Allow a little"]);
     assert!(there().contains("undercar/change/XX-00-04-00-220-001"));
 }
@@ -865,7 +896,11 @@ fn a_repository_can_keep_the_hook_from_fetching_notes() {
     place.git("a", &["push", "--quiet", "origin", "main"]);
     let hub = format!("file://{}", place.at("hub.git").display());
     place.git("", &["clone", "--quiet", &hub, "b"]);
-    place.good("b", &["sync"]);
+    assert!(
+        place
+            .good("b", &["sync"])
+            .contains("undercar sync notes does")
+    );
     let text = place.hook("b", "s", "{\"command\":\"ls\"}");
     assert!(text.contains("undercar sync notes does"), "{text}");
     assert!(!place.at("b").join("notes").exists());

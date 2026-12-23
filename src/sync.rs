@@ -103,7 +103,7 @@ impl Call {
         };
         person.show(&format!(
             "\nLogs of agents' sessions here can go to {}, branch undercar/logs. Whoever can read that repository can read them. They name files, notes, programs and models, and hold no code, prompts or output. undercar sync logs --dry-run lists them.",
-            connect::shown(root, place)
+            connect::shown(root, place, true)
         ))?;
         let yes = person.agrees("Share them from now on?")?;
         share::answer(root, if yes { place } else { share::NO })?;
@@ -139,6 +139,13 @@ impl Call {
             good = done.good;
         } else if named("notes") {
             println!("the notes here are part of the code, so there is nothing to sync");
+        } else if let Some(config) = own
+            && self.parts.is_empty()
+            && !root.join(&config.notes).join("CODES.md").is_file()
+        {
+            println!(
+                "the notes are not here, and this did not fetch them, because that is off. undercar sync notes does"
+            );
         }
         if repos || github {
             let (text, all) = connect::sync(&Snapshot::worktree()?, repos, github)?;
@@ -176,15 +183,19 @@ impl Call {
         let own = config.filter(|c| c.branch.is_some());
         if let Some(config) = own.filter(|_| notes > Mode::Off) {
             let there = Notes::new(root, config)?;
-            let place = connect::shown(root, "origin");
             let prefix = config.branch.as_deref().unwrap_or_default();
-            let _ = writeln!(
-                out,
-                "notes: fetch {prefix}/notes and {prefix}/rules from {place}"
-            );
+            let origin = Snapshot::worktree()?.has_origin();
+            if origin {
+                let from = connect::shown(root, "origin", false);
+                let _ = writeln!(
+                    out,
+                    "notes: fetch {prefix}/notes and {prefix}/rules from {from}"
+                );
+            }
             let files = there.unsent()?;
             if !files.is_empty() {
-                let _ = match there.send && notes == Mode::Both {
+                let place = connect::shown(root, "origin", true);
+                let _ = match origin && there.send && notes == Mode::Both {
                     true => writeln!(out, "notes: send to {place}, branch {prefix}/notes:"),
                     false => writeln!(out, "notes: keep on this machine only:"),
                 };

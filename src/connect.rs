@@ -473,11 +473,14 @@ pub fn list(here: &mut Snapshot) -> Result<String> {
 }
 
 /// A place for a person to read. An address in Git's settings can hold a password.
-pub fn shown(root: &Path, place: &str) -> String {
+pub fn shown(root: &Path, place: &str, send: bool) -> String {
     if place != "origin" {
         return place.to_owned();
     }
-    let url = git(root, &["config", "remote.origin.url"], &[], None).unwrap_or_default();
+    // Git can send to another address than it fetches from.
+    let args = ["remote", "get-url", "--push", "origin"];
+    let args = args.into_iter().filter(|a| send || *a != "--push");
+    let url = git(root, &args.collect::<Vec<_>>(), &[], None).unwrap_or_default();
     let url = url.trim();
     let url = match url.split_once("://") {
         Some((kind, rest)) => {
@@ -495,7 +498,10 @@ pub fn plan(here: &Snapshot, repos: bool, github: bool) -> Result<String> {
     let mut out = String::new();
     let all = Connections::read()?;
     for (name, path, _) in all.of(here)?.into_iter().filter(|_| repos) {
-        out += &format!("repos: fetch {name} from {}\n", shown(&path, "origin"));
+        out += &format!(
+            "repos: fetch {name} from {}\n",
+            shown(&path, "origin", false)
+        );
     }
     if let Some(place) = all.github.get(&here.git_folder()?).filter(|_| github) {
         out += &format!("github: fetch new issues and pull requests of {place}\n");

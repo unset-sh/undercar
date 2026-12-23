@@ -276,7 +276,8 @@ impl<'a> Notes<'a> {
             config,
             prefix,
             folder,
-            send: sync::mode(root, Some(config), "notes")? == sync::Mode::Both,
+            // A setting that nobody understands must not send, and the rest still works.
+            send: sync::mode(root, Some(config), "notes").is_ok_and(|m| m == sync::Mode::Both),
         })
     }
 
@@ -494,6 +495,7 @@ impl<'a> Notes<'a> {
                 );
             }
         }
+        self.hold()?;
         self.place_rules(&mut out)?;
         // Some sandboxes let nobody write there, and the notes work without it.
         let _ = self.guard();
@@ -564,9 +566,11 @@ impl<'a> Notes<'a> {
                 self.only_copies(target)?;
                 fs::remove_dir_all(&self.folder)?;
             }
+            let held = self.code().id(&self.held()?);
+            let at = held.as_deref().unwrap_or(target);
             self.code().run(&["worktree", "prune"])?;
             self.code().run(&[
-                "worktree", "add", "--quiet", "--force", "--detach", folder, target,
+                "worktree", "add", "--quiet", "--force", "--detach", folder, at,
             ])?;
             let _ = writeln!(out, "created {}/", self.config.notes);
             fresh = true;
@@ -788,6 +792,23 @@ impl<'a> Notes<'a> {
         Ok(format!("{UNSAVED}{}", hash(id)))
     }
 
+    /// Where notes stay that were saved and not sent. The commit of the folder goes with it.
+    fn held(&self) -> Result<String> {
+        Ok(format!("{}-saved", self.unsaved()?))
+    }
+
+    fn hold(&self) -> Result<()> {
+        let (git, name) = (self.git(), self.held()?);
+        let (head, target) = (git.id("HEAD"), git.id(FREE));
+        let (head, target) = (head.ok_or("no commit")?, target.ok_or("no notes branch")?);
+        if !git.has(&head, &target) {
+            git.run(&["update-ref", &name, &head])?;
+        } else if git.id(&name).is_some() {
+            git.run(&["update-ref", "-d", &name])?;
+        }
+        Ok(())
+    }
+
     fn kept(&self) -> Option<String> {
         let name = self.unsaved().ok()?;
         self.code().id(&name).map(|_| name)
@@ -968,6 +989,7 @@ impl<'a> Notes<'a> {
         self.refuse(&[&mine[..], &proposed].concat())?;
 
         let mut good = self.share(&mine, why, &mut out, limit)?;
+        self.hold()?;
         if !proposed.is_empty() {
             good &= self.propose(&proposed, why, &mut out)?;
         }
@@ -1041,10 +1063,6 @@ impl<'a> Notes<'a> {
                 self.show(&target)?;
                 return Ok(true);
             }
-            if !self.send {
-                let _ = writeln!(out, "Saved {KEPT}");
-                return Ok(true);
-            }
             if let Some(base) = self.same_numbers(&head, &target)? {
                 let range = format!("{base}..{head}");
                 let messages = git.run(&["log", "--reverse", "--format=%B", &range])?;
@@ -1070,6 +1088,11 @@ impl<'a> Notes<'a> {
                     }
                 },
             };
+            if !self.send {
+                self.show(&commit)?;
+                let _ = writeln!(out, "Saved {KEPT}");
+                return Ok(true);
+            }
             if shared {
                 let to = format!("{commit}:refs/heads/{}/notes", self.prefix);
                 if let Err(Failed(e)) = git.run(&["push", "--quiet", "origin", &to]) {
@@ -1466,8 +1489,15 @@ pub fn status(root: &Path, config: &Config) -> Vec<(bool, String)> {
         ),
     ));
     let own = notes.unsaved().unwrap_or_default();
+    if let Err(e) = sync::mode(root, Some(config), "notes") {
+        out.push((false, format!("sending notes, because {e}")));
+    }
     let kept = git.run(&["for-each-ref", "--format=%(refname)", UNSAVED]);
-    for name in kept.iter().flat_map(|l| l.lines()).filter(|n| *n != own) {
+    for name in kept
+        .iter()
+        .flat_map(|l| l.lines())
+        .filter(|n| !n.starts_with(&own))
+    {
         out.push((true, format!("edits from another folder that were never saved: git show {name}. To forget them: git update-ref -d {name}")));
     }
     if there {

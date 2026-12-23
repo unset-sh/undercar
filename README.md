@@ -95,6 +95,8 @@ git config undercar.sync.logs off
 git config undercar.sync.notes fetch    # undercar save then keeps notes here too
 ```
 
+The `.undercar.toml` of the checked-out branch counts, so an old branch can say something else. The Git settings hold on every branch.
+
 If you name a part that is off, it is fetched once, and still nothing is sent.
 
 ## See what a file is linked to
