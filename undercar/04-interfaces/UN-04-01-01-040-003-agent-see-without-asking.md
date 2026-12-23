@@ -55,7 +55,7 @@ An agent hears that a file also changed elsewhere before it writes its own versi
 - **The branches are fetched in the background,** at the start of a session and then at most every 10 minutes. They go to `refs/undercar/heads/*`, because moving `origin/*` unseen would change what a rebase or `git push --force-with-lease` does.
 - **`file_open = false` and `finish = false`** under `[hooks]` turn off the two moments, and both together the fetch.
 
-It knows only what somebody pushed, as of the last fetch. A change that arrives after the file was opened is noticed only at the end, and only if it is on the main branch. In a shallow clone all of this is silent, because Git would fetch each branch there with its whole history. The check at the end needs Git 2.38. Asking Git adds about a quarter of a second to the first opening of a file, measured here with Git 2.43.
+It knows only what somebody pushed, as of the last fetch. A change that arrives after the file was opened is noticed only at the end, and only if it is on the main branch. In a shallow clone all of this is silent, because Git would fetch each branch there with its whole history. The check at the end is silent with a Git before 2.38. Asking Git adds about a quarter of a second to the first opening of a file, measured here with Git 2.43.
 
 Replayed on the branches of this repository from 22 and 23 December 2026, 111 of 855 changed files would have brought up a line, and in 57 of them the two versions conflicted. That replay did not leave out closed or forgotten branches. No agent has worked with these lines yet.
 

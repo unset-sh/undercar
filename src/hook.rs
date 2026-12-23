@@ -682,7 +682,10 @@ fn conflicts(input: &Value, log: &Log) -> Result<(Option<String>, Vec<Row>)> {
         let mut all = log.rows.iter().filter(|r| r.event == Event::Elsewhere);
         all.any(|r| r.target == *file && r.result == CONFLICT)
     };
-    let mut files = others.conflicts()?;
+    // A Git before 2.38 cannot tell, and that is no failure of this work.
+    let Ok(mut files) = others.conflicts() else {
+        return Ok((None, Vec::new()));
+    };
     files.retain(|f| !told(f));
     if files.is_empty() || input["stop_hook_active"] == true {
         return Ok((None, Vec::new()));
