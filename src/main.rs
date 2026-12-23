@@ -19,7 +19,7 @@ use undercar::{
     checkout::{Checkout, New},
     codes, connect, find, finish, graph, hook, hooks, import, install, log, passages,
     passages::Passage,
-    read_blob, report, setup, share,
+    read_blob, report, review, setup, share,
     snapshot::{self, Snapshot},
     tools, usage,
 };
@@ -196,6 +196,10 @@ fn checkout_command() -> Command {
                 .arg(
                     arg!(--summary "Run the tests that name a touched rule, and print one page for the review. Compares with the main branch, or with --since")
                         .conflicts_with("at"),
+                )
+                .arg(
+                    arg!(--review "Print what a helper with a fresh view needs to review this change. Compares like --summary")
+                        .conflicts_with_all(["at", "summary"]),
                 ),
         )
         .subcommand(
@@ -594,6 +598,7 @@ fn inspect(name: &str, args: &clap::ArgMatches) -> Result<bool> {
             print!("{text}");
             return Ok(good);
         }
+        _ if args.get_flag("review") => review::review(&files, text("since").as_deref(), SUMMARY)?,
         _ => {
             let result = report::check_since(&files, text("since").as_deref())?;
             print!("{}", result.text);

@@ -5,6 +5,7 @@
 use crate::{
     Result,
     branch::Notes,
+    client,
     codes::{self, Code, Config},
     finish,
     header::Header,
@@ -12,6 +13,7 @@ use crate::{
     links::{Index, Origin, Source, Trust},
     log::{Event, Log, Row},
     named::Said,
+    others::{self, Others},
     report::{LEAD, Role, count, labelled, lead, rejected, requirements, role, short},
     share::{EVERY, start},
     snapshot::{self, Snapshot},
@@ -42,6 +44,8 @@ const HANDOFF_DAYS: u64 = 30;
 const REQUIREMENTS: usize = 12;
 /// Rules shown again after the client shortened its history.
 const AGAIN: usize = 5;
+/// How the log calls a file that the main branch would not take.
+const CONFLICT: &str = "conflict";
 /// How long tests may run when an agent finishes. The client gives up a little later.
 const TESTS: Duration = Duration::from_secs(120);
 
@@ -570,6 +574,17 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
     if !code.is_empty() {
         text += &tried(&files, &index, &code);
     }
+    if files.config.is_some()
+        && let Some(others) = Others::new(&log.here.root)
+    {
+        for (path, words, result) in others.about(&code) {
+            text += &words;
+            rows.push(Row {
+                result: result.into(),
+                ..row(Event::Elsewhere, &path)
+            });
+        }
+    }
     Ok(((!text.is_empty()).then_some(text), rows))
 }
 
@@ -652,6 +667,76 @@ fn stop(input: &Value, log: &Log) -> Result<(Option<String>, Vec<Row>)> {
     Ok((text, rows))
 }
 
+/// What the main branch would not take from the commits of this session. Git finds that out for
+/// sure, and only the agent that made them knows what both sides mean.
+fn conflicts(input: &Value, log: &Log) -> Result<(Option<String>, Vec<Row>)> {
+    let root = &log.here.root;
+    let start = log.rows.iter().find(|r| r.event == Event::Start);
+    let own = start.is_some_and(|r| r.commit != log.here.commit && others::after(root, r));
+    if !own || !settings(root).is_some_and(|c| c.finish) {
+        return Ok((None, Vec::new()));
+    }
+    let Some(others) = Others::new(root) else {
+        return Ok((None, Vec::new()));
+    };
+    let told = |file: &String| {
+        let mut all = log.rows.iter().filter(|r| r.event == Event::Elsewhere);
+        all.any(|r| r.target == *file && r.result == CONFLICT)
+    };
+    // A Git before 2.38 cannot tell, and that is no failure of this work.
+    let Ok(mut files) = others.conflicts() else {
+        return Ok((None, Vec::new()));
+    };
+    files.retain(|f| !told(f));
+    if files.is_empty() || input["stop_hook_active"] == true {
+        return Ok((None, Vec::new()));
+    }
+    let rows = files.iter().map(|file| Row {
+        target: file.clone(),
+        result: CONFLICT.into(),
+        ..log.row(Event::Elsewhere)
+    });
+    Ok((Some(others.message(&files)), rows.collect()))
+}
+
+/// Counts what cost time in this session, and writes down the numbers that are new.
+fn counts(input: &Value, log: &Log) -> Vec<Row> {
+    let path = input["transcript_path"].as_str().unwrap_or_default();
+    let Some(counts) = client::count(Path::new(path)) else {
+        return Vec::new();
+    };
+    let counts = counts.list().into_iter().map(|(what, n, names)| Row {
+        tool: what.into(),
+        result: n.to_string(),
+        detail: names,
+        ..log.row(Event::Count)
+    });
+    let last = |new: &Row| {
+        let mut old = log.rows.iter().rev();
+        old.find(|r| r.event == Event::Count && r.tool == new.tool)
+    };
+    counts
+        .filter(|new| last(new).is_none_or(|old| old.result != new.result))
+        .collect()
+}
+
+fn settings(root: &Path) -> Option<Config> {
+    let raw = fs::read_to_string(root.join(".undercar.toml")).ok()?;
+    Config::parse(&raw).ok()
+}
+
+/// Fetches the branches of others now and then, so that the next file can bring them up.
+fn fetch(log: &Log, rows: &mut Vec<Row>) {
+    let last = log.rows.iter().rfind(|r| r.event == Event::Fetch);
+    let age = last.and_then(|r| r.before(SystemTime::now()));
+    let due = last.is_none() || age.is_some_and(|age| age > EVERY);
+    let root = &log.here.root;
+    // Without the line about it, the next call would start it again.
+    if due && settings(root).is_some_and(|c| c.file_open || c.finish) && others::fetch(root) {
+        rows.push(log.row(Event::Fetch));
+    }
+}
+
 /// Sends the log on if the repository says where to: now and then, and when the agent pushes,
 /// because the machine of a cloud agent can be gone soon after that.
 fn share(input: &Value, log: &Log, rows: &mut Vec<Row>) {
@@ -680,8 +765,7 @@ fn join(a: Option<String>, b: Option<String>) -> Option<String> {
 /// copy has none, and keeps unsaved ones before a command that could delete them.
 fn notes_first(input: &Value, log: &Log) -> Option<String> {
     let root = &log.here.root;
-    let raw = fs::read_to_string(root.join(".undercar.toml")).ok()?;
-    let config = Config::parse(&raw).ok()?;
+    let config = settings(root)?;
     let notes = Notes::new(root, &config).ok()?;
     if log.starts() {
         return match notes.sync(ARRIVE) {
@@ -737,7 +821,12 @@ pub fn answer(raw: &str) -> Result<Option<String>> {
         false => notes_first(&input, &log),
     };
     let done = match event {
-        "Stop" => stop(&input, &log),
+        "Stop" => stop(&input, &log).and_then(|(text, mut rows)| {
+            let (more, told) = conflicts(&input, &log)?;
+            rows.extend(told);
+            rows.extend(counts(&input, &log));
+            Ok((join(text, more), rows))
+        }),
         "UserPromptSubmit" => asked(&input, cwd, &log),
         "SessionStart" => again(&log),
         _ => before(&input, cwd, &log),
@@ -753,6 +842,7 @@ pub fn answer(raw: &str) -> Result<Option<String>> {
         row.ms = Some(crate::log::ms(began));
     }
     share(&input, &log, &mut rows);
+    fetch(&log, &mut rows);
     log.add(&rows)?;
     Ok(join(trouble, text).map(|text| {
         if stops {

@@ -50,7 +50,7 @@ undercar check --since origin/main                 # what your change made out o
 
 They need no setup or path list, and they include uncommitted files. [The design](undercar/04-interfaces/UN-04-01-01-040-002-agents-ask-undercar.md) explains what an answer promises.
 
-An agent rarely has to call anything. A hook that `undercar init` adds shows unfinished work and the rules for a task when an agent starts, and the rules, decisions and planned work about a file when it first opens that file. [This note](undercar/04-interfaces/UN-04-01-01-040-003-agent-see-without-asking.md) says when it stays silent.
+An agent rarely has to call anything. A hook that `undercar init` adds shows unfinished work and the rules for a task when an agent starts, and the rules, decisions and planned work about a file when it first opens that file. It also says when another branch changed the same file. [This note](undercar/04-interfaces/UN-04-01-01-040-003-agent-see-without-asking.md) says when it stays silent.
 
 ## See what agents do, and improve it
 
