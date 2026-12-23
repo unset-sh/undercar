@@ -2,6 +2,8 @@
 
 For Git, code and research, start with `undercar guide`. For what it leaves open, read [the working contract](guidance/contract.md), then use the [local router](guidance/router.md) to load only the relevant guidance. Apply [Ponytail adaptations](guidance/ponytail.md) when using the vendored foundation.
 
+**One task per thread.** If a separate task comes up, offer to start it in a thread or session of its own, and finish this one first. If work here stays unfinished, write a handoff. Follow-ups and fixes that belong to this task stay here.
+
 In a cloud thread of a Claude project, the hooks of this repository don't run. If no text of Undercar appears when you open a file, run `undercar links PATH` before you change it.
 
 For work on Undercar itself, read [how an agent works here](undercar/00-common/UN-00-02-00-110-001-how-to-work-here.md). [CODES.md](undercar/CODES.md) lists every topic and what belongs in it.
