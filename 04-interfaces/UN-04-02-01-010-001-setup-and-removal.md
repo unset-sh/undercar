@@ -21,7 +21,7 @@ based_on: [UN-04-01-01-010-001, UN-00-04-00-220-001]
 | `.undercar.toml` | created, with the repository's name and two letters taken from it |
 | `undercar/CODES.md` | created, the list of topics |
 | `undercar/templates/` | created, one file for each type of note, to change as you like. `upgrade` adds what is missing and leaves the others alone |
-| `AGENTS.md` | a short section on what Undercar shows and when to call it |
+| `AGENTS.md` | a short section: run `undercar guide start` if its text did not appear, and what to do if the notes folder is missing |
 | `CLAUDE.md` | a line that loads `AGENTS.md` |
 | `.claude/settings.json`, `.codex/hooks.json` | [a hook](UN-04-01-01-010-002-what-agents-see.md) that shows an agent unfinished work, the rules for its task and for a file, and runs the tests of touched rules at the end |
 
