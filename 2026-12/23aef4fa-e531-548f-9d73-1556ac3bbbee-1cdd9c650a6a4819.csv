@@ -950,3 +950,14 @@ time,session,repository,commit,agent,event,tool,target,result,ms,detail
 2026-12-23T22:56:00.913Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3efc0df4287987212e5c4dc20a7a97cad3ed5712,helpers,used,claude-sonnet-5-6,,input=120 output=79946 cache_read=6625989 cache_write=1049294,,
 2026-12-23T22:56:00.913Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3efc0df4287987212e5c4dc20a7a97cad3ed5712,,branch,,claude/project-thread-lf486b,,,
 2026-12-23T22:56:00.913Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3efc0df4287987212e5c4dc20a7a97cad3ed5712,,share,,,,,
+2026-12-23T22:56:32.386Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3efc0df4287987212e5c4dc20a7a97cad3ed5712,a15aae12a6bbd0914,run,Bash,git head echo awk wc grep,,229,
+2026-12-23T22:56:47.317Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3efc0df4287987212e5c4dc20a7a97cad3ed5712,a15aae12a6bbd0914,run,Bash,cat tail mktemp git grep echo sed curl ls python3,,212,
+2026-12-23T22:56:49.047Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3efc0df4287987212e5c4dc20a7a97cad3ed5712,a15aae12a6bbd0914,run,Bash,cargo head timeout grep,,3,
+2026-12-23T23:00:57.096Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3efc0df4287987212e5c4dc20a7a97cad3ed5712,,fetch,,,,,
+2026-12-23T23:01:09.645Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3efc0df4287987212e5c4dc20a7a97cad3ed5712,,run,Bash,python3,,3,
+2026-12-23T23:01:18.419Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3efc0df4287987212e5c4dc20a7a97cad3ed5712,a15aae12a6bbd0914,change,,src/templates/skills/describe-pr.txt,,3,seen on disk
+2026-12-23T23:01:18.419Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3efc0df4287987212e5c4dc20a7a97cad3ed5712,,change,,src/templates/skills/interview.txt,,,seen on disk
+2026-12-23T23:01:18.419Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3efc0df4287987212e5c4dc20a7a97cad3ed5712,,change,,,,,seen on disk
+2026-12-23T23:01:18.419Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3efc0df4287987212e5c4dc20a7a97cad3ed5712,,run,Bash,python3,,,
+2026-12-23T23:01:26.358Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3efc0df4287987212e5c4dc20a7a97cad3ed5712,,run,Bash,python3,,270,
+2026-12-23T23:01:26.358Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,3efc0df4287987212e5c4dc20a7a97cad3ed5712,,share,,,,,
