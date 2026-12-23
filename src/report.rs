@@ -368,7 +368,7 @@ pub fn links(here: &Snapshot, raw: &str) -> Result<String> {
         facts.extend(reports::about(files, &target.place()));
     }
     if !facts.is_empty() {
-        out += "FACTS from Git and test reports\n";
+        out += "FACTS from Git and tool reports\n";
         for fact in facts {
             let _ = writeln!(out, "  {fact}");
         }

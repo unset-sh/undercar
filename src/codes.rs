@@ -207,7 +207,7 @@ pub struct Config {
     pub tools: BTreeMap<String, Vec<String>>,
     /// Whether an agent sees the notes about a file when it opens it.
     pub file_open: bool,
-    /// Reports of tests that lie elsewhere than usual.
+    /// Reports of tests and other tools that lie elsewhere than usual.
     pub reports: Vec<String>,
 }
 

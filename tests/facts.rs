@@ -3,7 +3,7 @@ use std::{fs, process::Command};
 
 struct Repo(tempfile::TempDir);
 
-const HEAD: &str = "FACTS from Git and test reports\n";
+const HEAD: &str = "FACTS from Git and tool reports\n";
 
 impl Repo {
     fn new() -> Self {
@@ -307,4 +307,46 @@ fn a_report_older_than_the_code_or_outside_the_repository_is_not_used() {
         .unwrap();
     let text = String::from_utf8_lossy(&out.stderr) + String::from_utf8_lossy(&out.stdout);
     assert!(text.contains("reports needs paths"), "{text}");
+}
+
+#[test]
+fn findings_of_other_tools_name_their_rule() {
+    let repo = python();
+    let at = |uri: &str, line: usize| {
+        format!(
+            r#"[{{"physicalLocation": {{"artifactLocation": {{"uri": "{uri}"}}, "region": {{"startLine": {line}}}}}}}]"#
+        )
+    };
+    let here = at("pkg/c%61lc.py", 2);
+    let full = format!(
+        "file://{}",
+        repo.0
+            .path()
+            .canonicalize()
+            .unwrap()
+            .join("pkg/calc.py")
+            .display()
+    );
+    repo.write(
+        "results.sarif",
+        &format!(
+            r#"{{"version": "2.1.0", "runs": [{{"tool": {{"driver": {{"name": "Lint"}}}}, "results": [
+            {{"ruleId": "R1", "message": {{"text": "Weak\nmore"}}, "locations": {here}}},
+            {{"ruleId": "R2", "level": "error", "message": {{"text": "Bad"}}, "locations": {}}},
+            {{"ruleId": "R3", "message": {{"text": "x"}}, "locations": {here}, "suppressions": [{{"kind": "inSource"}}]}},
+            {{"ruleId": "R4", "kind": "pass", "message": {{"text": "x"}}, "locations": {here}}},
+            {{"ruleId": "R5", "message": {{"text": "x"}}, "locations": {}}}
+            ]}}, {{"tool": {{"driver": {{"name": "Quiet"}}}}}}]}}"#,
+            at(&full, 5),
+            at("pkg/test_calc.py", 1),
+        ),
+    );
+    assert_eq!(
+        tests(&repo, "pkg/calc.py"),
+        "  Lint found 2 problems here, says results.sarif\n    error R2, line 5: Bad\n    warning R1, line 2: Weak"
+    );
+    assert_eq!(
+        tests(&repo, "pkg/calc.py#add"),
+        "  Lint found 1 problem here, says results.sarif\n    warning R1, line 2: Weak"
+    );
 }

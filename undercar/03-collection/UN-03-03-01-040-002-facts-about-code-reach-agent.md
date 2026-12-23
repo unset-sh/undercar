@@ -20,6 +20,7 @@ Alex asked on 23 December 2026 for these facts. How they are shown is an agent's
 | How often a file or function changed in the last 12 months, and the subjects of its last three commits | Git, through `gix` | [history.rs](../../src/history.rs) |
 | How many lines ran in tests, functions that never ran, and which tests ran the lines | A coverage report in LCOV, or the JSON of [coverage.py](https://coverage.readthedocs.io) | [reports.rs](../../src/reports.rs) |
 | Tests that failed in the file, or passed only when run again, and why | A test report in the JUnit format | [reports.rs](../../src/reports.rs) |
+| Problems that a security or lint tool found | A report in [SARIF](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html) | [reports.rs](../../src/reports.rs) |
 
 - **Only [`links`](../04-interfaces/UN-04-01-01-040-002-agents-ask-undercar.md) shows them.** [The hook](../04-interfaces/UN-04-01-01-040-003-agent-see-without-asking.md) stays with rules, decisions and planned work, because tests showed that more text distracts.
 - **No fact is stored.** Each call reads the source again, so a fact cannot be older than its source, and there is no index to rebuild or repair.
@@ -40,6 +41,7 @@ Alex asked on 23 December 2026 for these facts. How they are shown is an agent's
 - **Only coverage.py says which test ran a line**, with `pytest --cov --cov-context=test --cov-report=json`. The LCOV files of Rust and JavaScript tools leave the test names empty. For one failing test, [`undercar trace`](../00-common/UN-00-06-00-520-002-undercar-trace-run-test.md) says it.
 - Git usually ignores reports, and [the limits](../00-common/UN-00-04-00-220-001-limits.md) say that ignored files stay out. Reports are the exception. Only what the table lists is shown, and never text of a file that is not a report.
 - JUnit has no fixed standard. [quick-junit](https://docs.rs/quick-junit) could not read the reports of Jest and Maven, and left out nested suites. So [quick-xml](https://docs.rs/quick-xml) reads the XML, and Undercar takes only the parts it needs.
+- A few fields of SARIF are read directly. [serde-sarif](https://docs.rs/serde-sarif) covers the whole standard and works, but brings 12 packages for the six fields that an answer needs.
 - A failure names a file if its text has the path with a line, so an assertion that prints no path is found only by its test file.
 
 - A renamed file starts a new history. The answer then says since when the path exists.

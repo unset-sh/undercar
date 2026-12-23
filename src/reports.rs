@@ -1,4 +1,5 @@
-//! What reports of other tools say about a file: which lines ran in tests, and what failed there.
+//! What reports of other tools say about a file: which lines ran in tests, what failed there, and
+//! what a security or lint tool found.
 //! The tools write the reports. Undercar runs none of them and stores nothing.
 use crate::{
     Result,
@@ -10,6 +11,7 @@ use crate::{
 };
 use quick_xml::{XmlVersion, events::Event};
 use serde::Deserialize;
+use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -19,12 +21,13 @@ use std::{
 
 /// Where tools write their reports unless they are told otherwise. `reports` in
 /// `.undercar.toml` adds others.
-const USUAL: [&str; 7] = [
+const USUAL: [&str; 8] = [
     "coverage.lcov",
     "coverage.json",
     "coverage/lcov.info",
     "lcov.info",
     "junit.xml",
+    "results.sarif",
     "target/nextest/default/junit.xml",
     "target/nextest/ci/junit.xml",
 ];
@@ -32,6 +35,7 @@ const MAX_BYTES: u64 = 64 << 20;
 /// Names that one line lists, and failures that an answer shows.
 const NAMES: usize = 3;
 const FAILURES: usize = 3;
+const FINDINGS: usize = 5;
 const MESSAGE: usize = 120;
 
 /// The part of the code that an answer is about.
@@ -483,12 +487,165 @@ fn junit_report(text: &str, paths: &Paths, place: &Place) -> Result<Vec<String>>
     Ok(out)
 }
 
+/// The parts of a SARIF report that say what is wrong where. The standard has many more.
+#[derive(Deserialize)]
+struct Sarif {
+    runs: Vec<Run>,
+}
+
+#[derive(Deserialize)]
+struct Run {
+    tool: Tool,
+    #[serde(default)]
+    results: Vec<Finding>,
+}
+
+#[derive(Deserialize)]
+struct Tool {
+    driver: Driver,
+}
+
+#[derive(Deserialize)]
+struct Driver {
+    name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Finding {
+    rule_id: Option<String>,
+    level: Option<String>,
+    /// Anything but `fail` is no problem, such as `pass`.
+    kind: Option<String>,
+    message: Message,
+    #[serde(default)]
+    locations: Vec<Location>,
+    /// A person decided to live with it.
+    #[serde(default)]
+    suppressions: Option<Vec<Value>>,
+}
+
+#[derive(Deserialize)]
+struct Message {
+    text: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Location {
+    physical_location: Option<Physical>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Physical {
+    artifact_location: Option<Artifact>,
+    region: Option<Region>,
+}
+
+#[derive(Deserialize)]
+struct Artifact {
+    uri: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Region {
+    start_line: Option<usize>,
+}
+
+/// `%20` and the like in an address, as text.
+fn decoded(uri: &str) -> String {
+    let bytes = uri.as_bytes();
+    let (mut out, mut at) = (Vec::new(), 0);
+    while at < bytes.len() {
+        let hex = bytes.get(at + 1..at + 3).filter(|_| bytes[at] == b'%');
+        let hex = hex.and_then(|h| std::str::from_utf8(h).ok());
+        match hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
+            Some(byte) => {
+                out.push(byte);
+                at += 3;
+            }
+            None => {
+                out.push(bytes[at]);
+                at += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn sarif_report(text: &str, paths: &Paths, place: &Place) -> Result<Vec<String>> {
+    let all: Sarif = serde_json::from_str(text).map_err(|_| "it is not valid SARIF")?;
+    let mut out = Vec::new();
+    for run in all.runs {
+        let mut found = Vec::new();
+        for f in &run.results {
+            let quiet = f.suppressions.as_ref().is_some_and(|s| !s.is_empty());
+            if quiet || f.kind.as_deref().is_some_and(|k| k != "fail") {
+                continue;
+            }
+            let at = f.locations.iter().filter_map(|l| {
+                let at = l.physical_location.as_ref()?;
+                let uri = at.artifact_location.as_ref()?.uri.as_deref()?;
+                let here = paths.find(&decoded(uri))? == place.path;
+                here.then(|| at.region.as_ref().and_then(|r| r.start_line))
+            });
+            let mut at = at.filter(|l| match l {
+                Some(line) => place.holds(*line),
+                None => place.lines.is_none(),
+            });
+            let Some(line) = at.next() else { continue };
+            let level = f.level.as_deref().unwrap_or("warning");
+            let rank = ["error", "warning"].iter().position(|l| *l == level);
+            found.push((rank.unwrap_or(2), line, level, f));
+        }
+        if found.is_empty() {
+            continue;
+        }
+        found.sort_by_key(|(rank, line, ..)| (*rank, *line));
+        let what = count(found.len(), "problem");
+        out.push(format!("{} found {what} here", run.tool.driver.name));
+        // One line for each rule, because a tool often repeats itself.
+        let mut rules: Vec<(&str, &str, &Finding, Vec<String>)> = Vec::new();
+        for (_, line, level, f) in found {
+            let rule = f.rule_id.as_deref().unwrap_or("no rule");
+            let line = line.map(|l| l.to_string());
+            match rules.iter_mut().find(|r| (r.0, r.1) == (level, rule)) {
+                Some(known) => known.3.extend(line),
+                None => rules.push((level, rule, f, line.into_iter().collect())),
+            }
+        }
+        for (level, rule, f, lines) in rules.iter().take(FINDINGS) {
+            let places = some(lines.iter().map(String::as_str));
+            let at = match lines.len() {
+                0 => String::new(),
+                1 => format!(", line {places}"),
+                _ => format!(", lines {places}"),
+            };
+            let text = f.message.text.as_deref().unwrap_or_default();
+            let text = text.lines().next().unwrap_or_default();
+            let text = &text[..text.floor_char_boundary(MESSAGE)];
+            out.push(format!("  {level} {rule}{at}: {text}"));
+        }
+        if rules.len() > FINDINGS {
+            let more = count(rules.len() - FINDINGS, "more rule");
+            out.push(format!("  and problems with {more}"));
+        }
+    }
+    Ok(out)
+}
+
 /// What one report says about a place. It is recognized by its text, because names vary.
 fn say(files: &Snapshot, report: &str, text: &str, place: &Place) -> Result<Vec<String>> {
     let paths = Paths::new(files, report);
     let start = text.trim_start_matches('\u{feff}').trim_start();
     if start.starts_with('<') {
         return junit_report(start, &paths, place);
+    }
+    if start.starts_with('{') && start.contains("\"runs\"") && !start.contains("\"executed_lines\"")
+    {
+        return sarif_report(start, &paths, place);
     }
     let coverage = match start.starts_with('{') {
         true => python_report(start, &paths, place.path)?,
