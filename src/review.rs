@@ -30,13 +30,15 @@ Look for what is wrong or missing in this change, measured by the task that you 
 - Change no file of the repository, and don't commit or push.
 - Report only what gives a wrong result, breaks a rule above, leaves out a part of the task or removes something that the task didn't ask to remove. Leave out style and wishes.
 
-For each finding, write:
+**First answer for the task alone.** Give each thing that it asks for one line, in its own words: `done` with file and line, `partly` with what is left, or `missing`. Then name what the change does that the task didn't ask for.
+
+**Then list what is wrong,** also what breaks a rule above. For each finding, write:
 
 - **Where:** file and line, and every other place with the same fault.
 - **What goes wrong:** an input and its wrong result, or the test that fails. Say whether you ran it or only read the code.
 - **What must hold afterwards.** Don't write the fix.
 
-If nothing is wrong, answer \"Nothing found\" and name what you checked. Don't look for something to say.
+If nothing is wrong, write \"Nothing found\" after the lines about the task, and name what you checked. Don't look for something to say.
 ";
 
 /// Whether a file only explains something. Other text files can be part of a program, such as
@@ -129,6 +131,15 @@ fn decisions(now: &Snapshot, changed: &[&str]) -> Vec<String> {
     notes.into_iter().filter_map(line).collect()
 }
 
+/// What the reviewer has in front of it, as the pull request can name it.
+fn reviewed(now: &Snapshot) -> String {
+    let commit = &now.commit.to_string()[..7];
+    match now.uncommitted {
+        0 => commit.to_owned(),
+        n => format!("{commit} and {} not committed yet", count(n, "file")),
+    }
+}
+
 fn page(now: &Snapshot, before: &Snapshot, all: &Finish) -> String {
     let changed: Vec<_> = all.changed.iter().map(String::as_str).collect();
     let since = before.commit;
@@ -170,7 +181,12 @@ fn page(now: &Snapshot, before: &Snapshot, all: &Finish) -> String {
     for (title, lines) in &parts {
         list(&mut out, title, lines);
     }
-    out + HOW
+    let _ = write!(
+        out,
+        "{HOW}\nEnd with this line, so that a later change is not taken for reviewed: \"Reviewed: {}\"\n",
+        reviewed(now)
+    );
+    out
 }
 
 /// What a reviewer needs to know about the checkout since it left the main branch or a named

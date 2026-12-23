@@ -54,6 +54,14 @@ impl Repo {
         assert!(done.unwrap().success(), "{args:?}");
     }
 
+    /// The commit that is checked out, as a page names it.
+    fn head(&self) -> String {
+        let mut git = Command::new("git");
+        let git = git.current_dir(self.0.path());
+        let done = git.args(["rev-parse", "HEAD"]).output().unwrap();
+        String::from_utf8(done.stdout).unwrap()[..7].to_owned()
+    }
+
     fn run(&self, args: &[&str], input: &str) -> (bool, String) {
         let mut child = Command::new(env!("CARGO_BIN_EXE_undercar"))
             .args(args)
@@ -355,7 +363,13 @@ fn a_reviewer_gets_the_change_its_rules_and_what_looks_wrong() {
             "**Rules that must still hold**\n\n- It starts with 5 steps. The pump does. (undercar/WA-01-01-01-220-001-slow.md, 1 named test)",
             "- One is enough for the valve. (undercar/WA-01-01-01-520-001-valve.md) Rejected before: Two valves",
             "Change no file of the repository",
-            "answer \"Nothing found\"",
+            "Give each thing that it asks for one line",
+            "write \"Nothing found\"",
+            // A review of files that are not committed names no commit alone.
+            &format!(
+                "\"Reviewed: {} and 4 files not committed yet\"",
+                repo.head()
+            ),
         ],
     );
     assert!(!page.contains("function `shuts`"), "{page}");
@@ -375,4 +389,8 @@ fn a_reviewer_gets_the_change_its_rules_and_what_looks_wrong() {
     let (_, page) = review();
     assert!(!page.contains("No longer defined"), "{page}");
     assert!(!page.contains("starts_slowly"), "{page}");
+
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "--quiet", "-m", "y"]);
+    has(&review().1, &[&format!("\"Reviewed: {}\"", repo.head())]);
 }
