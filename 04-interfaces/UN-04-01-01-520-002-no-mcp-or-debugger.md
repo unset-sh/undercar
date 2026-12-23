@@ -10,7 +10,7 @@ based_on: [UN-04-01-01-010-001, UN-00-06-00-520-001]
 
 # Why is there no MCP server, trace or debugger?
 
-**A person decided on 23 December 2026 to take them out before the first version reaches `main`.** Agents run `undercar search`, `links` and `check` as commands, and read the rest from [the hook](UN-04-01-01-010-002-agent-see-without-asking.md).
+**A person decided on 23 December 2026 to take them out before the first version reaches `main`.** Agents run `undercar search`, `links` and `check` as commands, and read the rest from [the hook](UN-04-01-01-010-002-what-agents-see.md).
 
 In 16 sessions on 8 real bugs in Django and Nushell, agents fixed every bug with and without Undercar. The 8 that had `undercar trace` and the debugging agent never used either. With Undercar they made 54 calls instead of 46 before the right change and read 44% more text. These repositories had no notes, so the calls found nothing.
 

@@ -16,7 +16,7 @@ A person asked on 23 December 2026 for whatever makes sense for an agent. The ch
 
 ## Why this is an exception
 
-[Undercar only points to other tools](UN-00-06-00-520-001-undercar-offer-existing-tools-agents.md), because an agent can run those itself and read their output. A recorder is different. Its output is a report on thousands of lines, made for people who measure tests. An agent would need several commands and a script to get from there to ten functions. That step is all that `trace` adds in [trace.rs](https://github.com/unset-sh/undercar/blob/1fdad27bb32468fb3a12ec6701404d63f654975a/src/trace.rs). The recorders are coverage.py and cargo-llvm-cov.
+[Undercar only points to other tools](../00-common/UN-00-06-00-520-001-existing-tools.md), because an agent can run those itself and read their output. A recorder is different. Its output is a report on thousands of lines, made for people who measure tests. An agent would need several commands and a script to get from there to ten functions. That step is all that `trace` adds in [trace.rs](https://github.com/unset-sh/undercar/blob/1fdad27bb32468fb3a12ec6701404d63f654975a/src/trace.rs). The recorders are coverage.py and cargo-llvm-cov.
 
 In a comparison on real bugs in Django and Nushell, this found the function to fix more often than text search. Links from SCIP, Graphify and codebase-memory-mcp were not good enough to add.
 

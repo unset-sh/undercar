@@ -11,11 +11,11 @@ based_on: [UN-01-03-01-040-002, UN-04-01-01-040-001]
 
 # How can MCP expose commit-pinned code references?
 
-Replaced by [five calls without path lists](../04-interfaces/UN-04-01-01-010-001-agents-ask-undercar.md).
+Replaced by [five calls without path lists](../04-interfaces/UN-04-01-01-010-001-how-agents-ask.md).
 
 ## Approach
 
-Reuse the optional [stdio server](../04-interfaces/UN-04-01-01-040-001-local-mcp.md) and [Rust lookup](UN-01-03-01-040-002-local-code-lookup.md). Pass typed requests to the same lookup function and return the CLI JSON as structured content.
+Reuse the optional [stdio server](UN-04-01-01-040-001-local-mcp.md) and [Rust lookup](UN-01-03-01-040-002-local-code-lookup.md). Pass typed requests to the same lookup function and return the CLI JSON as structured content.
 
 - `refs_from(id)` returns the cited code spans for one visible current note.
 - `refs_at(start, end)` returns each overlapping note body once with all distinct matching ranges. Use inclusive one-based integers. The caller selects relevant evidence.

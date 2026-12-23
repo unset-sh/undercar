@@ -14,7 +14,7 @@ based_on: [UN-00-00-00-010-001]
 
 # How are notes and code named?
 
-Version 2. Every note has two names. The `id` is a UUIDv7 that never changes. The `code` is readable, and everything else uses it: links, file names, searches and conversation.
+Version 3. Every note has two names. The `id` is a UUIDv7 that never changes. The `code` is readable, and everything else uses it: links, file names, searches and conversation.
 
 ## The code
 
@@ -27,13 +27,15 @@ Version 2. Every note has two names. The `id` is a UUIDv7 that never changes. Th
 | Type | `040` | The same in every repository. The first digit is the group |
 | Number | `002` | Counts up within one component and type |
 
+After the code, a file name has up to four words that say what the note is about, such as `hook-stays-quiet`. `undercar new --name` takes them. They are for people and can change at any time: rename the file and run `undercar save`. Undercar follows a link to a note by its code, so an old file name in a link still works.
+
 [CODES.md](../CODES.md) lists every component and type with one sentence on what belongs there. It is generated from `.undercar.toml` and the program, so nobody edits it.
 
 ## Rules that stop a merge
 
 - An `id` or a code belongs to one note only.
 - The code follows the pattern, and its component and type are in the list.
-- The file name starts with the code, and the file is in the folder of its system.
+- The file name starts with the code, and the file is in the folder of its system, or in `archive/` if the note is archived.
 - The header has what the next section asks for, and no other field.
 - Every code, file and relative link that a note names leads to something that exists.
 
@@ -59,12 +61,13 @@ Links in the text are normal Markdown links, or just the code of a note. Nobody 
 
 ## Where notes live
 
-Every note is in `undercar/`, in one folder for each system. Data files stay beside their note.
+Every note is in `undercar/`, in one folder for each system. Archived notes of all systems share one more. Data files stay beside their note.
 
 | Folder | Holds |
 | --- | --- |
 | `undercar/00-common` | Notes on topics that every repository has |
 | `undercar/02-retrieval` | Notes of system `02`. `[systems]` in `.undercar.toml` gives the name |
+| `undercar/archive` | Notes that no longer matter. `undercar archive` and `undercar restore` move them |
 | `undercar/templates` | One template for each type, to change as a repository likes |
 | `undercar/CODES.md` | The list of topics, types and tags |
 
