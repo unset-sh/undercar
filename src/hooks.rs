@@ -9,7 +9,7 @@ pub const MOMENTS: [(&str, Option<&str>, &str); 4] = [
     (
         "file_open",
         None,
-        "when an agent opens a file, it sees the notes about it",
+        "an agent sees the notes about a file that it opens, and the test of a file that it changes",
     ),
     ("pre_commit", Some("pre-commit"), "before each commit"),
     ("pre_push", Some("pre-push"), "before each push"),

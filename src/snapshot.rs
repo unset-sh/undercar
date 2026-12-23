@@ -101,6 +101,36 @@ fn remote_name(repo: &gix::Repository) -> Option<String> {
     (!name.is_empty() && !owner.is_empty()).then(|| format!("{owner}/{name}"))
 }
 
+/// The checked-out commit, and the size and time of every file that differs from it. Reads no
+/// text, so it is much faster than a snapshot.
+pub fn edited(folder: &Path) -> Result<(String, BTreeMap<String, String>)> {
+    let repo = open(folder)?;
+    let root = repo.workdir();
+    let root = root.ok_or("expected a checkout, not a bare repository")?;
+    let mut out = BTreeMap::new();
+    for item in status(&repo)?.into_iter(None)? {
+        let path = match item? {
+            Item::TreeIndex(change) => change.location().to_string(),
+            Item::IndexWorktree(item) if item.summary().is_none() => continue,
+            Item::IndexWorktree(item) => item.rela_path().to_string(),
+        };
+        let mark = match std::fs::symlink_metadata(root.join(&path)) {
+            Ok(meta) => format!("{} {:?}", meta.len(), meta.modified().ok()),
+            Err(_) => "gone".to_owned(),
+        };
+        out.insert(path, mark);
+    }
+    Ok((repo.head_id()?.to_string(), out))
+}
+
+fn status(repo: &gix::Repository) -> Result<gix::status::Platform<'_, impl gix::Progress + use<>>> {
+    Ok(repo
+        .status(gix::progress::Discard)?
+        .untracked_files(UntrackedFiles::Files)
+        .index_worktree_rewrites(None)
+        .tree_index_track_renames(TrackRenames::Disabled))
+}
+
 impl Snapshot {
     /// The current checkout, with uncommitted and new files.
     pub fn worktree() -> Result<Self> {
@@ -115,13 +145,8 @@ impl Snapshot {
         let root = root.to_owned();
         let commit = repo.head_id()?.detach();
         let mut files = committed(&repo, commit)?;
-        let status = repo
-            .status(gix::progress::Discard)?
-            .untracked_files(UntrackedFiles::Files)
-            .index_worktree_rewrites(None)
-            .tree_index_track_renames(TrackRenames::Disabled);
         let (mut uncommitted, mut withheld) = (std::collections::BTreeSet::new(), 0);
-        for item in status.into_iter(None)? {
+        for item in status(&repo)?.into_iter(None)? {
             let (path, new) = match item? {
                 Item::TreeIndex(change) => (change.location().to_string(), false),
                 Item::IndexWorktree(item) => {

@@ -5,8 +5,11 @@ use crate::{
     codes::Code,
     connect::home,
     header::Header,
+    history,
     links::{Index, Source, Trust},
-    report::{LEAD, Role, count, lead, role},
+    related,
+    report::{LEAD, Role, count, labelled, lead, rejected, role, short},
+    reports::Place,
     snapshot::{self, Snapshot},
 };
 use serde_json::{Value, json};
@@ -29,6 +32,16 @@ const FILES: usize = 3;
 /// Files of sessions that ended are deleted after this time.
 const KEEP: Duration = Duration::from_secs(14 * 24 * 60 * 60);
 
+/// Characters that an agent gets in one answer, and in one session. After that only rules appear.
+/// All that an agent is told stays in its context and takes room from its work.
+const ONCE: usize = 1200;
+const SESSION: usize = 4000;
+
+/// Stands for having run a test, among the paths that an agent has seen. No path has this name.
+const TESTS: &str = "//tests";
+
+/// Handoffs shown at the start of a session.
+const HANDOFFS: usize = 2;
 /// Handoffs older than this are more likely forgotten than useful.
 const HANDOFF_DAYS: u64 = 30;
 
@@ -109,6 +122,24 @@ fn named(input: &Value, cwd: &Path, root: &Path) -> Vec<String> {
     out
 }
 
+/// Programs that run tests under their own name. Others are told what to do, as in `cargo test`.
+const RUNNERS: [&str; 9] = [
+    "ctest", "jest", "nextest", "phpunit", "pytest", "rspec", "runtests", "tox", "vitest",
+];
+
+/// Whether a shell command runs tests. A wrong yes only keeps the hook silent.
+fn runs_tests(command: &str) -> bool {
+    command.split([';', '&', '|', '\n', '(']).any(|part| {
+        let words = part.split_whitespace().enumerate();
+        // The shell has a command of its own that is called `test`.
+        words.into_iter().any(|(i, word)| {
+            let name = word.rsplit('/').next().unwrap_or(word);
+            let name = name.split('.').next().unwrap_or(name);
+            RUNNERS.contains(&name) || i > 0 && word == "test"
+        })
+    })
+}
+
 /// Whether a note says something that the code cannot show: a rule, a decision or planned work.
 /// A description of code is wrong as soon as the code changes, so an agent has to ask for it.
 fn binding(files: &Snapshot, path: &str) -> bool {
@@ -117,17 +148,29 @@ fn binding(files: &Snapshot, path: &str) -> bool {
     kind && role(files, path) == Role::Note
 }
 
-/// The rules, decisions and planned work about a file, without those that `seen` knows. Returns
-/// a few lines and the notes in them. `None` if there is nothing to say.
-fn about(
-    files: &Snapshot,
-    index: &Index,
-    path: &str,
-    seen: impl Fn(&str) -> bool,
-) -> Option<(String, Vec<String>)> {
+/// One thing to say. What matters more goes first when there is no room for all.
+struct Piece {
+    rank: Rank,
+    /// The file that it is about. Empty for a handoff.
+    path: String,
+    text: String,
+    /// The note that it tells about.
+    note: Option<String>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Rank {
+    Rule,
+    Handoff,
+    Note,
+    Tried,
+}
+
+/// The rules, decisions and planned work about a file, without those that `seen` knows.
+fn about(files: &Snapshot, index: &Index, path: &str, seen: impl Fn(&str) -> bool) -> Vec<Piece> {
     // Opening a note is already reading it.
     if Code::of_file(path).is_some() {
-        return None;
+        return Vec::new();
     }
     let mut notes: BTreeMap<&str, Vec<&crate::links::Link>> = BTreeMap::new();
     for link in index.to(path) {
@@ -135,20 +178,25 @@ fn about(
             notes.entry(&link.from).or_default().push(link);
         }
     }
-    if notes.is_empty() {
-        return None;
-    }
+    let rank = |from: &str| match Code::of_file(from) {
+        Some(c) if RULES.contains(&c.kind) => Rank::Rule,
+        _ => Rank::Note,
+    };
     let mut notes: Vec<_> = notes.into_iter().collect();
     // A note that links to a lot says little about this file.
-    notes.sort_by_key(|(from, links)| (index.from(from).count() / links.len(), *from));
-    let mut out = format!("{} about {path}:\n", count(notes.len(), "Undercar note"));
-    let mut told = Vec::new();
-    for (from, links) in notes.iter().take(NOTES) {
-        let text = files.text(from)?;
-        let (h, _) = Header::parse(text).ok()?;
-        let _ = write!(out, "- {} [{}] {}", h.ata, h.status, h.title);
+    notes.sort_by_key(|(from, links)| {
+        let wide = index.from(from).count() / links.len();
+        (rank(from), wide, *from)
+    });
+    let mut out = Vec::new();
+    for (from, links) in notes {
+        let text = files.text(from).unwrap_or_default();
+        let Ok((h, _)) = Header::parse(text) else {
+            continue;
+        };
+        let mut line = format!("- {} [{}] {}", h.ata, h.status, h.title);
         if let Some(lead) = lead(text, LEAD) {
-            let _ = write!(out, " {lead}");
+            let _ = write!(line, " {lead}");
         }
         let old = links
             .iter()
@@ -158,19 +206,76 @@ fn about(
         } else {
             ""
         };
-        let _ = writeln!(out, " ({from}{old})");
-        told.push((*from).to_owned());
+        let _ = writeln!(line, " ({from}{old})");
+        let rejected = rejected(text);
+        if !rejected.is_empty() {
+            let _ = writeln!(line, "  Rejected before: {}", rejected.join("; "));
+        }
+        out.push(Piece {
+            rank: rank(from),
+            path: path.to_owned(),
+            text: line,
+            note: Some(from.to_owned()),
+        });
     }
-    if notes.len() > NOTES {
-        let more = notes.len() - NOTES;
-        let _ = writeln!(out, "{more} more: undercar links {path}");
+    out
+}
+
+/// All that an agent sees about files that it opens, without the notes that it knows.
+fn opened(
+    files: &Snapshot,
+    index: &Index,
+    paths: &[String],
+    known: impl Fn(&str) -> bool,
+) -> Vec<Piece> {
+    // A history that cannot be read is reported by `links`.
+    let reverts = history::reverts(files, paths).unwrap_or_default();
+    let mut told = BTreeSet::new();
+    let mut out = Vec::new();
+    for path in paths {
+        let new = about(files, index, path, |n| known(n) || told.contains(n));
+        told.extend(new.iter().filter_map(|p| p.note.clone()));
+        out.extend(new);
+        if let Some(c) = reverts.get(path) {
+            out.push(Piece {
+                rank: Rank::Tried,
+                path: path.clone(),
+                text: format!(
+                    "Reverted in {path} on {}: \"{}\". Why: git show {}\n",
+                    c.day,
+                    c.subject,
+                    &c.commit[..7]
+                ),
+                note: None,
+            });
+        }
     }
-    Some((out, told))
+    out
+}
+
+/// All that an agent sees about a file that has changed: one test, and the text that names it.
+/// `None` if no test is likely enough.
+fn changed(files: &Snapshot, path: &str) -> Option<(String, String)> {
+    let (test, times, all) = related::closest(files, path)?;
+    let mut out = format!(
+        "{path} has changed. {times} of the last {all} commits that changed it also changed {test}.\n"
+    );
+    let place = Place {
+        path,
+        lines: None,
+        name: None,
+    };
+    if let Some(command) = related::command(files, &place, &[&test]) {
+        let _ = writeln!(out, "Run: {command}");
+    }
+    let _ = writeln!(out, "More tests: undercar links {path}");
+    Some((test, out))
 }
 
 /// The newest unfinished handoffs, which an agent wrote for the next one.
-fn handoffs(files: &Snapshot) -> Option<String> {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
+fn handoffs(files: &Snapshot) -> Vec<Piece> {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    let now = now.map_or(0, |t| t.as_secs());
     let mut found = Vec::new();
     for (path, text) in files.texts() {
         let handoff = Code::of_file(path).is_some_and(|c| c.kind == "140");
@@ -186,33 +291,141 @@ fn handoffs(files: &Snapshot) -> Option<String> {
         }
     }
     found.sort_by_key(|f| std::cmp::Reverse(f.0));
-    if found.is_empty() {
-        return None;
-    }
-    let mut out = "Unfinished work that an earlier agent handed over:\n".to_owned();
-    for (_, days, path, text, h) in found.iter().take(2) {
-        let age = match days {
-            0 => "today".to_owned(),
-            n => count(usize::try_from(*n).ok()?, "day") + " ago",
+    let piece = |(_, days, path, text, h): (_, u64, _, &str, Header)| {
+        let age = match usize::try_from(days) {
+            Ok(0) | Err(_) => "today".to_owned(),
+            Ok(n) => count(n, "day") + " ago",
         };
         let lead = lead(text, 2 * LEAD).unwrap_or_default();
-        let _ = writeln!(out, "- {} {} {lead} ({path}, {age})", h.ata, h.title);
+        let mut line = format!("- {} {} {lead} ({path}, {age})\n", h.ata, h.title);
+        if let Some(failed) = labelled(text, "Did not work") {
+            let _ = writeln!(line, "  Did not work: {}", short(&failed, LEAD));
+        }
+        Piece {
+            rank: Rank::Handoff,
+            path: String::new(),
+            text: line,
+            note: None,
+        }
+    };
+    found.into_iter().map(piece).collect()
+}
+
+/// Puts the pieces together, the most important first, up to `room` characters. Returns the
+/// notes that are in the text.
+fn fit(pieces: &[Piece], room: usize) -> (String, Vec<String>) {
+    let mut order: Vec<usize> = (0..pieces.len()).collect();
+    order.sort_by_key(|i| pieces[*i].rank);
+    let mut taken = BTreeSet::new();
+    let mut text = String::new();
+    for i in order {
+        let path = &pieces[i].path;
+        let most = if path.is_empty() { HANDOFFS } else { NOTES };
+        let like = |n: &&usize| pieces[**n].path == *path && pieces[**n].rank != Rank::Tried;
+        if pieces[i].rank != Rank::Tried && taken.iter().filter(like).count() == most {
+            continue;
+        }
+        taken.insert(i);
+        let longer = write(pieces, &taken);
+        if longer.chars().count() <= room {
+            text = longer;
+        } else {
+            taken.remove(&i);
+        }
     }
-    if found.len() > 2 {
-        let _ = writeln!(out, "{} more in the notes of type 140", found.len() - 2);
+    let notes = taken.iter().filter_map(|i| pieces[*i].note.clone());
+    (text, notes.collect())
+}
+
+/// The text of the pieces in `taken`, and how many others there are for the same files.
+fn write(pieces: &[Piece], taken: &BTreeSet<usize>) -> String {
+    let mut out = String::new();
+    let mut paths: Vec<&str> = Vec::new();
+    for i in taken {
+        if !paths.contains(&pieces[*i].path.as_str()) {
+            paths.push(&pieces[*i].path);
+        }
     }
-    Some(out)
+    for path in paths {
+        let here = || (0..pieces.len()).filter(|i| pieces[*i].path == path);
+        let all = here().filter(|i| pieces[*i].rank != Rank::Tried).count();
+        let told = here().filter(|i| taken.contains(i) && pieces[*i].rank != Rank::Tried);
+        let told: Vec<_> = told.collect();
+        if path.is_empty() {
+            out += "Unfinished work that an earlier agent handed over:\n";
+        } else if !told.is_empty() {
+            let _ = writeln!(out, "{} about {path}:", count(all, "Undercar note"));
+        }
+        out.extend(told.iter().map(|i| pieces[*i].text.as_str()));
+        match all - told.len() {
+            0 => {}
+            n if path.is_empty() => {
+                let _ = writeln!(out, "{n} more in the notes of type 140");
+            }
+            n => {
+                let _ = writeln!(out, "{n} more: undercar links {path}");
+            }
+        }
+        let tried = here().filter(|i| taken.contains(i) && pieces[*i].rank == Rank::Tried);
+        out.extend(tried.map(|i| pieces[i].text.as_str()));
+    }
+    out
+}
+
+/// What one agent has been told, in characters. A subagent has its own count.
+struct Room {
+    key: String,
+    used: usize,
+}
+
+impl Room {
+    fn new(session: &Session, agent: &str) -> Self {
+        let key = format!("told {} ", hash(agent));
+        let told = session.lines.iter().filter_map(|l| l.strip_prefix(&key));
+        // Each line starts with the time, because equal lines would count once.
+        let sizes = told.filter_map(|l| l.split(' ').nth(1)?.parse::<usize>().ok());
+        let used = sizes.sum();
+        Self { key, used }
+    }
+
+    /// The characters that an answer may still have.
+    fn left(&self) -> usize {
+        ONCE.min(SESSION.saturating_sub(self.used))
+    }
+
+    fn line(&self, text: &str) -> String {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH);
+        let now = now.map_or(0, |t| t.as_nanos());
+        format!("{}{now} {}", self.key, text.chars().count())
+    }
+}
+
+/// The key of something that an agent has seen. A subagent has not seen what its parent was told.
+fn seen(input: &Value, what: &str) -> String {
+    let agent = input["agent_id"].as_str().unwrap_or_default();
+    format!("seen {}", hash((agent, what)))
+}
+
+/// The state of a changed file. It is the same for all agents, because they share the files.
+fn marks(root: &Path) -> Result<(String, Vec<(String, String)>)> {
+    let (head, files) = snapshot::edited(root)?;
+    let mark = |(path, state): (String, String)| {
+        let line = format!("edit {}", hash((&path, state)));
+        (path, line)
+    };
+    let marks = files.into_iter().map(mark).collect();
+    Ok((format!("head {head}"), marks))
 }
 
 fn before(input: &Value, cwd: &Path, root: &Path, session: &Session) -> Result<Option<String>> {
-    // A subagent has not seen what its parent was told.
-    let agent = input["agent_id"].as_str().unwrap_or_default();
-    let seen = |path: &str| format!("seen {}", hash((agent, path)));
     let mut paths = named(&input["tool_input"], cwd, root);
-    paths.retain(|p| !session.lines.contains(&seen(p)));
+    paths.retain(|p| !session.lines.contains(&seen(input, p)));
     paths.truncate(FILES);
     let first = session.lines.is_empty();
+    let command = input["tool_input"]["command"].as_str().unwrap_or_default();
+    let tests = runs_tests(command).then(|| seen(input, TESTS));
     if paths.is_empty() && !first {
+        session.add(tests.filter(|t| !session.lines.contains(t)))?;
         return Ok(None);
     }
     let files = Snapshot::worktree_in(root)?;
@@ -220,19 +433,85 @@ fn before(input: &Value, cwd: &Path, root: &Path, session: &Session) -> Result<O
         return Ok(None);
     }
     let index = Index::build(&files);
-    let mut lines: BTreeSet<_> = paths.iter().map(|p| seen(p)).collect();
-    // Nothing else marks a session whose first call names no file.
-    lines.insert("began".into());
-    let mut text = if first { handoffs(&files) } else { None }.unwrap_or_default();
-    for path in &paths {
-        let known = |note: &str| {
-            let key = seen(note);
-            session.lines.contains(&key) || lines.contains(&key)
-        };
-        if let Some((words, told)) = about(&files, &index, path, known) {
-            text += &words;
-            lines.extend(told.iter().map(|n| seen(n)));
+    let mut lines: BTreeSet<_> = paths.iter().map(|p| seen(input, p)).collect();
+    lines.extend(tests);
+    let mut pieces = Vec::new();
+    if first {
+        // Only what changes from here on is the work of this session.
+        let (head, marks) = marks(root)?;
+        lines.insert(head);
+        lines.extend(marks.into_iter().map(|(_, line)| line));
+        pieces = handoffs(&files);
+    }
+    let known = |note: &str| {
+        let key = seen(input, note);
+        session.lines.contains(&key) || lines.contains(&key)
+    };
+    pieces.extend(opened(&files, &index, &paths, known));
+    let room = Room::new(session, input["agent_id"].as_str().unwrap_or_default());
+    let (mut text, mut notes) = fit(&pieces, room.left());
+    let rules = pieces.iter().filter(|p| p.rank == Rank::Rule).count();
+    let is_rule = |n: &&String| Code::of_file(n).is_some_and(|c| RULES.contains(&c.kind));
+    if notes.iter().filter(is_rule).count() < rules && room.left() < ONCE {
+        // A rule still counts after the rest has used up the session.
+        pieces.retain(|p| p.rank == Rank::Rule);
+        (text, notes) = fit(&pieces, ONCE);
+    }
+    lines.extend(notes.iter().map(|n| seen(input, n)));
+    if !text.is_empty() {
+        lines.insert(room.line(&text));
+    }
+    session.add(lines)?;
+    Ok((!text.is_empty()).then_some(text))
+}
+
+/// Names one test for a file that has just changed, once per file and test, to an agent that has
+/// not run any test yet. In 16 sessions on real bugs every agent ran the right tests by itself.
+/// Looks at the files and not at the call, because most changes are made with a shell command.
+fn after(input: &Value, root: &Path, session: &Session) -> Result<Option<String>> {
+    let (head, marks) = marks(root)?;
+    let known = |line: &String| session.lines.contains(line);
+    let new = marks.iter().filter(|(_, line)| !known(line));
+    let new: Vec<_> = new.collect();
+    let mut lines: BTreeSet<_> = new.iter().map(|(_, line)| line.clone()).collect();
+    // After a commit or a switch to another branch, other files differ without having changed.
+    let same = known(&head);
+    lines.insert(head);
+    if new.is_empty() && same {
+        return Ok(None);
+    }
+    let asked = |path: &str| format!("test {}", seen(input, path));
+    let mut paths: Vec<_> = new.iter().map(|(path, _)| path).collect();
+    paths.retain(|p| root.join(p).is_file() && !known(&asked(p)));
+    // More files at once are the work of a program, such as a formatter.
+    let tests = known(&seen(input, TESTS));
+    if !same || tests || new.len() > FILES || paths.is_empty() {
+        session.add(lines)?;
+        return Ok(None);
+    }
+    let files = Snapshot::worktree_in(root)?;
+    let mut text = String::new();
+    let room = Room::new(session, input["agent_id"].as_str().unwrap_or_default());
+    if files.config.as_ref().is_none_or(|c| c.file_open) {
+        for path in paths {
+            lines.insert(asked(path));
+            let Some((test, more)) = changed(&files, path) else {
+                continue;
+            };
+            // An agent that opened or changed the test knows it.
+            let keys = [seen(input, &test), asked(&test)];
+            let edited = marks.iter().any(|(p, _)| *p == test);
+            if edited || keys.iter().any(|k| known(k) || lines.contains(k)) {
+                continue;
+            }
+            if text.chars().count() + more.chars().count() <= room.left() {
+                text += &more;
+                lines.insert(asked(&test));
+            }
         }
+    }
+    if !text.is_empty() {
+        lines.insert(room.line(&text));
     }
     session.add(lines)?;
     Ok((!text.is_empty()).then_some(text))
@@ -255,12 +534,38 @@ pub fn answer(raw: &str) -> Result<Option<String>> {
         return Ok(None);
     };
     let session = Session::open(id, &root)?;
-    let out = match event {
-        "PreToolUse" if input["tool_target_is_remote"] == true => None,
-        "PreToolUse" => before(&input, cwd, &root, &session)?.map(|text| {
-            json!({ "hookSpecificOutput": { "hookEventName": event, "additionalContext": text } })
-        }),
+    let text = match event {
+        _ if input["tool_target_is_remote"] == true => None,
+        "PreToolUse" => before(&input, cwd, &root, &session)?,
+        "PostToolUse" => after(&input, &root, &session)?,
         _ => None,
     };
-    Ok(out.map(|v| v.to_string()))
+    let out = |text| json!({ "hookSpecificOutput": { "hookEventName": event, "additionalContext": text } });
+    Ok(text.map(|t| out(t).to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn commands_that_run_tests_are_known() {
+        for yes in [
+            "cargo test --test hook",
+            "sed -i s/a/b/ x.py && python tests/runtests.py --parallel 1 backends | tail",
+            "python - <<'E'\nx\nE\npython -m pytest a.py",
+            "npm run test",
+            "(cd web && ./node_modules/.bin/vitest run)",
+        ] {
+            assert!(runs_tests(yes), "{yes}");
+        }
+        for no in [
+            "test -f x && cat x",
+            "cat tests/pump.rs",
+            "cargo build",
+            "ls tests",
+        ] {
+            assert!(!runs_tests(no), "{no}");
+        }
+    }
 }

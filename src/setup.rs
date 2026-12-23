@@ -41,10 +41,18 @@ const HOOKS: [(&str, &str); 2] = [
 ];
 /// Each event, and one line that runs `undercar hook` for it. Someone who has not installed
 /// Undercar gets no errors from it.
-const EVENTS: [(&str, &str); 1] = [(
-    "PreToolUse",
-    "\n      { \"matcher\": \"^(Read|Edit|Write|NotebookEdit|Bash|apply_patch)$|^mcp__serena__\", \"hooks\": [{ \"type\": \"command\", \"command\": \"if command -v undercar >/dev/null; then undercar hook; fi\", \"timeout\": 20 }] }",
-)];
+const EVENTS: [(&str, &str); 2] = [
+    (
+        "PreToolUse",
+        "\n      { \"matcher\": \"^(Read|Edit|Write|NotebookEdit|Bash|apply_patch)$|^mcp__serena__\", \"hooks\": [{ \"type\": \"command\", \"command\": \"if command -v undercar >/dev/null; then undercar hook; fi\", \"timeout\": 20 }] }",
+    ),
+    (
+        "PostToolUse",
+        "\n      { \"matcher\": \"^(Edit|Write|NotebookEdit|Bash|apply_patch)$|^mcp__serena__\", \"hooks\": [{ \"type\": \"command\", \"command\": \"if command -v undercar >/dev/null; then undercar hook; fi\", \"timeout\": 20 }] }",
+    ),
+];
+/// How many of these events `init` wrote before there were more.
+const FIRST: usize = 1;
 
 struct Change {
     path: String,
@@ -466,8 +474,11 @@ fn event(name: &str, line: &str) -> String {
     format!("\n    \"{name}\": [{line}\n    ]")
 }
 
-fn all_hooks() -> String {
-    let events = EVENTS.map(|(name, line)| event(name, line));
+fn all_hooks(events: &[(&str, &str)]) -> String {
+    let events: Vec<_> = events
+        .iter()
+        .map(|(name, line)| event(name, line))
+        .collect();
     format!("\n  \"hooks\": {{{}\n  }}", events.join(","))
 }
 
@@ -494,12 +505,29 @@ fn hooks_in(plan: &mut Plan, clients: &[&str]) -> Result<()> {
             Some(new) => plan.set(path, old, Some(new)),
             None => plan
                 .says
-                .push(format!("Add this to {path} by hand:{}", all_hooks())),
+                .push(format!("Add this to {path} by hand:{}", all_hooks(&EVENTS))),
         }
     }
     if clients.contains(&"codex") {
         plan.says
             .push("Codex runs the hooks after you approve them once with /hooks.".into());
+    }
+    Ok(())
+}
+
+/// Plans to add the events that are new since `init` ran. Who took the hooks out keeps them out.
+fn hooks_new(plan: &mut Plan) -> Result<()> {
+    for (_, path) in HOOKS {
+        let old = plan.read(path)?;
+        let Some(old) = old.filter(|t| has_hooks(t) && !all_there(t)) else {
+            continue;
+        };
+        match cut_hooks(&old).and_then(|text| add_hooks(Some(&text))) {
+            Some(new) => plan.set(path, Some(old), Some(new)),
+            None => plan.says.push(format!(
+                "Add undercar hook for PostToolUse to {path} by hand. It was edited."
+            )),
+        }
     }
     Ok(())
 }
@@ -542,6 +570,14 @@ fn has_hooks(text: &str) -> bool {
     text.contains("undercar hook")
 }
 
+/// Whether every event has our hook. An earlier version of Undercar added fewer.
+fn all_there(text: &str) -> bool {
+    let json: serde_json::Value = serde_json::from_str(text).unwrap_or_default();
+    EVENTS
+        .iter()
+        .all(|(name, _)| has_hooks(&json["hooks"][name].to_string()))
+}
+
 /// Adds our hooks without touching the rest of the file. `None` if that is not possible.
 fn add_hooks(old: Option<&str>) -> Option<String> {
     let old = old.unwrap_or("{\n}\n");
@@ -554,7 +590,7 @@ fn add_hooks(old: Option<&str>) -> Option<String> {
     let hooks = hooks.as_object_mut()?;
     let mut new = match before.get("hooks") {
         Some(_) => old.to_owned(),
-        None => put(old, &[], &all_hooks())?,
+        None => put(old, &[], &all_hooks(&EVENTS))?,
     };
     for (name, line) in EVENTS {
         let list = hooks.entry(name).or_insert_with(|| serde_json::json!([]));
@@ -572,7 +608,9 @@ fn add_hooks(old: Option<&str>) -> Option<String> {
 
 /// Takes our hooks out. The largest part that is still as `init` wrote it goes first.
 fn cut_hooks(old: &str) -> Option<String> {
-    let mut new = cut(old, &all_hooks()).unwrap_or_else(|| old.to_owned());
+    let new = cut(old, &all_hooks(&EVENTS));
+    let new = new.or_else(|| cut(old, &all_hooks(&EVENTS[..FIRST])));
+    let mut new = new.unwrap_or_else(|| old.to_owned());
     for (name, line) in EVENTS {
         for part in [&event(name, line), line] {
             new = cut(&new, part).unwrap_or(new);
@@ -621,7 +659,9 @@ pub fn upgrade(files: &Snapshot) -> Result<Plan> {
     plan.set(&codes, old, Some(config.list()));
     let clients = clients(&plan)?;
     tool_files(&mut plan, config, &clients)?;
-    if !config.file_open {
+    if config.file_open {
+        hooks_new(&mut plan)?;
+    } else {
         hooks_out(&mut plan)?;
     }
     if plan.changes.is_empty() {
@@ -739,10 +779,13 @@ pub fn status(root: &Path) -> String {
         } else {
             "Codex"
         };
-        say(
-            has.is_some_and(|t| has_hooks(&t)),
-            &format!("hooks for {client} in {path}"),
-        );
+        match has.filter(|t| has_hooks(t)) {
+            Some(t) if !all_there(&t) => say(
+                false,
+                &format!("current hooks for {client} in {path}, run undercar upgrade"),
+            ),
+            has => say(has.is_some(), &format!("hooks for {client} in {path}")),
+        }
     }
     match tools::on_path("undercar") {
         true => say(

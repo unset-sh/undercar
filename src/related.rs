@@ -59,7 +59,8 @@ pub fn tests(
         }
     }
     // A history that cannot be read is reported with the facts.
-    for (path, times) in history::tests(files, place.path, place.name).unwrap_or_default() {
+    let (counts, _) = history::tests(files, place.path, place.name).unwrap_or_default();
+    for (path, times) in counts {
         all.entry(path).or_default().changed = times;
     }
     for link in into {
@@ -124,8 +125,26 @@ pub fn tests(
     out
 }
 
+/// How often a test has to have changed with a file, and in how large a part of the file's changes
+/// (one in this many), before Undercar names it without being asked. On 229 fixes of Django and
+/// Nushell such a test was right in 76 of 100 cases. The next one was right in 10.
+const TIMES: usize = 2;
+const PART: usize = 5;
+
+/// The test file that most often changed with this file, how often, and in how many changes.
+/// `None` if that is too seldom to rely on it.
+pub fn closest(files: &Snapshot, path: &str) -> Option<(String, usize, usize)> {
+    if is_test(path) || names(path, "").is_none() {
+        return None;
+    }
+    let (counts, all) = history::tests(files, path, None).ok()?;
+    let most = |(name, times): &(String, usize)| (*times, Reverse(name.clone()));
+    let (test, times) = counts.into_iter().max_by_key(most)?;
+    (times >= TIMES && times * PART >= all).then_some((test, times, all))
+}
+
 /// The command that runs these tests, if the repository shows how it runs tests.
-fn command(files: &Snapshot, place: &Place, tests: &[&str]) -> Option<String> {
+pub fn command(files: &Snapshot, place: &Place, tests: &[&str]) -> Option<String> {
     let own = files.config.as_ref().and_then(|c| c.tools.get("checks"));
     let guessed = tools::checks(files);
     let mut all = own.into_iter().flatten().chain(&guessed);

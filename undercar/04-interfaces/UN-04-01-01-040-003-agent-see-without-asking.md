@@ -9,19 +9,23 @@ related: [UN-04-01-01-040-002, UN-04-02-01-040-001]
 
 # What does an agent see without asking?
 
-What an earlier agent left unfinished, and the rules, decisions and planned work about a file when it first opens that file. The agent calls nothing for this, and most of the time it sees nothing. [This decision](UN-04-01-01-520-001-hook-show-so-little-nothing.md) gives the reasons.
+What an earlier agent left unfinished, the rules, decisions and planned work about a file when it first opens that file, and one test for a file that it changed. The agent calls nothing for this, and most of the time it sees nothing. [This decision](UN-04-01-01-520-001-hook-show-so-little-nothing.md) gives the reasons.
 
 ## Approach
 
-`undercar init` adds one hook to `.claude/settings.json` and `.codex/hooks.json`. It runs `undercar hook` before a tool is used, which reads the client's JSON and answers in JSON.
+`undercar init` adds two hooks to `.claude/settings.json` and `.codex/hooks.json`. They run `undercar hook` before and after a tool is used, which reads the client's JSON and answers in JSON.
 
 | Moment | What the agent sees |
 | --- | --- |
 | The first tool call of a session | Up to 2 open handoffs from the last 30 days, each with its first sentences |
-| Before a file is read or changed | Up to 3 notes that link to the file, each with its status, title and first sentences |
+| Before a file is read or changed | Up to 3 notes that link to the file, each with its status, title and first sentences. Also the newest change of the file that was taken back in the last 12 months |
+| After a file has changed | One test file that usually changes with it, and the command that runs it |
 
 - **Only what the code cannot show.** These are the types 120 (task), 210, 220 and 230 (rules), and 510 and 520 (decisions). `undercar links` lists the other notes about a file.
 - **Each note once per session**, however many of its files are opened. Opening the note itself counts too. A subagent sees it again, because it did not see what its parent saw.
+- **One test, and only if the agent has run none.** The test must have changed with the file at least twice and in a fifth of the file's commits in two years. The hook compares the files with Git's record, so a change made by a shell command counts. It stays silent if the agent opened or changed the test, if more than three files changed at once, and after a commit or a switch of branch.
+- **What was tried.** A revert is shown until a later commit brings the change back or names the same issue. A decision that lists options under `**Instead of:**` shows their names, and a handoff shows its paragraph `**Did not work:**`.
+- **Little text.** An answer has at most 1,200 characters. After 4,000 in a session only rules appear.
 - **Silent without news.** Archived and superseded notes bring up nothing.
 - **A shell command counts too.** If it names a file that exists, such as `sed -n 1,20p src/lib.rs`, that file is being opened. Text after `<<` is data and is skipped.
 - **It cannot block a tool call.** The answer never contains a permission decision. If `undercar` is not installed, the hook does nothing.

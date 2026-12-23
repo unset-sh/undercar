@@ -18,6 +18,16 @@ related: [UN-04-01-01-040-003]
 
 [The first 16 sessions](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/05-evaluation/UN-05-01-01-320-001-did-first-16-agent-sessions.md) had already shown no gain from the calls. So the hook has not been shown to help either, and it stays only if a fair test in another repository shows that.
 
+## One test after a change
+
+This part is a draft, and no person has confirmed it. A repeat of 229 fixes in Django and Nushell named a test for 135 of them, and 100 were tests that the fix changed. But in 16 sessions on real bugs every agent ran the right tests by itself, often in the command that made the change. So the hook names a test only to an agent that has run none, and it stays only if a fair test shows that this helps.
+
+**Instead of:**
+
+- **Three tests:** the second was right in 1 of 10 cases.
+- **Source files that change together:** right in 5 of 73 cases.
+- **A further test, found by its name:** right in 1 of 8 cases.
+
 ## Consequences
 
 - A description of code never appears by itself, because it is wrong as soon as the code changes. `undercar links` lists it.

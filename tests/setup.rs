@@ -359,6 +359,36 @@ fn upgrade_replaces_only_the_old_section() {
 }
 
 #[test]
+fn upgrade_adds_a_hook_that_is_new() {
+    let repo = Repo::new(&[]);
+    repo.good(&["init", "--yes"]);
+    let path = ".claude/settings.json";
+    let new = repo.read(path);
+    // As an earlier version wrote it.
+    let start = new.find(",\n    \"PostToolUse\"").unwrap();
+    let end = start + new[start..].find("\n    ]").unwrap() + "\n    ]".len();
+    let old = format!("{}{}", &new[..start], &new[end..]);
+    repo.write(path, &old);
+    assert!(
+        repo.good(&["status"])
+            .contains("missing current hooks for Claude Code")
+    );
+    repo.good(&["upgrade", "--yes"]);
+    assert_eq!(repo.read(path), new);
+
+    repo.write(path, &old.replace("20", "60"));
+    let out = repo.good(&["upgrade", "--yes"]);
+    assert!(
+        out.contains("PostToolUse to .claude/settings.json by hand"),
+        "{out}"
+    );
+    // Who took the hooks out keeps them out.
+    repo.write(path, "{}\n");
+    repo.good(&["upgrade", "--yes"]);
+    assert_eq!(repo.read(path), "{}\n");
+}
+
+#[test]
 fn status_answers_in_every_state() {
     let repo = Repo::new(&[]);
     let before = repo.tree();

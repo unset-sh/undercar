@@ -85,16 +85,20 @@ impl Reader<'_> {
     }
 }
 
+fn since(days: u64) -> Result<Sorting> {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+    Ok(Sorting::ByCommitTimeCutoff {
+        order: CommitTimeOrder::NewestFirst,
+        seconds: i64::try_from(now.saturating_sub(days * 24 * 60 * 60))?,
+    })
+}
+
 /// The changes of a path, or of one function in it, within some days. Like `git log`, it
 /// leaves out a merge that only takes over what one side already had.
 pub fn history(files: &Snapshot, path: &str, name: Option<&str>, days: u64) -> Result<History> {
     let mut repo = files.repository().clone();
     repo.object_cache_size_if_unset(32 << 20);
-    let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
-    let sorting = Sorting::ByCommitTimeCutoff {
-        order: CommitTimeOrder::NewestFirst,
-        seconds: i64::try_from(now.saturating_sub(days * 24 * 60 * 60))?,
-    };
+    let sorting = since(days)?;
     // The oldest commits of a shallow clone look as if they had added every file.
     let oldest = repo.shallow_commits()?;
     let mut out = History {
@@ -169,29 +173,147 @@ pub fn about(files: &Snapshot, path: &str, name: Option<&str>) -> Result<(Vec<St
     Ok((out, pulls))
 }
 
-/// Test files that changed in the same commits, and how often.
-pub fn tests(files: &Snapshot, path: &str, name: Option<&str>) -> Result<HashMap<String, usize>> {
+/// Test files that changed in the same commits, and how often. Also counts those commits.
+pub fn tests(
+    files: &Snapshot,
+    path: &str,
+    name: Option<&str>,
+) -> Result<(HashMap<String, usize>, usize)> {
     let repo = files.repository();
     let found = history(files, path, name, TESTED)?;
-    let mut counts = HashMap::<String, usize>::new();
+    let (mut counts, mut all) = (HashMap::<String, usize>::new(), 0);
     for change in found.changes.iter().take(COMMITS) {
-        let commit = repo.find_commit(ObjectId::from_hex(change.commit.as_bytes())?)?;
-        let Some(parent) = commit.parent_ids().next() else {
+        let Some(names) = paths(repo, ObjectId::from_hex(change.commit.as_bytes())?)? else {
             continue;
         };
-        let (new, old) = (commit.tree()?, repo.find_commit(parent)?.tree()?);
-        let mut options = gix::diff::Options::default();
-        options.track_rewrites(None);
-        let changes = repo.diff_tree_to_tree(&old, &new, options)?;
-        let names = changes.iter().filter(|c| c.entry_mode().is_blob());
-        let names: Vec<_> = names.map(|c| c.location().to_string()).collect();
-        if names.len() > WIDE {
-            continue;
-        }
+        all += 1;
         let known = |n: &String| is_test(n) && n != path && files.files.contains_key(n);
         for name in names.into_iter().filter(known) {
             *counts.entry(name).or_default() += 1;
         }
     }
-    Ok(counts)
+    Ok((counts, all))
+}
+
+/// The files that a commit changed. `None` if it is the first one, or changed too many to say
+/// much about any of them.
+fn paths(repo: &Repository, commit: ObjectId) -> Result<Option<Vec<String>>> {
+    let commit = repo.find_commit(commit)?;
+    let Some(parent) = commit.parent_ids().next() else {
+        return Ok(None);
+    };
+    let (new, old) = (commit.tree()?, repo.find_commit(parent)?.tree()?);
+    let mut options = gix::diff::Options::default();
+    options.track_rewrites(None);
+    let changes = repo.diff_tree_to_tree(&old, &new, options)?;
+    let names = changes.iter().filter(|c| c.entry_mode().is_blob());
+    let names: Vec<_> = names.map(|c| c.location().to_string()).collect();
+    Ok((names.len() <= WIDE).then_some(names))
+}
+
+/// The newest change of each path that somebody took back, if it has not returned since.
+pub fn reverts(files: &Snapshot, wanted: &[String]) -> Result<HashMap<String, Change>> {
+    let mut repo = files.repository().clone();
+    repo.object_cache_size_if_unset(32 << 20);
+    let oldest = repo.shallow_commits()?;
+    // What later commits say: the commits that they revert, and their titles.
+    let (mut undone, mut later) = (Vec::<String>::new(), Vec::<String>::new());
+    let mut out = HashMap::new();
+    for commit in repo.rev_walk([files.commit]).sorting(since(DAYS)?).all()? {
+        let commit = commit?;
+        if oldest.as_ref().is_some_and(|all| all.contains(&commit.id)) {
+            continue;
+        }
+        let object = commit.object()?;
+        let message = object.message_raw_sloppy().to_string();
+        let id = commit.id.to_string();
+        let subject = message.lines().next().unwrap_or_default().trim();
+        if let Some((title, target)) = reverted(&message) {
+            let back = undone.iter().any(|u| id.starts_with(u.as_str()))
+                || later.iter().any(|l| same(l, title));
+            // Taking back a revert brings the change back.
+            let again = reverted(title).is_some() || subject.starts_with("Reapply");
+            undone.extend(target.map(str::to_owned));
+            if !back && !again {
+                for path in paths(&repo, commit.id)?.unwrap_or_default() {
+                    if wanted.contains(&path) && !out.contains_key(&path) {
+                        let day = object.time()?;
+                        let change = Change {
+                            day: day.format_or_unix(gix::date::time::format::SHORT),
+                            commit: id.clone(),
+                            subject: title[..title.floor_char_boundary(SUBJECT)].to_owned(),
+                        };
+                        out.insert(path, change);
+                    }
+                }
+            }
+        }
+        later.push(subject.to_owned());
+    }
+    Ok(out)
+}
+
+/// The title of the change that a commit takes back, and its commit if the message names it.
+fn reverted(message: &str) -> Option<(&str, Option<&str>)> {
+    let subject = message.lines().next()?.trim();
+    let target = message.split_once("This reverts commit ").map(|(_, t)| {
+        let end = t.find(|c: char| !c.is_ascii_hexdigit());
+        &t[..end.unwrap_or(t.len())]
+    });
+    let target = target.filter(|t| t.len() >= 7);
+    let rest = subject.strip_prefix("Revert");
+    let rest = rest.map(|r| r.strip_prefix("ed").unwrap_or(r));
+    // `Revertible` is another word.
+    let rest = rest.filter(|r| !r.starts_with(char::is_alphanumeric));
+    if rest.is_none() && target.is_none() {
+        return None;
+    }
+    let quoted = subject.split_once('"');
+    let quoted = quoted.and_then(|(_, r)| Some(r.rsplit_once('"')?.0));
+    Some((quoted.unwrap_or(subject), target))
+}
+
+/// Whether a later commit brings a change back: it has its title or names the same issue.
+fn same(later: &str, title: &str) -> bool {
+    let numbers = |text: &str| -> Vec<String> {
+        let parts = text.split('#').skip(1);
+        let number = |p: &str| p.chars().take_while(char::is_ascii_digit).collect();
+        parts
+            .map(number)
+            .filter(|n: &String| !n.is_empty())
+            .collect()
+    };
+    let known = numbers(later);
+    reverted(later).is_none()
+        && (later.contains(title) || numbers(title).iter().any(|n| known.contains(n)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_revert_names_what_it_takes_back() {
+        for (message, want) in [
+            (
+                "Revert \"Add x (#12)\" (#13)\n\nThis reverts commit abcdef1234.",
+                Some(("Add x (#12)", Some("abcdef1234"))),
+            ),
+            (
+                "Reverted \"Add \"x\" to y\"",
+                Some(("Add \"x\" to y", None)),
+            ),
+            (
+                "Go back to one thread\n\nThis reverts commit abcdef1.",
+                Some(("Go back to one thread", Some("abcdef1"))),
+            ),
+            ("Revertible migrations", None),
+            ("Add x", None),
+        ] {
+            assert_eq!(reverted(message), want, "{message}");
+        }
+        assert!(same("Reapply \"Add x (#12)\" (#20)", "Add x (#12)"));
+        assert!(same("Fixed #12 -- Did it better.", "Fixed #12 -- Did it."));
+        assert!(!same("Fixed #123 -- Other.", "Fixed #12 -- Did it."));
+    }
 }
