@@ -22,6 +22,6 @@ Require exact repository, code commit and path. Validate inclusive one-based ran
 
 ## Boundaries
 
-Check both scopes before disclosure. Treat denied and stale matches as absent. Reject invalid input without raw errors. Use one hop without expanding related notes. Reuse [8,192-byte accounting](../02-retrieval/UN-02-00-00-040-002-evidence-budget.md) for whole hits. Bypass the three-hit cap only in these modes. Flag budget omissions.
+Check both scopes before disclosure. Treat denied and stale matches as absent. Reject invalid input without raw errors. Use one hop without expanding related notes. Reuse [8,192-byte accounting](UN-02-00-00-040-002-evidence-budget.md) for whole hits. Bypass the three-hit cap only in these modes. Flag budget omissions.
 
 Keep existing CLI and MCP behavior unchanged. Defer persistent indexing, cross-repository lookup and automatic symbol resolution.

@@ -12,7 +12,7 @@ based_on: [UN-01-02-01-040-001]
 
 Replaced by `undercar new`, described in [the naming standard](../00-common/UN-00-01-00-230-001-naming-standard.md). Agents now edit notes directly and review the change in Git. The text below describes the removed preview.
 
-Use existing retrieval to [find the owner](UN-01-02-01-040-001-note-authoring.md) before preview. Resolve ambiguity manually. The local REF preview takes an explicit new or edit-by-ID choice and Markdown on stdin. It never searches.
+Use existing retrieval to [find the owner](UN-01-02-01-040-001-write-a-note.md) before preview. Resolve ambiguity manually. The local REF preview takes an explicit new or edit-by-ID choice and Markdown on stdin. It never searches.
 
 - **New.** Take a heading, body and one approved Git citation. Derive title, unused ID and filename, kind and proposed status. Use the approved scope. Review tags and links manually.
 - **Edit.** Replace only the confirmed REF body. Preserve its path and header byte for byte, including citations. Check decisions and links during review.

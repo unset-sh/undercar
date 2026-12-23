@@ -11,7 +11,7 @@ by: agent
 
 Scope a small alternative, not a port of Basic Memory or a compatibility promise. Rust is selected for Undercar's own runtime; the knowledge engine is not selected. This document authorizes no implementation, dependency installation, model calls or deployment. Native search/manual Git verification remain the pilot, Stage 0 stays partial and the earlier no-retrieval failure remains unresolved.
 
-The [central-notes direction](https://github.com/unset-sh/undercar/blob/22db1ecfaf52ccbeb38b42a954476f4821984a8b/docs/design.md#central-notes-and-automatic-indexing) compares Basic Memory with SilverBullet for shared indexing. [UN-02-00-00-040-001](../02-retrieval/UN-02-00-00-040-001-local-retrieval.md) takes precedence for the first offline comparison. This PostgreSQL alternative stays conditional.
+The [central-notes direction](https://github.com/unset-sh/undercar/blob/22db1ecfaf52ccbeb38b42a954476f4821984a8b/docs/design.md#central-notes-and-automatic-indexing) compares Basic Memory with SilverBullet for shared indexing. [UN-02-00-00-040-001](UN-02-00-00-040-001-local-retrieval.md) takes precedence for the first offline comparison. This PostgreSQL alternative stays conditional.
 
 ## Smallest useful boundary
 

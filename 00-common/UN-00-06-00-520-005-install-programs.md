@@ -18,7 +18,7 @@ A person asked on 23 December 2026 for the tools to be there once Undercar is in
 
 ## Choices
 
-- **Five programs for every repository:** ripgrep, ast-grep, gh, jq and prek. Programs that belong to a project, such as coverage.py, stay with that project. Betterleaks and the pull request checks come through [prek](UN-00-06-00-520-003-hooks-undercar-set-up-runs.md).
+- **Five programs for every repository:** ripgrep, ast-grep, gh, jq and prek. Programs that belong to a project, such as coverage.py, stay with that project. Betterleaks and the pull request checks come through [prek](UN-00-06-00-520-003-git-hooks.md).
 - **mise, because one tool covers all five on macOS and Linux.** pip, npm and cargo each lack some of them. Homebrew installs the newest version and not a chosen one.
 - **mise is fetched for the job and deleted afterwards.** It takes about 250 MB. Undercar checks its installer against a checksum, and that installer checks mise. A mise that a person uses is not touched.
 - **[mise.lock](../../src/templates/install/mise.lock) names each file and its checksum.** So mise asks no other server, and it works where only GitHub can be reached.
