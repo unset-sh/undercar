@@ -1,10 +1,10 @@
 ---
 id: 01a29fea-aa0f-7782-8457-9874e2dc0ef4
-ata: UN-04-02-01-040-001
+code: UN-04-02-01-040-001
 title: "How is Undercar set up in a repository, and taken out?"
 status: current
-scope: unset-sh/undercar
-related: [UN-04-01-01-040-002, UN-00-04-00-220-001, UN-00-06-00-520-001]
+by: agent
+based_on: [UN-04-01-01-040-002, UN-00-04-00-220-001]
 ---
 
 # How is Undercar set up in a repository, and taken out?
@@ -19,6 +19,7 @@ related: [UN-04-01-01-040-002, UN-00-04-00-220-001, UN-00-06-00-520-001]
 | --- | --- |
 | `.undercar.toml` | created, with the repository's name and two letters taken from it |
 | `undercar/CODES.md` | created, the list of topics |
+| `undercar/templates/` | created, one file for each type of note, to change as you like. `upgrade` adds what is missing and leaves the others alone |
 | `AGENTS.md` | a short section on what Undercar shows and when to call it |
 | `CLAUDE.md` | a line that loads `AGENTS.md` |
 | `.claude/settings.json`, `.codex/hooks.json` | [a hook](../04-interfaces/UN-04-01-01-040-003-agent-see-without-asking.md) that shows an agent unfinished work, the rules for its task and for a file, and runs the tests of touched rules at the end |
