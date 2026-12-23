@@ -77,11 +77,12 @@ impl Call {
     /// Whether logs may leave this machine. Asks once, and keeps the answer.
     fn agrees(&self, root: &Path, place: &str) -> Result<bool> {
         let known = snapshot::setting(root, share::AGREED)?;
-        if known.as_deref() == Some(place) {
+        let there = connect::shown(root, place, true);
+        if known.as_deref() == Some(&there) {
             return Ok(true);
         }
         if self.yes {
-            share::answer(root, place)?;
+            share::answer(root, &there)?;
             return Ok(true);
         }
         let refused = known.as_deref() == Some(share::NO);
@@ -102,11 +103,10 @@ impl Call {
             return Ok(false);
         };
         person.show(&format!(
-            "\nLogs of agents' sessions here can go to {}, branch undercar/logs. Whoever can read that repository can read them. They name files, notes, programs and models, and hold no code, prompts or output. undercar sync logs --dry-run lists them.",
-            connect::shown(root, place, true)
+            "\nLogs of agents' sessions here can go to {there}, branch undercar/logs. Whoever can read that repository can read them. They name files, notes, programs and models, and hold no code, prompts or output. undercar sync logs --dry-run lists them."
         ))?;
         let yes = person.agrees("Share them from now on?")?;
-        share::answer(root, if yes { place } else { share::NO })?;
+        share::answer(root, if yes { &there } else { share::NO })?;
         Ok(yes)
     }
 
@@ -212,7 +212,7 @@ impl Call {
         {
             let known = snapshot::setting(root, share::AGREED)?;
             let when = match (logs, known.as_deref()) {
-                (Mode::Both, Some(p)) if p == place => "send",
+                (Mode::Both, Some(p)) if p == connect::shown(root, &place, true) => "send",
                 (Mode::Both, Some(share::NO)) => "keep here, as you chose, instead of sending",
                 (Mode::Both, _) => "send, once a person agrees,",
                 _ => "keep here instead of sending",

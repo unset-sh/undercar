@@ -477,12 +477,13 @@ pub fn shown(root: &Path, place: &str, send: bool) -> String {
     if place != "origin" {
         return place.to_owned();
     }
-    // Git can send to another address than it fetches from.
-    let args = ["remote", "get-url", "--push", "origin"];
-    let args = args.into_iter().filter(|a| send || *a != "--push");
-    let url = git(root, &args.collect::<Vec<_>>(), &[], None).unwrap_or_default();
-    let url = url.trim();
-    let url = match url.split_once("://") {
+    // Git can send to another address than it fetches from, and to several at once.
+    let args: &[_] = match send {
+        true => &["remote", "get-url", "--push", "--all", "origin"],
+        false => &["remote", "get-url", "origin"],
+    };
+    let urls = git(root, args, &[], None).unwrap_or_default();
+    let clean = |url: &str| match url.split_once("://") {
         Some((kind, rest)) => {
             let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
             let host = host.rsplit('@').next().unwrap_or(host);
@@ -490,7 +491,8 @@ pub fn shown(root: &Path, place: &str, send: bool) -> String {
         }
         None => url.to_owned(),
     };
-    format!("origin ({url})")
+    let urls: Vec<_> = urls.lines().map(|u| clean(u.trim())).collect();
+    format!("origin ({})", urls.join(" and "))
 }
 
 /// What `sync` would fetch.

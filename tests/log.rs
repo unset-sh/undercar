@@ -68,6 +68,12 @@ impl Machine {
         assert!(good, "{text}");
     }
 
+    /// Keeps the yes of a person to sending logs to this address.
+    fn agree(&self, there: &Path) {
+        let place = format!("origin ({})", there.display());
+        git(&self.folder, &["config", "undercar.share", &place]);
+    }
+
     fn csv(&self) -> String {
         self.good(&["log", "--csv"])
     }
@@ -290,7 +296,25 @@ fn a_push_of_the_agent_shares_in_the_background_and_a_failure_is_reported() {
     // The repository alone cannot decide this. Someone has to agree once.
     here.tool("s1", "Bash", json!({ "command": "git push origin x" }));
     assert!(!here.csv().contains(",share,"));
-    git(&here.folder, &["config", "undercar.share", "origin"]);
+    here.agree(&there);
+    // A yes is for an address. The name can lead somewhere else later.
+    let other = all.path().join("other.git");
+    git(
+        &here.folder,
+        &[
+            "remote",
+            "set-url",
+            "--push",
+            "origin",
+            other.to_str().unwrap(),
+        ],
+    );
+    here.tool("s1", "Bash", json!({ "command": "git push origin x" }));
+    assert!(!here.csv().contains(",share,"));
+    git(
+        &here.folder,
+        &["config", "--unset", "remote.origin.pushurl"],
+    );
     here.tool("s1", "Bash", json!({ "command": "git push origin x" }));
     assert!(wait(&|| !git(
         &there,
@@ -602,7 +626,7 @@ fn logs_leave_only_after_a_yes_and_never_where_a_machine_or_the_repository_says_
     git(&here.folder, &["config", "undercar.sync.logs", "fetch"]);
     let text = here.good(&["sync", "logs", "--yes"]);
     assert!(text.starts_with("no logs at origin yet"), "{text}");
-    git(&here.folder, &["config", "undercar.share", "origin"]);
+    here.agree(&all.path().join("origin.git"));
     here.tool("s1", "Bash", json!({ "command": "git push origin x" }));
     assert!(!here.csv().contains(",share,"));
     git(&here.folder, &["config", "undercar.sync.logs", "of"]);

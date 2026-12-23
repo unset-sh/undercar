@@ -2,6 +2,7 @@
 use crate::{
     Result,
     codes::Config,
+    connect,
     header::Header,
     links::{Pinned, Source},
     share, sync,
@@ -118,7 +119,7 @@ pub fn here(folder: &Path) -> Result<Here> {
         // A repository can only suggest a place, because it may belong to a stranger.
         share: share.flatten().filter(|place| {
             let agreed = repo.config_snapshot().string(share::AGREED);
-            send && agreed.is_some_and(|a| **a == *place.as_bytes())
+            send && agreed.is_some_and(|a| **a == *connect::shown(&root, place, true).as_bytes())
         }),
         name: name.or(folder).unwrap_or_default(),
         commit: repo.head_id().map(|c| c.to_string()).unwrap_or_default(),
