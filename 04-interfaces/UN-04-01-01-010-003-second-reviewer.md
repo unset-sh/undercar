@@ -10,7 +10,7 @@ based_on: [UN-04-01-01-010-002]
 
 # How does a second agent review a change?
 
-The agent that made the change starts one helper with a fresh view. The helper gets the task in the person's words and runs `undercar check --review`, which prints what it needs for the review. An agent proposed this on 23 December 2026, and it takes effect when a person merges it.
+The agent that made the change starts one helper with a fresh view. The helper gets the task in the person's words and runs `undercar check --review`, which prints what it needs for the review. An agent proposed this on 23 December 2026. A person merged it, and the answer for the task (pull request 175), on the same day.
 
 ## Approach
 
@@ -20,9 +20,11 @@ The agent that made the change starts one helper with a fresh view. The helper g
 - **What already looks wrong:** what [the check at the end](UN-04-01-01-010-002-what-agents-see.md) finds, such as a failing test of a rule, or a test or file that is gone.
 - **What is no longer defined** in the changed files, such as a function. Agents sometimes remove a feature to settle a complaint about it.
 - **Rules and decisions** about the changed files, with the options that a decision rejected.
-- **How to report:** the place, what goes wrong and what must hold afterwards, but no fix. "Nothing found" is a good answer.
+- **First the task alone:** one line for each thing that it asks for, done, partly or missing, with its place in the code. Then what the change does that nobody asked for. One list for everything hid a missing part behind small faults.
+- **How to report the rest:** broken rules first, then other faults. Each has the place, what goes wrong and what must hold afterwards, but no fix. "Nothing found" is a good answer.
+- **Which state was reviewed:** the last line names the commit, so a later change is visibly not reviewed. With uncommitted files it says that later edits don't show, so the author commits first.
 
-It prints "No review is needed" if only documents changed. Undercar starts no helper and calls no model. The agent does one round, checks each finding and says in the pull request what came of it.
+It prints "No review is needed" if only documents changed. Undercar starts no helper and calls no model. The agent does one round, checks each finding and puts the lines about the task, the broken rules and the commit in the pull request, with what came of the rest.
 
 The helper isn't told what the author thinks of the change. The author passes on only the task.
 
