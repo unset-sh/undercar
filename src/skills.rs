@@ -496,18 +496,22 @@ fn context(files: &Snapshot, words: &[&str], named: Vec<String>) -> String {
             }
         }
     }
-    let left = |most: usize, what: &str| match every.len().saturating_sub(most) {
-        0 => String::new(),
-        n => format!(
-            "{what} {} not looked up. Name those that matter: undercar skill NAME PATH...\n",
-            count(n, "more file")
-        ),
-    };
-    out += &match words.contains(&"rules") {
-        true if words.len() == 1 => left(RULED, "The rules of"),
-        true if every.len() <= RULED => left(FILES, "Except for rules,"),
-        _ => left(FILES, "What is known about"),
-    };
+    let of_files = words
+        .iter()
+        .any(|w| !["unfinished", "runbooks"].contains(w));
+    let rest = every.len().saturating_sub(FILES);
+    if of_files && rest > 0 {
+        let but = match words.contains(&"rules") {
+            true if every.len() > RULED => format!(", except for the rules of the first {RULED}"),
+            true => ", except for their rules".to_owned(),
+            false => String::new(),
+        };
+        let _ = writeln!(
+            out,
+            "Not looked up{but}: {}. Name those that matter: undercar skill NAME PATH...",
+            count(rest, "more file")
+        );
+    }
     if out.is_empty() {
         return out;
     }

@@ -454,7 +454,10 @@ fn a_skill_shows_the_rules_of_every_file_and_says_what_it_left_out() {
     let all = ["src/a.rs", "./src/b.rs", "src/c.rs", pump.to_str().unwrap()];
     let text = repo.good(&[&["skill", "diagnose-bug"], &all[..]].concat());
     assert!(text.contains("never run dry"), "{text}");
-    assert!(text.contains("Except for rules, 1 more file"), "{text}");
+    assert!(
+        text.contains("Not looked up, except for their rules: 1 more file"),
+        "{text}"
+    );
 }
 
 #[test]
