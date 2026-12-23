@@ -2,6 +2,8 @@
 
 Read [the working contract](guidance/contract.md), then use the [local router](guidance/router.md) to load only the relevant guidance. Apply [Ponytail adaptations](guidance/ponytail.md) when using the vendored foundation.
 
+In a cloud thread of a Claude project, load the `undercar` skill of this repository before you open its files, and again after a restart. Such threads don't run the repository's hooks, and the skill brings them. If there is no such skill, run `undercar links PATH` before you change a file.
+
 For work on Undercar itself, read [how an agent works here](undercar/00-common/UN-00-02-00-110-001-how-to-work-here.md). [CODES.md](undercar/CODES.md) lists every topic and what belongs in it.
 
 This repository contains local guidance and a local-only bundle installer. No service or database is configured. Do not invent build commands. Keep commands and conventions specific to this repository here; keep reusable procedures in guidance and skills.

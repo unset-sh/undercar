@@ -76,6 +76,7 @@ impl Repo {
             .extend(extra.as_object().unwrap().clone());
         let mut child = Command::new(env!("CARGO_BIN_EXE_undercar"))
             .arg("hook")
+            .arg(self.0.path())
             // A hook also runs when the client was started in another folder.
             .current_dir(std::env::temp_dir())
             .env("UNDERCAR_HOME", self.0.path().join(".git/home"))
@@ -125,6 +126,19 @@ fn a_file_brings_its_notes_once() {
     // A subagent starts without what its parent was told.
     let sub = json!({ "agent_id": "a1", "tool_input": file });
     assert!(repo.hook("PreToolUse", sub).contains("WA-01"));
+}
+
+/// A thread of a Claude project starts in the folder above its repositories.
+#[test]
+fn a_client_outside_of_the_repository_gets_the_notes_too() {
+    let repo = Repo::new();
+    let outside = std::env::temp_dir();
+    let file = json!({ "file_path": repo.0.path().join("src/pump.rs") });
+    let shown = repo.hook(
+        "PreToolUse",
+        json!({ "cwd": outside, "tool_name": "Read", "tool_input": file }),
+    );
+    assert!(shown.contains("WA-01-01-01-220-001"), "{shown}");
 }
 
 #[test]

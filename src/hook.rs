@@ -863,7 +863,8 @@ fn notes_first(input: &Value, log: &Log) -> Option<String> {
 }
 
 /// Answers one event of Claude Code or Codex, which use the same fields. `None` says nothing.
-pub fn answer(raw: &str) -> Result<Option<String>> {
+/// `fallback` is the repository to use when the agent works in a folder without Git.
+pub fn answer(raw: &str, fallback: Option<&Path>) -> Result<Option<String>> {
     let began = Instant::now();
     let input: Value = serde_json::from_str(raw).map_err(|_| "expected the JSON of a hook")?;
     let field = |key: &str| {
@@ -886,7 +887,8 @@ pub fn answer(raw: &str) -> Result<Option<String>> {
     if !known {
         return Ok(None);
     }
-    let Ok(here) = snapshot::here(cwd) else {
+    let here = snapshot::here(cwd).ok();
+    let Some(here) = here.or_else(|| snapshot::here(fallback?).ok()) else {
         // An agent can work in a folder without Git.
         return Ok(None);
     };
