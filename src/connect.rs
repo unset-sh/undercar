@@ -472,10 +472,49 @@ pub fn list(here: &mut Snapshot) -> Result<String> {
     Ok(out)
 }
 
-/// Fetches every connected repository. Returns a report and whether all of them worked.
-pub fn sync(here: &Snapshot) -> Result<(String, bool)> {
+/// A place for a person to read. An address in Git's settings can hold a password.
+pub fn shown(root: &Path, place: &str, send: bool) -> String {
+    if place != "origin" {
+        return place.to_owned();
+    }
+    // Git can send to another address than it fetches from.
+    let args = ["remote", "get-url", "--push", "origin"];
+    let args = args.into_iter().filter(|a| send || *a != "--push");
+    let url = git(root, &args.collect::<Vec<_>>(), &[], None).unwrap_or_default();
+    let url = url.trim();
+    let url = match url.split_once("://") {
+        Some((kind, rest)) => {
+            let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+            let host = host.rsplit('@').next().unwrap_or(host);
+            format!("{kind}://{host}/{path}")
+        }
+        None => url.to_owned(),
+    };
+    format!("origin ({url})")
+}
+
+/// What `sync` would fetch.
+pub fn plan(here: &Snapshot, repos: bool, github: bool) -> Result<String> {
+    let mut out = String::new();
+    let all = Connections::read()?;
+    for (name, path, _) in all.of(here)?.into_iter().filter(|_| repos) {
+        out += &format!(
+            "repos: fetch {name} from {}\n",
+            shown(&path, "origin", false)
+        );
+    }
+    if let Some(place) = all.github.get(&here.git_folder()?).filter(|_| github) {
+        out += &format!("github: fetch new issues and pull requests of {place}\n");
+    }
+    Ok(out)
+}
+
+/// Fetches the connected repositories and the texts from GitHub, or only one of both. Returns a
+/// report and whether all of them worked.
+pub fn sync(here: &Snapshot, repos: bool, github: bool) -> Result<(String, bool)> {
     let (mut out, mut good) = (String::new(), true);
-    for (name, path, place) in Connections::read()?.of(here)? {
+    let all = Connections::read()?.of(here)?;
+    for (name, path, place) in all.into_iter().filter(|_| repos) {
         if !place.copy && place.open(&path).is_ok_and(|there| !there.has_origin()) {
             out += &format!("skipped {name}: it has no origin to fetch from\n");
             continue;
@@ -499,7 +538,8 @@ pub fn sync(here: &Snapshot) -> Result<(String, bool)> {
             }
         }
     }
-    if let Some(place) = Connections::read()?.github.get(&here.git_folder()?) {
+    let all = Connections::read()?;
+    if let Some(place) = all.github.get(&here.git_folder()?).filter(|_| github) {
         match Pages::sync(place, now()) {
             Ok(pages) => out += &format!("synced {}\n", pages.state()),
             Err(e) => {

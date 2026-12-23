@@ -11,6 +11,7 @@ use crate::{
     report,
     report::learned,
     snapshot::Snapshot,
+    sync,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -169,6 +170,8 @@ pub struct Notes<'a> {
     config: &'a Config,
     prefix: &'a str,
     folder: PathBuf,
+    /// Whether notes may leave this machine.
+    pub send: bool,
 }
 
 /// What a command did, and whether all of it worked.
@@ -178,6 +181,9 @@ pub struct Report {
     /// Guidance that got new corrections, and how many it holds now.
     pub lessons: Vec<(String, usize)>,
 }
+
+/// Ends a sentence about something that `send` holds back.
+const KEPT: &str = "on this machine only, because sending notes is off here. git config undercar.sync.notes and [sync] in .undercar.toml decide that";
 
 const GUARD: &str = include_str!("templates/pre-push.txt");
 
@@ -273,6 +279,8 @@ impl<'a> Notes<'a> {
             config,
             prefix,
             folder,
+            // A setting that nobody understands must not send, and the rest still works.
+            send: sync::mode(root, Some(config), "notes").is_ok_and(|m| m == sync::Mode::Both),
         })
     }
 
@@ -473,6 +481,9 @@ impl<'a> Notes<'a> {
                     false => Some("the notes could not be fetched. The next undercar sync or session tries again".into()),
                 };
                 match why {
+                    None if !self.send => {
+                        let _ = writeln!(out, "Some saved notes stay {KEPT}");
+                    }
                     None => out.push_str("Shared the notes that were saved only on this machine\n"),
                     Some(why) => {
                         good = false;
@@ -487,6 +498,7 @@ impl<'a> Notes<'a> {
                 );
             }
         }
+        self.hold()?;
         self.place_rules(&mut out)?;
         // Some sandboxes let nobody write there, and the notes work without it.
         let _ = self.guard();
@@ -515,6 +527,20 @@ impl<'a> Notes<'a> {
             good,
             lessons: Vec::new(),
         })
+    }
+
+    /// Notes that were saved here and are not on the server, as far as this machine knows.
+    pub fn unsent(&self) -> Result<Vec<String>> {
+        let git = self.git();
+        if !mounted(self.root, self.config) {
+            return Ok(Vec::new());
+        }
+        let (Some(head), Some(target)) = (git.id("HEAD"), git.id(FREE)) else {
+            return Ok(Vec::new());
+        };
+        let range = format!("{target}...{head}");
+        let out = git.run(&["diff", "--name-only", "--no-renames", "-z", &range])?;
+        Ok(out.split_terminator('\0').map(str::to_owned).collect())
     }
 
     /// Puts a Git hook in this clone that stops a push to these branches without Undercar. Git
@@ -547,9 +573,11 @@ impl<'a> Notes<'a> {
                 self.only_copies(target)?;
                 fs::remove_dir_all(&self.folder)?;
             }
+            let held = self.code().id(&self.held()?);
+            let at = held.as_deref().unwrap_or(target);
             self.code().run(&["worktree", "prune"])?;
             self.code().run(&[
-                "worktree", "add", "--quiet", "--force", "--detach", folder, target,
+                "worktree", "add", "--quiet", "--force", "--detach", folder, at,
             ])?;
             let _ = writeln!(out, "created {}/", self.config.notes);
             fresh = true;
@@ -771,6 +799,23 @@ impl<'a> Notes<'a> {
         Ok(format!("{UNSAVED}{}", hash(id)))
     }
 
+    /// Where notes stay that were saved and not sent. The commit of the folder goes with it.
+    fn held(&self) -> Result<String> {
+        Ok(format!("{}-saved", self.unsaved()?))
+    }
+
+    fn hold(&self) -> Result<()> {
+        let (git, name) = (self.git(), self.held()?);
+        let (head, target) = (git.id("HEAD"), git.id(FREE));
+        let (head, target) = (head.ok_or("no commit")?, target.ok_or("no notes branch")?);
+        if !git.has(&head, &target) {
+            git.run(&["update-ref", &name, &head])?;
+        } else if git.id(&name).is_some() {
+            git.run(&["update-ref", "-d", &name])?;
+        }
+        Ok(())
+    }
+
     fn kept(&self) -> Option<String> {
         let name = self.unsaved().ok()?;
         self.code().id(&name).map(|_| name)
@@ -972,6 +1017,7 @@ impl<'a> Notes<'a> {
         // They are kept here even if the server refuses them, so they count now.
         let lessons: Vec<_> = lessons.collect();
         let mut good = self.share(&mine, why, &mut out, limit)?;
+        self.hold()?;
         if !proposed.is_empty() {
             good &= self.propose(&proposed, why, &mut out)?;
         }
@@ -1074,6 +1120,11 @@ impl<'a> Notes<'a> {
                     }
                 },
             };
+            if !self.send {
+                self.show(&commit)?;
+                let _ = writeln!(out, "Saved {KEPT}");
+                return Ok(true);
+            }
             if shared {
                 let to = format!("{commit}:refs/heads/{}/notes", self.prefix);
                 if let Err(Failed(e)) = git.run(&["push", "--quiet", "origin", &to]) {
@@ -1141,6 +1192,11 @@ impl<'a> Notes<'a> {
                 git.commit(&tree, &[target], &self.messages(head, target)?)?
             }
         };
+        if !self.send {
+            // The newest notes of others still have to be in the folder.
+            self.show(&commit)?;
+            return Ok(None);
+        }
         if self.code().run(&["config", "remote.origin.url"]).is_ok() {
             let to = format!("{commit}:refs/heads/{}/notes", self.prefix);
             if let Err(e) = git.bytes(&["push", "--quiet", "origin", &to], Some(limit)) {
@@ -1296,6 +1352,11 @@ impl<'a> Notes<'a> {
         };
         let tree_of = |t: &String| git.run(&["rev-parse", &format!("{t}^{{tree}}")]).ok();
         if tip.as_ref().and_then(tree_of).as_ref() != Some(&tree) {
+            if !self.send {
+                // Not even a branch, or a later save would take it for one that was sent.
+                let _ = writeln!(out, "The changed rules stay {KEPT}");
+                return Ok(true);
+            }
             let parents = match (&tip, &base) {
                 (Some(t), Some(b)) if !git.has(b, t) => vec![t.as_str(), b.as_str()],
                 (Some(t), _) => vec![t.as_str()],
@@ -1360,6 +1421,9 @@ impl Notes<'_> {
                 "changed rules are approved by merging their pull requests into {}/rules: {place}/pulls",
                 self.prefix
             ).into());
+        }
+        if !self.send {
+            return Err(format!("an approved rule goes to everyone, but notes stay {KEPT}").into());
         }
         if let Some(warning) = self.fetch(limit)? {
             return Err(warning.into());
@@ -1457,8 +1521,15 @@ pub fn status(root: &Path, config: &Config) -> Vec<(bool, String)> {
         ),
     ));
     let own = notes.unsaved().unwrap_or_default();
+    if let Err(e) = sync::mode(root, Some(config), "notes") {
+        out.push((false, format!("sending notes, because {e}")));
+    }
     let kept = git.run(&["for-each-ref", "--format=%(refname)", UNSAVED]);
-    for name in kept.iter().flat_map(|l| l.lines()).filter(|n| *n != own) {
+    for name in kept
+        .iter()
+        .flat_map(|l| l.lines())
+        .filter(|n| !n.starts_with(&own))
+    {
         out.push((true, format!("edits from another folder that were never saved: git show {name}. To forget them: git update-ref -d {name}")));
     }
     if there {

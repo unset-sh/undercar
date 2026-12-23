@@ -3,6 +3,7 @@ use crate::{
     Result,
     codes::Config,
     links::{Pinned, Source},
+    share, sync,
 };
 use gix::{
     objs::tree::EntryKind,
@@ -85,12 +86,19 @@ pub fn root(folder: &Path) -> Result<PathBuf> {
     Ok(std::fs::canonicalize(root)?)
 }
 
+/// A Git setting of this machine, from the clone or from the person.
+pub fn setting(root: &Path, key: &str) -> Result<Option<String>> {
+    let value = open(root)?.config_snapshot().string(key);
+    Ok(value.map(|v| v.to_string()))
+}
+
 /// The top folder, name and commit of a checkout, without reading its files.
 pub struct Here {
     pub root: PathBuf,
     pub name: String,
     pub commit: String,
-    /// Where logs are collected, if `undercar sync` has agreed to that place on this machine.
+    /// Where logs are collected, if a person agreed to that place here and nothing
+    /// keeps logs on this machine.
     pub share: Option<String>,
 }
 
@@ -102,13 +110,14 @@ pub fn here(folder: &Path) -> Result<Here> {
     let config = std::fs::read_to_string(root.join(".undercar.toml")).ok();
     let config = config.and_then(|raw| Config::parse(&raw).ok());
     let folder = root.file_name().map(|n| n.to_string_lossy().into_owned());
+    let send = sync::mode(&root, config.as_ref(), "logs").is_ok_and(|m| m == sync::Mode::Both);
     let (name, share) = config.map(|c| (c.name, c.share)).unzip();
     let name = name.or_else(|| remote_name(&repo));
     Ok(Here {
         // A repository can only suggest a place, because it may belong to a stranger.
         share: share.flatten().filter(|place| {
-            let agreed = repo.config_snapshot().string("undercar.share");
-            agreed.is_some_and(|a| **a == *place.as_bytes())
+            let agreed = repo.config_snapshot().string(share::AGREED);
+            send && agreed.is_some_and(|a| **a == *place.as_bytes())
         }),
         name: name.or(folder).unwrap_or_default(),
         commit: repo.head_id().map(|c| c.to_string()).unwrap_or_default(),

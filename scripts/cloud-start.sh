@@ -6,7 +6,7 @@
 cd "$(dirname "$0")/.." || exit 0
 if command -v undercar >/dev/null; then
     # A fresh checkout has not agreed yet, and its logs would stay here.
-    undercar sync --log >/dev/null 2>&1 </dev/null &
+    undercar sync logs --yes >/dev/null 2>&1 </dev/null &
     exit 0
 fi
 cargo=$(command -v cargo) || exit 0
@@ -19,6 +19,6 @@ build() {
     # A copy, because a later build could leave the original broken for a while.
     cp target/debug/undercar "$folder/.undercar-new" && mv "$folder/.undercar-new" "$folder/undercar" || return
     # Agrees to share this container's logs where .undercar.toml says. Its disk is deleted later.
-    undercar sync --log
+    undercar sync logs --yes
 }
 build >"$log" 2>&1 </dev/null &

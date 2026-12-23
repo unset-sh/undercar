@@ -29,6 +29,7 @@ pub mod setup;
 pub mod share;
 pub mod snapshot;
 pub mod symbols;
+pub mod sync;
 pub mod tools;
 pub mod usage;
 mod weigh;
