@@ -7,20 +7,33 @@ commands: [git add, git commit, git switch, git checkout -b, git merge, git reba
 
 # Git
 
-History is how the next person or agent learns why the code is the way it is.
+**Before you start,** look at open pull requests, branches and recent commits. Someone may be
+doing it already.
 
-- **See first whether it is already being done.** Look at open pull requests, branches and
-  recent commits.
-- **One commit, one purpose.** Keep moves, renames and formatting apart from changes in
-  behavior, so that each can be read and undone alone.
-- **The message says why.** The change itself shows what. Write it like the latest commits here.
-- **Know what goes in.** Read the change before you commit it, and add files by name. Other
-  people's edits, secrets and leftovers get in unnoticed otherwise.
-- **Keep a pull request small enough to read in one go.** If one part could be merged without
-  the other, make two.
-- **What others have seen stays.** Undo it with a new commit. Rewrite history only on a branch
-  that is yours alone.
-- **What you didn't make isn't yours to discard.** Look at what would be lost before you
-  reset, clean, overwrite or delete. Use your own worktree when others work here too.
-- **In a conflict, find out what both sides wanted.** Picking one side often loses a fix.
-- **If a check stops you, fix the reason** and leave the check on.
+**Before you commit:**
+
+- **Read the whole change, and add files by name.** Other people's edits, secrets and leftovers
+  get in unnoticed otherwise.
+- **One commit, one purpose.** Moves, renames and formatting go apart from changes in
+  behavior, unless one doesn't work without the other.
+- **Write why in the message,** in the style of the latest commits here. The change itself
+  shows what.
+
+**Before you open a pull request,** see that it can be read in one go. If one part could be
+merged without the other, make two.
+
+**Before you take something back,** ask who made it and who has it:
+
+- **Someone else made it, or you don't know:** look at what would be lost. Reset, clean,
+  overwrite or delete it only if the task covers that.
+- **It is yours and nobody else has it:** change the commit.
+- **It is yours and others may have it:** undo it with a new commit. Rewrite shared history only
+  if the person asks for it.
+
+**When something is in the way:**
+
+- **Others work in this folder too:** use a worktree of your own.
+- **A conflict:** find out what both sides wanted before you choose. Picking one side often
+  loses a fix.
+- **A check stops you:** fix the reason and leave the check on. If the check itself is wrong,
+  say so and propose its repair apart from your change.
