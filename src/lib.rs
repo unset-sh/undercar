@@ -15,6 +15,7 @@ pub mod hook;
 pub mod hooks;
 pub mod import;
 pub mod install;
+pub mod interview;
 pub mod links;
 pub mod log;
 mod named;

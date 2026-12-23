@@ -53,6 +53,18 @@ They need no setup or path list, and they include uncommitted files. [The design
 
 An agent rarely has to call anything. A hook that `undercar init` adds shows unfinished work and the rules for a task when an agent starts, and the rules, decisions and planned work about a file when it first opens that file. It also says when another branch changed the same file. [This note](https://github.com/unset-sh/undercar/blob/undercar/notes/04-interfaces/UN-04-01-01-010-002-what-agents-see.md) says when it stays silent.
 
+### What nobody has decided yet
+
+Some things only a person can decide. An agent that had to guess writes the question down with `undercar new COMPONENT question "TITLE"`. The next agent that opens one of its files sees "not decided yet" and does not take the guess for a decision.
+
+```sh
+undercar interview                               # asks you one question after the other. An agent gets the list
+undercar interview CODE "ANSWER" --by Kim        # keeps what a person said, for an agent that asked them
+undercar interview CODE --later                  # not now: the question rests for 14 days
+```
+
+The question that most work waits for comes first, with what is known, the options and a suggested answer. You can stop at any time. An answer decides nothing yet: an agent writes it into the note that covers it, or into a new decision, and that needs your yes like any other. The list also names notes that say something is not decided, and decisions whose code or basis has changed.
+
 ### Guides for kinds of tasks
 
 A guide is a short text for one kind of task. Undercar brings general ones for Git, code and research. The Git guide appears with the first `git add` or `git commit`, and the others are named at the start.

@@ -85,7 +85,8 @@ fn decisions(now: &Snapshot, changed: &[&str]) -> Vec<String> {
     let mut notes: BTreeMap<&str, bool> = BTreeMap::new();
     for path in changed {
         for link in index.about(path) {
-            let decision = Code::of_file(&link.from).is_some_and(|c| c.kind.starts_with('5'));
+            let decision = Code::of_file(&link.from)
+                .is_some_and(|c| c.kind.starts_with('5') && c.kind != "540");
             if decision && binding(now, &link.from) {
                 // Only a citation in its text names lines.
                 let old = index.from(&link.from).filter(|l| l.to == *path).any(|l| {

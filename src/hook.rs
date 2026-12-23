@@ -11,6 +11,7 @@ use crate::{
     guides::{self, Guide},
     header::Header,
     history::{self, Revert},
+    interview::{self, is_question},
     links::{Index, Link, Origin, Source, Trust},
     log::{Event, Log, Row},
     named::Said,
@@ -35,6 +36,8 @@ use std::{
 pub(crate) const RULES: [&str; 2] = ["220", "230"];
 /// Said with what a person's correction taught, so that one correction does not become a law.
 const GUIDANCE: &str = "This is guidance from a correction and not a rule. If your situation differs, do otherwise and say why.";
+/// Said with a question that nobody has answered, so that a guess does not become a decision.
+const OPEN: &str = "Only a person can decide this. Ask, or say which answer you assumed.";
 /// Notes shown for one file. `links` lists all of them.
 const NOTES: usize = 3;
 /// Guidance for other situations shown with one piece of guidance.
@@ -216,9 +219,14 @@ fn line(files: &Snapshot, path: &str, old: bool) -> Option<String> {
     let text = files.text(path)?;
     let (h, _) = Header::parse(text).ok()?;
     let approved = files.notes.as_ref().and_then(|n| n.proposed.get(path));
+    let answered = interview::answer(text).filter(|_| is_question(path));
     let status = match approved {
         Some(true) => "changed here, not approved yet",
         Some(false) => "proposed, not approved yet",
+        None if is_question(path) => match &answered {
+            Some(_) => "answered",
+            None => "not decided yet",
+        },
         None => &h.status,
     };
     let mut out = format!("- {} [{status}] {}", h.code, h.title);
@@ -244,6 +252,12 @@ fn line(files: &Snapshot, path: &str, old: bool) -> Option<String> {
     }
     if whole && guidance(files, path) {
         let _ = writeln!(out, "  {GUIDANCE}");
+    }
+    if is_question(path) {
+        let _ = match &answered {
+            Some(said) => writeln!(out, "  Answer: {}", short(said, LEAD)),
+            None => writeln!(out, "  {OPEN}"),
+        };
     }
     Some(out)
 }
@@ -394,7 +408,7 @@ fn no_search(files: &Snapshot, index: &Index) -> Option<String> {
     let notes = notes.filter(|p| binding(files, p));
     let is_task = |p: &str| Code::of_file(p).is_some_and(|c| c.kind == "120");
     let (with, without): (Vec<_>, Vec<_>) = notes
-        .filter(|p| !is_task(p))
+        .filter(|p| !is_task(p) && !is_question(p))
         .partition(|p| index.from(p).any(|l| l.origin == Origin::Files));
     if with.is_empty() {
         return None;

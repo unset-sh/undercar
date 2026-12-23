@@ -37,6 +37,7 @@ pub const TYPES: &[Type] = types! {
     "410" "finding" "A known problem, or what a tool reports, and whether it is real.",
     "520" "decision" "A choice that was made and carried out, with its reason.",
     "530" "guidance" "What a person corrected, and in which situation it applies. It never binds anyone.",
+    "540" "question" "What only a person can decide and nobody has decided yet, and what waits for it.",
 };
 
 /// Types that take no new notes, and what replaced them. Archived notes and old commits still
