@@ -25,7 +25,7 @@ What an earlier agent left unfinished, the rules and requirements that its task 
 | The agent finishes | Nothing, unless a test that names a touched rule did not pass, or its commits conflict with the main branch |
 
 - **Only what the code cannot show.** These are the types 120 (task), 210, 220 and 230 (rules), and 510 and 520 (decisions). Of a finding (410), only the title appears. `undercar links` lists the other notes about a file.
-- **Each note once per session**, however many of its files are opened. Opening the note itself counts too. A subagent sees it again, because it did not see what its parent saw.
+- **Each note once per session**, however many of its files are opened. Calls that run at the same time wait for each other, so only one of them shows it. A test counts as a file of the rule that names it under `checked_by`. Opening the note itself counts too. A subagent sees it again, because it did not see what its parent saw.
 - **Silent without news.** Archived and superseded notes bring up nothing. A repository without notes brings up only changes that were taken back.
 - **A task names a file or note only by its path, its name or its code.** A name that fits two files names none. Undercar does not guess from other words: in 400 past changes of four repositories, the first guess for the right file was right in 42% and the test for it in 27%.
 - **If the cited code has changed,** only the title of a decision or task appears. A rule appears whole, because the change may be what breaks it.
