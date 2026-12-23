@@ -477,7 +477,7 @@ mod tests {
         assert!(tokens(Path::new("/nowhere"))[0].is_empty());
 
         for name in [
-            "claude-opus-5-6[1m]",
+            "some-model-1[1m]",
             "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
             "claude-sonnet-4-5@20250929",
             "anthropic/claude-sonnet-4.5",
