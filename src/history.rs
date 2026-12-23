@@ -302,7 +302,7 @@ pub fn versions(files: &Snapshot, path: &str) -> Result<String> {
         report::count(all.len(), "version")
     );
     if files.files.get(path).is_some_and(|f| f.uncommitted) {
-        out += "It is also edited here, and that is not saved yet\n";
+        out += "It is also edited here, and that does not count yet\n";
     }
     for (i, (day, commit, why, lead)) in all.iter().enumerate() {
         let _ = writeln!(out, "\n{day} {commit} {why}");

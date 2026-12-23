@@ -1479,3 +1479,127 @@ fn a_person_is_asked_once_and_can_answer_for_some() {
     assert_eq!(log, "Just is here\nClearer words");
     assert_eq!(waiting(&place).len(), 1);
 }
+
+#[test]
+fn an_edit_that_nobody_saved_stays_here_when_numbers_change() {
+    let place = Place::new();
+    place.clone("b");
+    let server = place.git("b", &["config", "remote.origin.url"]);
+    place.git("b", &["config", "remote.origin.url", "../nowhere.git"]);
+    place.swap("b", FREE, "cargo", "just");
+    let mine = place.good("b", &["new", "00-03-00", "concept", "What is mine?"]);
+    let mine = mine.trim().split_once(' ').unwrap().1;
+    place.says("b", &["save", "Offline"]);
+    place.good("a", &["new", "00-03-00", "concept", "What is theirs?"]);
+    place.good("a", &["save"]);
+    place.git("b", &["config", "remote.origin.url", &server]);
+    place.swap("b", FREE, "Run just.", "Run just.\n\nA draft.");
+    let text = place.read("b", mine) + "\nMore of the draft.\n";
+    place.write("b", mine, &text);
+    place.swap("b", PLAN, "be fast", "be quick");
+    let text = place.good("b", &["save", PLAN, "Only the plan"]);
+    assert!(text.contains("was taken"), "{text}");
+    let log = ["log", "-3", "-p", "--format=%s", "undercar/notes"];
+    let log = place.git("hub.git", &log);
+    assert!(!log.contains("draft"), "{log}");
+    assert!(
+        log.contains("Offline") && log.contains("Run just."),
+        "{log}"
+    );
+    assert!(log.contains("+code: XX-00-03-00-010-003"), "{log}");
+    assert!(place.read("b", FREE).contains("A draft."));
+    let mine = mine.replace("010-002", "010-003");
+    assert!(place.read("b", &mine).contains("More of the draft."));
+}
+
+#[test]
+fn a_draft_stays_one_until_someone_saves_it() {
+    let place = Place::new();
+    place.clone("b");
+    let save = |args: &[&str]| {
+        let mut run = place.command("a", env!("CARGO_BIN_EXE_undercar"));
+        run.env("CLAUDE_CODE_SESSION_ID", "s1").arg("save");
+        let out = run.args(args).output().unwrap();
+        let text = [out.stdout, out.stderr].concat();
+        (out.status.success(), String::from_utf8(text).unwrap())
+    };
+    place.swap("a", FREE, "Run cargo.", "Run cargo.\n\nA draft.");
+    place.swap("a", RULE, "never leak", "leak a little");
+    place.hook("a", "s1", "{\"command\":\"ls\"}");
+    // Others change it too, and both are joined. It is still a draft.
+    place.swap("b", FREE, "by: agent", "by: Alex");
+    place.good("b", &["save", "Alex said so"]);
+    for word in ["quick", "swift"] {
+        let old = if word == "quick" { "fast" } else { "quick" };
+        place.swap("a", PLAN, old, word);
+        let (good, text) = save(&["Mine"]);
+        assert!(good && text.contains("before you started"), "{text}");
+    }
+    assert!(place.read("a", FREE).contains("by: Alex"));
+    let path = FREE.strip_prefix("notes/").unwrap();
+    let there = place.git("hub.git", &["show", &format!("undercar/notes:{path}")]);
+    assert!(!there.contains("A draft."), "{there}");
+    // A rule that was named once is the agent's from then on.
+    assert!(save(&["XX-00-04-00-220-001", "The person asked"]).0);
+    place.swap("a", RULE, "a little", "very little");
+    let (good, text) = save(&["Smaller"]);
+    assert!(good && text.contains("Smaller"), "{text}");
+}
+
+#[test]
+fn a_free_note_leaves_only_once_its_rule_is_there() {
+    let place = Place::new();
+    let free = FREE.strip_prefix("notes/").unwrap();
+    let there = || {
+        let names = ["ls-tree", "-r", "--name-only", "undercar/notes"];
+        place.git("hub.git", &names).contains(free)
+    };
+    place.good("a", &["move", "XX-00-03-00-110-001", "00-03-00", "220"]);
+    place.git("a/notes", &["add", "--all", "--force", "00-common"]);
+    place.git("a/notes", &["commit", "--quiet", "-m", "A rule now"]);
+    let rule = "notes/00-common/XX-00-03-00-220-001-build.md";
+    place.swap("a", rule, "Run cargo.", "Run cargo. Not finished.");
+    place.swap("a", rule, "by: agent", "by: agent\nfiles: [src/pump.rs]");
+    let text = place.good("a", &["sync"]);
+    assert!(there() && waiting(&place).is_empty(), "{text}");
+    assert!(!place.exists("a", FREE) && place.exists("a", rule));
+    let text = place.good("a", &["save", "Always so"]);
+    assert_eq!(waiting(&place).len(), 1, "{text}");
+    assert!(!there(), "{text}");
+    assert!(place.good("a", &["save"]).contains("nothing to save"));
+}
+
+#[test]
+fn a_reason_from_an_editor_waits_for_the_server() {
+    let place = Place::new();
+    let server = place.git("a", &["config", "remote.origin.url"]);
+    place.swap("a", RULE, "never leak", "leak a little");
+    place.commit("a/notes", "My careful reason");
+    place.git("a", &["config", "remote.origin.url", "../nowhere.git"]);
+    assert!(!place.run("a", &["sync"]).status.success());
+    assert!(place.read("a", RULE).contains("leak a little"));
+    place.git("a", &["config", "remote.origin.url", &server]);
+    let text = place.good("a", &["sync"]);
+    let log = place.git("hub.git", &["log", "-1", "--format=%s", &change(&text)]);
+    assert_eq!(log, "My careful reason");
+    assert!(place.read("a", RULE).contains("leak a little"));
+}
+
+#[test]
+fn a_line_that_looks_like_a_field_needs_a_reason() {
+    let place = Place::new();
+    place.swap("a", FREE, "Run cargo.", "Run cargo.\n\ncode: retries 3");
+    place.good("a", &["save", "Retries"]);
+    place.swap("a", FREE, "retries 3", "retries 0");
+    assert!(place.says("a", &["save"]).contains("Say why"));
+    // Naming one note saves only that one, and says how to save the other.
+    place.good(
+        "a",
+        &["archive", "XX-00-03-00-010-001", "--reason", "Built"],
+    );
+    let text = place.good("a", &["save", FREE, "Never retry"]);
+    assert!(text.contains("undercar save alone saves them"), "{text}");
+    place.good("a", &["save"]);
+    let log = place.git("hub.git", &["log", "-1", "--format=%s", "undercar/notes"]);
+    assert_eq!(log, "Archived: Built");
+}

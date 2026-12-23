@@ -20,6 +20,8 @@ pub struct Edit {
     /// Edited before the session of this agent began, so it can be somebody else's draft.
     pub draft: bool,
     pub why: Option<String>,
+    /// Whether Undercar can tell why by itself.
+    pub(super) plain: bool,
     before: String,
     now: String,
 }
@@ -89,7 +91,7 @@ pub fn table(edits: &[Edit], numbers: bool) -> String {
         let _ = writeln!(out, "{number}{}  {title}{rule}", lines(&edit.label()));
         match &edit.why {
             Some(why) => {
-                let _ = writeln!(out, "       needs no reason from you: {}", lines(why));
+                let _ = writeln!(out, "       reason: {}", lines(why));
             }
             None => out += &edit.preview(),
         }
@@ -185,8 +187,6 @@ pub fn answer(line: &str, count: usize) -> std::result::Result<(Vec<usize>, Stri
 /// A text in which only what Undercar itself changes is the same: citations that follow the
 /// code, and links to notes that got a new name.
 fn settled(text: &str, moved: &[(String, String)]) -> String {
-    let own = |l: &&str| !l.starts_with("was:") && !l.starts_with("code:");
-    let text = text.lines().filter(own).collect::<Vec<_>>().join("\n");
     let ends = |c: char| c.is_whitespace() || "()[]<>\"'`,".contains(c);
     let word = |raw: &str| {
         let (word, end) = raw.split_at(raw.trim_end_matches(ends).len());
@@ -225,24 +225,26 @@ fn plain(edit: &Edit, was: Option<&str>, moved: &[(String, String)]) -> Option<S
         let title = header(&edit.now).map_or_else(|| edit.path.clone(), |h| h.title);
         return Some(format!("New: {title}"));
     };
-    if settled(&edit.before, moved) == settled(&edit.now, moved) {
+    // The fields without these.
+    let rest = |t: &str, marks: &[&str]| {
+        let end = Header::parse(t).map_or(0, |(_, at)| at);
+        let lines = t[..end].lines();
+        let lines: Vec<_> = lines
+            .filter(|l| !marks.iter().any(|m| l.starts_with(m)))
+            .collect();
+        settled(&lines.join("\n"), moved)
+    };
+    let same = |marks: &[&str]| {
+        body(&edit.before) == body(&edit.now) && rest(&edit.before, marks) == rest(&edit.now, marks)
+    };
+    if same(&["code:", "was:"]) {
         return Some(match was == edit.path {
             true => "Citations and links follow what they point to".into(),
             false => "A new name for the file".into(),
         });
     }
     let (old, new) = (header(&edit.before)?, header(&edit.now)?);
-    // Every other field has to be as it was, too.
-    let rest = |t: &str| {
-        let end = Header::parse(t).map_or(0, |(_, at)| at);
-        let mark = ["status:", "archived:", "replaced_by:"];
-        let lines = t[..end].lines();
-        let lines: Vec<_> = lines
-            .filter(|l| !mark.iter().any(|m| l.starts_with(m)))
-            .collect();
-        settled(&lines.join("\n"), moved)
-    };
-    if body(&edit.before) != body(&edit.now) || rest(&edit.before) != rest(&edit.now) {
+    if !same(&["code:", "was:", "status:", "archived:", "replaced_by:"]) {
         return None;
     }
     match (old.is_archived(), new.is_archived()) {
@@ -317,7 +319,7 @@ impl Notes<'_> {
             .chain(rules.map(|p| (p, true)))
             .collect();
 
-        let drafts = self.drafts(&saved);
+        let drafts = self.drafts();
         let (mut out, mut origins) = (Vec::new(), Vec::new());
         for (path, rule) in all {
             let now = self.read(&path).unwrap_or_default();
@@ -355,6 +357,7 @@ impl Notes<'_> {
                 rule,
                 draft: drafts.contains(&path),
                 why: None,
+                plain: false,
                 before: String::from_utf8_lossy(&before.unwrap_or_default()).into_owned(),
                 now,
                 path,
@@ -366,6 +369,7 @@ impl Notes<'_> {
         let moved: Vec<_> = moved.filter(|(old, new)| old != new).collect();
         for (edit, origin) in out.iter_mut().zip(&origins) {
             edit.why = plain(edit, origin.as_deref(), &moved);
+            edit.plain = edit.why.is_some();
         }
         out.sort_by(|a, b| a.path.cmp(&b.path));
         Ok(out)
@@ -395,17 +399,48 @@ impl Notes<'_> {
     }
 
     /// Notes that were unsaved when this agent began and that nobody has saved since.
-    fn drafts(&self, saved: &BTreeMap<String, String>) -> BTreeSet<String> {
-        let find = || {
-            let git = self.code();
-            let at = git.id(&format!("{BEGAN}{}", hash(crate::log::session()?)))?;
-            let (then, before) = (git.tree(&at).ok()?, git.tree(&format!("{at}^")).ok()?);
-            let edited = then
-                .into_iter()
-                .filter(|(p, id)| before.get(p) != Some(id) && (before.get(p) == saved.get(p)));
-            Some(edited.map(|(p, _)| p).collect())
-        };
-        find().unwrap_or_default()
+    fn drafts(&self) -> BTreeSet<String> {
+        let find = || self.began(&format!("{BEGAN}{}", hash(crate::log::session()?)));
+        find().unwrap_or_default().into_keys().collect()
+    }
+
+    /// The files that differ in what a session found from what was saved then.
+    fn began(&self, name: &str) -> Option<BTreeMap<String, Option<String>>> {
+        let git = self.code();
+        let at = git.id(name)?;
+        let (then, before) = (git.tree(&at).ok()?, git.tree(&format!("{at}^")).ok()?);
+        let edited = then.into_iter().filter(|(p, id)| before.get(p) != Some(id));
+        Some(
+            edited
+                .map(|(p, _)| (p.clone(), before.get(&p).cloned()))
+                .collect(),
+        )
+    }
+
+    /// Forgets that these were drafts, because somebody chose to save them.
+    pub(super) fn release(&self, paths: &[String]) -> Result<()> {
+        let git = self.code();
+        let names = git.run(&["for-each-ref", "--format=%(refname)", BEGAN])?;
+        for session in names.lines() {
+            let mut all = self.began(session).unwrap_or_default();
+            all.retain(|p, _| paths.contains(p));
+            if all.is_empty() {
+                continue;
+            }
+            let tree = git.build(Some(session), |git| {
+                for (path, before) in &all {
+                    match before {
+                        Some(id) => git.put(path, id)?,
+                        None => drop(git.run(&["update-index", "--force-remove", "--", path])?),
+                    }
+                }
+                Ok(())
+            })?;
+            let parent = format!("{session}^");
+            let commit = git.commit(&tree, &[&parent], "Unsaved when a session began")?;
+            git.run(&["update-ref", session, &commit])?;
+        }
+        Ok(())
     }
 }
 
@@ -421,6 +456,7 @@ mod tests {
             rule: false,
             draft: false,
             why: None,
+            plain: false,
             before: String::new(),
             now: String::new(),
         }

@@ -72,8 +72,10 @@ fn reasons(
             branch::table(&mine, false)
         );
         println!("One reason for all:  undercar save \"WHY\"");
-        if let Some(last) = open.last().filter(|l| *l != first) {
-            println!("Different reasons:   undercar save {first} \"WHY\" {last} \"WHY\"");
+        if mine.len() > 1 {
+            println!(
+                "Different reasons:   undercar save {first} \"WHY\" CODE CODE \"WHY\" \"WHY for the rest\""
+            );
         }
         return Ok(None);
     };
