@@ -2,6 +2,7 @@
 //! an agent that wants to improve the notes or Undercar.
 use crate::{
     Result,
+    client::Tokens,
     codes::Code,
     hook,
     links::{Index, Origin, Source},
@@ -60,6 +61,56 @@ fn list<T>(out: &mut String, head: &str, items: &[T], line: impl Fn(&T) -> Strin
 fn middle(mut times: Vec<u64>) -> u64 {
     times.sort_unstable();
     times.get(times.len() / 2).copied().unwrap_or_default()
+}
+
+/// Lists what the sessions cost, by model and by session.
+fn tokens(out: &mut String, rows: &[Row]) {
+    // A line replaces the one before it of the same session.
+    let mut newest: BTreeMap<(&str, &str, &str), Tokens> = BTreeMap::new();
+    let mut order: BTreeMap<&str, &str> = BTreeMap::new();
+    for row in rows.iter().filter(|r| r.event == Event::Used) {
+        let key = (&*row.session, &*row.agent, &*row.tool);
+        newest.insert(key, Tokens::parse(&row.result));
+        order.insert(&row.session, &row.time);
+    }
+    let say = |t: Tokens| {
+        format!(
+            "{} in, {} out, {} from cache, {} into cache",
+            t.input, t.output, t.read, t.write
+        )
+    };
+    let whose = |agent: &str| if agent.is_empty() { "" } else { " in helpers" };
+
+    let mut models: BTreeMap<(&str, &str), (usize, Tokens)> = BTreeMap::new();
+    for ((_, agent, model), used) in &newest {
+        let (sessions, sum) = models.entry((*model, *agent)).or_default();
+        *sessions += 1;
+        *sum = sum.plus(*used);
+    }
+    let models: Vec<_> = models.into_iter().collect();
+    list(
+        out,
+        "Tokens by model:",
+        &models,
+        |((model, agent), (sessions, sum))| {
+            let sessions = count(*sessions, "session");
+            format!("{model}{}, {sessions}: {}", whose(agent), say(*sum))
+        },
+    );
+    let mut order: Vec<_> = order.into_iter().collect();
+    order.sort_by_key(|(id, time)| std::cmp::Reverse((*time, *id)));
+    list(
+        out,
+        "Tokens by session, newest first:",
+        &order,
+        |(session, _)| {
+            let own = newest.iter().filter(|((s, ..), _)| s == session);
+            let own = own.map(|((_, agent, model), used)| {
+                format!("{model}{}: {}", whose(agent), say(*used))
+            });
+            format!("{session}, {}", own.collect::<Vec<_>>().join("; "))
+        },
+    );
 }
 
 /// What the logs say about this repository, for the agent that improves it.
@@ -239,6 +290,8 @@ pub fn report(here: &Snapshot, rows: &[Row], bad: usize) -> String {
         )
     });
 
+    tokens(&mut out, rows);
+
     let mut failed: BTreeMap<(&str, &str), Vec<&Row>> = BTreeMap::new();
     for row in of(Event::Failed) {
         failed
@@ -329,6 +382,7 @@ fn line(row: &Row) -> String {
         Event::Elsewhere => ("is told", format!("{} {}", row.target, row.result)),
         Event::Fetch => ("fetches", "the branches of others".into()),
         Event::Count => ("counts", format!("{} {}", row.result, row.tool)),
+        Event::Used => ("used", format!("{} {}", row.tool, row.result)),
         Event::Failed => ("FAILED", format!("undercar {}: {}", row.tool, row.detail)),
         Event::Other => ("other", format!("{} {}", row.target, row.result)),
     };

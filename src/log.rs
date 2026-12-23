@@ -41,6 +41,9 @@ pub enum Event {
     Fetch,
     /// How often something happened in the session so far. `tool` says what, `result` how often.
     Count,
+    /// Tokens that the model `tool` used in the session so far. `result` holds the numbers, and
+    /// `agent` is `helpers` for all subagents together.
+    Used,
     /// Undercar could not do its work. `detail` says why.
     Failed,
     /// Written by a newer Undercar.
