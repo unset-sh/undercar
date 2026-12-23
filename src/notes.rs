@@ -1,53 +1,8 @@
 pub mod refs;
-use crate::{Result, is_id, passages::BUDGET};
-use pulldown_cmark::{Event, Options, Parser, Tag};
-use serde::Deserialize;
+use crate::{Result, passages::BUDGET};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
-
-#[derive(Deserialize)]
-pub struct Header {
-    pub id: String,
-    pub kind: String,
-    title: String,
-    scope: String,
-    status: String,
-    #[serde(default)]
-    related: Vec<String>,
-    #[serde(default)]
-    relations: BTreeMap<String, String>,
-}
-
-// Keep authored categories aligned with docs/design.md. Local prefixes are allowed.
-fn valid_kind(id: &str, kind: &str) -> bool {
-    let Some((prefix, _)) = id.split_once('-') else {
-        return false;
-    };
-    let expected = match prefix {
-        "CON" => "concept",
-        "RES" => "research",
-        "SPEC" => "specification",
-        "INV" => "invariant",
-        "DSG" => "design",
-        "TSK" => "task",
-        "STD" => "standard",
-        "CHK" => "checklist",
-        "RUN" => "runbook",
-        "ADR" => "architecture-decision",
-        "DDR" => "design-decision",
-        "REF" => "code-reference",
-        "PAT" => "pattern",
-        "TEST" => "test-scenario",
-        "EVI" => "evidence",
-        "EVAL" => "evaluation",
-        "FND" => "finding",
-        "HND" => "handoff",
-        "GRAPH" => "concept-map",
-        "STRUCT" => return false, // Derived graph, never an authored note.
-        _ => return !kind.trim().is_empty(),
-    };
-    kind == expected
-}
+use undercar::header::Header;
 
 pub struct Note<'a> {
     pub header: Header,
@@ -58,45 +13,11 @@ pub struct Note<'a> {
 
 impl<'a> Note<'a> {
     pub fn parse(path: &'a str, text: String) -> Result<Self> {
-        let mut events =
-            Parser::new_ext(&text, Options::ENABLE_YAML_STYLE_METADATA_BLOCKS).into_offset_iter();
-        let Some((Event::Start(Tag::MetadataBlock(_)), span)) = events.next() else {
-            return Err("expected note front matter".into());
-        };
-        if span.start != 0 {
-            return Err("expected opening note header".into());
-        }
-        let raw = text[span]
-            .trim_end()
-            .strip_suffix("---")
-            .ok_or("unclosed note header")?;
-        let header: Header = serde_saphyr::from_str(raw).map_err(|_| "invalid note YAML")?;
-        if !is_id(&header.id)
-            || !valid_kind(&header.id, &header.kind)
-            || header.title.trim().is_empty()
-            || header.scope.trim().is_empty()
-            || !matches!(
-                header.status.as_str(),
-                "current" | "proposed" | "historical" | "superseded"
-            )
-            || !header.related.iter().all(|id| is_id(id))
-        {
-            return Err("invalid note metadata".into());
-        }
-        for (target, label) in &header.relations {
-            if !header.related.contains(target)
-                || !matches!(
-                    label.as_str(),
-                    "supports" | "implements" | "checks" | "constrained-by" | "informed-by"
-                )
-            {
-                return Err("invalid or undeclared relationship label".into());
-            }
-        }
+        let (header, yaml_len) = Header::parse(&text)?;
         Ok(Self {
             header,
             path,
-            yaml_len: raw.len(),
+            yaml_len,
             text,
         })
     }
@@ -196,7 +117,7 @@ impl Evidence {
                 continue;
             }
             let h = &note.header;
-            let mut hit = json!({"id":h.id,"kind":h.kind,"title":h.title,"scope":h.scope,"status":h.status,
+            let mut hit = json!({"id":h.ata,"uuid":h.id.to_string(),"kind":h.kind(),"title":h.title,"scope":h.scope,"status":h.status,
             "path":note.path,"start":1,"end":note.text.lines().count(),"text":note.text});
             if target != id {
                 hit["relation"] = json!(root.relations.get(target));
@@ -229,40 +150,59 @@ mod tests {
 
     fn note(id: &str, extra: &str) -> String {
         format!(
-            "---\nid: {id}\nkind: specification\ntitle: Test\nscope: org/repo\nstatus: current\n{extra}---\nBody"
+            "---\nid: 01a28b06-1b78-7707-8f3c-74f5967f2faa\nata: {id}\ntitle: Test\nscope: org/repo\nstatus: current\n{extra}---\nBody"
         )
     }
 
     #[test]
-    fn known_prefix_requires_its_document_kind() {
-        let spec = note("SPEC-004", "");
-        let map = spec.replace("specification", "concept-map");
-        assert!(Note::parse("a.md", map.clone()).is_err());
-        assert!(Note::parse("a.md", spec.replace("SPEC-", "GRAPH-")).is_err());
-        assert!(Note::parse("a.md", map.replace("SPEC-", "GRAPH-")).is_ok());
-        assert!(Note::parse("a.md", spec.replace("SPEC-", "LOCAL-")).is_ok());
-        assert!(Note::parse("a.md", spec.replace("SPEC-", "STRUCT-")).is_err());
+    fn a_note_needs_both_names_and_no_kind() {
+        let good = note("UN-01-02-03-210-004", "");
+        assert_eq!(
+            Note::parse("a.md", good.clone()).unwrap().header.kind(),
+            "specification"
+        );
+        for (from, to) in [
+            ("ata: UN-01-02-03-210-004\n", ""),
+            ("UN-01-02-03-210-004", "SPEC-004"),
+            ("UN-01-02-03-210-004", "UN-01-02-03-211-004"),
+            ("1b78-7707", "1b78-4707"),
+            ("status:", "kind: specification\nstatus:"),
+            ("status:", "also: [1-2-3]\nstatus:"),
+        ] {
+            assert!(Note::parse("a.md", good.replace(from, to)).is_err(), "{to}");
+        }
     }
 
     #[test]
     fn rejects_invalid_headers_and_labels() {
         for extra in [
-            "id: SPEC-002\n",
+            "ata: UN-01-02-03-210-002\n",
             "related: [\n",
-            "relations: {SPEC-002: supports}\n",
-            "related: [SPEC-002]\nrelations: {SPEC-002: invented}\n",
+            "relations: {UN-01-02-03-210-002: supports}\n",
+            "related: [UN-01-02-03-210-002]\nrelations: {UN-01-02-03-210-002: invented}\n",
         ] {
-            assert!(Note::parse("a.md", note("SPEC-001", extra)).is_err());
+            assert!(Note::parse("a.md", note("UN-01-02-03-210-001", extra)).is_err());
         }
-        assert!(Note::parse("a.md", note("SPEC-001", "").replace("---\nBody", "")).is_err());
+        assert!(
+            Note::parse(
+                "a.md",
+                note("UN-01-02-03-210-001", "").replace("---\nBody", "")
+            )
+            .is_err()
+        );
     }
 
     #[test]
     fn enforces_hit_and_utf8_limits_without_splitting_notes() {
         let mut records = BTreeMap::new();
-        for id in ["SPEC-001", "SPEC-002", "SPEC-003", "SPEC-004"] {
-            let links = if id == "SPEC-001" {
-                "related: [SPEC-002, SPEC-003, SPEC-004]\n"
+        for id in [
+            "UN-01-02-03-210-001",
+            "UN-01-02-03-210-002",
+            "UN-01-02-03-210-003",
+            "UN-01-02-03-210-004",
+        ] {
+            let links = if id == "UN-01-02-03-210-001" {
+                "related: [UN-01-02-03-210-002, UN-01-02-03-210-003, UN-01-02-03-210-004]\n"
             } else {
                 ""
             };
@@ -271,15 +211,16 @@ mod tests {
                 Note::parse("note.md", note(id, links)).unwrap(),
             );
         }
-        let run =
-            |records: &BTreeMap<String, Note>| lookup(records, "org/repo", "sha", "SPEC-001", &[]);
-        let hidden = lookup(&records, "other/repo", "sha", "SPEC-001", &[]);
+        let run = |records: &BTreeMap<String, Note>| {
+            lookup(records, "org/repo", "sha", "UN-01-02-03-210-001", &[])
+        };
+        let hidden = lookup(&records, "other/repo", "sha", "UN-01-02-03-210-001", &[]);
         assert_eq!(hidden["hits"], json!([]));
         assert_eq!(hidden["incomplete"], true);
         let row = run(&records);
         assert_eq!(row["hits"].as_array().unwrap().len(), 3);
         assert_eq!(row["incomplete"], true);
-        let root = &mut records.get_mut("SPEC-001").unwrap().text;
+        let root = &mut records.get_mut("UN-01-02-03-210-001").unwrap().text;
         let size = root.lines().map(str::len).sum::<usize>();
         root.push_str(&"a".repeat(8192 - size - 2));
         root.push('é');
@@ -287,7 +228,11 @@ mod tests {
         assert_eq!(row["source_bytes"], 8192);
         assert_eq!(row["hits"].as_array().unwrap().len(), 1);
         assert_eq!(row["incomplete"], true);
-        records.get_mut("SPEC-001").unwrap().text.push('x');
+        records
+            .get_mut("UN-01-02-03-210-001")
+            .unwrap()
+            .text
+            .push('x');
         assert_eq!(run(&records)["hits"], json!([]));
     }
 }

@@ -1,0 +1,417 @@
+//! Reads a repository through `gix`: the checkout as the agent sees it, or one commit.
+use crate::{
+    Result,
+    codes::Config,
+    links::{Pinned, Source},
+};
+use gix::{
+    objs::tree::EntryKind,
+    status::{Item, UntrackedFiles, index_worktree::iter::Summary, tree_index::TrackRenames},
+};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, HashMap},
+    path::{Path, PathBuf},
+    rc::Rc,
+};
+
+/// Larger files are data, and would crowd out everything else.
+const MAX_BYTES: usize = 1 << 20;
+
+pub struct File {
+    /// `Err` says why the content was not read. The file still exists as a link target.
+    pub text: std::result::Result<Rc<str>, &'static str>,
+    pub uncommitted: bool,
+}
+
+pub struct Snapshot {
+    repo: gix::Repository,
+    /// `owner/repository`, as pinned links name it.
+    pub name: String,
+    pub commit: gix::ObjectId,
+    pub worktree: bool,
+    /// Paths that exist, in a fixed order.
+    pub files: BTreeMap<String, File>,
+    /// Changed or new files, deleted ones included.
+    pub uncommitted: usize,
+    /// New files left out because their names suggest a secret.
+    pub withheld: usize,
+    /// `None` without `.undercar.toml`. Links work without it, names do not.
+    pub config: Option<Config>,
+    /// Connected repositories. Links are followed into them.
+    pub others: Vec<Rc<Snapshot>>,
+    /// What every answer says about connected repositories.
+    pub notices: Vec<String>,
+    /// What people wrote on GitHub about this repository, if a person connected it.
+    pub github: Option<crate::github::Pages>,
+    pinned: RefCell<HashMap<(String, String), Pinned>>,
+}
+
+fn open(folder: &Path) -> Result<gix::Repository> {
+    let open =
+        |options: gix::open::Options, _| options.config_overrides(["core.useReplaceRefs=false"]);
+    let repo = gix::ThreadSafeRepository::discover_opts(folder, Default::default(), open)?;
+    Ok(repo.to_thread_local())
+}
+
+fn read(bytes: &[u8]) -> std::result::Result<Rc<str>, &'static str> {
+    if bytes.len() > MAX_BYTES {
+        return Err("larger than 1 MiB");
+    }
+    if bytes.iter().take(8000).any(|b| *b == 0) {
+        return Err("binary");
+    }
+    let text = std::str::from_utf8(bytes).map_err(|_| "not UTF-8")?;
+    Ok(text.into())
+}
+
+/// The top folder of the checkout, also when its config cannot be read.
+pub fn root(folder: &Path) -> Result<PathBuf> {
+    let repo = open(folder)?;
+    let root = repo.workdir();
+    let root = root.ok_or("expected a checkout, not a bare repository")?;
+    Ok(std::fs::canonicalize(root)?)
+}
+
+/// The top folder, name and commit of a checkout, without reading its files.
+pub struct Here {
+    pub root: PathBuf,
+    pub name: String,
+    pub commit: String,
+    /// Where logs are collected, if `undercar sync` has agreed to that place on this machine.
+    pub share: Option<String>,
+}
+
+pub fn here(folder: &Path) -> Result<Here> {
+    let repo = open(folder)?;
+    let root = repo.workdir();
+    let root = root.ok_or("expected a checkout, not a bare repository")?;
+    let root = std::fs::canonicalize(root)?;
+    let config = std::fs::read_to_string(root.join(".undercar.toml")).ok();
+    let config = config.and_then(|raw| Config::parse(&raw).ok());
+    let folder = root.file_name().map(|n| n.to_string_lossy().into_owned());
+    let (name, share) = config.map(|c| (c.name, c.share)).unzip();
+    let name = name.or_else(|| remote_name(&repo));
+    Ok(Here {
+        // A repository can only suggest a place, because it may belong to a stranger.
+        share: share.flatten().filter(|place| {
+            let agreed = repo.config_snapshot().string("undercar.share");
+            agreed.is_some_and(|a| **a == *place.as_bytes())
+        }),
+        name: name.or(folder).unwrap_or_default(),
+        commit: repo.head_id().map(|c| c.to_string()).unwrap_or_default(),
+        root,
+    })
+}
+
+/// A new file that Git does not ignore yet can still hold a secret.
+fn looks_secret(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
+    let ends = [".pem", ".key", ".p12", ".pfx", ".keystore", ".jks"];
+    name.starts_with(".env")
+        || name.starts_with("id_rsa")
+        || name.starts_with("id_ed25519")
+        || name.starts_with("credentials")
+        || name.starts_with("secrets")
+        || matches!(name.as_str(), ".netrc" | ".npmrc" | ".pypirc")
+        || ends.iter().any(|e| name.ends_with(e))
+}
+
+/// `git@host:owner/repository.git` and URLs end in the same two parts.
+fn remote_name(repo: &gix::Repository) -> Option<String> {
+    let url = repo
+        .config_snapshot()
+        .string("remote.origin.url")?
+        .to_string();
+    let url = url
+        .trim_end_matches('/')
+        .trim_end_matches(".git")
+        .to_owned();
+    let mut parts = url.rsplit(['/', ':']);
+    let (name, owner) = (parts.next()?, parts.next()?);
+    (!name.is_empty() && !owner.is_empty()).then(|| format!("{owner}/{name}"))
+}
+
+impl Snapshot {
+    /// The current checkout, with uncommitted and new files.
+    pub fn worktree() -> Result<Self> {
+        Self::worktree_in(Path::new("."))
+    }
+
+    pub fn worktree_in(folder: &Path) -> Result<Self> {
+        let repo = open(folder)?;
+        let root = repo
+            .workdir()
+            .ok_or("expected a checkout, not a bare repository")?;
+        let root = root.to_owned();
+        let commit = repo.head_id()?.detach();
+        let mut files = committed(&repo, commit)?;
+        let status = repo
+            .status(gix::progress::Discard)?
+            .untracked_files(UntrackedFiles::Files)
+            .index_worktree_rewrites(None)
+            .tree_index_track_renames(TrackRenames::Disabled);
+        let (mut uncommitted, mut withheld) = (std::collections::BTreeSet::new(), 0);
+        for item in status.into_iter(None)? {
+            let (path, new) = match item? {
+                Item::TreeIndex(change) => (change.location().to_string(), false),
+                Item::IndexWorktree(item) => {
+                    let Some(summary) = item.summary() else {
+                        continue;
+                    };
+                    (item.rela_path().to_string(), summary == Summary::Added)
+                }
+            };
+            if new && !files.contains_key(&path) && looks_secret(&path) {
+                withheld += 1;
+                continue;
+            }
+            let on_disk = root.join(&path);
+            match std::fs::symlink_metadata(&on_disk) {
+                // A directory here is another repository.
+                Ok(meta) => {
+                    let text = if meta.is_symlink() {
+                        Err("symbolic link")
+                    } else if meta.is_dir() {
+                        Err("another repository")
+                    } else if meta.len() > MAX_BYTES as u64 {
+                        Err("larger than 1 MiB")
+                    } else {
+                        read(&std::fs::read(&on_disk)?)
+                    };
+                    let uncommitted = true;
+                    files.insert(path.clone(), File { text, uncommitted });
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    files.remove(&path);
+                }
+                Err(e) => return Err(format!("cannot read {path}: {e}").into()),
+            }
+            uncommitted.insert(path);
+        }
+        Self::new(repo, commit, true, files, uncommitted.len(), withheld)
+    }
+
+    /// The files as they were at a commit, tag or branch.
+    pub fn at(revision: &str) -> Result<Self> {
+        Self::at_in(Path::new("."), revision)
+    }
+
+    pub fn at_in(folder: &Path, revision: &str) -> Result<Self> {
+        let repo = open(folder)?;
+        let commit = repo
+            .rev_parse_single(revision)
+            .and_then(|id| Ok(id.object()?.peel_to_commit()?.id))
+            .map_err(|_| format!("no commit {revision:?} in this repository"))?;
+        let files = committed(&repo, commit)?;
+        Self::new(repo, commit, false, files, 0, 0)
+    }
+
+    fn new(
+        repo: gix::Repository,
+        commit: gix::ObjectId,
+        worktree: bool,
+        files: BTreeMap<String, File>,
+        uncommitted: usize,
+        withheld: usize,
+    ) -> Result<Self> {
+        let config = files
+            .get(".undercar.toml")
+            .and_then(|f| f.text.as_ref().ok());
+        let config = config.map(|raw| Config::parse(raw)).transpose()?;
+        let folder = repo.workdir().unwrap_or(repo.git_dir());
+        let folder = std::fs::canonicalize(folder)?;
+        let folder = folder.file_name().map(|n| n.to_string_lossy().into_owned());
+        let name = config.as_ref().map(|c| c.name.clone());
+        let name = name.or_else(|| remote_name(&repo)).or(folder);
+        Ok(Self {
+            name: name.unwrap_or_default(),
+            repo,
+            commit,
+            worktree,
+            files,
+            uncommitted,
+            withheld,
+            config,
+            others: Vec::new(),
+            notices: Vec::new(),
+            github: None,
+            pinned: RefCell::default(),
+        })
+    }
+
+    pub fn root(&self) -> &Path {
+        self.repo.workdir().unwrap_or(self.repo.git_dir())
+    }
+
+    pub(crate) fn repository(&self) -> &gix::Repository {
+        &self.repo
+    }
+
+    /// The folder that holds the history. All worktrees of one clone share it.
+    pub fn git_folder(&self) -> Result<PathBuf> {
+        Ok(std::fs::canonicalize(self.repo.common_dir())?)
+    }
+
+    pub fn has_origin(&self) -> bool {
+        let config = self.repo.config_snapshot();
+        config.string("remote.origin.url").is_some()
+    }
+
+    /// The address where issues are kept. In a fork that is the original.
+    pub fn address(&self) -> Option<String> {
+        let config = self.repo.config_snapshot();
+        let of = |name: &str| config.string(&format!("remote.{name}.url"));
+        Some(of("upstream").or_else(|| of("origin"))?.to_string())
+    }
+
+    /// The short commit of the main branch at the last fetch.
+    pub fn main(&self) -> Option<String> {
+        let id = self.main_id()?.to_string();
+        Some(id[..7].to_owned())
+    }
+
+    fn main_id(&self) -> Option<gix::Id<'_>> {
+        let names = ["origin/HEAD", "origin/main", "origin/master"];
+        let mut names = names.iter();
+        names.find_map(|r| self.repo.rev_parse_single(*r).ok())
+    }
+
+    /// Whether the commit holds this path, whatever the checkout has there.
+    pub fn committed(&self, path: &str) -> bool {
+        !matches!(
+            self.read_pinned(&self.commit.to_string(), path),
+            None | Some(Pinned::NoFile)
+        )
+    }
+
+    fn read_pinned(&self, commit: &str, path: &str) -> Option<Pinned> {
+        let id = gix::ObjectId::from_hex(commit.as_bytes()).ok()?;
+        let tree = self
+            .repo
+            .find_object(id)
+            .ok()?
+            .try_into_commit()
+            .ok()?
+            .tree()
+            .ok()?;
+        let Some(entry) = tree.lookup_entry_by_path(path).ok()? else {
+            return Some(Pinned::NoFile);
+        };
+        let bytes = entry.object().ok()?;
+        Some(match std::str::from_utf8(&bytes.data) {
+            Ok(text) if entry.mode().is_blob() => Pinned::Text(text.into()),
+            _ => Pinned::NoFile,
+        })
+    }
+
+    /// A commit for a new citation. One that is already on the main branch survives a squash
+    /// merge, so it comes before `HEAD`. Returns `None` if neither holds the text there.
+    pub fn commit_with(&self, path: &str, lines: (usize, usize), text: &[&str]) -> Option<String> {
+        let head = self.repo.head_id().ok()?.detach();
+        let shared = self
+            .main_id()
+            .and_then(|m| self.repo.merge_base(head, m).ok()?);
+        let commits = shared.map(|id| id.detach()).into_iter().chain([head]);
+        commits.map(|id| id.to_string()).find(|id| {
+            matches!(self.pinned(id, path), Pinned::Text(t)
+                if t.lines().skip(lines.0 - 1).take(lines.1 + 1 - lines.0).eq(text.iter().copied()))
+        })
+    }
+
+    /// Which version of the files this is.
+    pub fn state(&self) -> String {
+        let commit = &self.commit.to_string()[..7];
+        let state = match self.uncommitted {
+            _ if !self.worktree => "as committed".to_owned(),
+            0 => "no uncommitted changes".to_owned(),
+            1 => "1 uncommitted file".to_owned(),
+            n => format!("{n} uncommitted files"),
+        };
+        format!("{} @ {commit}, {state}", self.name)
+    }
+
+    /// The first lines of every answer: which files it is about, and how many were read.
+    pub fn headline(&self) -> String {
+        let read = self.files.values().filter(|f| f.text.is_ok()).count();
+        let all = self.files.len();
+        let mut out = format!("{}, {read} of {all} files read", self.state());
+        let mut skipped = BTreeMap::new();
+        for why in self.files.values().filter_map(|f| f.text.as_ref().err()) {
+            *skipped.entry(*why).or_insert(0) += 1;
+        }
+        if self.withheld > 0 {
+            skipped.insert("new and named like a secret", self.withheld);
+        }
+        if !skipped.is_empty() {
+            let list: Vec<_> = skipped
+                .iter()
+                .map(|(why, n)| format!("{n} {why}"))
+                .collect();
+            out += &format!("\nnot read: {}", list.join(", "));
+        }
+        for notice in &self.notices {
+            out += &format!("\n{notice}");
+        }
+        out
+    }
+}
+
+impl Source for Snapshot {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn texts(&self) -> Box<dyn Iterator<Item = (&str, &str)> + '_> {
+        let files = self.files.iter();
+        Box::new(files.filter_map(|(p, f)| Some((p.as_str(), f.text.as_deref().ok()?))))
+    }
+
+    fn others(&self) -> Vec<&Self> {
+        self.others.iter().map(Rc::as_ref).collect()
+    }
+
+    fn text(&self, path: &str) -> Option<&str> {
+        self.files.get(path)?.text.as_deref().ok()
+    }
+
+    fn exists(&self, path: &str) -> bool {
+        let inside = format!("{path}/");
+        path.is_empty()
+            || self.files.contains_key(path)
+            || self
+                .files
+                .range(inside.clone()..)
+                .next()
+                .is_some_and(|(p, _)| p.starts_with(&inside))
+    }
+
+    /// The text a pinned link points to. Never fetches.
+    fn pinned(&self, commit: &str, path: &str) -> Pinned {
+        let key = (commit.to_owned(), path.to_owned());
+        if let Some(found) = self.pinned.borrow().get(&key) {
+            return found.clone();
+        }
+        let found = self
+            .read_pinned(commit, path)
+            .unwrap_or(Pinned::Unavailable);
+        self.pinned.borrow_mut().insert(key, found.clone());
+        found
+    }
+}
+
+fn committed(repo: &gix::Repository, commit: gix::ObjectId) -> Result<BTreeMap<String, File>> {
+    let tree = repo.find_object(commit)?.try_into_commit()?.tree()?;
+    let mut files = BTreeMap::new();
+    for entry in tree.traverse().breadthfirst.files()? {
+        let text = match entry.mode.kind() {
+            EntryKind::Blob | EntryKind::BlobExecutable => read(&repo.find_object(entry.oid)?.data),
+            EntryKind::Link => Err("symbolic link"),
+            EntryKind::Commit => Err("another repository"),
+            EntryKind::Tree => continue,
+        };
+        let uncommitted = false;
+        files.insert(entry.filepath.to_string(), File { text, uncommitted });
+    }
+    Ok(files)
+}

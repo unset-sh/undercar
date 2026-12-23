@@ -454,7 +454,7 @@ The [Basic Memory comparison](https://github.com/unset-sh/agent-kit/blob/1bfdc5d
 
 Keep the requirements stable while comparing engines. Shared authentication, canonical source preservation, Git-revision publication, eligibility/revocation and decision-state semantics need evidence. Basic Memory's standalone HTTP command lacks inbound authentication; MCP read-only mode can still allow indexer file writes. Its normally enabled local embeddings also differ from a strict no-inference baseline. These are explicit fit questions, not reasons to quietly weaken requirements or assume a large custom proxy is necessary.
 
-For the first offline comparison, use [DSG-002, local Rust retrieval](DSG-002-local-retrieval.md). Reuse Tantivy in memory and Git for evidence. This choice is limited to local evaluation. [DSG-001](DSG-001-minimal-rust-notes-index.md) remains a comparison for a possible PostgreSQL path. The shared engine decision stays open.
+For the first offline comparison, use [UN-02-00-00-040-001, local Rust retrieval](../undercar/02-retrieval/UN-02-00-00-040-001-local-retrieval.md). Reuse Tantivy in memory and Git for evidence. This choice is limited to local evaluation. [UN-00-06-00-040-001](../undercar/00-common/UN-00-06-00-040-001-minimal-rust-notes-index.md) remains a comparison for a possible PostgreSQL path. The shared engine decision stays open.
 
 The custom Rust knowledge-engine layout below remains a candidate, conditional on this reuse decision. Do not build a competing index or scaffold its detailed modules while evaluating Basic Memory. If the existing engine fits, replace redundant implementation tasks with configuration/integration and its acceptance tests. Preserve Serena, OpenSpec, Ponytail and client-policy ownership. Do not copy upstream skills wholesale or change the roadmap merely because a feature exists upstream.
 
@@ -468,29 +468,29 @@ Approved Markdown/YAML commit → automatic indexing → derived text index
 Undercar retrieval → excerpt or full note + exact Git citation → manual verification
 ```
 
-Automatic indexing is a future target, not an implemented watcher or an expansion of the small explicit-import candidate in DSG-001. Begin with one indexing job at a time. A scheduled check or commit notification can request reconciliation of an approved full commit and allowlisted paths; notifications alone are not source authority. Exclude uncommitted edits and unapproved branches. Reprocessing the same revision must be safe; handle edits, renames and deletions within the declared scope, and recover missed notifications through reconciliation. Start with a bounded full rescan if supported; do not require a custom Git-diff engine.
+Automatic indexing is a future target, not an implemented watcher or an expansion of the small explicit-import candidate in UN-00-06-00-040-001. Begin with one indexing job at a time. A scheduled check or commit notification can request reconciliation of an approved full commit and allowlisted paths; notifications alone are not source authority. Exclude uncommitted edits and unapproved branches. Reprocessing the same revision must be safe; handle edits, renames and deletions within the declared scope, and recover missed notifications through reconciliation. Start with a bounded full rescan if supported; do not require a custom Git-diff engine.
 
 Indexing must not rewrite canonical notes. Use derived copies if an adopted engine adds metadata. Record the actual indexed commit/path/hash and citation locations; expose lag and failures rather than labelling older results current. Partial indexing must not be reported as a completed revision. Preserve the last usable index where supported and fall back to native search when provenance or completeness cannot be established. This does not claim either candidate already provides atomic publication. Any future note-writing interface must persist changes through the Git-owned authoring flow; the index is not a second editable source. Manual Git verification remains the pilot boundary; embeddings remain optional and separately authorized.
 
 #### Reuse comparison for this flow
 
-Evidence boundaries: Basic Memory evidence remains pinned to 1.1.0 and EVAL-002/EVAL-003. SilverBullet manifests were inspected at release 3.0.1, commit `1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d`; its linked live documentation is discovery evidence, not proof every described API matches that release. The later EVAL-004 trial supplements these source findings. The shared engine remains open.
+Evidence boundaries: Basic Memory evidence remains pinned to 1.1.0 and UN-00-06-00-320-002/UN-00-06-00-320-003. SilverBullet manifests were inspected at release 3.0.1, commit `1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d`; its linked live documentation is discovery evidence, not proof every described API matches that release. The later UN-00-06-00-320-004 trial supplements these source findings. The shared engine remains open.
 
 | Requirement | Basic Memory | SilverBullet |
 | --- | --- | --- |
 | Markdown and history | Existing Markdown projects and metadata mapping; our Git-owned flow uses derived copies to protect canonical bytes. Git commit selection/history remains integration work. | Plain Markdown spaces and documented Git revisions/sync offer reuse for notes and history. Automatic editor snapshots do not by themselves establish our approved-commit boundary. |
-| Index and retrieval | Existing indexing, search/read and relationships; the narrow PostgreSQL text-only CLI lifecycle passed EVAL-003. Revision publication and provenance enforcement remain unproven. | The released Rust search crate uses Tantivy. Current HTTP docs expose file and search operations; verify supported index refresh, recovery, deletion and revision semantics before adoption. EVAL-004 passed a narrow HTTP text/refresh fixture; history was blocked under read-only permissions. |
+| Index and retrieval | Existing indexing, search/read and relationships; the narrow PostgreSQL text-only CLI lifecycle passed UN-00-06-00-320-003. Revision publication and provenance enforcement remain unproven. | The released Rust search crate uses Tantivy. Current HTTP docs expose file and search operations; verify supported index refresh, recovery, deletion and revision semantics before adoption. UN-00-06-00-320-004 passed a narrow HTTP text/refresh fixture; history was blocked under read-only permissions. |
 | Language and maintenance | Separate Python component through supported interfaces; reuse avoids owning its engine. Rust can own only necessary Undercar integration. | Released workspace includes Rust server, search and MCP components, alongside a TypeScript client. Prefer supported service interfaces over extracting private workspace crates or maintaining a fork. |
-| Optional semantic work | Default PostgreSQL initialization has pgvector dependencies even when embeddings are deferred. Keep the recorded no-inference limitations visible. | Search manifest enables the semantic feature by default. EVAL-004 exercised model-unset text-only configuration with no observed model use; observation limits remain explicit. Build support is not runtime activation. |
-| Remaining fit questions | Approved commits, canonical-byte preservation, publication completeness, central client access and useful retrieval beyond the tiny corpus. | The same broader boundaries, plus write-capable history/API behavior. EVAL-004 covered only small note round trips and text indexing without activating the browser runtime. |
+| Optional semantic work | Default PostgreSQL initialization has pgvector dependencies even when embeddings are deferred. Keep the recorded no-inference limitations visible. | Search manifest enables the semantic feature by default. UN-00-06-00-320-004 exercised model-unset text-only configuration with no observed model use; observation limits remain explicit. Build support is not runtime activation. |
+| Remaining fit questions | Approved commits, canonical-byte preservation, publication completeness, central client access and useful retrieval beyond the tiny corpus. | The same broader boundaries, plus write-capable history/API behavior. UN-00-06-00-320-004 covered only small note round trips and text indexing without activating the browser runtime. |
 
-Sources: existing [PostgreSQL source review](evaluations/EVAL-002-basic-memory-postgres.md), [fit test](evaluations/EVAL-003-basic-memory-postgres-fit.md), SilverBullet [Markdown storage](https://silverbullet.md/open-formats), [Git integration](https://docs.silverbullet.md/Features/Git), [HTTP API](https://docs.silverbullet.md/Integrations/HTTP%20API), [Runtime API](https://docs.silverbullet.md/Integrations/Runtime%20API), pinned [Rust workspace](https://github.com/silverbulletmd/silverbullet/blob/1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d/Cargo.toml) and [search manifest](https://github.com/silverbulletmd/silverbullet/blob/1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d/server-search/Cargo.toml).
+Sources: existing [PostgreSQL source review](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/00-common/UN-00-06-00-320-002-basic-memory-postgres.md), [fit test](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/00-common/UN-00-06-00-320-003-basic-memory-postgres-fit.md), SilverBullet [Markdown storage](https://silverbullet.md/open-formats), [Git integration](https://docs.silverbullet.md/Features/Git), [HTTP API](https://docs.silverbullet.md/Integrations/HTTP%20API), [Runtime API](https://docs.silverbullet.md/Integrations/Runtime%20API), pinned [Rust workspace](https://github.com/silverbulletmd/silverbullet/blob/1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d/Cargo.toml) and [search manifest](https://github.com/silverbulletmd/silverbullet/blob/1a4e3ad61b2ae696cdb33790a7282b5a30a5e63d/server-search/Cargo.toml).
 
 Rust remains selected for Undercar-owned runtime code and preferred when otherwise suitable reusable components exist. Its [compiler-checked ownership](https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html) supports memory safety; it does not prove correct citations, deletion scope, transaction behavior or retrieval quality. Measure performance on the actual workload rather than inferring it from language choice. Reuse a suitable existing service before implementing another index; language preference alone does not justify rewriting Basic Memory.
 
-The [SilverBullet source review and fit-test results](evaluations/EVAL-004-silverbullet-text-fit.md) record a partial text-only HTTP pass. Local accounts, full Markdown reads and automatic refresh worked; history reads require Write and returned 403 under the trial's read-only policy. Uncommitted changes became searchable, and no indexed commit is returned. Git-backed notes and manual verification remain the boundary.
+The [SilverBullet source review and fit-test results](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/00-common/UN-00-06-00-320-004-silverbullet-text-fit.md) record a partial text-only HTTP pass. Local accounts, full Markdown reads and automatic refresh worked; history reads require Write and returned 403 under the trial's read-only policy. Uncommitted changes became searchable, and no indexed commit is returned. Git-backed notes and manual verification remain the boundary.
 
-Agents are intended to have write-capable knowledge workflows, including creating/editing notes and reading history through supported interfaces. A dedicated local account should receive the access needed for its intended spaces; this does not imply all optional server features or models are enabled. The proposed [EVAL-005 follow-up](evaluations/EVAL-005-silverbullet-write-fit.md) covers conditional writes, history reads and an explicit native-Git commit of inspected fixture changes; execution remains separately authorized. This manual test-controller step is not an implemented commit service or a rule requiring human approval for every future routine note edit. Keep uncommitted/draft search evidence distinct from verified committed knowledge; write access does not make automatic disk indexing an approval mechanism. Do not build both engines, a synchronization platform or a Rust replacement in parallel. Native search/manual verification remain the pilot, Stage 0 stays partial and the earlier no-retrieval failure remains unresolved.
+Agents are intended to have write-capable knowledge workflows, including creating/editing notes and reading history through supported interfaces. A dedicated local account should receive the access needed for its intended spaces; this does not imply all optional server features or models are enabled. The proposed [UN-00-06-00-320-005 follow-up](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/00-common/UN-00-06-00-320-005-silverbullet-write-fit.md) covers conditional writes, history reads and an explicit native-Git commit of inspected fixture changes; execution remains separately authorized. This manual test-controller step is not an implemented commit service or a rule requiring human approval for every future routine note edit. Keep uncommitted/draft search evidence distinct from verified committed knowledge; write access does not make automatic disk indexing an approval mechanism. Do not build both engines, a synchronization platform or a Rust replacement in parallel. Native search/manual verification remain the pilot, Stage 0 stays partial and the earlier no-retrieval failure remains unresolved.
 
 ### Simplification within Investigation
 
@@ -513,98 +513,98 @@ Resume/handoff preserves only the goal and authorized scope, checkout/revision a
 
 ### Document categories and repository routing
 
-Use stable, repository-scoped IDs for maintained engineering documents when a durable reference helps. These are lightweight categories of existing Markdown artifacts, not mandatory documents for every task or separate storage schemas. Keep established ADR/OpenSpec formats and repository-owned paths; do not rename existing files merely to adopt a prefix.
+[The naming standard](../undercar/00-common/UN-00-01-00-230-001-naming-standard.md) gives every note a permanent `id` and a readable code. The type is part of the code. Types are lightweight categories of Markdown notes, not mandatory documents for every task or separate storage schemas. Keep established ADR and OpenSpec formats where a repository already uses them.
 
-For a new authored note, load the [shared header](note-templates/README.md#shared-header) and only the template linked from its kind. Templates are proposed documentation, outside the installed guidance bundle.
+For a new authored note, load the [shared header](../src/templates/README.md#shared-header) and only the template linked from its type, or run `undercar new`. Templates are proposed documentation, outside the installed guidance bundle.
 
-| Prefix | Kind | Purpose |
+| Type | Name | Purpose |
 | --- | --- | --- |
-| `CON-*` | [concept](note-templates/CON.md) | Optional explanation of one domain concept, its meaning and boundaries |
-| `RES-*` | [research](note-templates/RES.md) | Optional comparison of existing solutions for one question, with dated or versioned sources, tradeoffs and limits |
-| `SPEC-*` | [specification](note-templates/SPEC.md) | Required behavior, constraints and acceptance scenarios |
-| `INV-*` | [invariant](note-templates/INV.md) | Optional condition that must hold across changes, with scope, exceptions and a link to the governing requirement |
-| `DSG-*` | [design](note-templates/DSG.md) | A change's technical approach, alternatives and tradeoffs |
-| `TSK-*` | [task](note-templates/TSK.md) | Implementation progress, acceptance evidence and remaining work |
-| `STD-*` | [standard](note-templates/STD.md) | Current rules and conventions, including applicability, required action and verification |
-| `CHK-*` | [checklist](note-templates/CHK.md) | Short verification steps for a review, release or migration |
-| `RUN-*` | [runbook](note-templates/RUN.md) | Procedures for a task or recovery, with prerequisites and expected outcomes |
-| `ADR-*` | [architecture-decision](note-templates/ADR.md) | Architecture choices, rationale and consequences |
-| `DDR-*` | [design-decision](note-templates/DDR.md) | Product, interaction or visual-design choices and rationale |
-| `REF-*` | [code-reference](note-templates/REF.md) | Optional explanation or finding tied to precise code evidence; not a copy of the code |
-| `PAT-*` | [pattern](note-templates/PAT.md) | Optional reusable approach to a recurring problem, when it applies and where to find a working example |
-| `TEST-*` | [test-scenario](note-templates/TEST.md) | Optional reusable verification scenario with conditions, expected outcome and links to existing tests |
-| `EVI-*` | [evidence](note-templates/EVI.md) | Optional observation supporting one claim, with source, revision, environment, outcome and limitations |
-| `EVAL-*` | [evaluation](note-templates/EVAL.md) | Optional method, tested revisions/configuration, results and limitations |
-| `FND-*` | [finding](note-templates/FND.md) | Optional actionable finding with separate decision, implementation and verification states |
-| `HND-*` | [handoff](note-templates/HND.md) | Optional unfinished-work context: revision/diff, blockers and next authorized action |
-| `GRAPH-*` | [concept-map](note-templates/GRAPH.md) | Optional map of named concepts and their relationships, with links to supporting notes |
-| `STRUCT-*` | [structural graph](#automatic-graph-freshness) | Optional derived view of imports, callers and dependencies at one Git snapshot. No authored note or template. |
+| `010` | [concept](../src/templates/010-concept.md) | Optional explanation of one domain concept, its meaning and boundaries |
+| `020` | [concept-map](../src/templates/020-concept-map.md) | Optional map of named concepts and their relationships, with links to supporting notes |
+| `030` | [code-reference](../src/templates/030-code-reference.md) | Optional explanation or finding tied to precise code evidence; not a copy of the code |
+| `040` | [design](../src/templates/040-design.md) | A change's technical approach, alternatives and tradeoffs |
+| `110` | [runbook](../src/templates/110-runbook.md) | Procedures for a task or recovery, with prerequisites and expected outcomes |
+| `120` | [task](../src/templates/120-task.md) | Implementation progress, acceptance evidence and remaining work |
+| `130` | [checklist](../src/templates/130-checklist.md) | Short verification steps for a review, release or migration |
+| `140` | [handoff](../src/templates/140-handoff.md) | Optional unfinished-work context: revision/diff, blockers and next authorized action |
+| `210` | [specification](../src/templates/210-specification.md) | Required behavior, constraints and acceptance scenarios |
+| `220` | [invariant](../src/templates/220-invariant.md) | Optional condition that must hold across changes, with scope, exceptions and a link to the governing requirement |
+| `230` | [standard](../src/templates/230-standard.md) | Current rules and conventions, including applicability, required action and verification |
+| `240` | [pattern](../src/templates/240-pattern.md) | Optional reusable approach to a recurring problem, when it applies and where to find a working example |
+| `310` | [test-scenario](../src/templates/310-test-scenario.md) | Optional reusable verification scenario with conditions, expected outcome and links to existing tests |
+| `320` | [evaluation](../src/templates/320-evaluation.md) | Optional method, tested revisions/configuration, results and limitations |
+| `330` | [research](../src/templates/330-research.md) | Optional comparison of existing solutions for one question, with dated or versioned sources, tradeoffs and limits |
+| `340` | [evidence](../src/templates/340-evidence.md) | Optional observation supporting one claim, with source, revision, environment, outcome and limitations |
+| `410` | [finding](../src/templates/410-finding.md) | Optional actionable finding with separate decision, implementation and verification states |
+| `420` | [warning](../src/templates/420-warning.md) | Optional record of one tool report, before anyone has confirmed that it is a problem |
+| `510` | [architecture-decision](../src/templates/510-architecture-decision.md) | Architecture choices, rationale and consequences |
+| `520` | [design-decision](../src/templates/520-design-decision.md) | Product, interaction or visual-design choices and rationale |
 
 Create an optional note only when one subject needs an independent reference or review history. If an existing source already answers the question, link it directly.
 
-Use `PAT` for how to reuse an approach. Link the example in code or `REF` and leave mandatory conventions in `STD`. Use `INV` for what must stay true across changes. Keep a constraint local to one feature in its `SPEC` unless it needs separate review. Use `RES` for what alternatives exist. Link measured results in `EVAL` and the adopted choice in the relevant decision record.
+Use a pattern for how to reuse an approach. Link the example in code or a code reference and leave mandatory conventions in a standard. Use an invariant for what must stay true across changes. Keep a constraint local to one feature in its specification unless it needs separate review. Use research for what alternatives exist. Link measured results in an evaluation and the adopted choice in the relevant decision record.
 
 Link glossary entries, acceptance scenarios, executable tests and results without copying them. Keep one-off evidence with its claim. A test describes what should happen. Evidence records what was observed at a specific revision. A test definition alone cannot prove a passing run.
 
-For new documents, prefer descriptive names such as `STD-001-repository-layout.md`. Standards describe what applies now; decision records explain why and link to the resulting maintained standard. A checklist verifies work; a runbook explains how to perform it. A code reference can link a relevant standard or decision without making the referenced code a normative rule. Reuse an existing finding's code references rather than creating a duplicate REF document. No per-function records or automatic record generation. EVAL, FND and HND are naming aliases for the existing evaluation, finding and handoff kinds described below, not additional lifecycles or schemas. Preserve existing IDs and batch links; do not duplicate or rename existing reports/findings just to add a prefix. Use SPEC, DSG and TSK for new human-readable artifacts where a repository adopts this convention. Existing OpenSpec specs/designs/tasks or other maintained artifacts keep their IDs, paths and authority; do not create parallel prefixed copies. A change-specific DSG links to a durable ADR/DDR only when the decision needs a separate long-lived home. A TSK records completion with PR/commit and verification links; it does not require a separate DONE record. Prefixes alone do not make files compatible with OpenSpec skills: retain its supported layout or explicitly evaluate a schema/mapping before using its CLI to manage custom names. A handoff links to those artifacts rather than copying their decisions; completed work does not require a handoff document.
+For new documents, add a short topic to the code in the file name, such as `UN-00-01-00-230-001-naming-standard.md`. Standards describe what applies now; decision records explain why and link to the resulting maintained standard. A checklist verifies work; a runbook explains how to perform it. A code reference can link a relevant standard or decision without making the referenced code a normative rule. Reuse an existing finding's code references rather than creating a duplicate code reference. No per-function records or automatic record generation. Existing OpenSpec specs/designs/tasks or other maintained artifacts keep their names, paths and authority; do not create parallel copies. A change-specific design links to a durable decision note only when the decision needs a separate long-lived home. A task records completion with PR/commit and verification links; it does not require a separate DONE record. A code alone does not make files compatible with OpenSpec skills: retain its supported layout or explicitly evaluate a schema/mapping before using its CLI to manage custom names. A handoff links to those artifacts rather than copying their decisions; completed work does not require a handoff document.
 
 Keep `AGENTS.md` a short routing index: essential repository facts/commands, a pointer to the pinned shared Undercar installation, and task/scope triggers linking local references. Repository-wide mandatory constraints remain explicit; route applicable detailed rules deterministically before acting, never rely on semantic search to discover them. Scope-specific references can live near the affected code. Client entrypoints reuse this map without copying rule bodies; local repository rules remain authoritative for their domain and cannot override higher-priority instructions or permissions. Load only applicable references and surface conflicts or missing required guidance. This is proposed structure, not an edit to active entrypoints.
 
-**Product repositories contain project knowledge, not generated agent machinery.** Keep human-readable specifications, designs, tasks, standards and useful decision/evidence records in their owning Git repository, regardless of whether an agent helped draft them. Keep generated shared skill copies, duplicate client instructions, session transcripts, scratchpads, caches, embeddings and derived database exports outside product repos, in the shared installation or explicitly scoped local state. Only the minimal client entrypoints/pin needed for routing remain as agent integration files. Do not create HND/FND/EVAL files for routine chatter or every completed task. This boundary does not delete existing files, relocate private material or override existing ownership/retention rules. A separate shared documentation repository would need an explicit ownership and source-scope decision; this plan does not move project knowledge there.
+**Product repositories contain project knowledge, not generated agent machinery.** Keep human-readable specifications, designs, tasks, standards and useful decision/evidence records in their owning Git repository, regardless of whether an agent helped draft them. Keep generated shared skill copies, duplicate client instructions, session transcripts, scratchpads, caches, embeddings and derived database exports outside product repos, in the shared installation or explicitly scoped local state. Only the minimal client entrypoints/pin needed for routing remain as agent integration files. Do not create handoff, finding or evaluation notes for routine chatter or every completed task. This boundary does not delete existing files, relocate private material or override existing ownership/retention rules. A separate shared documentation repository would need an explicit ownership and source-scope decision; this plan does not move project knowledge there.
 
 
-Illustrative small header, using the existing `kind` vocabulary rather than adding a competing `type` field:
+Illustrative small header:
 
 ```yaml
 ---
-id: STD-001
-kind: standard
+id: 01a28b06-1b78-7707-8f3c-74f5967f2faa
+ata: AA-01-00-00-230-001
 title: Repository layout
 status: current
 scope: unset-sh/unset
-related: [ADR-003]
+related: [AA-01-00-00-510-003]
 ---
 ```
 
-IDs are unique within the canonical repository; cross-repository references name that repository explicitly. `status` uses the existing document states (current, proposed, historical, superseded); it never proves implementation or verification. Findings retain their separate decision/implementation/verification states. Reviewed metadata and source authority determine eligibility, not prefixes. Indexing derives the document's Git revision, source path, content hash and indexing time rather than asking authors to duplicate these in every header.
+IDs are unique within the canonical repository; cross-repository references name that repository explicitly. `status` uses the existing document states (current, proposed, historical, superseded); it never proves implementation or verification. Findings retain their separate decision/implementation/verification states. Reviewed metadata and source authority determine eligibility, not codes. Indexing derives the document's Git revision, source path, content hash and indexing time rather than asking authors to duplicate these in every header.
 
-Keep authoring metadata small and derive the rest deterministically. Assign a stable ID once during creation (a future generator may propose it), then validate repository-local uniqueness; never recompute IDs from mutable filenames or headings. Title/kind may be suggested from the source, but conflicting values require resolution rather than silent rewriting. Indexing generates repository identity from the approved source manifest, path, commit, content hash, heading/line locations and indexing time. Store these derived facts in the rebuildable index rather than rewriting YAML on each refresh. Code-reference targets remain explicit source evidence; indexing must not replace their reviewed commit/range with current HEAD.
+Keep authoring metadata small and derive the rest deterministically. `undercar new` assigns the permanent `id` once and the first code. Never recompute an `id` from mutable filenames or headings. A title or type may be suggested from the source, but conflicting values require resolution rather than silent rewriting. Indexing generates repository identity from the approved source manifest, path, commit, content hash, heading/line locations and indexing time. Store these derived facts in the rebuildable index rather than rewriting YAML on each refresh. Code-reference targets remain explicit source evidence; indexing must not replace their reviewed commit/range with current HEAD.
 
-Acceptance, authority, task completion, verification results, applicable scope and supersession remain explicit reviewed facts in the source artifact or its linked authoritative task/decision record. Do not infer them from a prefix, a merge, a checkbox alone, similarity or an indexing timestamp. TSK progress uses the existing task owner (for example OpenSpec or a linked issue); it is not a second independent task tracker. Reviewed relationships may be proposed by tooling later, but no automatic approval, supersession, canonical rewrite or model-assisted enrichment is authorized here.
+Acceptance, authority, task completion, verification results, applicable scope and supersession remain explicit reviewed facts in the source artifact or its linked authoritative task/decision record. Do not infer them from a code, a merge, a checkbox alone, similarity or an indexing timestamp. Task progress uses the existing task owner (for example OpenSpec or a linked issue); it is not a second independent task tracker. Reviewed relationships may be proposed by tooling later, but no automatic approval, supersession, canonical rewrite or model-assisted enrichment is authorized here.
 
 
 #### Self-contained notes and concept maps
 
-**One concept or subject per note.** Answer one focused question. Keep its conditions, exceptions, examples and evidence together. Split independently changeable conclusions even in a short note. A `GRAPH-*` map can cover several concepts around one relationship question. The linked notes own the individual answers. Update an existing owner first. A section with a stable anchor is enough unless the topic needs its own identity or review history.
+**One concept or subject per note.** Answer one focused question. Keep its conditions, exceptions, examples and evidence together. Split independently changeable conclusions even in a short note. A concept map can cover several concepts around one relationship question. The linked notes own the individual answers. Update an existing owner first. A section with a stable anchor is enough unless the topic needs its own identity or review history.
 
-Use the existing header for the chosen kind. Give the note a searchable title and open with the subject, answer, scope and any decisive exception. Preserve the distinction between proposed, accepted, implemented and verified. Add just enough rationale and a precise source for someone to check the answer. Link related decisions instead of retelling them. Read the note alone before review. If a missing heading or neighbor changes its meaning, restore that context.
+Use the existing header for the chosen type. Give the note a searchable title and open with the subject, answer, scope and any decisive exception. Preserve the distinction between proposed, accepted, implemented and verified. Add just enough rationale and a precise source for someone to check the answer. Link related decisions instead of retelling them. Read the note alone before review. If a missing heading or neighbor changes its meaning, restore that context.
 
 Around 1,500 characters per note, including spaces, YAML and citations but excluding line endings, check whether two answers can stand alone. This is a soft threshold. Keep necessary conditions, exceptions and citations intact.
 
-**Example notes on revocation.** Both proposals remain unverified.
+**Example notes on revocation.** Both proposals remain unverified. The codes are examples and no such notes exist.
 
-- `SPEC-012` — **When does access end?** The proposal denies reads of all stored revisions and dependent retrieval caches immediately on detecting revocation, even during ordinary retention. Physical cleanup can finish later. [Source for immediate denial](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/plan.md#L219).
-- `SPEC-013` — **When must active copies disappear?** The proposal requires purging affected active text and vectors within 24 hours of detecting revocation, including fetched Git history, temporary and staging copies and embedding caches without another authorized owner. Backups follow their own lifecycle. The deadline grants no additional read access. [Source for cleanup and backup scope](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/plan.md#L219).
+- `UN-00-04-00-210-001` — **When does access end?** The proposal denies reads of all stored revisions and dependent retrieval caches immediately on detecting revocation, even during ordinary retention. Physical cleanup can finish later. [Source for immediate denial](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/plan.md#L219).
+- `UN-00-04-00-210-002` — **When must active copies disappear?** The proposal requires purging affected active text and vectors within 24 hours of detecting revocation, including fetched Git history, temporary and staging copies and embedding caches without another authorized owner. Backups follow their own lifecycle. The deadline grants no additional read access. [Source for cleanup and backup scope](https://github.com/unset-sh/undercar/blob/232d4f08ec2a4eeafec57627f67df5b9bf20974c/docs/plan.md#L219).
 
-**Use a map when readers need to understand how concepts connect.** A `GRAPH-*` note answers a focus question. Concepts are nodes, labeled arrows explain their relationships, and each arrow names the note supporting it. A concept needs no separate file. Use a short text list or a diagram, whichever is clearer. For example, `GRAPH-001-source-revocation.md` could contain the following.
+**Use a map when readers need to understand how concepts connect.** A concept map answers a focus question. Concepts are nodes, labeled arrows explain their relationships, and each arrow names the note supporting it. A concept needs no separate file. Use a short text list or a diagram, whichever is clearer. For example, `UN-00-04-00-020-001-source-revocation.md` could contain the following.
 
 ```yaml
 ---
-id: GRAPH-001
-kind: concept-map
+id: 01a28b16-8e68-7742-962d-74d6e55bcd43
+ata: UN-00-04-00-020-001
 title: What changes when a source is revoked?
 status: proposed
 scope: unset-sh/undercar
 tags: [revocation, access-control]
-related: [SPEC-012, SPEC-013]
+related: [UN-00-04-00-210-001, UN-00-04-00-210-002]
 ---
 ```
 
 ```mermaid
 flowchart LR
-    R[Revocation detected] -->|blocks reads under SPEC-012| A[Stored revisions and caches]
-    R -->|triggers SPEC-013| B[Active copy cleanup]
-    B -->|excludes under SPEC-013| C[Backups]
+    R[Revocation detected] -->|blocks reads under UN-00-04-00-210-001| A[Stored revisions and caches]
+    R -->|triggers UN-00-04-00-210-002| B[Active copy cleanup]
+    B -->|excludes under UN-00-04-00-210-002| C[Backups]
 ```
 
 A map can connect notes without a direct link between them when its `related` list names both notes and its labeled arrows explain the connection with supporting IDs. Shared tags alone are insufficient. Add a direct link only when it helps someone reading the note independently.
@@ -617,23 +617,23 @@ For future retrieval, prefer a whole eligible short note if it fits. Otherwise r
 
 #### Linking while writing
 
-[DSG-006](notes/DSG-006-note-authoring.md) proposes a single Markdown draft with generated metadata and reviewed links.
+[UN-01-02-01-040-001](../undercar/01-notes/UN-01-02-01-040-001-note-authoring.md) proposes a single Markdown draft with generated metadata and reviewed links.
 
 Use the context the writing model already has. While drafting the note, it identifies the question, keeps exceptions with the answer, chooses the right owner and explains how concepts relate. Draft the note and its links in one Git change using the existing client and local Git search. Routine retrieval can then follow reviewed links without asking another model to reconstruct them.
 
 Keep mechanical work deterministic. Undercar can resolve IDs, check that cited ranges exist at the pin, derive backlinks and enforce access limits. A valid range alone cannot establish that a claim is true. Keep manual Git verification and human review of meaning. No second model pass or background job is required.
 
 1. **Find the owner.** Check explicit IDs first, then search authorized titles, subject terms and nearby maps for the same concept. Read the relevant passages. Update the existing note if it already owns the answer.
-2. **Draft tags and links.** Reuse a few existing topic names in optional `tags` for discovery. A shared tag alone never creates a link. Populate `related` with distinct, unambiguous IDs whose content supports the association. If the new fact changes an existing map, update its labeled relationship and supporting ID together. The proposed [ingestion index](notes/DSG-021-relationship-discovery.md) builds backlinks from incoming links and filters them at lookup. Avoid rewriting neighbors or creating a map for every note.
+2. **Draft tags and links.** Reuse a few existing topic names in optional `tags` for discovery. A shared tag alone never creates a link. Populate `related` with distinct, unambiguous IDs whose content supports the association. If the new fact changes an existing map, update its labeled relationship and supporting ID together. The proposed [ingestion index](../undercar/03-collection/UN-03-02-01-040-001-relationship-discovery.md) builds backlinks from incoming links and filters them at lookup. Avoid rewriting neighbors or creating a map for every note.
 3. **Check the diff.** Resolve IDs against the proposed snapshot, including notes added together. Check repository, audience, source lines and status. Preserve unrelated links. Omit self-links and duplicates. Leave uncertain matches out of YAML and flag them only for authorized reviewers. No match is fine. Similarity alone cannot justify a link, and the agent must never infer acceptance or supersession.
 
-For example, the writer can tag `SPEC-013` with `revocation` and add `related: [SPEC-012]` after verifying the access rule. Use `[[SPEC-012]]` in prose only if it resolves to that same note. The YAML `related` list remains authoritative. No reciprocal edit is needed. Review the draft links with the note in the normal PR. Only reviewed source changes feed the shared index.
+For example, the writer can tag `UN-00-04-00-210-002` with `revocation` and add `related: [UN-00-04-00-210-001]` after verifying the access rule. Use `[[UN-00-04-00-210-001]]` in prose only if it resolves to that same note. The YAML `related` list remains authoritative. No reciprocal edit is needed. Review the draft links with the note in the normal PR. Only reviewed source changes feed the shared index.
 
 #### Code references at an exact revision
 
-[Code annotations](notes/DSG-007-code-annotations.md) use the same reference in both directions. A note cites code directly. A code selection can find notes through overlapping references without adding comments or IDs to source files.
+[Code annotations](../undercar/01-notes/UN-01-03-01-040-001-code-annotations.md) use the same reference in both directions. A note cites code directly. A code selection can find notes through overlapping references without adding comments or IDs to source files.
 
-A `REF-*` document or an existing finding can use optional `code_refs` entries. Each identifies a canonical repository, full commit, repository-relative file path and inclusive one-based line range; an optional symbol helps locate the concept but does not replace the commit/path/range citation.
+A code reference note or an existing finding can use optional `code_refs` entries. Each identifies a canonical repository, full commit, repository-relative file path and inclusive one-based line range; an optional symbol helps locate the concept but does not replace the commit/path/range citation.
 
 ```yaml
 code_refs:
@@ -690,7 +690,7 @@ Only explicitly allowlisted public-safe records enter the pilot corpus. A header
 
 ### Explicit record links
 
-Optional [relationship labels](note-templates/README.md#relationship-labels) explain declared associations. Future [shared-source discovery](note-templates/README.md#automatic-shared-source-discovery) suggests connections for review without adding traversal paths.
+Optional [relationship labels](../src/templates/README.md#relationship-labels) explain declared associations. Future [shared-source discovery](../src/templates/README.md#automatic-shared-source-discovery) suggests connections for review without adding traversal paths.
 
 Give each record a stable ID unique within its repository; moving a file does not change its ID. Section anchors are unique within a record. A finding’s `batch` identifies its grouping record; optional YAML `related` and `supersedes` lists reference stable IDs. Bare IDs resolve in the same repository; cross-repository references explicitly include the canonical repository identity. A reference identifies a record, while a returned citation identifies its actual indexed revision and anchor.
 
@@ -711,7 +711,7 @@ This is optional context enrichment for exact/text retrieval in Milestone 2; emb
 
 ### Adaptive link traversal
 
-Local task search could follow a second link when evidence is missing. See [DSG-003 for traversal](notes/DSG-003-adaptive-traversal.md) and [DSG-004 for visibility and budgets](notes/DSG-004-evidence-budget.md). The current CLI stays at one hop.
+Local task search could follow a second link when evidence is missing. See [UN-02-04-01-040-001 for traversal](../undercar/02-retrieval/UN-02-04-01-040-001-adaptive-traversal.md) and [UN-02-00-00-040-002 for visibility and budgets](../undercar/02-retrieval/UN-02-00-00-040-002-evidence-budget.md). The current CLI stays at one hop.
 
 ### Worked mapping to Basic Memory
 
@@ -1071,7 +1071,7 @@ Branches and uncommitted files remain local initially. Results show their indexe
 
 ### Documentation as a retrieval source
 
-The [Basic Memory PostgreSQL source review](evaluations/EVAL-002-basic-memory-postgres.md) records the simpler candidate flow: **Git versions notes → Basic Memory indexes and retrieves derived copies → PostgreSQL stores the rebuildable index**. Embedding generation and semantic retrieval are deferred; backend dependencies still apply, including pgvector for Basic Memory’s pinned default PostgreSQL backend. Git itself stays outside the database; source commit/path/hash belong in derived provenance. Manual per-note source/freshness verification remains the current boundary. Whole-repository reader cutover is not required for the native pilot; future snapshot-consistency service requirements remain unverified. This does not select Basic Memory or authorize implementation.
+The [Basic Memory PostgreSQL source review](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/00-common/UN-00-06-00-320-002-basic-memory-postgres.md) records the simpler candidate flow: **Git versions notes → Basic Memory indexes and retrieves derived copies → PostgreSQL stores the rebuildable index**. Embedding generation and semantic retrieval are deferred; backend dependencies still apply, including pgvector for Basic Memory’s pinned default PostgreSQL backend. Git itself stays outside the database; source commit/path/hash belong in derived provenance. Manual per-note source/freshness verification remains the current boundary. Whole-repository reader cutover is not required for the native pilot; future snapshot-consistency service requirements remain unverified. This does not select Basic Memory or authorize implementation.
 
 The [document categories and routing index](#document-categories-and-repository-routing) use Git-backed Markdown as canonical content. PostgreSQL is a derived, rebuildable index of approved document bodies, repository-scoped IDs, categories, status, explicit links, source citations and optional code-reference metadata. Filter by repository/access, category and status before text or later hybrid retrieval. Update documents through reviewed Git changes, never independently in database rows. Prefixes do not confer authority or replace the existing source allowlist. Evaluate supported Basic Memory mapping before custom schema work; this direction does not select or implement a new backend.
 
@@ -1207,12 +1207,12 @@ Use approved disposable public-code fixtures to compare Serena plus native searc
 Once configured and authorized, the client routes code questions without asking the user to name a tool. Keep this local to the active worktree. Skip code tools for documentation-only requests and isolated generation evaluations.
 
 1. For a definition, reference or relevant `code_refs` lookup, resolve the authorized checkout and use Serena automatically in read-only mode. Recheck the worktree and revision on context switches. Never guess between checkouts. Fall back to scoped native search if Serena is unavailable or cannot resolve the symbol.
-2. For a cross-file impact question, also query the matching `STRUCT-*` view automatically when Graphify is enabled. Use [automatic graph freshness](#automatic-graph-freshness) to maintain it independently of the request. A missing or stale graph must not delay the local answer. If local changes could add or remove callers, skip graph results even when the target file is unchanged.
+2. For a cross-file impact question, also query the matching structural view automatically when Graphify is enabled. Use [automatic graph freshness](#automatic-graph-freshness) to maintain it independently of the request. A missing or stale graph must not delay the local answer. If local changes could add or remove callers, skip graph results even when the target file is unchanged.
 3. Verify candidate relationships against the checkout and cite committed facts from Git. Label uncommitted observations separately. Return only relevant, deduplicated locations and limitations within the task budget. Tool routing grants no permission to edit files, install dependencies, publish code or modify note links.
 
 #### Automatic graph freshness
 
-`STRUCT-*` identifies a rebuildable view of code relationships for an approved repository and ref. Keep generated graph data outside Git. Authors maintain conceptual `GRAPH-*` notes separately. Resolve [`code_refs`](#code-references-at-an-exact-revision) against the referenced code repository, which can differ from the note repository. Record source locations and distinguish observed edges from inferred or proposed ones. Verify claims manually against Git, the authority for committed code. Edges cannot create reviewed note links or expand access.
+A structural view is a rebuildable view of code relationships for an approved repository and ref. Keep generated graph data outside Git. Authors maintain concept maps separately. Resolve [`code_refs`](#code-references-at-an-exact-revision) against the referenced code repository, which can differ from the note repository. Record source locations and distinguish observed edges from inferred or proposed ones. Verify claims manually against Git, the authority for committed code. Edges cannot create reviewed note links or expand access.
 
 If a local extractor is adopted, schedule bounded refresh jobs within the planned indexing workflow. Graphify stays optional. No model, broker or separate graph service is required.
 
@@ -1246,7 +1246,7 @@ The opt-in [local selector](../README.md#assemble-development-context) uses Engl
 
 After [routing](#automatic-code-context), select the smallest set of authorized passages and tool results that supports the task. Reserve space for required evidence, citations, exceptions and errors first. Share one task budget across tools and follow-ups. If decisive evidence cannot fit, report the gap. Git remains authoritative for committed code. Keep the frozen retrieval-to-answer baseline unchanged.
 
-1. **Rank relevant code.** Borrow [Aider’s repository map](https://aider.chat/docs/repomap.html) approach. Start with paths and symbols named in the question, active files and verified `code_refs`. Prefer signatures and locations for orientation, then inspect only relevant bodies. Use Serena and native search without requiring a graph. When a fresh, authorized `STRUCT-*` view exists, compare [personalized PageRank](https://github.com/Aider-AI/aider/blob/main/aider/repomap.py) over those existing edges with the simpler ordering. Ranking cannot grant access, establish a fact or extend note traversal. No second permanent index is needed.
+1. **Rank relevant code.** Borrow [Aider’s repository map](https://aider.chat/docs/repomap.html) approach. Start with paths and symbols named in the question, active files and verified `code_refs`. Prefer signatures and locations for orientation, then inspect only relevant bodies. Use Serena and native search without requiring a graph. When a fresh, authorized structural view exists, compare [personalized PageRank](https://github.com/Aider-AI/aider/blob/main/aider/repomap.py) over those existing edges with the simpler ordering. Ranking cannot grant access, establish a fact or extend note traversal. No second permanent index is needed.
 2. **Deduplicate exact repeats.** Within one authorized session and worktree, reuse identical content only when source identity, revision or local snapshot, range and content hash match. Keep every required citation and status. Enable deduplication only for clients that can confirm the original is still in context and recover it byte for byte. If either capability is absent or uncertain, return the authorized original within budget. Recheck access and freshness before reuse or recovery. Invalidate references on changes, compaction or session reset. Deny revoked content immediately and discard its references.
 3. **Compress selected output.** Evaluate the optional local [sqz Rust engine](https://github.com/ojuschugh1/sqz/blob/main/sqz_engine/src/engine.rs) only for repetitive build logs and passing-test noise. Preserve failures, exit status, diagnostics and omissions explicitly. Label summaries and keep authorized originals recoverable. Bypass compression for code, returned evidence, citations, metadata and structured CLI responses. Exclude sensitive output from sqz and its cache. If fidelity or recovery is uncertain, use the original within budget or report incomplete coverage.
 

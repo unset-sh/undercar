@@ -1,3 +1,0 @@
-case,question,known_id,known_range,required
-N1,Why is a TSX file rejected and would a symlink work?,REF-001,42-42,Only .rs .py .ts allowed and a regular Git file required
-N2,Why does a guide succeed before a location query fails on a missing path?,REF-002,259-266,First location or test cue loads all approved code paths and missing file fails before ranking

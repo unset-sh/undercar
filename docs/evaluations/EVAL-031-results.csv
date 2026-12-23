@@ -1,7 +1,0 @@
-case,route,hits,source_bytes,incomplete,paths
-N1,--task,2,1842,False,docs/notes/REF-001-code-eligibility.md docs/notes/GRAPH-002-code-search.md
-N1,--note,2,1842,False,docs/notes/REF-001-code-eligibility.md docs/notes/GRAPH-002-code-search.md
-N1,--refs-at,1,702,False,docs/notes/REF-001-code-eligibility.md
-N2,--task,1,1179,False,docs/notes/REF-002-code-loading.md
-N2,--note,1,1179,False,docs/notes/REF-002-code-loading.md
-N2,--refs-at,1,601,False,docs/notes/REF-002-code-loading.md

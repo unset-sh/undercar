@@ -1,16 +1,79 @@
-use std::process::Command as Git;
+pub mod checkout;
+pub mod codes;
+pub mod connect;
+pub mod find;
+pub mod github;
+pub mod graph;
+pub mod header;
+pub mod history;
+pub mod hook;
+pub mod hooks;
+pub mod import;
+pub mod install;
+pub mod links;
+pub mod log;
+pub mod passages;
+mod related;
+pub mod report;
+pub mod reports;
+pub mod rules;
+pub mod setup;
+pub mod share;
+pub mod snapshot;
+pub mod symbols;
+pub mod tools;
+pub mod usage;
+
+use std::{
+    process::Command as Git,
+    sync::atomic::{AtomicBool, Ordering::Relaxed},
+};
+
 pub const BUDGET: usize = 8192;
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-pub fn git(args: &[&str]) -> Result<String> {
-    let output = Git::new("git")
-        .args([
-            "--no-lazy-fetch",
-            "--no-replace-objects",
-            "--literal-pathspecs",
-        ])
-        .args(args)
+/// Whether Git could fetch objects of this repository while it reads. A Git before 2.45 cannot
+/// be told not to, so there it has to be a repository that has all of its objects.
+fn may_fetch(args: &[&str]) -> Result<bool> {
+    let place = match args {
+        ["-C", _, ..] => &args[..2],
+        _ => &[],
+    };
+    let keys = r"^(remote\..*\.(promisor|partialclonefilter)|extensions\.partialclone)$";
+    let found = Git::new("git")
+        .args(place)
+        .args(["config", "--get-regexp", keys])
         .output()?;
+    // Git exits with 1 if no setting matches, and otherwise if it could not tell.
+    Ok(found.status.code() != Some(1))
+}
+
+pub fn git(args: &[&str]) -> Result<String> {
+    static OLD: AtomicBool = AtomicBool::new(false);
+    let run = |first: &[&str]| {
+        let mut git = Git::new("git");
+        git.args(first);
+        git.args(["--no-replace-objects", "--literal-pathspecs"]);
+        git.args(args).output()
+    };
+    let mut output = None;
+    if !OLD.load(Relaxed) {
+        let new = run(&["--no-lazy-fetch"])?;
+        let error = String::from_utf8_lossy(&new.stderr);
+        match error.starts_with("unknown option: --no-lazy-fetch") {
+            true => OLD.store(true, Relaxed),
+            false => output = Some(new),
+        }
+    }
+    let output = match output {
+        Some(output) => output,
+        None if may_fetch(args)? => {
+            return Err(
+                "this is a partial clone, and Undercar needs Git 2.45 or newer for it".into(),
+            );
+        }
+        None => run(&[])?,
+    };
     if !output.status.success() {
         return Err(String::from_utf8_lossy(&output.stderr).into_owned().into());
     }
@@ -43,8 +106,13 @@ pub fn read_blob(commit: &str, path: &str, code: bool) -> Result<String> {
     git(&["cat-file", "blob", oid])
 }
 
-pub fn valid_commit(commit: &str) -> bool {
-    commit.len() == 40
-        && commit.bytes().all(|c| c.is_ascii_hexdigit())
-        && git(&["cat-file", "-t", commit]).is_ok_and(|kind| kind.trim() == "commit")
+/// Fails with the reason, because an old Git and a wrong ID need different help.
+pub fn check_commit(commit: &str) -> Result<()> {
+    if commit.len() != 40 || !commit.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return Err("expected a full 40-digit commit ID".into());
+    }
+    match git(&["cat-file", "-t", commit])?.trim() {
+        "commit" => Ok(()),
+        kind => Err(format!("{commit} is a {kind} and not a commit").into()),
+    }
 }

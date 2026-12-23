@@ -81,17 +81,17 @@ fn rejects_symbolic_revisions_and_incomplete_corpora_before_output() {
 #[test]
 fn standalone_selectors_and_prose_queries_are_distinct() {
     let commit = git(&["rev-parse", "HEAD"]);
-    let path = "docs/DSG-001-minimal-rust-notes-index.md";
+    let path = "undercar/00-common/UN-00-06-00-040-001-minimal-rust-notes-index.md";
     let output = cli()
         .args([
             commit.trim(),
             "--path",
             path,
-            "DSG-001",
+            "UN-00-06-00-040-001",
             path,
-            "DSG-999",
-            "Which dependencies does DSG-001 compare?",
-            "Which dependencies are in docs/DSG-001-minimal-rust-notes-index.md",
+            "UN-00-06-00-040-999",
+            "Which dependencies does UN-00-06-00-040-001 compare?",
+            "Which dependencies are in undercar/00-common/UN-00-06-00-040-001-minimal-rust-notes-index.md",
         ])
         .output()
         .unwrap();
@@ -104,7 +104,7 @@ fn standalone_selectors_and_prose_queries_are_distinct() {
     assert_eq!(rows.len(), 5);
     assert_eq!(rows[0]["hits"], rows[1]["hits"]);
     assert_eq!(rows[0]["hits"][0]["start"], 1);
-    assert_eq!(rows[0]["hits"][0]["id"], "DSG-001");
+    assert_eq!(rows[0]["hits"][0]["id"], "UN-00-06-00-040-001");
     assert_eq!(rows[0]["hits"][0]["status"], "proposed");
     assert_eq!(rows[2]["hits"], serde_json::json!([]));
     for row in &rows[3..] {
@@ -136,31 +136,37 @@ fn note_fixture() -> (tempfile::TempDir, String) {
     run(&["init", "-q"]);
     let note = |id: &str, extra: &str| {
         format!(
-            "---\nid: '{id}'\nkind: specification\ntitle: Test\nscope: unset-sh/undercar\nstatus: current\n{extra}---\n# Body\n"
+            "---\nid: 01a28b06-1b78-7707-8f3c-74f5967f2faa\nata: {id}\ntitle: Test\nscope: unset-sh/undercar\nstatus: current\n{extra}---\n# Body\n"
         )
     };
-    let a = note("SPEC-001", "related: [GRAPH-001]\n") + "Rollback rollback rollback.\n";
+    let a = note("UN-01-02-03-210-001", "related: [UN-01-02-03-020-001]\n")
+        + "Rollback rollback rollback.\n";
     let map = note(
-        "GRAPH-001",
-        "related: [SPEC-002, SPEC-001, SPEC-002]\nrelations:\n  SPEC-002: supports\n",
+        "UN-01-02-03-020-001",
+        "related: [UN-01-02-03-210-002, UN-01-02-03-210-001, UN-01-02-03-210-002]\nrelations:\n  UN-01-02-03-210-002: supports\n",
     )
-    .replace("specification", "concept-map")
     .replace("current", "proposed");
     for (path, text) in [
         ("a.md", a.clone()),
         ("guide.md", "# Guide\nRollback guideonly.\n".to_owned()),
         ("rule.md", "----\n\nOrdinary divider.\n".to_owned()),
-        ("bad.md", "---\nid: SPEC-004\nsecretkeyword".to_owned()),
+        (
+            "bad.md",
+            "---\nata: UN-01-02-03-210-004\nsecretkeyword".to_owned(),
+        ),
         (
             "large-guide.md",
             "guideonly ".to_owned() + &"x".repeat(8182),
         ),
         ("sections.md", ("é".repeat(2048) + "\n\n").repeat(3)),
         ("map.md", map.clone()),
-        ("b.md", note("SPEC-002", "") + "Budget rollback overflow.\n"),
+        (
+            "b.md",
+            note("UN-01-02-03-210-002", "") + "Budget rollback overflow.\n",
+        ),
         (
             "big.md",
-            note("SPEC-003", "")
+            note("UN-01-02-03-210-003", "")
                 + "Overflow overflow overflow.\n\n# Appendix\nNeedle "
                 + &"é".repeat(4096),
         ),
@@ -214,29 +220,29 @@ fn structured_lookup_uses_only_approved_committed_notes() {
     let map = std::fs::read_to_string(dir.join("map.md")).unwrap();
     let lookup = |id: &str, extra: &[&str]| note_query(dir, &sha, extra, &["--note", id]);
     let all = ["--path", "b.md", "--include-status", "proposed"];
-    let row = lookup("SPEC-001", &all);
+    let row = lookup("UN-01-02-03-210-001", &all);
     assert_eq!(row["hits"].as_array().unwrap().len(), 2);
     assert_eq!(row["hits"][0]["text"], a);
     assert_eq!(row["hits"][1]["text"], map);
     assert_eq!(row["hits"][1]["end"], map.lines().count());
-    let row = lookup("GRAPH-001", &all);
-    assert_eq!(row["hits"][1]["id"], "SPEC-002");
+    let row = lookup("UN-01-02-03-020-001", &all);
+    assert_eq!(row["hits"][1]["id"], "UN-01-02-03-210-002");
     assert_eq!(row["hits"][1]["relation"], "supports");
-    assert_eq!(row["hits"][2]["id"], "SPEC-001");
+    assert_eq!(row["hits"][2]["id"], "UN-01-02-03-210-001");
     assert_eq!(row["incomplete"], false);
     assert_eq!(
-        lookup("GRAPH-001", &all[..2])["hits"],
+        lookup("UN-01-02-03-020-001", &all[..2])["hits"],
         serde_json::json!([])
     );
     // The proposed map is selected but one of its members is outside the approved paths.
-    let withheld = lookup("SPEC-001", &all[2..]);
+    let withheld = lookup("UN-01-02-03-210-001", &all[2..]);
     assert_eq!(withheld["hits"], serde_json::json!([]));
     assert_eq!(withheld["source_bytes"], 0);
     assert_eq!(withheld["incomplete"], true);
-    assert!(!withheld.to_string().contains("GRAPH-001"));
-    let restricted = lookup("GRAPH-001", &all[2..]);
+    assert!(!withheld.to_string().contains("UN-01-02-03-020-001"));
+    let restricted = lookup("UN-01-02-03-020-001", &all[2..]);
     assert_eq!(restricted["incomplete"], true);
-    assert!(!restricted.to_string().contains("SPEC-002"));
+    assert!(!restricted.to_string().contains("UN-01-02-03-210-002"));
     let duplicate = cli()
         .current_dir(dir)
         .args([
@@ -246,7 +252,7 @@ fn structured_lookup_uses_only_approved_committed_notes() {
             "--path",
             "duplicate.md",
             "--note",
-            "SPEC-001",
+            "UN-01-02-03-210-001",
         ])
         .output()
         .unwrap();
@@ -263,20 +269,23 @@ fn structured_search_ranks_visible_notes_then_expands_only_the_winner() {
     let search =
         |question: &str, extra: &[&str]| note_query(dir, &sha, extra, &["--structured", question]);
     for (question, id) in [
-        ("How does rollback work?", "SPEC-001"),
-        (" Budget? ", "SPEC-002"),
+        ("How does rollback work?", "UN-01-02-03-210-001"),
+        (" Budget? ", "UN-01-02-03-210-002"),
     ] {
         let mut expected = note_query(dir, &sha, &all, &["--note", id]);
         expected["question"] = question.into();
         assert_eq!(search(question, &all), expected);
     }
     // With the proposed map hidden, the weaker eligible match must win.
-    assert_eq!(search("rollback", &all[..2])["hits"][0]["id"], "SPEC-002");
+    assert_eq!(
+        search("rollback", &all[..2])["hits"][0]["id"],
+        "UN-01-02-03-210-002"
+    );
     for row in [search("nomatchxyz", &all), search("rollback", &all[2..])] {
         assert_eq!(row["hits"], serde_json::json!([]));
         assert_eq!(row["source_bytes"], 0);
         assert_eq!(row["incomplete"], false);
-        assert!(!row.to_string().contains("GRAPH-001"));
+        assert!(!row.to_string().contains("UN-01-02-03-020-001"));
     }
     // An oversized winner must not fall back to the smaller matching note.
     let big = search("Overflow", &["--path", "big.md", "--path", "b.md"]);
@@ -331,11 +340,14 @@ fn unified_ranks_documents_and_visible_notes_with_one_hop() {
     let hits = row["hits"].as_array().unwrap();
     assert_eq!(hits.len(), 3);
     assert_eq!(row["incomplete"], false);
-    let note = hits.iter().find(|h| h["id"] == "SPEC-001").unwrap();
+    let note = hits
+        .iter()
+        .find(|h| h["id"] == "UN-01-02-03-210-001")
+        .unwrap();
     assert_eq!(note["source_type"], "note");
     assert!(note["text"].as_str().unwrap().starts_with("---"));
-    assert!(hits.iter().any(|h| h["id"] == "GRAPH-001"));
-    assert!(!hits.iter().any(|h| h["id"] == "SPEC-002"));
+    assert!(hits.iter().any(|h| h["id"] == "UN-01-02-03-020-001"));
+    assert!(!hits.iter().any(|h| h["id"] == "UN-01-02-03-210-002"));
     let doc = hits
         .iter()
         .find(|h| h["source_type"] == "document")
@@ -352,7 +364,7 @@ fn unified_ranks_documents_and_visible_notes_with_one_hop() {
     let hidden = search(&paths[..2], "rollback");
     assert_eq!(hidden["hits"].as_array().unwrap().len(), 1);
     assert_eq!(hidden["hits"][0]["path"], "guide.md");
-    assert!(!hidden.to_string().contains("GRAPH-001"));
+    assert!(!hidden.to_string().contains("UN-01-02-03-020-001"));
     let miss = search(&paths, "nohitsxyz");
     assert_eq!(miss["hits"], serde_json::json!([]));
     assert_eq!(miss["incomplete"], false);
@@ -442,7 +454,7 @@ fn task_uses_only_approved_pinned_code_for_implementation_questions() {
         "fn rollback() {\n    restore();\n}\n"
     );
     assert_eq!(row["hits"][0]["end"], 3);
-    assert!(!row.to_string().contains("GRAPH-001"));
+    assert!(!row.to_string().contains("UN-01-02-03-020-001"));
     let question = "What is the rollback guide?";
     assert_eq!(query(&docs, question), query(&mixed, question));
     let tests = query(&mixed, "Which tests cover rollback?");
@@ -490,8 +502,8 @@ fn task_preserves_one_hop_and_shared_budget() {
     let hits = row["hits"].as_array().unwrap();
     assert_eq!(hits.len(), 3);
     assert_eq!(hits[0]["source_type"], "code");
-    assert_eq!(hits[1]["id"], "SPEC-001");
-    assert_eq!(hits[2]["id"], "GRAPH-001");
+    assert_eq!(hits[1]["id"], "UN-01-02-03-210-001");
+    assert_eq!(hits[2]["id"], "UN-01-02-03-020-001");
     let large = note_query(
         fixture.path(),
         &sha,
@@ -541,7 +553,7 @@ fn refs_fixture() -> (tempfile::TempDir, String, String) {
             "  - {{repository: unset-sh/undercar, revision: '{code}', path: lib.rs, lines: [{pair}]}}\n"
         )).collect::<String>();
         format!(
-            "---\nid: REF-{id}\nkind: code-reference\ntitle: Test\nscope: unset-sh/undercar\nstatus: current\ncode_refs:\n{refs}---\n{body}"
+            "---\nid: 01a28b06-1b78-7707-8f3c-74f5967f2faa\nata: UN-01-02-03-030-{id}\ntitle: Test\nscope: unset-sh/undercar\nstatus: current\ncode_refs:\n{refs}---\n{body}"
         )
     };
     put("one.md", &note("001", "2,3;1,2;2,3", "First\n"));
@@ -552,7 +564,7 @@ fn refs_fixture() -> (tempfile::TempDir, String, String) {
     );
     put(
         "blocked.md",
-        &note("004", "1,1", "secret").replace("status:", "related: [REF-999]\nstatus:"),
+        &note("004", "1,1", "secret").replace("status:", "related: [UN-01-02-03-030-999]\nstatus:"),
     );
     put(
         "wrong.md",
@@ -572,7 +584,7 @@ fn refs_fixture() -> (tempfile::TempDir, String, String) {
     put("many.md", &note("009", "1,1;1,2;1,3;2,2", "Four spans"));
     put(
         "linked.md",
-        &note("010", "1,1", "Linked").replace("status:", "related: [REF-002]\nstatus:"),
+        &note("010", "1,1", "Linked").replace("status:", "related: [UN-01-02-03-030-002]\nstatus:"),
     );
     put("lib.rs", "different revision\nline two\nline three\n");
     let git = |args: &[&str]| fixture_git(dir.path(), args);
@@ -635,9 +647,9 @@ fn refs_use_two_pins_and_retain_all_distinct_overlaps() {
     );
     assert_eq!(hit["code_ranges"], serde_json::json!([[1, 2], [2, 3]]));
     let all = run("--refs-at", "1-1");
-    assert_eq!(all["hits"][0]["id"], "REF-001");
-    assert_eq!(all["hits"][1]["id"], "REF-002");
-    let row = run("--refs-from", "REF-001");
+    assert_eq!(all["hits"][0]["id"], "UN-01-02-03-030-001");
+    assert_eq!(all["hits"][1]["id"], "UN-01-02-03-030-002");
+    let row = run("--refs-from", "UN-01-02-03-030-001");
     assert_eq!(row["hits"].as_array().unwrap().len(), 2);
     assert_eq!(row["hits"][0]["text"], "fn rollback() {\n    restore();\n");
     assert_eq!(row["hits"][1]["text"], "    restore();\n}\n");
@@ -672,7 +684,7 @@ fn refs_withhold_stale_unapproved_and_invisible_targets() {
                 "--code",
                 "lib.rs",
                 "--refs-from",
-                "REF-003",
+                "UN-01-02-03-030-003",
             ],
         ),
     ] {
@@ -685,7 +697,10 @@ fn refs_withhold_stale_unapproved_and_invisible_targets() {
 #[test]
 fn refs_reject_matching_notes_without_body_text() {
     let (dir, notes, code) = refs_fixture();
-    for (file, id) in [("empty.md", "REF-011"), ("blank.md", "REF-012")] {
+    for (file, id) in [
+        ("empty.md", "UN-01-02-03-030-011"),
+        ("blank.md", "UN-01-02-03-030-012"),
+    ] {
         for (mode, query) in [("--refs-from", id), ("--refs-at", "1-1")] {
             let out = cli()
                 .current_dir(dir.path())
@@ -728,7 +743,7 @@ fn refs_reject_bad_inputs_before_output() {
         &["--refs-at", "0-1"][..],
         &["--refs-at", "3-2"],
         &["--refs-at", "1-4"],
-        &["--refs-at", "1-1", "--refs-from", "REF-001"],
+        &["--refs-at", "1-1", "--refs-from", "UN-01-02-03-030-001"],
         &["--refs-at", "1-1", "--task"],
         &["--refs-at", "1-1", "--include-status", "proposed"],
         &["--refs-at", "1-1", "--code", "checks.rs"],
@@ -795,7 +810,7 @@ fn refs_budget_counts_whole_utf8_hits_without_three_hit_cap() {
             "--code",
             "lib.rs",
             "--refs-from",
-            "REF-010",
+            "UN-01-02-03-030-010",
             "--path",
             "two.md",
             "--path",
@@ -803,307 +818,14 @@ fn refs_budget_counts_whole_utf8_hits_without_three_hit_cap() {
         ],
     );
     assert_eq!(forward["hits"].as_array().unwrap().len(), 1);
-    assert_eq!(forward["hits"][0]["id"], "REF-010");
+    assert_eq!(forward["hits"][0]["id"], "UN-01-02-03-030-010");
     let exact = run("limit.md", "--refs-at", "1-1");
     assert_eq!(exact["source_bytes"], 8192);
     assert_eq!(exact["incomplete"], false);
     let large = run("overflow.md", "--refs-at", "1-1");
     assert_eq!(large["hits"], serde_json::json!([]));
     assert_eq!(large["incomplete"], true);
-    let many = run("many.md", "--refs-from", "REF-009");
+    let many = run("many.md", "--refs-from", "UN-01-02-03-030-009");
     assert_eq!(many["hits"].as_array().unwrap().len(), 4);
     assert_eq!(many["incomplete"], false);
-}
-
-fn preview(
-    cmd: &mut Command,
-    dir: &tempfile::TempDir,
-    notes: &str,
-    code: &str,
-    args: &[&str],
-    input: &str,
-) -> std::process::Output {
-    use std::io::Write;
-    use std::process::Stdio;
-    let mut child = cmd
-        .current_dir(dir.path())
-        .args([
-            notes,
-            "--notes-dir",
-            "notes",
-            "--code",
-            "lib.rs",
-            "--code-commit",
-            code,
-            "--preview-ref",
-        ])
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(input.as_bytes())
-        .unwrap();
-    child.wait_with_output().unwrap()
-}
-
-fn preview_fixture(extra: Option<(&str, &str)>) -> (tempfile::TempDir, String, String) {
-    let (dir, _, code) = refs_fixture();
-    let root = dir.path();
-    let git = |args: &[&str]| fixture_git(root, args);
-    std::fs::create_dir(root.join("notes")).unwrap();
-    // Leave a line after the edit so git apply needs real context.
-    std::fs::write(
-        root.join("notes/ref.md"),
-        git(&["show", "HEAD:one.md"]) + "Last\n",
-    )
-    .unwrap();
-    if let Some((file, source)) = extra {
-        std::fs::write(
-            root.join("notes").join(file),
-            git(&["show", &format!("HEAD:{source}")]),
-        )
-        .unwrap();
-    }
-    git(&["add", "notes"]);
-    git(&[
-        "-c",
-        "user.name=Fixture",
-        "-c",
-        "user.email=fixture@example.invalid",
-        "commit",
-        "--no-gpg-sign",
-        "-qm",
-        "Notes",
-    ]);
-    let notes = git(&["rev-parse", "HEAD"]);
-    (dir, notes.trim().to_owned(), code)
-}
-
-#[test]
-fn preview_returns_one_patch_without_writing() {
-    let (dir, notes, code) = preview_fixture(None);
-    let root = dir.path();
-    let status = || fixture_git(root, &["status", "--porcelain"]);
-    let before = status();
-    let new = preview(
-        &mut cli(),
-        &dir,
-        &notes,
-        &code,
-        &["new", "--lines", "1-3"],
-        "# Rollback: restore?\n\nOne idea [S1].\n",
-    );
-    assert!(
-        new.status.success(),
-        "{:?}",
-        String::from_utf8_lossy(&new.stderr)
-    );
-    let patch = String::from_utf8(new.stdout).unwrap();
-    assert!(patch.contains("+++ b/notes/REF-002-rollback-restore.md"));
-    assert!(patch.contains("+status: proposed") && patch.contains(&code));
-    let draft_patch = patch;
-    let edit = preview(
-        &mut cli(),
-        &dir,
-        &notes,
-        &code,
-        &["REF-001"],
-        "Replacement\nLast\n",
-    );
-    assert!(
-        edit.status.success(),
-        "{:?}",
-        String::from_utf8_lossy(&edit.stderr)
-    );
-    let patch = String::from_utf8(edit.stdout).unwrap();
-    assert!(patch.contains("+++ b/notes/ref.md") && patch.contains("-First\n+Replacement"));
-    assert_eq!(status(), before);
-    let original = fixture_git(root, &["show", "HEAD:notes/ref.md"]);
-    let file = root.join("notes/ref.md");
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), original);
-
-    // Apply only inside this fixture to verify the actual patch paths and unchanged header.
-    std::fs::write(root.join("preview.patch"), draft_patch + &patch).unwrap();
-    fixture_git(root, &["apply", "preview.patch"]);
-    assert_eq!(
-        std::fs::read_to_string(file).unwrap(),
-        original.replace("First\n", "Replacement\n")
-    );
-    let draft = std::fs::read_to_string(root.join("notes/REF-002-rollback-restore.md")).unwrap();
-    assert!(draft.contains("id: REF-002\n") && draft.contains("lines: [1, 3]"));
-    assert!(draft.ends_with("# Rollback: restore?\n\nOne idea [S1].\n"));
-}
-
-#[test]
-fn preview_rejects_invalid_inputs_without_a_partial_patch() {
-    let (dir, notes, code) = preview_fixture(Some(("REF-003-topic.md", "two.md")));
-    for (pin, args, input) in [
-        (&code[..], &["new", "--lines", "1-2"][..], "# Topic\nBody"),
-        (&code, &["new", "--lines", "1-4"], "# Other\nBody"),
-        (&code, &["new", "--lines", "1-2"], "# Other\n "),
-        (&code, &["new"], "# Other\nBody"),
-        (&code, &["new", "--lines", "2-1"], "# Other\nBody"),
-        (&code, &["new", "--lines", "1-2"], "Missing title\nBody"),
-        (&code, &["REF-001", "--code", "checks.rs"], "Body"),
-        (&code, &["REF-001", "--task"], "Body"),
-        (&code, &["REF-001"], "  "),
-        (&code, &["REF-001", "--lines", "1-2"], "Body"),
-        (&code, &["REF-999"], "Body"),
-        (&notes, &["REF-001"], "Body"),
-        ("HEAD", &["REF-001"], "Body"),
-    ] {
-        let out = preview(&mut cli(), &dir, &notes, pin, args, input);
-        assert!(
-            !out.status.success() && out.stdout.is_empty(),
-            "{args:?} {input}"
-        );
-    }
-    for source in ["one.md", "wrong.md", "invalid.md", "blocked.md", "empty.md"] {
-        let (dir, notes, code) = preview_fixture(Some(("other.md", source)));
-        let id = match source {
-            "wrong.md" => "REF-005",
-            "invalid.md" => "REF-006",
-            "blocked.md" => "REF-004",
-            "empty.md" => "REF-011",
-            _ => "REF-001",
-        };
-        let out = preview(&mut cli(), &dir, &notes, &code, &[id], "Replacement");
-        assert!(!out.status.success() && out.stdout.is_empty(), "{source}");
-    }
-}
-
-fn preview_with_config(
-    key: &str,
-    value: &str,
-    args: &[&str],
-    input: &str,
-) -> (tempfile::TempDir, String) {
-    let (dir, notes, code) = preview_fixture(None);
-    let mut cmd = cli();
-    cmd.env("GIT_CONFIG_COUNT", "1")
-        .env("GIT_CONFIG_KEY_0", key)
-        .env("GIT_CONFIG_VALUE_0", value);
-    let out = preview(&mut cmd, &dir, &notes, &code, args, input);
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    (dir, String::from_utf8(out.stdout).unwrap())
-}
-
-#[test]
-fn preview_ignores_zero_diff_context() {
-    let (dir, patch) =
-        preview_with_config("diff.context", "0", &["REF-001"], "Replacement\nLast\n");
-    std::fs::write(dir.path().join("edit.patch"), patch).unwrap();
-    fixture_git(dir.path(), &["apply", "--check", "edit.patch"]);
-}
-
-#[test]
-fn preview_preserves_crlf_with_autocrlf() {
-    let input = "# Restore\r\n\r\nOne idea [S1].\r\n";
-    let (dir, patch) =
-        preview_with_config("core.autocrlf", "true", &["new", "--lines", "1-2"], input);
-    std::fs::write(dir.path().join("new.patch"), patch).unwrap();
-    fixture_git(
-        dir.path(),
-        &[
-            "-c",
-            "core.autocrlf=false",
-            "apply",
-            "--whitespace=nowarn",
-            "new.patch",
-        ],
-    );
-    let draft = std::fs::read(dir.path().join("notes/REF-002-restore.md")).unwrap();
-    assert!(draft.ends_with(input.as_bytes()));
-}
-
-#[test]
-fn draft_options_only_add_the_requested_fields() {
-    let (dir, notes, code) = preview_fixture(None);
-    let root = dir.path();
-    let input = "# Restore\n\nOne idea [S1].\n";
-    let draft = |options: &[&str]| {
-        let mut args = vec!["new", "--lines", "1-2"];
-        args.extend_from_slice(options);
-        let out = preview(&mut cli(), &dir, &notes, &code, &args, input);
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        std::fs::write(root.join("draft.patch"), out.stdout).unwrap();
-        fixture_git(root, &["apply", "draft.patch"]);
-        let file = root.join("notes/REF-002-restore.md");
-        let text = std::fs::read_to_string(&file).unwrap();
-        std::fs::remove_file(file).unwrap();
-        let (header, body) = text.split_once("\n---\n").unwrap();
-        assert_eq!(body, format!("\n{input}"));
-        serde_saphyr::from_str::<Value>(header).unwrap()
-    };
-    let baseline = draft(&[]);
-    assert!(baseline.get("tags").is_none() && baseline.get("related").is_none());
-    let mut tagged = baseline.clone();
-    tagged["tags"] = serde_json::json!(["code-search"]);
-    assert_eq!(draft(&["--tag", "code-search"]), tagged);
-    let mut linked = baseline;
-    linked["related"] = serde_json::json!(["REF-001"]);
-    assert_eq!(draft(&["--related", "REF-001"]), linked);
-    linked["tags"] = tagged["tags"].clone();
-    assert_eq!(
-        draft(&["--tag", "code-search", "--related", "REF-001"]),
-        linked
-    );
-    let tag = "one, two: \"quoted\"";
-    assert_eq!(draft(&["--tag", tag])["tags"], serde_json::json!([tag]));
-}
-
-#[test]
-fn draft_options_reject_repeats_invisible_links_and_edits() {
-    let (dir, notes, code) = preview_fixture(Some(("hidden.md", "hidden.md")));
-    for args in [
-        &["new", "--lines", "1-2", "--tag", "a", "--tag", "b"][..],
-        &[
-            "new",
-            "--lines",
-            "1-2",
-            "--related",
-            "REF-001",
-            "--related",
-            "REF-001",
-        ],
-        &["new", "--lines", "1-2", "--tag", "  "],
-        &["new", "--lines", "1-2", "--related", "REF-003"],
-        &["new", "--lines", "1-2", "--related", "REF-004"],
-        &["new", "--lines", "1-2", "--related", "REF-999"],
-        &["REF-001", "--tag", "code-search"],
-        &["REF-001", "--related", "REF-001"],
-    ] {
-        let out = preview(&mut cli(), &dir, &notes, &code, args, "# Restore\nBody\n");
-        assert!(!out.status.success() && out.stdout.is_empty(), "{args:?}");
-    }
-}
-
-#[test]
-fn draft_links_require_visible_neighbors_and_matching_scope() {
-    for (file, id) in [("blocked.md", "REF-004"), ("outside.md", "REF-013")] {
-        let (dir, notes, code) = preview_fixture(Some(("target.md", file)));
-        let out = preview(
-            &mut cli(),
-            &dir,
-            &notes,
-            &code,
-            &["new", "--lines", "1-2", "--related", id],
-            "# Restore\nBody\n",
-        );
-        assert!(!out.status.success() && out.stdout.is_empty(), "{id}");
-    }
 }

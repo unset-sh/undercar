@@ -1,4 +1,8 @@
-"""Regenerate development retrieval measurements from the repository root."""
+"""Regenerate development retrieval measurements from the repository root.
+
+Run it at commit 4dba147eedc59431905e892733faa046d8339215 or earlier. Later versions cannot read
+the note headers in the commits it measures.
+"""
 
 import argparse
 import csv

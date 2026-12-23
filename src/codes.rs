@@ -1,0 +1,499 @@
+//! The naming standard in code: note types, common components and the code grammar.
+//! CODES.md in the notes folder is generated from here and `.undercar.toml`.
+use crate::Result;
+use std::{collections::BTreeMap, fmt};
+
+/// A note type. The number is what a code carries, the name is what people say.
+pub struct Type {
+    pub number: &'static str,
+    pub name: &'static str,
+    pub template: &'static str,
+}
+
+macro_rules! types {
+    ($($number:literal $name:literal,)*) => {
+        &[$(Type {
+            number: $number,
+            name: $name,
+            template: include_str!(concat!("templates/", $number, "-", $name, ".md")),
+        }),*]
+    };
+}
+
+pub const TYPES: &[Type] = types! {
+    "010" "concept",
+    "020" "concept-map",
+    "030" "code-reference",
+    "040" "design",
+    "110" "runbook",
+    "120" "task",
+    "130" "checklist",
+    "140" "handoff",
+    "210" "specification",
+    "220" "invariant",
+    "230" "standard",
+    "240" "pattern",
+    "310" "test-scenario",
+    "320" "evaluation",
+    "330" "research",
+    "340" "evidence",
+    "410" "finding",
+    "420" "warning",
+    "510" "architecture-decision",
+    "520" "design-decision",
+};
+
+/// Used when a note is not sorted into an exact type yet.
+pub const GROUPS: [(&str, &str); 6] = [
+    ("000", "what it is"),
+    ("100", "how to do it"),
+    ("200", "what must hold"),
+    ("300", "tests and results"),
+    ("400", "problems"),
+    ("500", "decisions"),
+];
+
+/// System 00 means the same in every repository.
+const COMMON: [(&str, &str, &str); 7] = [
+    (
+        "00-00-00",
+        "Whole project",
+        "what the project is for, its goals and its plan",
+    ),
+    (
+        "00-01-00",
+        "Names and codes",
+        "how notes and code are identified, and how that changes",
+    ),
+    (
+        "00-02-00",
+        "How agents work here",
+        "instructions, workflows and skills",
+    ),
+    (
+        "00-03-00",
+        "Build, test and CI",
+        "how to build the project and prove that a change works",
+    ),
+    (
+        "00-04-00",
+        "Security and access",
+        "what must stay private, and who may do what",
+    ),
+    (
+        "00-05-00",
+        "Releases and deployment",
+        "how a version is shipped and run",
+    ),
+    (
+        "00-06-00",
+        "Outside tools",
+        "comparing, choosing and upgrading other software",
+    ),
+];
+
+/// Accepts a type number, a group number or a type name.
+pub fn type_number(raw: &str) -> Option<&'static str> {
+    TYPES
+        .iter()
+        .find(|t| t.number == raw || t.name == raw)
+        .map(|t| t.number)
+        .or_else(|| GROUPS.iter().find(|g| g.0 == raw).map(|g| g.0))
+}
+
+pub fn type_name(number: &str) -> Option<&'static str> {
+    TYPES
+        .iter()
+        .find(|t| t.number == number)
+        .map(|t| t.name)
+        .or_else(|| GROUPS.iter().find(|g| g.0 == number).map(|_| "unsorted"))
+}
+
+fn digits(s: &str, n: usize) -> bool {
+    s.len() == n && s.bytes().all(|c| c.is_ascii_digit())
+}
+
+pub fn is_component(s: &str) -> bool {
+    let mut parts = s.split('-');
+    parts.by_ref().take(3).filter(|p| digits(p, 2)).count() == 3 && parts.next().is_none()
+}
+
+fn is_product(s: &str) -> bool {
+    s.len() == 2 && s.bytes().all(|c| c.is_ascii_uppercase())
+}
+
+/// One note name, such as `UN-02-04-01-040-002`.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Code {
+    pub product: String,
+    pub component: String,
+    pub kind: &'static str,
+    pub number: u16,
+}
+
+impl Code {
+    pub const LEN: usize = 19;
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        // The length check first makes the slices below safe on ASCII input.
+        if raw.len() != Self::LEN || !raw.is_ascii() {
+            return None;
+        }
+        let (product, component) = (&raw[..2], &raw[3..11]);
+        let (kind, number) = (&raw[12..15], &raw[16..]);
+        let dashes = [2, 11, 15].iter().all(|&i| raw.as_bytes()[i] == b'-');
+        if !dashes || !is_product(product) || !is_component(component) || !digits(number, 3) {
+            return None;
+        }
+        Some(Self {
+            product: product.into(),
+            component: component.into(),
+            kind: type_number(kind)?,
+            number: number.parse().ok().filter(|&n| n > 0)?,
+        })
+    }
+
+    /// The code a file is named after, for `UN-01-02-01-040-001-topic.md` and its data files.
+    pub fn of_file(path: &str) -> Option<Self> {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        let first = find(name).next().filter(|(at, _)| *at == 0);
+        first.map(|(_, code)| code)
+    }
+
+    pub fn series(&self) -> String {
+        format!("{}-{}-{}", self.product, self.component, self.kind)
+    }
+}
+
+impl fmt::Display for Code {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{}-{:03}", self.series(), self.number)
+    }
+}
+
+/// Every valid code in a text, with its byte offset. A longer run of letters or digits is no code.
+pub fn find(text: &str) -> impl Iterator<Item = (usize, Code)> + '_ {
+    let bytes = text.as_bytes();
+    let word = |i: usize| bytes.get(i).is_some_and(u8::is_ascii_alphanumeric);
+    (0..(text.len() + 1).saturating_sub(Code::LEN)).filter_map(move |i| {
+        if (i > 0 && word(i - 1)) || word(i + Code::LEN) {
+            return None;
+        }
+        let code = Code::parse(text.get(i..i + Code::LEN)?)?;
+        Some((i, code))
+    })
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Component {
+    pub name: String,
+    pub holds: String,
+    /// `proposed` until a person approves it, `retired` once it takes no new notes.
+    pub status: Option<String>,
+}
+
+/// The part of `.undercar.toml` that names things.
+pub struct Config {
+    pub name: String,
+    pub product: String,
+    /// The folder that holds every note, such as `undercar`.
+    pub notes: String,
+    /// The folder name of each system in it, by number.
+    systems: BTreeMap<String, String>,
+    /// Repositories worth connecting. This only suggests, because Git is shared.
+    pub related: Vec<String>,
+    pub components: BTreeMap<String, Component>,
+    /// Existing tools that agents are told about, and what each uses here.
+    pub tools: BTreeMap<String, Vec<String>>,
+    /// Whether an agent sees the notes about a file when it opens it.
+    pub file_open: bool,
+    /// Where the logs of agents' sessions are collected: `origin` or an address.
+    pub share: Option<String>,
+    /// Reports of tests and other tools that lie elsewhere than usual.
+    pub reports: Vec<String>,
+}
+
+impl Config {
+    pub fn parse(raw: &str) -> Result<Self> {
+        let doc = raw.parse::<toml_edit::DocumentMut>()?;
+        let text = |key: &str| {
+            doc.get(key)
+                .and_then(|v| v.as_str())
+                .map(str::to_owned)
+                .ok_or_else(|| format!(".undercar.toml needs {key} = \"...\""))
+        };
+        let product = text("product")?;
+        if !is_product(&product) {
+            return Err("product must be two capital letters".into());
+        }
+        let mut components: BTreeMap<_, _> = COMMON
+            .iter()
+            .map(|(code, name, holds)| {
+                let (name, holds) = ((*name).into(), (*holds).into());
+                let status = None;
+                (
+                    (*code).to_owned(),
+                    Component {
+                        name,
+                        holds,
+                        status,
+                    },
+                )
+            })
+            .collect();
+        let own = match doc.get("components") {
+            Some(item) => item.as_table_like().ok_or("components must be a table")?,
+            None => &toml_edit::Table::new(),
+        };
+        for (code, item) in own.iter() {
+            if !is_component(code) || code.starts_with("00-") {
+                return Err(format!(
+                    "component {code:?} must look like 01-02-03, and system 00 is built in"
+                )
+                .into());
+            }
+            let field = |key: &str| {
+                let value = item.get(key).and_then(|v| v.as_str()).map(str::trim);
+                value.filter(|v| !v.is_empty()).map(str::to_owned)
+            };
+            let status = field("status");
+            if !matches!(status.as_deref(), None | Some("proposed" | "retired")) {
+                return Err(
+                    format!("component {code}: status can only be proposed or retired").into(),
+                );
+            }
+            let (Some(name), Some(holds)) = (field("name"), field("holds")) else {
+                return Err(format!("component {code} needs a name and a holds sentence").into());
+            };
+            let component = Component {
+                name,
+                holds,
+                status,
+            };
+            components.insert(code.into(), component);
+        }
+        let mut systems = BTreeMap::from([("00".to_owned(), "common".to_owned())]);
+        if let Some(item) = doc.get("systems") {
+            let table = item.as_table_like().ok_or("systems must be a table")?;
+            for (number, item) in table.iter() {
+                let name = item.as_str().unwrap_or_default();
+                let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+                if !is_component(&format!("{number}-00-00"))
+                    || number == "00"
+                    || name.is_empty()
+                    || !name.chars().all(plain)
+                {
+                    return Err(format!(
+                        "system {number:?} must look like 01 = \"short-name\", and 00 is built in"
+                    )
+                    .into());
+                }
+                systems.insert(number.into(), name.into());
+            }
+        }
+        if let Some(code) = components.keys().find(|c| !systems.contains_key(&c[..2])) {
+            let system = &code[..2];
+            return Err(format!(
+                "component {code} needs a folder name for its system. Add {system} = \"short-name\" under [systems]"
+            )
+            .into());
+        }
+        let related = match doc.get("related") {
+            Some(item) => {
+                let names = item.as_array().ok_or("related must be a list of names")?;
+                let names = names.iter().map(|v| v.as_str().map(str::to_owned));
+                let names = names.collect::<Option<Vec<_>>>();
+                let plain =
+                    |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/');
+                names
+                    .filter(|n| {
+                        n.iter()
+                            .all(|n| n.split('/').count() == 2 && n.chars().all(plain))
+                    })
+                    .ok_or("related needs names such as \"owner/repository\"")?
+            }
+            None => Vec::new(),
+        };
+        let reports = match doc.get("reports") {
+            Some(item) => {
+                let paths = item.as_array().ok_or("reports must be a list of paths")?;
+                let paths = paths.iter().map(|v| v.as_str().map(str::to_owned));
+                let inside = |p: &String| {
+                    let mut parts = p.split(['/', '\\']);
+                    !p.contains(['\n', '\r', ':']) && parts.all(|p| !p.is_empty() && p != "..")
+                };
+                let paths = paths.collect::<Option<Vec<_>>>();
+                paths.filter(|p| p.iter().all(inside)).ok_or(
+                    "reports needs paths in this repository, such as \"build/coverage.lcov\"",
+                )?
+            }
+            None => Vec::new(),
+        };
+        let mut tools = BTreeMap::new();
+        if let Some(item) = doc.get("tools") {
+            let table = item.as_table_like().ok_or("tools must be a table")?;
+            for (name, item) in table.iter() {
+                let list = item.as_array().map(|a| a.iter().map(|v| v.as_str()));
+                let list = list.and_then(|a| a.map(|v| v.map(str::to_owned)).collect());
+                // They become code in AGENTS.md, one line each.
+                let plain = |v: &String| !v.contains(['`', '\n', '\r']) && !v.trim().is_empty();
+                let list = list.filter(|l: &Vec<_>| !l.is_empty() && l.iter().all(plain));
+                let list = list.ok_or_else(|| format!("tool {name} needs a list of texts"))?;
+                tools.insert(name.to_owned(), list);
+            }
+        }
+        let mut file_open = true;
+        if let Some(item) = doc.get("hooks") {
+            let table = item.as_table_like().ok_or("hooks must be a table")?;
+            for (name, item) in table.iter() {
+                file_open = match (name, item.as_bool()) {
+                    ("file_open", Some(on)) => on,
+                    _ => return Err("hooks takes only file_open = true or false. undercar hooks says where the others are".into()),
+                };
+            }
+        }
+        let mut share = None;
+        if let Some(item) = doc.get("log") {
+            let table = item.as_table_like().ok_or("log must be a table")?;
+            for (name, item) in table.iter() {
+                let place = item.as_str().filter(|_| name == "share");
+                let good = |p: &&str| *p == "origin" || crate::connect::address(p).is_some();
+                let place = place.filter(good).ok_or(
+                    "log takes only share = \"origin\" or share = \"github.com/OWNER/NAME\"",
+                )?;
+                share = Some(place.to_owned());
+            }
+        }
+        let notes = doc.get("notes").and_then(|v| v.as_str());
+        Ok(Self {
+            name: text("name")?,
+            product,
+            notes: notes.unwrap_or("undercar").trim_matches('/').into(),
+            systems,
+            related,
+            components,
+            tools,
+            file_open,
+            share,
+            reports,
+        })
+    }
+
+    /// The folder for notes of a component. Only an unknown system has none.
+    pub fn folder(&self, component: &str) -> Option<String> {
+        let system = component.get(..2)?;
+        let name = self.systems.get(system)?;
+        Some(format!("{}/{system}-{name}", self.notes))
+    }
+
+    /// Where the generated list is.
+    pub fn codes_path(&self) -> String {
+        format!("{}/CODES.md", self.notes)
+    }
+
+    /// The short list an agent keeps in context, also committed as CODES.md in the notes folder.
+    pub fn list(&self) -> String {
+        let p = &self.product;
+        let mut out = format!(
+            "# Codes\n\n\
+             Generated by `undercar codes --write` from `.undercar.toml`. Do not edit.\n\n\
+             {p}-SS-SS-CC-TTT-NNN = product, component, type, number. Use 00 at any level, or type 000, when unsure. \
+             `undercar new COMPONENT TYPE TITLE` creates a note with the next number.\n"
+        );
+        for common in [true, false] {
+            let title = if common {
+                "Common to every repository"
+            } else {
+                &self.name
+            };
+            out += &format!("\n## {title}\n\n");
+            for (code, c) in &self.components {
+                if code.starts_with("00-") == common {
+                    let status = c.status.as_ref().map(|s| format!(" ({s})"));
+                    let status = status.unwrap_or_default();
+                    out += &format!("- {code} {}{status}: {}\n", c.name, c.holds);
+                }
+            }
+        }
+        out += "\n## Types\n\n";
+        for (group, meaning) in GROUPS {
+            out += &format!("- {group} {meaning}\n");
+            for t in TYPES.iter().filter(|t| t.number[..1] == group[..1]) {
+                // The template's title is "# name · question".
+                let title = t.template.lines().next().unwrap_or_default();
+                let question = title.split_once(" · ").map_or(title, |(_, q)| q);
+                out += &format!("  - {} {}: {question}\n", t.number, t.name);
+            }
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn codes_round_trip_and_reject_other_shapes() {
+        let code = Code::parse("UN-02-04-01-040-002").unwrap();
+        assert_eq!(code.to_string(), "UN-02-04-01-040-002");
+        assert_eq!(code.series(), "UN-02-04-01-040");
+        for bad in [
+            "UN-02-04-01-040-000",
+            "UN-02-04-01-045-002",
+            "UN-02-04-040-002",
+            "un-02-04-01-040-002",
+            "UN-02-04-01-040-0021",
+            "UN-02-04-01-040-02",
+            "UN_02-04-01-040-002",
+            "UN-02-04-01-040-00é",
+            "DSG-001",
+        ] {
+            assert_eq!(Code::parse(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn finds_codes_only_at_word_edges() {
+        let text = "é [UN-01-01-01-040-001](UN-01-01-01-040-002-topic.md) XUN-01-01-01-040-003 UN-01-01-01-040-0045";
+        let found: Vec<_> = find(text).map(|(i, c)| (i, c.number)).collect();
+        assert_eq!(found, [(4, 1), (25, 2)]);
+        assert_eq!(find("short").count(), 0);
+    }
+
+    #[test]
+    fn groups_and_names_select_types() {
+        assert_eq!(type_number("design"), Some("040"));
+        assert_eq!(type_number("300"), Some("300"));
+        assert_eq!(type_number("999"), None);
+        assert_eq!(type_name("300"), Some("unsorted"));
+        assert!(
+            TYPES
+                .iter()
+                .all(|t| GROUPS.iter().any(|g| g.0[..1] == t.number[..1]))
+        );
+    }
+
+    #[test]
+    fn config_needs_a_sentence_for_every_component() {
+        let config = |components: &str| {
+            Config::parse(&format!(
+                "name = \"org/repo\"\nproduct = \"AB\"\n[systems]\n01 = \"shop\"\n[components]\n{components}"
+            ))
+        };
+        let good = config("\"01-02-00\" = { name = \"Pay\", holds = \"cards\" }\n").unwrap();
+        assert_eq!(good.components.len(), COMMON.len() + 1);
+        assert!(good.list().contains("- 01-02-00 Pay: cards\n"));
+        assert_eq!(good.folder("01-02-00").unwrap(), "undercar/01-shop");
+        assert_eq!(good.folder("00-00-00").unwrap(), "undercar/00-common");
+        for bad in [
+            "\"01-02-00\" = { name = \"Pay\" }",
+            "\"02-02-00\" = { name = \"Pay\", holds = \"cards\" }",
+            "\"1-2\" = { name = \"Pay\", holds = \"cards\" }",
+            "\"00-09-00\" = { name = \"Pay\", holds = \"cards\" }",
+            "\"01-02-00\" = { name = \"Pay\", holds = \"cards\", status = \"maybe\" }",
+        ] {
+            assert!(config(bad).is_err(), "{bad}");
+        }
+    }
+}
