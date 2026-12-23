@@ -233,3 +233,7 @@ time,session,repository,commit,agent,event,tool,target,result,ms,detail
 2026-12-23T21:47:59.219Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,ea420fcb14a202c8b4dc1b2413e1fafa51bb48d9,helpers,used,claude-sonnet-5-6,,input=42 output=24149 cache_read=2736950 cache_write=270452,,
 2026-12-23T21:47:59.220Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,ea420fcb14a202c8b4dc1b2413e1fafa51bb48d9,,branch,,,,,
 2026-12-23T21:47:59.220Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,ea420fcb14a202c8b4dc1b2413e1fafa51bb48d9,,share,,,,,
+2026-12-23T21:48:02.393Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,ea420fcb14a202c8b4dc1b2413e1fafa51bb48d9,a83b1a1a1198ddb4d,change,,src/skills.rs,,252,seen on disk
+2026-12-23T21:48:02.393Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,ea420fcb14a202c8b4dc1b2413e1fafa51bb48d9,a83b1a1a1198ddb4d,change,,,,,seen on disk
+2026-12-23T21:48:02.393Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,ea420fcb14a202c8b4dc1b2413e1fafa51bb48d9,a83b1a1a1198ddb4d,change,,tests/guides.rs,,,seen on disk
+2026-12-23T21:48:02.393Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,ea420fcb14a202c8b4dc1b2413e1fafa51bb48d9,,run,Bash,git gh,,,
