@@ -2,6 +2,7 @@
 title: "Code"
 status: current
 when: "you write or change code"
+files: [code]
 ---
 
 # Code

@@ -1,0 +1,5 @@
+---
+when: "code gets another shape and does the same"
+---
+
+The same tests pass before and after, the next change is easier, and no old way stays beside the new one. Ask first if behaviour would change.

@@ -1,0 +1,5 @@
+---
+when: "work is prepared that someone does later"
+---
+
+Someone who wasn't there could build it: what will work, how one checks it, what stays out, what comes first. Ask first where a choice is hard to take back.
