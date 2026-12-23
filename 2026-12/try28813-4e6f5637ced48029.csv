@@ -1,0 +1,14 @@
+time,session,repository,commit,agent,event,tool,target,result,ms,detail
+2026-12-23T23:16:40.413Z,try28813,unset-sh/undercar,b36e8d37d9fde2887cc6267aea6ad4bcab38096e,,start,,,,3556,undercar 0.1.0
+2026-12-23T23:16:40.413Z,try28813,unset-sh/undercar,b36e8d37d9fde2887cc6267aea6ad4bcab38096e,,open,Read,src/hook.rs,,,
+2026-12-23T23:16:41.451Z,try28813,unset-sh/undercar,b36e8d37d9fde2887cc6267aea6ad4bcab38096e,,other,,,,,
+2026-12-23T23:16:41.466Z,try28813,unset-sh/undercar,b36e8d37d9fde2887cc6267aea6ad4bcab38096e,,shown,Read,undercar/guides/start.md,,,
+2026-12-23T23:16:41.478Z,try28813,unset-sh/undercar,b36e8d37d9fde2887cc6267aea6ad4bcab38096e,,shown,Read,undercar/00-common/UN-00-00-00-120-001-build-order.md,current,,src/hook.rs
+2026-12-23T23:16:41.478Z,try28813,unset-sh/undercar,b36e8d37d9fde2887cc6267aea6ad4bcab38096e,,shown,Read,undercar/04-interfaces/UN-04-01-01-520-001-hook-stays-quiet.md,current,,src/hook.rs
+2026-12-23T23:16:41.478Z,try28813,unset-sh/undercar,b36e8d37d9fde2887cc6267aea6ad4bcab38096e,,shown,Read,undercar/04-interfaces/UN-04-01-01-520-003-corrections-become-guidance.md,current,,src/hook.rs
+2026-12-23T23:16:41.478Z,try28813,unset-sh/undercar,b36e8d37d9fde2887cc6267aea6ad4bcab38096e,,shown,Read,undercar/04-interfaces/UN-04-01-01-110-001-test-the-hook.md,current,,src/hook.rs
+2026-12-23T23:16:41.478Z,try28813,unset-sh/undercar,b36e8d37d9fde2887cc6267aea6ad4bcab38096e,,shown,Read,undercar/04-interfaces/UN-04-01-01-410-002-unchecked-names.md,current,,src/hook.rs
+2026-12-23T23:16:41.479Z,try28813,unset-sh/undercar,b36e8d37d9fde2887cc6267aea6ad4bcab38096e,,shown,Read,,,,src/hook.rs
+2026-12-23T23:16:41.740Z,try28813,unset-sh/undercar,b36e8d37d9fde2887cc6267aea6ad4bcab38096e,,elsewhere,Read,src/hook.rs,branch,,
+2026-12-23T23:16:41.748Z,try28813,unset-sh/undercar,b36e8d37d9fde2887cc6267aea6ad4bcab38096e,,fetch,,,,,
+2026-12-23T23:16:41.749Z,try28813,unset-sh/undercar,b36e8d37d9fde2887cc6267aea6ad4bcab38096e,,told,PreToolUse,,5908,,

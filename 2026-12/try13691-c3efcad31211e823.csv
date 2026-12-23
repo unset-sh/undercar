@@ -1,0 +1,11 @@
+time,session,repository,commit,agent,event,tool,target,result,ms,detail
+2026-12-23T23:16:43.675Z,try13691,unset-sh/undercar,b36e8d37d9fde2887cc6267aea6ad4bcab38096e,,start,,,,3490,undercar 0.1.0
+2026-12-23T23:16:43.676Z,try13691,unset-sh/undercar,b36e8d37d9fde2887cc6267aea6ad4bcab38096e,,open,Read,src/main.rs,,,
+2026-12-23T23:16:44.894Z,try13691,unset-sh/undercar,b36e8d37d9fde2887cc6267aea6ad4bcab38096e,,other,,,,,
+2026-12-23T23:16:44.914Z,try13691,unset-sh/undercar,b36e8d37d9fde2887cc6267aea6ad4bcab38096e,,shown,Read,undercar/guides/start.md,,,
+2026-12-23T23:16:44.918Z,try13691,unset-sh/undercar,b36e8d37d9fde2887cc6267aea6ad4bcab38096e,,shown,Read,undercar/04-interfaces/UN-04-01-01-520-002-no-mcp-or-debugger.md,current,,src/main.rs
+2026-12-23T23:16:44.918Z,try13691,unset-sh/undercar,b36e8d37d9fde2887cc6267aea6ad4bcab38096e,,shown,Read,undercar/00-common/UN-00-03-00-110-002-start-and-see.md,current,,src/main.rs
+2026-12-23T23:16:44.919Z,try13691,unset-sh/undercar,b36e8d37d9fde2887cc6267aea6ad4bcab38096e,,shown,Read,,,,src/main.rs
+2026-12-23T23:16:45.251Z,try13691,unset-sh/undercar,b36e8d37d9fde2887cc6267aea6ad4bcab38096e,,elsewhere,Read,src/main.rs,branch,,
+2026-12-23T23:16:45.262Z,try13691,unset-sh/undercar,b36e8d37d9fde2887cc6267aea6ad4bcab38096e,,fetch,,,,,
+2026-12-23T23:16:45.262Z,try13691,unset-sh/undercar,b36e8d37d9fde2887cc6267aea6ad4bcab38096e,,told,PreToolUse,,4792,,

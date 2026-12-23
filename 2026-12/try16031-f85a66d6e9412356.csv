@@ -1,0 +1,10 @@
+time,session,repository,commit,agent,event,tool,target,result,ms,detail
+2026-12-23T23:16:50.299Z,try16031,unset-sh/undercar,b36e8d37d9fde2887cc6267aea6ad4bcab38096e,,start,,,,3124,undercar 0.1.0
+2026-12-23T23:16:50.300Z,try16031,unset-sh/undercar,b36e8d37d9fde2887cc6267aea6ad4bcab38096e,,open,Read,src/report.rs,,,
+2026-12-23T23:16:51.419Z,try16031,unset-sh/undercar,b36e8d37d9fde2887cc6267aea6ad4bcab38096e,,other,,,,,
+2026-12-23T23:16:51.441Z,try16031,unset-sh/undercar,b36e8d37d9fde2887cc6267aea6ad4bcab38096e,,shown,Read,undercar/guides/start.md,,,
+2026-12-23T23:16:51.443Z,try16031,unset-sh/undercar,b36e8d37d9fde2887cc6267aea6ad4bcab38096e,,shown,Read,undercar/01-notes/UN-01-03-01-410-001-notes-go-stale.md,current,,src/report.rs
+2026-12-23T23:16:51.445Z,try16031,unset-sh/undercar,b36e8d37d9fde2887cc6267aea6ad4bcab38096e,,shown,Read,,,,src/report.rs
+2026-12-23T23:16:51.718Z,try16031,unset-sh/undercar,b36e8d37d9fde2887cc6267aea6ad4bcab38096e,,elsewhere,Read,src/report.rs,branch,,
+2026-12-23T23:16:51.726Z,try16031,unset-sh/undercar,b36e8d37d9fde2887cc6267aea6ad4bcab38096e,,fetch,,,,,
+2026-12-23T23:16:51.726Z,try16031,unset-sh/undercar,b36e8d37d9fde2887cc6267aea6ad4bcab38096e,,told,PreToolUse,,4429,,
