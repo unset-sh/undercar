@@ -49,7 +49,7 @@ impl Place {
                 DECISION,
                 11,
                 "Why five?",
-                "by: [Alex, agent]\n",
+                "by: [Sam, agent]\n",
                 "Ten broke the seal.",
             ),
             (
@@ -207,7 +207,7 @@ fn a_note_says_who_stands_behind_it_and_how_it_was_checked() {
     );
     assert!(
         text.contains(&format!(
-            "- {DECISION} [by Alex and an agent, approved] Why"
+            "- {DECISION} [by a person and an agent, approved] Why"
         )),
         "{text}"
     );
@@ -215,6 +215,9 @@ fn a_note_says_who_stands_behind_it_and_how_it_was_checked() {
         text.contains("Why is it slow? [by an agent, unchecked] Open"),
         "{text}"
     );
+    let read = place.good("b", &["read", DECISION]);
+    assert!(!text.contains("Sam"), "{text}");
+    assert!(read.contains("by a person and an agent"), "{read}");
     place.says("c", "", &["mark", FINDING, "right", "Timed it, 3 s."]);
     place.good("b", &["sync", "notes"]);
     let text = place.open("b", "t", "src/pump.rs");

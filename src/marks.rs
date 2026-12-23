@@ -185,12 +185,16 @@ pub fn sure(header: &Header, standing: &Standing, approved: bool, tested: bool) 
     let by = header.by();
     let person = by.iter().any(|n| !is_agent(n));
     let mut out = Vec::new();
-    if !by.is_empty() {
-        let names: Vec<_> = by
-            .iter()
-            .map(|n| if is_agent(n) { "an agent" } else { n })
-            .collect();
-        out.push(format!("by {}", short(&names.join(" and "), 60)));
+    // Only the role, because a name helps no agent and the text goes into its answers.
+    let agent = by.iter().any(|n| is_agent(n));
+    let who = match (person, agent) {
+        (true, true) => "by a person and an agent",
+        (true, false) => "by a person",
+        (false, true) => "by an agent",
+        (false, false) => "",
+    };
+    if !who.is_empty() {
+        out.push(who.to_owned());
     }
     if approved {
         out.push("approved".into());

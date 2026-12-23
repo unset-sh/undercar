@@ -11,6 +11,7 @@ use crate::{
     guides::{self, Guide},
     header::Header,
     history::{self, Revert},
+    interview::{self, is_question},
     links::{Index, Link, Origin, Source, Trust},
     log::{Event, Log, Row},
     marks::{self, Standing},
@@ -38,6 +39,10 @@ use std::{
 pub(crate) const RULES: [&str; 2] = ["220", "230"];
 /// Said with what a person's correction taught, so that one correction does not become a law.
 const GUIDANCE: &str = "This is guidance from a correction and not a rule. If your situation differs, do otherwise and say why.";
+/// Said with a question that nobody has answered, so that a guess does not become a decision.
+const ASK: &str = "Only a person can decide this. Ask, or say which answer you assumed.";
+/// Open questions shown for one file.
+const OPEN: usize = 2;
 /// Notes shown for one file. `links` lists all of them.
 const NOTES: usize = 3;
 /// Guidance for other situations shown with one piece of guidance.
@@ -169,7 +174,7 @@ fn mentioned(prompt: &str, cwd: &Path, files: &Snapshot, root: &Path) -> Vec<Str
 pub(crate) fn binding(files: &Snapshot, path: &str) -> bool {
     let kind = Code::of_file(path).map(|c| c.kind);
     let kind = kind.is_some_and(|k| k == "120" || k.starts_with('5') || RULES.contains(&k));
-    kind && role(files, path) == Role::Note
+    kind && !is_question(path) && role(files, path) == Role::Note
 }
 
 fn is_rule(path: &str) -> bool {
@@ -276,6 +281,7 @@ pub(crate) fn line(
     let (h, _) = Header::parse(text).ok()?;
     let known = Standing::of(files, text, &h);
     let approved = files.notes.as_ref().and_then(|n| n.proposed.get(path));
+    let answered = interview::answer(text).filter(|_| is_question(path));
     let status = match approved {
         Some(true) => "changed here, not approved yet, ",
         Some(false) => "proposed, not approved yet, ",
@@ -283,7 +289,13 @@ pub(crate) fn line(
         None => &format!("{}, ", h.status),
     };
     let sure = standing(files, index, path, &h, &known);
-    let mut out = format!("- {} [{status}{sure}] {}", h.code, h.title);
+    let state = match &answered {
+        Some(_) if approved.is_none() => "answered".to_owned(),
+        // Nobody can check a question.
+        None if approved.is_none() && is_question(path) => "not decided yet".to_owned(),
+        _ => format!("{status}{sure}"),
+    };
+    let mut out = format!("- {} [{state}] {}", h.code, h.title);
     let idle = file.filter(|f| !is_rule(path) && known.idle(f));
     let whole = !old && idle.is_none() || is_rule(path);
     if let Some(lead) = lead(text, LEAD).filter(|_| whole) {
@@ -312,6 +324,12 @@ pub(crate) fn line(
     }
     if whole && guidance(files, path) {
         let _ = writeln!(out, "  {GUIDANCE}");
+    }
+    if is_question(path) {
+        let _ = match &answered {
+            Some(said) => writeln!(out, "  Answer: {}", short(said, LEAD)),
+            None => writeln!(out, "  {ASK}"),
+        };
     }
     Some(out)
 }
@@ -454,6 +472,32 @@ pub(crate) fn finding(
     Some((line, vec![((*note).to_owned(), old)]))
 }
 
+/// The open questions about a file that `seen` does not know. They have a place of their own, or
+/// a file with many rules would hide them.
+pub(crate) fn undecided(
+    files: &Snapshot,
+    index: &Index,
+    path: &str,
+    seen: impl Fn(&str) -> bool,
+) -> Option<(String, Vec<(String, bool)>)> {
+    let from: BTreeSet<_> = index.about(path).map(|l| l.from.as_str()).collect();
+    let open = |p: &&str| is_question(p) && role(files, p) == Role::Note && !seen(p);
+    let all: Vec<_> = from.into_iter().filter(open).collect();
+    let (mut out, mut told) = (String::new(), Vec::new());
+    for note in all.iter().take(OPEN) {
+        out += &line(files, index, note, false, Some(path)).unwrap_or_default();
+        told.push(((*note).to_owned(), false));
+    }
+    if all.len() > OPEN {
+        let _ = writeln!(
+            out,
+            "{} more: undercar interview",
+            count(all.len() - OPEN, "open question")
+        );
+    }
+    (!out.is_empty()).then_some((out, told))
+}
+
 /// What was tried in these files and taken back, and which of them nothing is known about, so
 /// that nobody has to look.
 fn tried(files: &Snapshot, index: &Index, paths: &[&str]) -> String {
@@ -461,7 +505,7 @@ fn tried(files: &Snapshot, index: &Index, paths: &[&str]) -> String {
     let reverts = history::reverts(files, paths).ok();
     let noted = files.texts().any(|(p, _)| binding(files, p));
     // A finding has a line of its own, and two lines about one file are too many.
-    let known = |note: &str| binding(files, note) || is_finding(files, note);
+    let known = |note: &str| binding(files, note) || is_finding(files, note) || is_question(note);
     let mut out = String::new();
     for path in paths {
         let revert = reverts.as_ref().map(|r| r.get(*path));
@@ -770,7 +814,7 @@ fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
     let asked: Vec<_> = notes.iter().take(NOTES).map(|n| n.as_str()).collect();
     for note in notes.into_iter().take(NOTES) {
         let new = !seen.contains(note.as_str()) && !rows.iter().any(|r| r.target == *note);
-        if !new || !binding(&files, note) {
+        if !new || !(binding(&files, note) || is_question(note)) {
             continue;
         }
         let old = index.from(note).any(outdated);
@@ -784,6 +828,7 @@ fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
         let known = |note: &str| seen.contains(note) || rows.iter().any(|r| r.target == note);
         let both = [
             about(&files, &index, path, known),
+            undecided(&files, &index, path, known),
             (!told(log.rows.iter().filter(|r| r.agent.is_empty()), path))
                 .then(|| finding(&files, &index, path, known))
                 .flatten(),
@@ -961,6 +1006,7 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
         let known = |note: &str| seen.contains(note) || rows.iter().any(|r| r.file() == Some(note));
         let both = [
             about(&files, &index, path, known),
+            undecided(&files, &index, path, known),
             (!told(mine.iter().copied(), path))
                 .then(|| finding(&files, &index, path, known))
                 .flatten(),

@@ -8,7 +8,7 @@ use crate::{
     finish::changed,
     guides::{self, From, Guide, below_title, layered, own_folder},
     header::{Header, yaml},
-    history, hook,
+    history, hook, interview,
     links::{Index, Source, matching},
     others::Others,
     report::{Role, address, count, role, short},
@@ -27,13 +27,19 @@ use std::{
 // The general skills, and the kinds of task with what a good result is. build.rs lists the files.
 include!(concat!(env!("OUT_DIR"), "/texts.rs"));
 /// How to do here what a general text leaves open, because it fits any repository.
-const HERE: [(&str, &str); 1] = [(
-    "handoff",
-    "Here, undercar new COMPONENT handoff \"What is left of ...?\" --name two-to-four-words starts the handoff, undercar save shares it, and undercar archive CODE retires an old one. The next agent sees it at the start.",
-)];
+const HERE: [(&str, &str); 2] = [
+    (
+        "handoff",
+        "Here, undercar new COMPONENT handoff \"What is left of ...?\" --name two-to-four-words starts the handoff, undercar save shares it, and undercar archive CODE retires an old one. The next agent sees it at the start.",
+    ),
+    (
+        "interview",
+        "Here, undercar interview CODE \"ANSWER\" --by WHO keeps an answer, and --later one that has to wait. Then write the decision into the note that covers it, or a new one, and run undercar archive CODE --replaced-by NOTE. For what is still open, run undercar new COMPONENT question \"Title as a question\" --name two-to-four-words. undercar save shares it all.",
+    ),
+];
 /// What a skill can ask to see when it is printed. A fixed list, because a skill must not be
 /// able to run anything.
-const CONTEXT: [&str; 7] = [
+const CONTEXT: [&str; 8] = [
     "rules",
     "unfinished",
     "changes",
@@ -41,6 +47,7 @@ const CONTEXT: [&str; 7] = [
     "failures",
     "others",
     "runbooks",
+    "questions",
 ];
 /// More to choose from than this is not a choice.
 const LIST: usize = 6;
@@ -454,6 +461,7 @@ fn context(files: &Snapshot, words: &[&str], named: Vec<String>) -> String {
                     out += &text;
                 }
             }
+            "questions" => out += &interview::list(files, false),
             "runbooks" => out += &runbooks(files, &index, paths),
             "rules" => {
                 let mut told = BTreeSet::new();
@@ -474,7 +482,7 @@ fn context(files: &Snapshot, words: &[&str], named: Vec<String>) -> String {
     }
     let of_files = words
         .iter()
-        .any(|w| !["unfinished", "runbooks"].contains(w));
+        .any(|w| !["unfinished", "runbooks", "questions"].contains(w));
     let rest = every.len().saturating_sub(FILES);
     if of_files && rest > 0 {
         let but = match words.contains(&"rules") {

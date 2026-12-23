@@ -4,8 +4,8 @@ use std::{path::Path, time::Duration};
 use undercar::{
     Result, branch,
     checkout::{Checkout, New},
-    codes, connect, find, finish, graph, guides, hook, hooks, import, install, log, marks, report,
-    review, setup, skills,
+    codes, connect, find, finish, graph, guides, hook, hooks, import, install, interview, log,
+    marks, report, review, setup, skills,
     snapshot::{self, Snapshot},
     sync, tools, usage,
 };
@@ -135,6 +135,52 @@ fn reasons(
         println!("Nothing was saved");
     }
     Ok(answered.then_some(edits))
+}
+
+/// Asks a person what is not decided yet, prints the list for an agent, or keeps an answer.
+fn interview(args: &clap::ArgMatches) -> Result<bool> {
+    let files = Snapshot::worktree()?;
+    if files.config.is_none() {
+        return Err("Undercar is not set up here. Run undercar init".into());
+    }
+    let text = |key: &str| args.get_one::<String>(key).map(String::as_str);
+    let me = || {
+        let name = std::env::var("GIT_AUTHOR_NAME")
+            .or_else(|_| undercar::git(&["config", "user.name"]))
+            .map_err(|_| "Git does not know your name. Add --by NAME")?;
+        Ok::<_, Box<dyn std::error::Error>>(name.trim().to_owned())
+    };
+    if let Some(code) = text("TARGET") {
+        let said = text("ANSWER");
+        if said.is_none() && !args.get_flag("later") {
+            return Err(format!(
+                "add the answer or --later. undercar read {code} shows the question"
+            )
+            .into());
+        }
+        let by = match text("by") {
+            Some(by) => by.to_owned(),
+            None if log::session().is_some() || import::agent() => {
+                return Err("say who answered with --by NAME. Only a person can".into());
+            }
+            None => me()?,
+        };
+        println!(
+            "written down in {}",
+            interview::keep(&files, code, said, &by)?
+        );
+        return Ok(true);
+    }
+    let all = args.get_flag("all");
+    let person = match std::io::stdout().is_terminal() && !all {
+        true => import::Person::new().ok(),
+        false => None,
+    };
+    match person {
+        Some(mut person) => print!("{}", interview::ask(&mut person, &me()?)?),
+        None => print!("{}", interview::list(&files, all)),
+    }
+    Ok(true)
 }
 
 /// Asks a person about each changed rule that waits.
@@ -298,6 +344,15 @@ fn checkout_command() -> Command {
             Command::new("guide")
                 .about("List the guides for kinds of task, or print one with all that is added to it here")
                 .arg(arg!([TARGET] "The name of a guide, such as git")),
+        )
+        .subcommand(
+            Command::new("interview")
+                .about("List what nobody has decided yet, or ask a person at a terminal. With a code, write down what they said")
+                .arg(arg!([TARGET] "The code of a question"))
+                .arg(arg!([ANSWER] "What the person answered").requires("TARGET").conflicts_with_all(["later", "all"]))
+                .arg(arg!(--later "The person said not now").requires("TARGET"))
+                .arg(arg!(--by <NAME> "Who answered. An agent has to say it").requires("TARGET"))
+                .arg(arg!(--all "Print the whole list, not only the first of each part").conflicts_with_all(["TARGET", "later"])),
         )
         .subcommand(
             Command::new("skill")
@@ -475,6 +530,9 @@ fn run(args: &clap::ArgMatches) -> Result<bool> {
         "overview" | "guide" | "skill" | "list" | "search" | "read" | "links" | "check" | "repin"
     ) {
         return inspect(name, args);
+    }
+    if name == "interview" {
+        return interview(args);
     }
     if name == "branch" {
         let prefix = args.get_one::<String>("name").unwrap();

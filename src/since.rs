@@ -7,6 +7,7 @@ use crate::{
     git,
     header::Header,
     hook::{binding, is_finding, line, shown},
+    interview::is_question,
     links::{Index, Source},
     log::{Event, Log, Row},
     marks::{self, Standing, words},
@@ -300,7 +301,7 @@ fn notes(
         let gone = header.is_archived();
         let same = before.get(&code).is_some_and(|b| *b == words(text));
         let near = || {
-            let counts = binding(files, path) || is_finding(files, path);
+            let counts = binding(files, path) || is_finding(files, path) || is_question(path);
             counts
                 && seen
                     .iter()
