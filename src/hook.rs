@@ -18,7 +18,7 @@ use crate::{
     named::Said,
     others::{self, Others},
     procedures,
-    report::{LEAD, Role, count, labelled, lead, rejected, requirements, role, short},
+    report::{LEAD, Role, after_label, count, labelled, lead, rejected, requirements, role, short},
     share::{EVERY, start},
     since, skills,
     snapshot::{self, Snapshot},
@@ -472,6 +472,113 @@ pub(crate) fn finding(
     Some((line, vec![((*note).to_owned(), old)]))
 }
 
+/// Whether a finding is about an attempt that did not work out. The label alone says nothing,
+/// because the template has it too.
+fn was_dropped(note: &str) -> bool {
+    let (text, reasons) = after_label(note, "Dropped because").unwrap_or_default();
+    !text.is_empty() || !reasons.is_empty()
+}
+
+/// One line for an agent that starts to work on a file: the runbook that shows how to try it, and
+/// the newest attempt that was dropped. Only titles, because both can be out of date. Neither has
+/// to be looked for, because nobody searches for what they don't know about.
+pub(crate) fn practice(
+    files: &Snapshot,
+    index: &Index,
+    path: &str,
+    seen: impl Fn(&str) -> bool,
+) -> Option<(String, Vec<(String, bool)>)> {
+    if Code::of_file(path).is_some() {
+        return None;
+    }
+    let links = index.about(path).filter(|l| l.origin == Origin::Files);
+    let from: BTreeSet<_> = links.map(|l| l.from.as_str()).collect();
+    let new = from.into_iter().filter(|p| !seen(p));
+    let new = new.filter(|p| role(files, p) == Role::Note);
+    let new = new.filter_map(|p| {
+        let text = files.text(p)?;
+        Some((p, text, Header::parse(text).ok()?.0))
+    });
+    let (mut runbooks, mut dropped) = (Vec::new(), Vec::new());
+    for (note, text, header) in new {
+        if Code::of_file(note).is_some_and(|c| c.kind == "110") {
+            runbooks.push((note, text, header));
+        } else if is_finding(files, note) && was_dropped(text) {
+            dropped.push((note, text, header));
+        }
+    }
+    // The one that is about the fewest files fits best.
+    runbooks.sort_by_cached_key(|(note, text, h)| {
+        let known = Standing::of(files, text, h);
+        let wide = index.from(note).filter(|l| l.origin == Origin::Files);
+        let checked = known.checked.map(str::to_owned);
+        let last = (wide.count(), Reverse(checked), *note);
+        (known.useless(path), known.doubt.is_some(), last)
+    });
+    // The id begins with the time at which the note was created.
+    dropped.sort_by_cached_key(|(_, text, h)| {
+        let known = Standing::of(files, text, h);
+        (known.useless(path), Reverse(h.id))
+    });
+    let (mut parts, mut told) = (Vec::new(), Vec::new());
+    let both = [("Runbook", runbooks), ("Tried before and dropped", dropped)];
+    for (what, notes) in both {
+        let Some((note, text, h)) = notes.first() else {
+            continue;
+        };
+        let known = Standing::of(files, text, h);
+        let old = index.from(note).filter(|l| l.to == path).any(outdated);
+        let mut state = Vec::new();
+        if h.status != "current" {
+            state.push(h.status.clone());
+        }
+        state.extend(known.checked.map(|day| format!("checked {day}")));
+        if known.doubt.is_some() {
+            state.push("doubted".into());
+        }
+        if old {
+            state.push("cites code that has changed since".into());
+        }
+        let state = match state.is_empty() {
+            true => String::new(),
+            false => format!(" [{}]", state.join(", ")),
+        };
+        parts.push(format!(
+            "{what}: {}{state} undercar read {}",
+            h.title, h.code
+        ));
+        told.push(((*note).to_owned(), old));
+    }
+    (!parts.is_empty()).then(|| (format!("For {path}. {}\n", parts.join(". ")), told))
+}
+
+/// Everything that an agent sees about a file it did not see before: a few lines each, and the
+/// notes in them. `told` says that it already read the line about findings.
+fn of_file(
+    files: &Snapshot,
+    index: &Index,
+    path: &str,
+    told: bool,
+    seen: impl Fn(&str) -> bool,
+) -> Vec<(String, Vec<(String, bool)>)> {
+    let practice = practice(files, index, path, &seen);
+    // An attempt that was dropped is a finding too, and one line about it is enough.
+    let named = |note: &str| {
+        let mut here = practice.iter().flat_map(|(_, notes)| notes);
+        here.any(|(n, _)| n == note)
+    };
+    let finding = match told {
+        true => None,
+        false => finding(files, index, path, |n| seen(n) || named(n)),
+    };
+    let first = [
+        about(files, index, path, &seen),
+        undecided(files, index, path, &seen),
+    ];
+    let all = first.into_iter().chain([practice, finding]);
+    all.flatten().collect()
+}
+
 /// The open questions about a file that `seen` does not know. They have a place of their own, or
 /// a file with many rules would hide them.
 pub(crate) fn undecided(
@@ -826,14 +933,9 @@ fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
     }
     for path in paths.into_iter().take(FILES) {
         let known = |note: &str| seen.contains(note) || rows.iter().any(|r| r.target == note);
-        let both = [
-            about(&files, &index, path, known),
-            undecided(&files, &index, path, known),
-            (!told(log.rows.iter().filter(|r| r.agent.is_empty()), path))
-                .then(|| finding(&files, &index, path, known))
-                .flatten(),
-        ];
-        for (words, told) in both.into_iter().flatten() {
+        let told = told(log.rows.iter().filter(|r| r.agent.is_empty()), path);
+        let both = of_file(&files, &index, path, told, known);
+        for (words, told) in both {
             text += &words;
             rows.extend(
                 told.iter()
@@ -1004,14 +1106,9 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
     }
     for path in &new {
         let known = |note: &str| seen.contains(note) || rows.iter().any(|r| r.file() == Some(note));
-        let both = [
-            about(&files, &index, path, known),
-            undecided(&files, &index, path, known),
-            (!told(mine.iter().copied(), path))
-                .then(|| finding(&files, &index, path, known))
-                .flatten(),
-        ];
-        for (words, told) in both.into_iter().flatten() {
+        let told = told(mine.iter().copied(), path);
+        let both = of_file(&files, &index, path, told, known);
+        for (words, told) in both {
             text += &words;
             rows.extend(told.into_iter().map(|(note, old)| Row {
                 result: age(old).into(),

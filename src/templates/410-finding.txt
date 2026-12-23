@@ -18,3 +18,5 @@ tags: [] # a subject that the title, the type and the files do not show
 **Seen with:** <!-- the command or the tool and its rule, the version or commit, and what it printed -->
 
 **Fix:** <!-- the smallest one, or "none needed". Archive this note with the fix -->
+
+**Dropped because:** <!-- only for an attempt that did not work out: why, and what would make it worth another try. Agents then see its title when they open one of the files. Otherwise delete this line -->
