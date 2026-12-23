@@ -33,7 +33,7 @@ Everything works on one machine, with another server or with none.
 
 - **A person approves with `undercar approve`.** It shows each changed rule and asks. It needs a terminal and refuses to run for an agent. With GitHub it names the pull requests instead.
 - **Without a server,** all worktrees of the repository share the notes, and a saved note counts as shared.
-- **If the server does not answer,** `save` keeps the notes on this machine. The next `undercar sync` or session shares them by itself. It leaves them to `undercar save` if there are unsaved edits, two versions of the same lines or two notes with one number. Changed rules are never sent this way.
+- **If the server does not answer,** `save` keeps the notes on this machine. The next `undercar sync` or session shares them by itself. It leaves them to `undercar save` if there are unsaved edits, two versions of the same lines or two notes with one number. Changed rules are never sent this way. `sync` says why something stayed here.
 
 An agent with a shell can still get around `undercar approve` with Git commands of its own. It keeps a mistake out, not an attack.
 
@@ -44,7 +44,8 @@ An agent with a shell can still get around `undercar approve` with Git commands 
 - **A note newer than the code is marked** when an agent works on old code. `undercar read CODE --history` lists the versions, and `undercar read CODE@COMMIT` shows one.
 - **A note may be about code that is not merged.** `check` lists it under `NOT IN THIS CODE` and does not fail.
 - **Two agents on one note:** changes to different lines are joined. For the same lines, the second one gets both texts and writes one. If both took the same number, the note that came second gets the next one.
-- **`save` refuses** a text that looks like a secret, a link that leads nowhere, a deleted note, and a rule that changed into a free type.
+- **An edited rule is joined with what was approved since,** before it is proposed. Otherwise an old folder would undo another person's yes.
+- **`save` refuses** a text that looks like a secret, also in an earlier commit that would be sent along, a link that leads nowhere, a deleted note, and a rule that changed into a free type.
 - **Before a command with `git`, `rm` or `mv`,** the hook keeps edits that are not saved, because Git deletes an ignored folder without a question. `undercar status` names them.
 
 ## What was tried

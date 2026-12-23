@@ -29,6 +29,8 @@ pub const RULES: &str = "refs/undercar/rules";
 const UNSAVED: &str = "refs/undercar/unsaved/";
 /// The change of a rule that this working tree proposed. Git keeps these per working tree.
 const MINE: &str = "refs/worktree/undercar/";
+/// The approved rules that this working tree had last.
+const PLACED: &str = "refs/worktree/undercar-placed";
 /// Changed rules that wait for a person's yes, from every folder and clone.
 const WAITING: &str = "refs/undercar/change/";
 /// How often a save starts again because someone else was faster.
@@ -205,6 +207,12 @@ fn secret(text: &str) -> Option<&'static str> {
         });
         found.then_some(*what)
     })
+}
+
+/// Whether two versions in a text still have to be joined.
+fn marked(text: &str) -> bool {
+    let mark = |l: &str| l.starts_with("<<<<<<< ") || l.starts_with(">>>>>>> ");
+    text.lines().any(mark)
 }
 
 fn name(path: &str) -> &str {
@@ -386,6 +394,7 @@ impl<'a> Notes<'a> {
 
     /// Fetches the notes and shows the newest ones in the folder. Edits that are not saved stay.
     pub fn sync(&self, limit: Duration) -> Result<Report> {
+        let begin = Instant::now();
         let mut out = String::new();
         let mut good = true;
         match self.fetch(limit) {
@@ -414,13 +423,17 @@ impl<'a> Notes<'a> {
             .ok_or("the notes folder has no commit")?;
         if head != target {
             if !git.has(&head, &target) {
-                match good && self.deliver(&head, &target, limit).unwrap_or(false) {
-                    true => out.push_str("Shared the notes that were saved only on this machine\n"),
-                    false => {
+                // Both the fetch and this have to fit into the time that a client gives a hook.
+                let left = limit.saturating_sub(begin.elapsed());
+                let why = match good {
+                    true => self.deliver(&head, &target, left.max(Duration::from_secs(1)))?,
+                    false => Some("the notes could not be fetched. The next undercar sync or session tries again".into()),
+                };
+                match why {
+                    None => out.push_str("Shared the notes that were saved only on this machine\n"),
+                    Some(why) => {
                         good = false;
-                        out.push_str(
-                            "Some notes are saved only on this machine. Run undercar save once the server answers\n",
-                        );
+                        let _ = writeln!(out, "Some notes are saved only on this machine: {why}");
                     }
                 }
             } else if self.show(&target).is_err() {
@@ -431,7 +444,7 @@ impl<'a> Notes<'a> {
                 );
             }
         }
-        self.place_rules()?;
+        self.place_rules(&mut out)?;
         self.write("CODES.md", self.config.list().as_bytes())?;
         let head = self.git().id("HEAD").unwrap_or_default();
         let state = match good {
@@ -567,8 +580,67 @@ impl<'a> Notes<'a> {
         Ok(())
     }
 
+    /// Brings what was approved since into the rules that someone edits here. Otherwise the next
+    /// proposal would undo it.
+    fn join_rules(&self, out: &mut String) -> Result<()> {
+        let git = self.code();
+        let Some(now) = git.id(RULES) else {
+            return Ok(());
+        };
+        let before = git.id(PLACED);
+        if before.as_ref() == Some(&now) {
+            return Ok(());
+        }
+        let old = before
+            .map(|b| git.tree(&b))
+            .transpose()?
+            .unwrap_or_default();
+        let new = git.tree(&now)?;
+        for path in self.proposed()? {
+            let (Some(a), Some(b)) = (old.get(&path), new.get(&path)) else {
+                continue;
+            };
+            let mine = self.read(&path).ok_or("cannot read a rule")?;
+            if a == b {
+                continue;
+            }
+            if marked(&mine) || mine.contains('\0') {
+                // This stays the base until someone has written one text that can be saved.
+                return Ok(());
+            }
+            let folder = tempfile::tempdir()?;
+            let parts = [Some(mine.into_bytes()), self.blob(a), self.blob(b)];
+            for (name, text) in ["yours", "before", "approved"].iter().zip(parts) {
+                fs::write(folder.path().join(name), text.ok_or("cannot read a rule")?)?;
+            }
+            let mut merge = clean_git(folder.path());
+            let merge = merge.args(["merge-file", "-p", "yours", "before", "approved"]);
+            let joined = merge.output()?;
+            // The number of places with two versions, or an error.
+            match joined.status.code() {
+                Some(0) => {
+                    let _ = writeln!(
+                        out,
+                        "joined your edit of {path} with what was approved since"
+                    );
+                }
+                Some(1..=127) => {
+                    let _ = writeln!(
+                        out,
+                        "A change of the same lines of {path} was approved. Both versions are now in the file, between <<<<<<< and >>>>>>>. Write one text from them, then run undercar save"
+                    );
+                }
+                _ => return Err(format!("cannot join two versions of {path}").into()),
+            }
+            self.write(&path, &joined.stdout)?;
+        }
+        git.run(&["update-ref", PLACED, &now])?;
+        Ok(())
+    }
+
     /// Writes approved rules into the folder. A text that was never approved is someone's edit.
-    fn place_rules(&self) -> Result<()> {
+    fn place_rules(&self, out: &mut String) -> Result<()> {
+        self.join_rules(out)?;
         let accepted = self.rules()?;
         let saved = self.git().tree("HEAD")?;
         let was = self.earlier()?;
@@ -723,10 +795,12 @@ impl<'a> Notes<'a> {
             if let Some(what) = secret(&text) {
                 bad.push(format!("{path}: looks as if it holds {what}"));
             }
-            if text
-                .lines()
-                .any(|l| l.starts_with("<<<<<<< ") || l.starts_with(">>>>>>> "))
-            {
+            if text.contains('\0') {
+                bad.push(format!(
+                    "{path}: holds a NUL character, so Git takes it for no text"
+                ));
+            }
+            if marked(&text) {
                 bad.push(format!("{path}: two versions are still to be joined"));
             }
         }
@@ -764,7 +838,14 @@ impl<'a> Notes<'a> {
         if git.id(FREE).is_none() {
             return Err("the notes branch is not here. Run undercar sync".into());
         }
+        if let Some(what) = secret(why) {
+            return Err(
+                format!("nothing was saved. The reason looks as if it holds {what}").into(),
+            );
+        }
+        self.join_rules(&mut out)?;
         let head = git.id("HEAD").ok_or("the notes folder has no commit")?;
+        self.check_commits(&head, &git.id(FREE).ok_or("no notes branch")?)?;
         let (rules, ours) = (self.rules()?, git.tree(&head)?);
         let was = self.earlier()?;
         for (path, _) in self.changed()?.iter().filter(|(_, gone)| **gone) {
@@ -804,7 +885,7 @@ impl<'a> Notes<'a> {
         if !proposed.is_empty() {
             good &= self.propose(&proposed, why, &mut out)?;
         }
-        self.place_rules()?;
+        self.place_rules(&mut out)?;
         if out.is_empty() {
             out = "nothing to save\n".into();
         }
@@ -916,7 +997,7 @@ impl<'a> Notes<'a> {
                     }
                     let _ = writeln!(
                         out,
-                        "Saved on this machine only, because the server refused it or did not answer: {}. The next undercar sync or session shares it",
+                        "Saved on this machine only, because the server refused it or did not answer: {}. The next undercar sync or session shares it, unless there are unsaved edits then",
                         Failed(e).reason()
                     );
                     return Ok(false);
@@ -941,40 +1022,76 @@ impl<'a> Notes<'a> {
     }
 
     /// Shares notes that were saved while the server did not answer. Nobody asked for it at this
-    /// moment, so whatever needs a choice is left to `save`.
-    fn deliver(&self, head: &str, target: &str, limit: Duration) -> Result<bool> {
+    /// moment, so whatever needs a choice is left to `save`. Returns why they stay here.
+    fn deliver(&self, head: &str, target: &str, limit: Duration) -> Result<Option<String>> {
         let git = self.git();
-        if !self.changed()?.is_empty() || self.same_numbers(head, target)?.is_some() {
-            return Ok(false);
+        let ask = |why: &str| Ok(Some(format!("{why}. Run undercar save")));
+        if !self.changed()?.is_empty() {
+            return ask("the folder also has edits that are not saved");
+        }
+        if self.same_numbers(head, target)?.is_some() {
+            return ask("another note got the same number");
         }
         // Somebody may have committed here with Git alone, where nothing checked the text.
-        let theirs = git.tree(target)?;
-        let new = git.tree(head)?.into_iter();
-        let mut new = new.filter(|(p, id)| theirs.get(p) != Some(id));
-        let hidden = |id: &str| {
-            let text = self.blob(id).unwrap_or_default();
-            secret(&String::from_utf8_lossy(&text)).is_some()
-        };
-        if new.any(|(_, id)| hidden(&id)) {
-            return Ok(false);
+        if let Err(e) = self.check_commits(head, target) {
+            return Ok(Some(e.to_string()));
         }
         let commit = match git.has(target, head) {
             true => head.to_owned(),
             false => {
                 let (tree, both) = self.merged(head, target)?;
                 if !both.is_empty() {
-                    return Ok(false);
+                    let both = both.join(", ");
+                    return ask(&format!("someone else changed the same lines of {both}"));
                 }
                 git.commit(&tree, &[target], &self.messages(head, target)?)?
             }
         };
         if self.code().run(&["config", "remote.origin.url"]).is_ok() {
             let to = format!("{commit}:refs/heads/{}/notes", self.prefix);
-            git.bytes(&["push", "--quiet", "origin", &to], Some(limit))?;
+            if let Err(e) = git.bytes(&["push", "--quiet", "origin", &to], Some(limit)) {
+                return Ok(Some(format!(
+                    "the server refused them or did not answer: {}. The next undercar sync or session tries again",
+                    e.reason()
+                )));
+            }
         }
         git.run(&["update-ref", FREE, &commit])?;
         self.show(&commit)?;
-        Ok(true)
+        Ok(None)
+    }
+
+    /// Fails if a commit that the server does not have holds what `save` would refuse. All of
+    /// them are sent, so a secret that a later commit took out counts too.
+    fn check_commits(&self, head: &str, target: &str) -> Result<()> {
+        let git = self.git();
+        if git.has(head, target) {
+            return Ok(());
+        }
+        let base = git.run(&["merge-base", head, target])?;
+        let objects = git.run(&["rev-list", "--objects", &format!("{target}..{head}")])?;
+        let texts = objects.lines().filter_map(|l| {
+            let (id, path) = l.split_once(' ')?;
+            Some((path, self.blob(id)?))
+        });
+        let texts = texts.chain([(
+            "a commit message",
+            self.messages(head, target)?.into_bytes(),
+        )]);
+        for (place, text) in texts {
+            if let Some(what) = secret(&String::from_utf8_lossy(&text)) {
+                return Err(format!(
+                    "nothing was shared, because {place} in an earlier commit looks as if it holds {what}. Run git -C {} reset --soft {}, take it out of the text, then run undercar save",
+                    self.config.notes, &base[..7]
+                ).into());
+            }
+        }
+        let old = git.tree(&base)?;
+        let new = git.tree(head)?.into_iter();
+        let new = new.filter(|(p, id)| {
+            old.get(p) != Some(id) && !self.config.needs_yes(p) && self.read(p).is_some()
+        });
+        self.refuse(&new.map(|(p, _)| p).collect::<Vec<_>>())
     }
 
     /// Why each of our commits that they don't have was made.
@@ -1168,6 +1285,9 @@ impl Notes<'_> {
                 "--no-color",
                 "--no-ext-diff",
                 "--no-textconv",
+                "--no-renames",
+                // Otherwise one odd character or a setting hides the whole text.
+                "--text",
                 &range,
             ])?;
             if git.has(&commit, &base) || diff.is_empty() {
@@ -1180,19 +1300,11 @@ impl Notes<'_> {
                 "--format=%an: %B",
                 &format!("{base}..{commit}"),
             ])?;
-            // A text could move the cursor and hide a part of itself.
-            let plain = |c: char| {
-                if c.is_control() && c != '\n' && c != '\t' {
-                    '?'
-                } else {
-                    c
-                }
-            };
             let text = format!("{}\n\n{diff}\n", why.trim());
             out.push(Change {
                 name: name.to_owned(),
                 commit,
-                text: text.chars().map(plain).collect(),
+                text: crate::import::lines(&text),
             });
         }
         Ok(out)
@@ -1221,10 +1333,11 @@ impl Notes<'_> {
         // Fails if someone else approved a change at the same moment.
         git.run(&["update-ref", RULES, &commit, &base])?;
         git.run(&["update-ref", "-d", &change.name])?;
+        let mut out = format!("approved, at {}\n", &commit[..7]);
         if mounted(self.root, self.config) {
-            self.place_rules()?;
+            self.place_rules(&mut out)?;
         }
-        Ok(format!("approved, at {}", &commit[..7]))
+        Ok(out)
     }
 }
 
@@ -1425,7 +1538,7 @@ pub fn start(files: &Snapshot, prefix: &str) -> Result<String> {
     let notes = Notes::new(root, &after)?;
     let target = git.id(FREE).ok_or("expected the new branch")?;
     notes.mount(&target, &mut String::new())?;
-    notes.place_rules()?;
+    notes.place_rules(&mut String::new())?;
     notes.write("CODES.md", after.list().as_bytes())?;
     Ok(format!(
         "{inside} now shows two new branches, with their history: {} in {prefix}/notes and {} in {prefix}/rules.\n\

@@ -117,7 +117,7 @@ fn approve() -> Result<bool> {
     for change in &waiting {
         person.show(&change.text)?;
         match person.agrees("Shall this count from now on?")? {
-            true => println!("{}", notes.accept(change)?),
+            true => print!("{}", notes.accept(change)?),
             false => println!("left as it is"),
         }
     }

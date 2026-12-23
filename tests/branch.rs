@@ -572,14 +572,14 @@ fn notes_saved_offline_are_shared_later_by_themselves() {
     back("b");
     place.swap("b", FREE, "Run make", "Do run make");
     let text = place.says("b", &["sync"]);
-    assert!(text.contains("Run undercar save"), "{text}");
+    assert!(text.contains("edits that are not saved"), "{text}");
     place.good("a", &["sync"]);
     assert!(place.read("a", FREE).contains("Run just"));
     place.swap("a", FREE, "just", "ninja");
     place.good("a", &["save", "Ninja"]);
     place.swap("b", FREE, "Do run make", "Run make");
     let text = place.says("b", &["sync"]);
-    assert!(text.contains("Run undercar save"), "{text}");
+    assert!(text.contains("the same lines"), "{text}");
     assert!(!place.read("b", FREE).contains("<<<<"));
 }
 
@@ -657,4 +657,83 @@ fn a_person_approves_on_a_server_without_pull_requests() {
     // The other one touches the same line, so it needs one text first.
     let text = at_terminal(&place, "a", "approve", "y\n");
     assert!(text.contains("touches the same lines"), "{text:?}");
+    let other = match rules.contains("a little") {
+        true => "c",
+        false => "b",
+    };
+    place.good(other, &["sync"]);
+    let both = place.read(other, RULE);
+    assert!(
+        both.contains("a little") && both.contains("a lot") && both.contains("<<<<<<< "),
+        "{both}"
+    );
+    assert!(!place.run(other, &["save", "Both"]).status.success());
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn a_proposal_shows_all_of_its_text_and_undoes_nothing() {
+    let place = Place::new();
+    let more = "The pump.\n\nOne line.\n\nAnother line.\n\nThe seal.";
+    let long = place.read("a", RULE).replace(
+        "It must never leak.",
+        &format!("It must never leak. {more}"),
+    );
+    place.write("a", RULE, &long);
+    place.good("a", &["save", "Longer"]);
+    at_terminal(&place, "a", "approve", "y\n");
+    place.clone("b");
+    place.clone("c");
+    place.swap("b", RULE, "The seal", "The new seal");
+    place.good("b", &["save", "Seal"]);
+    place.swap("c", RULE, "never leak", "leak a lot");
+    let odd = place.read("c", RULE);
+    place.write("c", RULE, &format!("{odd}\0"));
+    assert!(place.says("c", &["save", "Odd"]).contains("NUL"));
+    place.write("c", RULE, &odd.replace("a lot", "a lot\u{202e}"));
+    // Git would show this one as a file that differs, and no more.
+    place.write("c", "notes/.gitattributes", "*.md -diff\n");
+    let text = at_terminal(&place, "a", "approve", "y\n");
+    assert!(text.contains("+The new seal"), "{text}");
+    // Its folder is older than what was just approved.
+    let text = place.good("c", &["save", "Tiny typo"]);
+    assert!(text.contains("joined your edit"), "{text}");
+    let text = at_terminal(&place, "a", "approve", "n\n");
+    assert!(
+        text.contains("leak a lot") && !text.contains('\u{202e}'),
+        "{text:?}"
+    );
+    assert!(!text.contains("-The new seal"), "{text}");
+}
+
+#[test]
+fn a_secret_in_an_earlier_commit_is_not_shared() {
+    let place = Place::new();
+    let token = format!("ghp_{}", "a1".repeat(18));
+    for text in [format!("Run cargo. {token}"), "Run just.".to_owned()] {
+        place.write(
+            "a",
+            FREE,
+            &note("XX-00-03-00-110-001", 11, "How to build?", &text),
+        );
+        place.git("a/notes", &["add", FREE.strip_prefix("notes/").unwrap()]);
+        place.git("a/notes", &["commit", "--quiet", "-m", "By hand"]);
+    }
+    for args in [&["sync"][..], &["save", "More"]] {
+        let text = place.says("a", args);
+        assert!(text.contains("a GitHub token"), "{text}");
+        let log = place.git("hub.git", &["log", "-p", "undercar/notes"]);
+        assert!(!log.contains("ghp_"), "{log}");
+    }
+    // What it says to do works.
+    let text = place.says("a", &["sync"]);
+    let base = text
+        .split("--soft ")
+        .nth(1)
+        .unwrap()
+        .split(',')
+        .next()
+        .unwrap();
+    place.git("a/notes", &["reset", "--soft", base]);
+    assert!(place.good("a", &["save", "Just"]).contains("for everyone"));
 }
