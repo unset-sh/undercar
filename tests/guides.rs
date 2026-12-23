@@ -173,9 +173,20 @@ fn a_guide_comes_once_with_its_first_command() {
     let repo = Repo::new();
     let start = repo.hook("UserPromptSubmit", json!({ "prompt": "Do it" }));
     assert!(
-        start.contains("- code: when you write") && !start.contains("- git:"),
+        start.contains("- research: when you look")
+            && !start.contains("- git:")
+            && !start.contains("- code:"),
         "{start}"
     );
+    // The guide for code comes with the first code file, and only its first part.
+    repo.write("repo/a.rs", "fn a() {}\n");
+    repo.write("repo/b.rs", "fn b() {}\n");
+    let text = repo.open("a.rs");
+    assert!(
+        text.contains("**First list**") && !text.contains("## While you work"),
+        "{text}"
+    );
+    assert_eq!(repo.open("b.rs"), "");
     assert_eq!(repo.command("git status"), "");
     let text = repo.command("cd . && git add -A && git commit -m x");
     assert!(text.contains("One commit, one purpose"), "{text}");
