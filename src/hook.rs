@@ -1,11 +1,13 @@
-//! What an agent sees without asking. A client runs `undercar hook` before each tool call and hands
-//! over one JSON object. Most answers are empty.
+//! What an agent sees without asking. A client runs `undercar hook` before each tool call and when
+//! the agent finishes, and hands over one JSON object. Most answers are empty.
 use crate::{
     Result,
     codes::Code,
+    finish,
     header::Header,
     links::{Index, Source, Trust},
     log::{Event, Log, Row},
+    named::Said,
     report::{LEAD, Role, count, lead, role},
     share::{EVERY, start},
     snapshot::{self, Snapshot},
@@ -15,18 +17,21 @@ use std::{
     collections::{BTreeMap, HashSet},
     fmt::Write as _,
     fs,
+    hash::{DefaultHasher, Hash, Hasher},
     path::Path,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 /// The types of a rule: specification, invariant and standard. A pattern is only advice.
-const RULES: [&str; 3] = ["210", "220", "230"];
+pub(crate) const RULES: [&str; 3] = ["210", "220", "230"];
 /// Notes shown for one file. `links` lists all of them.
 const NOTES: usize = 3;
 /// Files that one tool call can bring up. More than this is a listing, not reading.
 const FILES: usize = 3;
 /// Handoffs older than this are more likely forgotten than useful.
 const HANDOFF_DAYS: u64 = 30;
+/// How long tests may run when an agent finishes. The client gives up a little later.
+const TESTS: Duration = Duration::from_secs(120);
 
 /// The files that a tool call names and that exist here, as paths from the root.
 fn named(input: &Value, cwd: &Path, root: &Path) -> Vec<String> {
@@ -278,6 +283,83 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
     Ok(((!text.is_empty()).then_some(text), rows))
 }
 
+/// Looks at what this session changed when its agent wants to stop. Returns why it should not yet.
+fn stop(input: &Value, log: &Log) -> Result<(Option<String>, Vec<Row>)> {
+    // Without a tool call nothing changed.
+    let Some(start) = log.rows.iter().find(|r| r.event == Event::Start) else {
+        return Ok((None, Vec::new()));
+    };
+    let files = Snapshot::worktree_in(&log.here.root)?;
+    if files.config.as_ref().is_none_or(|c| !c.finish) {
+        return Ok((None, Vec::new()));
+    }
+    // The first commit of a repository, or one that is gone since, leaves nothing to compare.
+    let Ok(base) = files.base(Some(&start.commit)) else {
+        return Ok((None, Vec::new()));
+    };
+    let mut hasher = DefaultHasher::new();
+    files.commit.hash(&mut hasher);
+    for (path, file) in files.files.iter().filter(|(_, f)| f.uncommitted) {
+        (path, &file.text).hash(&mut hasher);
+    }
+    files.uncommitted.hash(&mut hasher);
+    let version = format!("{:016x}", hasher.finish());
+    let last = log.rows.iter().rfind(|r| r.event == Event::Finish);
+    let same = files.uncommitted == 0 && files.commit == *base;
+    if same || last.is_some_and(|r| r.detail == version) {
+        return Ok((None, Vec::new()));
+    }
+    let before = Snapshot::at_in(&log.here.root, &base)?;
+    let all = finish::look(&files, &before, TESTS);
+    let bad = ["failed", "skipped", "missing"];
+    let told = log.rows.iter().filter(|r| r.event == Event::Rule);
+    let told = told.filter(|r| bad.contains(&r.result.as_str()));
+    let told: HashSet<_> = told.map(|r| &r.target).collect();
+    let mut rows = Vec::new();
+    let mut hold = Vec::new();
+    for rule in &all.rules {
+        let row = |result: &str, detail: String| Row {
+            target: rule.path.clone(),
+            result: result.into(),
+            detail,
+            ..log.row(Event::Rule)
+        };
+        rows.extend(rule.tests.iter().map(|(test, said)| {
+            let result = match said {
+                Said::Passed => "passed",
+                Said::Failed(_) => "failed",
+                Said::Skipped => "skipped",
+                Said::DidNotRun(_) => "missing",
+                Said::Unknown(_) => "unknown",
+            };
+            row(result, finish::id(test))
+        }));
+        if rule.wrong().is_empty() {
+            continue;
+        }
+        if rule.tests.is_empty() {
+            rows.push(row("missing", String::new()));
+        }
+        // Each rule is said once in a session. The agent may have a reason to leave it.
+        if !told.contains(&rule.path) {
+            hold.push(rule);
+        }
+    }
+    let again = input["stop_hook_active"] == true;
+    let text = (!hold.is_empty() && !again).then(|| all.message(&hold));
+    rows.push(Row {
+        result: if text.is_some() {
+            "held back"
+        } else {
+            "let go"
+        }
+        .into(),
+        detail: version,
+        ..log.row(Event::Finish)
+    });
+    Ok((text, rows))
+}
+
 /// Sends the log on if the repository says where to: now and then, and when the agent pushes,
 /// because the machine of a cloud agent can be gone soon after that.
 fn share(input: &Value, log: &Log, rows: &mut Vec<Row>) {
@@ -308,7 +390,8 @@ pub fn answer(raw: &str) -> Result<Option<String>> {
         field("session_id")?,
         Path::new(field("cwd")?),
     );
-    if event != "PreToolUse" || input["tool_target_is_remote"] == true {
+    let stops = event == "Stop";
+    if !stops && event != "PreToolUse" || input["tool_target_is_remote"] == true {
         return Ok(None);
     }
     let Ok(here) = snapshot::here(cwd) else {
@@ -316,7 +399,11 @@ pub fn answer(raw: &str) -> Result<Option<String>> {
         return Ok(None);
     };
     let log = Log::open(id, here)?;
-    let (text, mut rows) = match before(&input, cwd, &log) {
+    let done = match stops {
+        true => stop(&input, &log),
+        false => before(&input, cwd, &log),
+    };
+    let (text, mut rows) = match done {
         Ok(done) => done,
         Err(e) => {
             log.failed("hook", &e.to_string(), began)?;
@@ -329,6 +416,9 @@ pub fn answer(raw: &str) -> Result<Option<String>> {
     share(&input, &log, &mut rows);
     log.add(&rows)?;
     Ok(text.map(|text| {
+        if stops {
+            return json!({ "decision": "block", "reason": text }).to_string();
+        }
         json!({ "hookSpecificOutput": { "hookEventName": event, "additionalContext": text } })
             .to_string()
     }))

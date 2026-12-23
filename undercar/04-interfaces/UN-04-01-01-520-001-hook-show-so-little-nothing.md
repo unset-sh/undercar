@@ -1,15 +1,17 @@
 ---
 id: 01a2a027-a86e-70af-942e-7edf2800c443
 ata: UN-04-01-01-520-001
-title: "Why does the hook show so little, and nothing at the end?"
+title: "Why does the hook show so little, and almost nothing at the end?"
 status: current
 scope: unset-sh/undercar
 related: [UN-04-01-01-040-003]
 ---
 
-# Why does the hook show so little, and nothing at the end?
+# Why does the hook show so little, and almost nothing at the end?
 
 **A person decided on 22 December 2026 that [the hook](../../src/hook.rs) shows only rules, decisions and planned work, each once per session, and says nothing when an agent finishes.** CI checks the rest.
+
+**On 23 December an agent proposed one exception, which takes effect when a person merges it:** the hook holds an agent back once if a test that names a touched rule does not pass. That is a fact which the agent can repair. The warning of the earlier hook was a guess.
 
 [Eight sessions with agents](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/05-evaluation/UN-05-01-01-320-002-did-8-agent-sessions-hook.md) used a hook that said more. It did not help, and most of what it showed was in the way:
 
@@ -23,4 +25,5 @@ related: [UN-04-01-01-040-003]
 - A description of code never appears by itself, because it is wrong as soon as the code changes. `undercar links` lists it.
 - A rule reaches an agent only through a link to the files that it governs. A rule about everything belongs in `AGENTS.md`.
 - An agent learns that it made a note untrue only from `undercar check` or from CI.
+- Whatever is not surely wrong, such as an edited test, goes to the reviewer with `undercar check --summary` and not to the agent. In 75 real changes of three repositories, an earlier test failed on the new code in 12, although the change was right.
 - The code that found files which change together is gone. [The last version](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/src/hook.rs) has it as `left_out`.

@@ -65,7 +65,10 @@ struct Function<'a> {
 }
 
 /// Everything a program printed, and how it ended. `None` if it had to be stopped.
-fn watch(command: &mut Command, limit: Option<Duration>) -> Result<(Option<ExitStatus>, String)> {
+pub(crate) fn watch(
+    command: &mut Command,
+    limit: Option<Duration>,
+) -> Result<(Option<ExitStatus>, String)> {
     let file = tempfile::NamedTempFile::new()?;
     // One file for both keeps their order, and a full pipe cannot block the program.
     command

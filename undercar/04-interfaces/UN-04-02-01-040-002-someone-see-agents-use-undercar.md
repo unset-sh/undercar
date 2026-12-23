@@ -20,6 +20,8 @@ related: [UN-04-01-01-040-003, UN-00-04-00-220-001]
 | `run` | a shell command, as the names of its installed programs |
 | `shown` | the agent was shown a note, for which file, and whether the note was out of date |
 | `call` | the agent called Undercar, such as `links`, and whether the answer was good |
+| `rule` | a test that names a touched rule ran when the agent finished, with its result |
+| `finish` | the agent wanted to finish, and was `held back` or `let go` |
 | `share` | the log was sent on |
 | `failed` | Undercar could not do its work, and why |
 

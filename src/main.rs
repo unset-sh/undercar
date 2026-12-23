@@ -7,7 +7,7 @@ use clap::{ArgAction, Command, arg};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::IsTerminal;
-use std::path::Path;
+use std::{path::Path, time::Duration};
 use tantivy::{
     Index, TantivyDocument, Term,
     collector::TopDocs,
@@ -19,7 +19,7 @@ use tantivy::{
 use undercar::{
     BUDGET, Result, check_commit,
     checkout::Checkout,
-    connect, find, graph, hook, hooks, import, install, log, passages,
+    connect, find, finish, graph, hook, hooks, import, install, log, passages,
     passages::Passage,
     read_blob, report, setup, share,
     snapshot::{self, Snapshot},
@@ -72,6 +72,8 @@ fn is_id(id: &str) -> bool {
     undercar::codes::Code::parse(id).is_some()
 }
 
+/// How long the tests in a summary may run. They may have to be built first.
+const SUMMARY: Duration = Duration::from_secs(15 * 60);
 const REVIEW: &str = "Review it with git diff. Nothing is committed";
 
 /// Whether the person at the terminal agrees to what was just shown.
@@ -183,7 +185,11 @@ fn checkout_command() -> Command {
             Command::new("check")
                 .about("Find broken names and links, and citations whose text has changed")
                 .arg(arg!(--since <COMMIT> "Report only what is new since that commit"))
-                .arg(arg!(--at <COMMIT> "Read that commit instead of the checkout")),
+                .arg(arg!(--at <COMMIT> "Read that commit instead of the checkout"))
+                .arg(
+                    arg!(--summary "Run the tests that name a touched rule, and print one page for the review. Compares with the main branch, or with --since")
+                        .conflicts_with("at"),
+                ),
         )
         .subcommand(
             Command::new("overview").about("Show the topics with notes and how many are out of date"),
@@ -545,6 +551,12 @@ fn inspect(name: &str, args: &clap::ArgMatches) -> Result<bool> {
         "repin" => {
             let paths = args.get_many::<String>("PATH").into_iter().flatten();
             report::repin(&files, &paths.map(String::as_str).collect::<Vec<_>>())?
+        }
+        _ if args.get_flag("summary") => {
+            let since = text("since");
+            let (text, good) = finish::summary(&files, since.as_deref(), SUMMARY)?;
+            print!("{text}");
+            return Ok(good);
         }
         _ => {
             let result = report::check_since(&files, text("since").as_deref())?;

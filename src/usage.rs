@@ -266,6 +266,8 @@ fn line(row: &Row) -> String {
             "asks",
             format!("undercar {} {} {}", row.tool, row.target, row.result),
         ),
+        Event::Rule => ("tests", format!("{} {}", row.target, row.result)),
+        Event::Finish => ("finishes", row.result.clone()),
         Event::Share => ("shares", "its log".into()),
         Event::Failed => ("FAILED", format!("undercar {}: {}", row.tool, row.detail)),
         Event::Other => ("other", format!("{} {}", row.target, row.result)),

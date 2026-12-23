@@ -22,7 +22,7 @@ related: [UN-04-01-01-040-002, UN-00-04-00-220-001, UN-00-06-00-520-001]
 | `AGENTS.md` | a short section on when to call Undercar |
 | `CLAUDE.md` | a line that loads `AGENTS.md` |
 | `.mcp.json`, `.codex/config.toml` | an entry that starts `undercar mcp`, for Claude Code and Codex |
-| `.claude/settings.json`, `.codex/hooks.json` | [a hook](../04-interfaces/UN-04-01-01-040-003-agent-see-without-asking.md) that shows an agent the rules, decisions and planned work about a file |
+| `.claude/settings.json`, `.codex/hooks.json` | [a hook](../04-interfaces/UN-04-01-01-040-003-agent-see-without-asking.md) that shows an agent the rules, decisions and planned work about a file, and runs the tests of touched rules at the end |
 
 - **It refuses where Undercar is already set up.** It never changes a line that it did not write. If it cannot add an entry safely, it prints the entry instead.
 - **It does not invent topics.** The common ones in system 00 are enough to begin with. An agent proposes others after reading the code, and a person approves them.
@@ -32,7 +32,7 @@ related: [UN-04-01-01-040-002, UN-00-04-00-220-001, UN-00-06-00-520-001]
 
 `undercar status` says for each part whether it is in place, and what to do if not. It also lists the connected repositories with their age. It answers in a broken setup too, so it is the first thing to run when something fails.
 
-`undercar upgrade` brings a setup up to the installed version. It replaces the marked section of `AGENTS.md` and `CLAUDE.md`, the list of topics and the files of tools that are set up, and nothing else. It also replaces edits inside that section, so put your own rules outside it. A section that was taken out stays out. It does not add a hook to a setup without one.
+`undercar upgrade` brings a setup up to the installed version. It replaces the marked section of `AGENTS.md` and `CLAUDE.md`, the list of topics and the files of tools that are set up, and nothing else. It also replaces edits inside that section, so put your own rules outside it. A section that was taken out stays out. It does not add a hook to a client without one, but brings an existing one up to date.
 
 `undercar tools` lists checks and a debugger that fit the repository. With names, it shows what tells agents about them, and `--remove` takes them out. [This note](../00-common/UN-00-06-00-520-001-undercar-offer-existing-tools-agents.md) says why they work as they do.
 

@@ -277,6 +277,21 @@ impl Snapshot {
         names.find_map(|r| self.repo.rev_parse_single(*r).ok())
     }
 
+    /// Where this work began: the last commit shared with a revision, or with the main branch.
+    pub fn base(&self, revision: Option<&str>) -> Result<String> {
+        let other = match revision {
+            Some(name) => self.repo.rev_parse_single(name).ok(),
+            None => self.main_id(),
+        };
+        let other = other.ok_or_else(|| match revision {
+            Some(name) => format!("no commit {name:?} in this repository"),
+            None => "no main branch was fetched here. Name a commit with --since".to_owned(),
+        })?;
+        let base = self.repo.merge_base(self.commit, other);
+        let base = base.ok().flatten();
+        Ok(base.ok_or("the two versions share no commit")?.to_string())
+    }
+
     /// Whether the commit holds this path, whatever the checkout has there.
     pub fn committed(&self, path: &str) -> bool {
         !matches!(

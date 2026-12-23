@@ -13,6 +13,7 @@ fn git(args: &[&str]) -> String {
     String::from_utf8(out.stdout).unwrap()
 }
 
+// UN-00-04-00-220-001
 #[test]
 fn returns_only_cited_git_lines_and_handles_empty_results() {
     let commit = git(&["rev-parse", "HEAD"]);
