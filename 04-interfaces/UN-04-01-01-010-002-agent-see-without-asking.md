@@ -74,7 +74,7 @@ When a person corrects an agent, the agent offers to save it as guidance, and sa
 
 A handoff is a note of type 140, written with `undercar new COMPONENT handoff TITLE`. It is a file in the repository, so an agent sees it only in a checkout that has it. `undercar archive` closes it. Its age is shown, because an old one may describe work that somebody finished.
 
-What the hook has said is kept outside the repository, in [the log](UN-04-02-01-040-002-someone-see-agents-use-undercar.md) in Undercar's own folder, for 90 days.
+What the hook has said is kept outside the repository, in [the log](UN-04-02-01-010-002-someone-see-agents-use-undercar.md) in Undercar's own folder, for 90 days.
 
 ## Differences between the clients
 

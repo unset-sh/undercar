@@ -3,7 +3,7 @@ id: 01a2a029-53ab-77f3-948d-61bc7247ef73
 code: UN-02-05-01-110-001
 was: [UN-02-05-01-130-001]
 title: "What must I check before I call a retrieved claim decided?"
-status: proposed
+status: current
 by: agent
 ---
 
