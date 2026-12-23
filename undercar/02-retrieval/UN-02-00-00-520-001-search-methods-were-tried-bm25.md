@@ -10,7 +10,7 @@ based_on: [UN-02-00-00-040-001, UN-02-00-00-040-002]
 
 # Which search methods were tried, and why does BM25 stay?
 
-**Keep BM25, whole passages of about 4,096 bytes and at most three hits.** Everything else that was tried lost evidence that BM25 found, or added text without finding more. Measure against the development questions before changing [the ranking](../../src/task.rs), [the passages](../../src/passages.rs) or [the number of hits](../../src/notes.rs). This is about the older modes, which read a list of approved paths. `undercar search` also uses BM25, but returns up to 10 short excerpts.
+**Keep BM25, whole passages of about 4,096 bytes and at most three hits.** Everything else that was tried lost evidence that BM25 found, or added text without finding more. Measure against the development questions before changing [the ranking](../../src/task.rs), [the passages](../../src/passages.rs) or [the number of hits](../../src/notes.rs). This is about the older modes, which read a list of approved paths. `undercar search` returns up to 10 short excerpts and [no longer uses BM25](UN-02-02-01-520-001-undercar-search-rank-finds.md).
 
 | Tried | Result | Decision |
 | --- | --- | --- |
