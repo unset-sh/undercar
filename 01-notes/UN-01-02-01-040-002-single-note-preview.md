@@ -1,11 +1,11 @@
 ---
 id: 01a28dc1-dc30-7400-ba18-48bf15560d18
-ata: UN-01-02-01-040-002
-title: How can the Rust CLI preview one note change?
-status: superseded
-scope: unset-sh/undercar
-tags: [authoring]
-related: [UN-01-02-01-040-001]
+code: UN-01-02-01-040-002
+title: "How can the Rust CLI preview one note change?"
+status: archived
+archived: {from: proposed}
+by: agent
+based_on: [UN-01-02-01-040-001]
 ---
 
 # How can the Rust CLI preview one note change?

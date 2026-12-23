@@ -1,10 +1,9 @@
 ---
 id: 01a28da0-0808-7ce0-aa3b-abe730e258d5
-ata: UN-01-03-01-040-002
-title: How should the Rust CLI resolve code_refs in both directions?
+code: UN-01-03-01-040-002
+title: "How should the Rust CLI resolve code_refs in both directions?"
 status: proposed
-scope: unset-sh/undercar
-tags: [code-search, retrieval]
+by: agent
 ---
 
 # How should the Rust CLI resolve code_refs in both directions?

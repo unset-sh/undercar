@@ -1,10 +1,11 @@
 ---
 id: 01a2a139-43cb-73c9-9f63-66da4d61355e
-ata: UN-04-01-01-520-002
+code: UN-04-01-01-520-002
 title: "Why is there no MCP server, trace or debugger?"
 status: proposed
-scope: unset-sh/undercar
-related: [UN-04-01-01-040-002, UN-00-06-00-520-001]
+by: [Alex, agent]
+files: [Cargo.toml, src/main.rs]
+based_on: [UN-04-01-01-040-002, UN-00-06-00-520-001]
 ---
 
 # Why is there no MCP server, trace or debugger?

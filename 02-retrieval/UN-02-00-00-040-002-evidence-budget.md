@@ -1,10 +1,10 @@
 ---
 id: 01a28d6c-3280-75d0-8458-bc32ccb6c320
-ata: UN-02-00-00-040-002
-title: What can a traversal return to the caller?
+code: UN-02-00-00-040-002
+title: "What can a traversal return to the caller?"
 status: proposed
-scope: unset-sh/undercar
-tags: [retrieval]
+by: agent
+tags: [security]
 ---
 
 # What can a traversal return to the caller?

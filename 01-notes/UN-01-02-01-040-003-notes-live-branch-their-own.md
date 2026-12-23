@@ -1,10 +1,11 @@
 ---
 id: 01a2a14a-5c86-7421-a14c-ff98ed592c05
-ata: UN-01-02-01-040-003
+code: UN-01-02-01-040-003
 title: "How can notes live on a branch of their own?"
 status: proposed
-scope: unset-sh/undercar
-related: [UN-00-04-00-220-001, UN-01-02-01-040-001, UN-04-01-01-040-003]
+by: agent
+based_on: [UN-00-04-00-220-001, UN-01-02-01-040-001, UN-04-01-01-040-003]
+tags: [network]
 ---
 
 # How can notes live on a branch of their own?

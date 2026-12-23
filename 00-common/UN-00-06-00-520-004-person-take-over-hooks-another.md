@@ -1,10 +1,13 @@
 ---
 id: 01a2a0bc-24e2-751a-9612-494c6ebba2fd
-ata: UN-00-06-00-520-004
+code: UN-00-06-00-520-004
 title: "How can a person take over hooks from another repository?"
 status: proposed
-scope: unset-sh/undercar
-related: [UN-00-06-00-520-003, UN-00-04-00-220-001]
+by: agent
+files: [src/import.rs]
+checked_by: [tests/import.rs]
+based_on: [UN-00-06-00-520-003, UN-00-04-00-220-001]
+tags: [security, network]
 ---
 
 # How can a person take over hooks from another repository?

@@ -1,10 +1,13 @@
 ---
 id: 01a2a0b3-62fd-7087-972c-3307a23461e8
-ata: UN-00-06-00-520-003
+code: UN-00-06-00-520-003
 title: "Which hooks does undercar set up, and who runs them?"
 status: proposed
-scope: unset-sh/undercar
-related: [UN-00-06-00-520-001, UN-00-06-00-520-004]
+by: agent
+files: [src/hooks.rs]
+checked_by: [tests/hooks.rs]
+based_on: [UN-00-06-00-520-001]
+tags: [security]
 ---
 
 # Which hooks does undercar set up, and who runs them?
