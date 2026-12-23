@@ -90,6 +90,7 @@ This comes from [the documentation of Claude Code](https://code.claude.com/docs/
 
 - Claude Code 2.1.356 and Codex 0.179.0 ran the hook and passed its text on, with a scripted stand-in for the model. `codex exec` skipped a hook that nobody had approved and gave no warning in the output that was checked. The Codex run used `--dangerously-bypass-hook-trust` in a throwaway copy.
 - The first tool call of a session takes about 0.4 seconds in a debug build here, and a call that names no new file 0.03 seconds. With 13,000 files the first one takes about 2 seconds.
+- In a cloud session that added the repository after it had started, the hook of the repository did not load. It loads if the session starts in the repository. Tried with Claude Code 2.1.357, which can be [tested without a model](UN-04-01-01-110-001-test-hook-claude-code-without.md).
 - A note appears only for a file that it names. A rule for many files has to link to each of them.
 - After a client shortens a long conversation, decisions are not shown again.
 - Claude Code 2.1.357 passed on the text for a task, a file and a shortened history, with a scripted stand-in for the model. In Codex these three were not tried.

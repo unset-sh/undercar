@@ -13,22 +13,24 @@ based_on: [UN-00-01-00-230-001]
 ## Prerequisites
 
 - Rust, in the version that `rust-toolchain.toml` names. `rustup` installs it.
-- Git. In a partial clone it has to be 2.45 or newer, because an older one cannot be told to leave missing objects alone. Version 2.43 passes all tests in a full clone.
+- Git. In a partial clone it has to be 2.45 or newer, because an older one cannot be told to leave missing objects alone. Version 2.43 passes all Rust tests in a full clone. The installer test needs 2.45 everywhere.
 - The full history. In a shallow clone, tests that read old commits fail, and `undercar new` could reuse the number of a deleted note.
 
 ## Procedure
 
-Run these from the repository root. All of them must pass.
+Run these from the repository root. `undercar sync` brings the notes, which the tests read. All of them must pass.
 
 ```sh
+undercar sync
 cargo fmt --all -- --check
-cargo clippy --locked --all-targets --all-features -- -D warnings
-cargo test --locked --all-features
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
 ```
 
 - `tests/repository.rs` checks this repository's own notes against [the naming standard](UN-00-01-00-230-001-naming-standard.md). It reports duplicate codes, dead links and an old `undercar/CODES.md`.
 - `cargo run -- check --since origin/main` lists citations that your change made out of date. After the merge, `cargo run -- repin` updates the ones whose text only moved. Before the merge they would point to a commit that a squash removes from `main`.
 - After a change to `.undercar.toml` or to the types, run `cargo run -- codes --write`.
+- To see whether tests notice a broken line, run [cargo-mutants](https://mutants.rs) with `--copy-vcs true`, because tests here read the Git history.
 - After a change to the installer, run `bun test scripts/install-bundle.test.ts`.
 
 ## In CI
