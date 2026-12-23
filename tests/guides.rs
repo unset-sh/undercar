@@ -491,3 +491,26 @@ fn an_agent_gets_the_first_part_of_a_guide_once_with_the_first_code_file() {
     assert!(!repo.open("src/tank.rs").contains("Stop it first"));
     assert!(repo.good(&["guide", "pumps"]).contains("A long text"));
 }
+
+#[test]
+fn the_code_guide_comes_in_any_language_and_with_a_new_file() {
+    let patch = "*** Begin Patch\n*** Add File: lib/new/main.go\n+package main\n*** End Patch";
+    for (tool, input) in [
+        ("Write", json!({ "file_path": "lib/new/main.go" })),
+        ("apply_patch", json!({ "command": patch })),
+        ("Read", json!({ "file_path": "run.sh" })),
+    ] {
+        let repo = Repo::new();
+        repo.write("repo/run.sh", "echo\n");
+        let input = json!({ "tool_name": tool, "tool_input": input });
+        let text = repo.hook("PreToolUse", input.clone());
+        assert!(text.contains("**First list**"), "{tool}: {text}");
+        assert_eq!(repo.hook("PreToolUse", input), "", "{tool}");
+    }
+    let repo = Repo::new();
+    for path in ["notes.txt", "../outside.go"] {
+        let input = json!({ "tool_name": "Write", "tool_input": { "file_path": path } });
+        let text = repo.hook("PreToolUse", input);
+        assert!(!text.contains("**First list**"), "{path}: {text}");
+    }
+}

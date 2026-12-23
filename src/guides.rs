@@ -8,7 +8,6 @@ use crate::{
     links::{Source, matching},
     report::{count, short},
     snapshot::Snapshot,
-    symbols::is_code,
 };
 use serde::{Deserialize, de::IgnoredAny};
 use std::{
@@ -25,8 +24,11 @@ const GENERAL: [(&str, &str); 3] = [
 ];
 /// What an agent gets of one guide by itself. The general texts take about half of it.
 pub const MAX: usize = 3_500;
-/// Under `files`, this stands for every file in a known language.
+/// Under `files`, this stands for every file of code, also in a language that Undercar can't read.
 pub(crate) const CODE: &str = "code";
+const ENDINGS: &str = "astro bash bat c cc cjs clj cljs cpp cs css cts cxx dart erl ex exs fs fsx go \
+    gradle groovy h hh hpp hrl hs htm html hxx java jl js jsx kt kts less lua m mjs ml mli mm mts nim \
+    php pl pm proto ps1 py pyi r rb rs sass scala scss sh sol sql svelte swift tf ts tsx vb vue zig zsh";
 const FIELDS: [&str; 7] = [
     "title", "status", "when", "files", "commands", "tags", "replaces",
 ];
@@ -45,6 +47,15 @@ struct Head {
     _tags: Vec<String>,
     /// Whether the general text is left out.
     replaces: bool,
+}
+
+fn is_code(path: &str) -> bool {
+    let ending = Path::new(path).extension().and_then(|e| e.to_str());
+    ending.is_some_and(|e| {
+        ENDINGS
+            .split_whitespace()
+            .any(|x| x.eq_ignore_ascii_case(e))
+    })
 }
 
 /// The header, which a layer can leave out, and the text without its heading.

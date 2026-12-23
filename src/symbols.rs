@@ -36,11 +36,6 @@ fn language(path: &str) -> Option<Result<Rc<TagsConfiguration>>> {
     Some(new)
 }
 
-/// Whether a file is written in a language that this knows.
-pub(crate) fn is_code(path: &str) -> bool {
-    language(path).is_some_and(|l| l.is_ok())
-}
-
 fn build(ending: &str) -> Option<Result<TagsConfiguration>> {
     use tree_sitter_typescript as ts;
     let (language, query) = match ending {
