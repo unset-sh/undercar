@@ -1,0 +1,42 @@
+---
+name: change-structure
+description: Give code a better shape while it keeps doing exactly the same.
+metadata:
+  tasks: refactor
+  context: rules, changes, others
+  next: check-reach, review-change
+  sources: >-
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/poteto-mode/playbooks/refactoring.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/principle-laziness-protocol/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/principle-redesign-from-first-principles/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/principle-subtract-before-you-add/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/principle-minimize-reader-load/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/no-comments/SKILL.md
+---
+
+# Change the structure
+
+1. **Say what gets easier.** Name what a reader or the next change gains. If you can't, leave
+   the code as it is.
+2. **Pin down what it does today.** Find the tests that would notice a change in behaviour. If
+   there are none, write some first that record today's results, odd ones included. A program
+   that compiles proves nothing here.
+3. **Imagine it written today,** with all that is known now. That is the target. Comments that
+   excuse odd code show where to begin. Then choose the smallest change that gets there:
+   - remove what nobody uses, but search for the name as text too, in settings, scripts and
+     documents
+   - put layers together that only pass things on
+   - put a decision that is made in several places into one
+   - replace branches that repeat everywhere with a data type or a table
+   - keep state in the smallest place that works, and calculate instead of storing twice
+4. **Remove before you add.** What is gone needs no new shape.
+5. **Go in small steps,** and run the tests after each. Keep moves and renames in commits of
+   their own, so that a reader can skip them.
+6. **Change all callers together** if you change how something is called, and remove the old
+   way. If others outside depend on it, or there are too many, move them in steps.
+7. **Don't repair on the side.** If you find a bug or a missing case, note it and keep today's
+   behaviour. Mixed with a move, nobody sees it.
+8. **Compare old and new** with the same input for larger changes: output, stored data, errors.
+9. **Look at the result.** If it isn't easier to read than before, take it back.
+
+You are done when the behaviour is shown to be the same, and what you named in step 1 is true.

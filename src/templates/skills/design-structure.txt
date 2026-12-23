@@ -1,0 +1,44 @@
+---
+name: design-structure
+description: Shape new types, modules or a boundary between parts before you write the code.
+metadata:
+  tasks: plan, feature, refactor
+  context: rules, changes
+  next: build-feature
+  sources: >-
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/architect/SKILL.md,
+    https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/engineering/codebase-design/SKILL.md,
+    https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/in-progress/setup-ts-deep-modules/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/principle-foundational-thinking/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/principle-boundary-discipline/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/principle-type-system-discipline/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/principle-separate-before-serializing-shared-state/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/principle-make-operations-idempotent/SKILL.md
+---
+
+# Design the structure
+
+1. **Look at what is there.** Follow the systems that the change touches, and list how the data
+   is read, written and searched. If you work around the same obstacle again and again, the
+   shape is wrong, and not only this place.
+2. **Start with the data.** Choose a form in which wrong states can't be written down. One
+   value with named states is better than three switches that must agree. Give two things that
+   look alike but mean different things, such as two kinds of id, types of their own.
+3. **Compare at least one other way,** on paper: types, names, who calls whom. Write the code of
+   one caller for each. The better one is where that caller is short and can do little wrong,
+   where you can point to the one place that changes a value, and where the next likely
+   change stays in one part. Order, errors and settings that a caller has to know count too.
+4. **Ask of each part what it saves the others.** A part that only hands things on saves nothing,
+   so leave it out. The same goes for a slot for other versions, as long as there is only one
+   and tests don't need a second.
+5. **Check input once, where it comes in** from a user, a file, a network or another program,
+   and turn it into your own types there. Inside, rely on them.
+6. **Ask what happens if it runs twice, stops halfway or runs beside another.** Give each writer
+   its own place, and join when reading. Use a lock only if there must be one shared place.
+7. **Write the reason down** if the choice is hard to take back or will surprise someone. If a
+   tool here can check who may use what, add the new boundary to it.
+
+If the clear, boring form is enough, keep it.
+
+You are done when you can say for each part what it hides, who owns the data, and how it is
+tested from outside.
