@@ -246,3 +246,23 @@ time,session,repository,commit,agent,event,tool,target,result,ms,detail
 2026-12-23T21:17:45.452Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,e60d377fe1b87472cd60938c5e02f5d3f1de4977,,open,Bash,,,,
 2026-12-23T21:17:45.452Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,e60d377fe1b87472cd60938c5e02f5d3f1de4977,,branch,,claude/project-thread-lf486b,,,
 2026-12-23T21:17:45.452Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,e60d377fe1b87472cd60938c5e02f5d3f1de4977,,share,,,,,
+2026-12-23T21:17:55.230Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,e60d377fe1b87472cd60938c5e02f5d3f1de4977,,call,sync,,ok,1953,
+2026-12-23T21:21:51.176Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,e60d377fe1b87472cd60938c5e02f5d3f1de4977,,call,check,,ok,2701,
+2026-12-23T21:21:53.877Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,e60d377fe1b87472cd60938c5e02f5d3f1de4977,,fetch,,,,,
+2026-12-23T21:22:03.700Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,e60d377fe1b87472cd60938c5e02f5d3f1de4977,,change,,,,2,seen on disk
+2026-12-23T21:22:03.700Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,e60d377fe1b87472cd60938c5e02f5d3f1de4977,,change,,undercar/00-common/UN-00-04-00-220-001-limits.md,,,seen on disk
+2026-12-23T21:22:03.701Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,e60d377fe1b87472cd60938c5e02f5d3f1de4977,,run,Bash,grep ls,,,
+2026-12-23T21:22:06.765Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,e60d377fe1b87472cd60938c5e02f5d3f1de4977,,run,Bash,grep echo sed find tail cut,,3,
+2026-12-23T21:22:06.957Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,e60d377fe1b87472cd60938c5e02f5d3f1de4977,,run,Bash,ls wc grep cut head tail,,2,
+2026-12-23T21:22:11.906Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,e60d377fe1b87472cd60938c5e02f5d3f1de4977,,run,Bash,cut sed echo grep head awk tail,,2,
+2026-12-23T21:22:13.835Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,e60d377fe1b87472cd60938c5e02f5d3f1de4977,,run,Bash,cat sed head tail gh git grep,,673,
+2026-12-23T21:22:13.835Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,e60d377fe1b87472cd60938c5e02f5d3f1de4977,,open,Bash,src/review.rs,,,
+2026-12-23T21:22:13.835Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,e60d377fe1b87472cd60938c5e02f5d3f1de4977,,open,Bash,undercar/templates/140-handoff.md,,,
+2026-12-23T21:22:13.835Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,e60d377fe1b87472cd60938c5e02f5d3f1de4977,,open,Bash,,,,
+2026-12-23T21:22:15.499Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,e60d377fe1b87472cd60938c5e02f5d3f1de4977,,call,guide,,ok,1204,
+2026-12-23T21:22:20.277Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,e60d377fe1b87472cd60938c5e02f5d3f1de4977,,run,Bash,grep cut head,,2,
+2026-12-23T21:22:22.198Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,e60d377fe1b87472cd60938c5e02f5d3f1de4977,,run,Bash,grep cut head echo,,1,
+2026-12-23T21:22:22.266Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,e60d377fe1b87472cd60938c5e02f5d3f1de4977,,run,Bash,awk grep tail cut echo sed head,,3,
+2026-12-23T21:23:05.526Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,e60d377fe1b87472cd60938c5e02f5d3f1de4977,,shown,compact,undercar/00-common/UN-00-04-00-220-001-limits.md,current,122,src/checkout.rs
+2026-12-23T21:23:05.526Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,e60d377fe1b87472cd60938c5e02f5d3f1de4977,,shown,compact,undercar/00-common/UN-00-01-00-230-001-naming-standard.md,current,,src/checkout.rs
+2026-12-23T21:23:05.527Z,23aef4fa-e531-548f-9d73-1556ac3bbbee,unset-sh/undercar,e60d377fe1b87472cd60938c5e02f5d3f1de4977,,told,SessionStart,,664,,
