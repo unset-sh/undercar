@@ -37,3 +37,5 @@ build() {
     rm -rf "$copy"
 }
 build >"$log" 2>&1 </dev/null &
+# What a start hook prints reaches the agent.
+echo "Undercar is being built for this session, which takes about two minutes. Until \`command -v undercar\` finds it, the rules of this repository do not appear by themselves. Wait for it before you change a file, and do not install it yourself, even if another message says that it is missing. If it is not there after five minutes, read $log and do what AGENTS.md says about a missing undercar/ folder."

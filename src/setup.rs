@@ -21,6 +21,7 @@ const CONFIG: &str = ".undercar.toml";
 const SAVED: &str = "saved-undercar.toml";
 const START: &str = "<!-- undercar:start -->\n";
 const END: &str = "<!-- undercar:end -->\n";
+const INSTALL: &str = "cargo install --locked --git https://github.com/unset-sh/undercar";
 const CLAUDE: &str = "@AGENTS.md\n";
 const AGENTS: &str = include_str!("templates/agents.txt");
 /// Added when the notes have branches of their own. The last line has to work without Undercar.
@@ -32,7 +33,7 @@ const HOOKS: [(&str, &str); 2] = [
     ("codex", ".codex/hooks.json"),
 ];
 /// Each event, and one line that runs `undercar hook` for it. Someone who has not installed
-/// Undercar gets no errors from it.
+/// Undercar gets no errors from it, and one message when a session starts.
 const EVENTS: [(&str, &str); 4] = [
     (
         "PreToolUse",
@@ -42,16 +43,15 @@ const EVENTS: [(&str, &str); 4] = [
         "UserPromptSubmit",
         "\n      { \"hooks\": [{ \"type\": \"command\", \"command\": \"if command -v undercar >/dev/null; then undercar hook; fi\", \"timeout\": 20 }] }",
     ),
-    (
-        "SessionStart",
-        "\n      { \"matcher\": \"^compact$\", \"hooks\": [{ \"type\": \"command\", \"command\": \"if command -v undercar >/dev/null; then undercar hook; fi\", \"timeout\": 20 }] }",
-    ),
+    ("SessionStart", include_str!("templates/session-start.txt")),
     (
         // Tests may have to be built first. `undercar hook` stops them before this ends.
         "Stop",
         "\n      { \"hooks\": [{ \"type\": \"command\", \"command\": \"if command -v undercar >/dev/null; then undercar hook; fi\", \"timeout\": 150 }] }",
     ),
 ];
+/// How earlier versions wrote the line for a session start. It said nothing without Undercar.
+const OLD_START: &str = "\n      { \"matcher\": \"^compact$\", \"hooks\": [{ \"type\": \"command\", \"command\": \"if command -v undercar >/dev/null; then undercar hook; fi\", \"timeout\": 20 }] }";
 type Events = [(&'static str, &'static str)];
 
 /// The events that this repository wants, or does not want.
@@ -59,6 +59,8 @@ fn events(config: &Config, wanted: bool) -> Vec<(&'static str, &'static str)> {
     let on = |name: &str| match name {
         "Stop" => config.finish,
         "UserPromptSubmit" => config.task,
+        // Whoever lacks Undercar misses all of them, and hears that from this one.
+        "SessionStart" => config.task || config.file_open || config.finish,
         _ => config.file_open,
     };
     let events = EVENTS.into_iter();
@@ -89,7 +91,11 @@ impl Plan {
         }
     }
 
+    /// The text of a file, with what this plan already changes in it.
     pub(crate) fn read(&self, path: &str) -> Result<Option<String>> {
+        if let Some(c) = self.changes.iter().find(|c| c.path == path) {
+            return Ok(c.after.clone());
+        }
         let file = self.root.join(path);
         if fs::symlink_metadata(&file).is_err() {
             return Ok(None);
@@ -103,7 +109,10 @@ impl Plan {
     }
 
     pub(crate) fn set(&mut self, path: &str, before: Option<String>, after: Option<String>) {
-        if before != after {
+        if let Some(c) = self.changes.iter_mut().find(|c| c.path == path) {
+            c.after = after;
+            self.changes.retain(|c| c.before != c.after);
+        } else if before != after {
             let path = path.to_owned();
             self.changes.push(Change {
                 path,
@@ -435,13 +444,14 @@ fn hooks_in(plan: &mut Plan, clients: &[&str], events: &Events) -> Result<()> {
     let mut codex = false;
     for (client, path) in HOOKS.iter().filter(|(client, _)| clients.contains(client)) {
         let old = plan.read(path)?;
-        let here = |name: &str| old.as_deref().is_some_and(|t| has_hook(t, name));
+        let now = old.as_deref().map(renew);
+        let here = |name: &str| now.as_deref().is_some_and(|t| has_hook(t, name));
         let missing: Vec<_> = events.iter().filter(|e| !here(e.0)).copied().collect();
-        if missing.is_empty() {
+        if missing.is_empty() && now == old {
             continue;
         }
         codex |= *client == "codex";
-        match add_hooks(old.as_deref(), &missing) {
+        match add_hooks(now.as_deref(), &missing) {
             Some(new) => plan.set(path, old, Some(new)),
             None => plan.says.push(format!(
                 "Add this to {path} by hand:{}",
@@ -462,17 +472,18 @@ fn hooks_out(plan: &mut Plan, events: &Events) -> Result<()> {
         let Some(old) = plan.read(path)?.filter(|t| has_hooks(t)) else {
             continue;
         };
+        let now = renew(&old);
         let here = |events: &Events| -> Vec<_> {
-            let here = events.iter().filter(|e| has_hook(&old, e.0));
+            let here = events.iter().filter(|e| has_hook(&now, e.0));
             here.copied().collect()
         };
         let (out, all) = (here(events), here(&EVENTS));
         if out.is_empty() && !all.is_empty() {
             continue;
         }
-        let new = cut_hooks(&old, &out);
+        let new = cut_hooks(&now, &out);
         // Nothing is left of a file that `init` created. The order can differ from its own.
-        let own = out == all && add_hooks(None, &all).as_ref() == Some(&old)
+        let own = out == all && add_hooks(None, &all).as_ref() == Some(&now)
             || new.is_some() && new == add_hooks(None, &[]);
         match new {
             _ if own => plan.set(path, Some(old), None),
@@ -516,6 +527,12 @@ pub(crate) fn client_hooks(plan: &mut Plan, names: &[&str], on: bool) -> Result<
     } else {
         hooks_out(plan, &events(&config, false))
     }
+}
+
+/// The text with the line of an earlier version replaced by that of this one.
+fn renew(text: &str) -> String {
+    let new = EVENTS.iter().find(|e| e.0 == "SessionStart");
+    text.replace(OLD_START, new.map_or(OLD_START, |e| e.1))
 }
 
 fn has_hooks(text: &str) -> bool {
@@ -711,7 +728,10 @@ pub fn status(root: &Path) -> String {
         let loads = claude.is_some_and(|t| t.contains("@AGENTS.md") || part(&t).is_some());
         match loads {
             true => say(true, "CLAUDE.md loads them"),
-            false => say(false, "line in CLAUDE.md that loads AGENTS.md"),
+            false => say(
+                false,
+                "line in CLAUDE.md that loads AGENTS.md. Add @AGENTS.md there",
+            ),
         }
     }
     let wanted = config.as_ref().map_or(EVENTS.into(), |c| events(c, true));
@@ -732,17 +752,32 @@ pub fn status(root: &Path) -> String {
         } else {
             "Codex"
         };
-        say(
-            has.is_some_and(|t| wanted.iter().all(|e| has_hook(&t, e.0))),
-            &format!("hooks for {client} in {path}"),
-        );
+        let has = has.filter(|t| has_hooks(t));
+        let current = |t: &String| renew(t) == *t && wanted.iter().all(|e| has_hook(t, e.0));
+        let (good, words) = match has {
+            Some(t) if current(&t) => (true, format!("hooks for {client} in {path}")),
+            Some(_) => (
+                false,
+                format!("current hooks for {client} in {path}, run undercar upgrade"),
+            ),
+            None => (
+                false,
+                format!("hooks for {client} in {path}. undercar remove, then init, adds them"),
+            ),
+        };
+        say(good, &words);
     }
     match tools::on_path("undercar") {
         true => say(
             true,
             "undercar is on the PATH, where the clients look for it",
         ),
-        false => say(false, "undercar on the PATH, where the clients look for it"),
+        false => say(
+            false,
+            &format!(
+                "undercar on the PATH, where the clients look for it. To install it: {INSTALL}"
+            ),
+        ),
     }
     // An older Git cannot be told to leave missing objects alone.
     match crate::git(&["--version"]) {
