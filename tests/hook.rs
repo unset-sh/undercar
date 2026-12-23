@@ -515,4 +515,45 @@ fn guidance_brings_what_applies_in_another_situation() {
     let said = repo.tool(json!({ "relative_path": "src/valve.rs" }));
     assert!(said.contains("- WA-01-01-01-520-002 [current]"), "{said}");
     assert!(!said.contains("In another situation"), "{said}");
+
+    // Two notes that lead to the same third one bring its line once.
+    let two = |a: &str| {
+        repo.hook(
+            "PreToolUse",
+            json!({ "agent_id": a, "tool_input": { "command": "cat src/valve.rs src/tank.rs" } }),
+        )
+    };
+    repo.write("src/tank.rs", "fn fill() {}\n");
+    write(4, "src/tank.rs", "In a tank, four steps", &link(1));
+    let said = two("a1");
+    assert_eq!(said.matches("In another situation").count(), 1, "{said}");
+    let one = |file: &str| {
+        let input = json!({ "agent_id": "a2", "tool_input": { "relative_path": file } });
+        repo.hook("PreToolUse", input)
+    };
+    assert!(one("src/valve.rs").contains("In another situation"));
+    let said = one("src/tank.rs");
+    assert!(
+        said.contains("four steps") && !said.contains("In another"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_task_that_names_two_related_notes_shows_each_once() {
+    let repo = Repo::new();
+    fs::remove_file(repo.0.path().join("undercar/WA-01-01-01-220-001-slow.md")).unwrap();
+    for (n, other) in [(1, 2), (2, 1)] {
+        repo.cite(n, "current", "520");
+        let path = format!("undercar/WA-01-01-01-520-00{n}-slow.md");
+        let note = fs::read_to_string(repo.0.path().join(&path)).unwrap();
+        repo.write(
+            &path,
+            &format!("{note}\n**Learned from:** WA-01-01-01-520-00{other}\n"),
+        );
+    }
+    let prompt = json!({ "prompt": "WA-01-01-01-520-001 and WA-01-01-01-520-002" });
+    let said = repo.hook("UserPromptSubmit", prompt);
+    assert_eq!(said.matches("Five steps").count(), 2, "{said}");
+    assert!(!said.contains("In another situation"), "{said}");
 }
