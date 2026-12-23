@@ -350,8 +350,15 @@ impl<'a> Notes<'a> {
         }
     }
 
-    /// Whether some approved version of a rule had this text.
+    /// Whether a rule in the folder is only an approved version that is old by now. Once the
+    /// folder has the newest ones, an earlier text is someone's edit, as `undercar restore` makes.
     fn was_approved(&self, path: &str, id: &str) -> bool {
+        let git = self.code();
+        git.id(PLACED) != git.id(RULES) && self.had(path, id)
+    }
+
+    /// Whether some approved version of a rule had this text.
+    fn had(&self, path: &str, id: &str) -> bool {
         let args = [
             "log",
             "--format=",
@@ -702,6 +709,16 @@ impl<'a> Notes<'a> {
                 _ => return Err(format!("cannot join two versions of {path}").into()),
             }
             self.write(&path, &joined.stdout)?;
+        }
+        // From here on, a text that differs is an edit, so the old ones have to go first.
+        for (path, id) in self.rules_on_disk()? {
+            match new.get(&path) {
+                Some(b) if *b != id && self.had(&path, &id) => {
+                    self.write(&path, &self.blob(b).ok_or("cannot read a rule")?)?;
+                }
+                None if self.had(&path, &id) => fs::remove_file(self.folder.join(&path))?,
+                _ => {}
+            }
         }
         git.run(&["update-ref", PLACED, &now])?;
         Ok(())

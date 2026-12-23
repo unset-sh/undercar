@@ -834,3 +834,35 @@ fn saved_corrections_are_logged_once() {
         "{report}"
     );
 }
+
+#[test]
+fn an_archived_rule_can_be_restored_after_its_approval() {
+    let place = Place::new();
+    place.clone("b");
+    place.clone("c");
+    let before = place.read("b", RULE);
+    let approve = |clone: &str, why: &str| {
+        let branch = change(&place.good(clone, &["save", why]));
+        let from = format!("refs/heads/{branch}");
+        place.git(clone, &["fetch", "--quiet", "origin", &from]);
+        let to = "FETCH_HEAD:refs/heads/undercar/rules";
+        place.git(clone, &["push", "--no-verify", "--quiet", "origin", to]);
+        place.good(clone, &["sync"]);
+    };
+    place.good("b", &["archive", "XX-00-04-00-220-001"]);
+    approve("b", "Not needed");
+    assert!(place.read("b", RULE).contains("status: archived"));
+    place.good("b", &["restore", "XX-00-04-00-220-001"]);
+    // Neither fetching nor saving takes it away again.
+    assert!(place.good("b", &["sync"]).contains("not approved"));
+    assert_eq!(place.read("b", RULE), before);
+    approve("b", "Needed after all");
+    assert_eq!(place.read("b", RULE), before);
+    // A clone that missed both keeps up without an edit of its own.
+    place.good("c", &["sync"]);
+    assert_eq!(place.read("c", RULE), before);
+    place.good("b", &["archive", "XX-00-04-00-220-001"]);
+    approve("b", "Not needed");
+    assert!(!place.good("c", &["sync"]).contains("not approved"));
+    assert!(place.read("c", RULE).contains("status: archived"));
+}
