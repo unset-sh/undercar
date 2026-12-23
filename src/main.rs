@@ -533,6 +533,9 @@ fn run(args: &clap::ArgMatches) -> Result<bool> {
             plan.apply()?;
             println!("Done. {REVIEW}");
         }
+        if name == "remove" {
+            branch::unguard(files.root())?;
+        }
         if name == "init" || name == "tools" {
             offer(yes)?;
         }

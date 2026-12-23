@@ -340,6 +340,7 @@ fn a_changed_rule_counts_only_after_a_yes() {
         folder,
         &[
             "push",
+            "--no-verify",
             "--quiet",
             "origin",
             "HEAD:refs/heads/undercar/notes",
@@ -359,7 +360,7 @@ fn a_changed_rule_counts_only_after_a_yes() {
             &format!("refs/heads/{branch}:refs/heads/{branch}"),
         ],
     );
-    place.git("a", &["push", "--quiet", "origin", &to]);
+    place.git("a", &["push", "--no-verify", "--quiet", "origin", &to]);
     place.good("a", &["sync"]);
     assert!(place.read("a", RULE).contains("leak a little"));
     place.good("b", &["sync"]);
@@ -736,4 +737,52 @@ fn a_secret_in_an_earlier_commit_is_not_shared() {
         .unwrap();
     place.git("a/notes", &["reset", "--soft", base]);
     assert!(place.good("a", &["save", "Just"]).contains("for everyone"));
+}
+
+#[test]
+fn a_push_that_goes_around_undercar_is_stopped_and_told_what_to_do() {
+    let place = Place::new();
+    place.clone("b");
+    let push = |folder: &str, args: &[&str]| {
+        let out = place
+            .command(folder, "git")
+            .arg("push")
+            .args(args)
+            .output()
+            .unwrap();
+        (out.status.success(), String::from_utf8(out.stderr).unwrap())
+    };
+    let new = "HEAD:refs/heads/undercar/rules";
+    // Also from inside the notes folder, and before anyone overwrites or deletes.
+    for (folder, args, instead) in [
+        (
+            "b",
+            &["origin", "+HEAD:undercar/rules"][..],
+            "a person says yes",
+        ),
+        ("b/notes", &["--force", "origin", new], "a person says yes"),
+        ("b", &["origin", "+HEAD:undercar/notes"], "undercar save"),
+        (
+            "b",
+            &["origin", "--delete", "undercar/notes"],
+            "undercar save",
+        ),
+    ] {
+        let (good, said) = push(folder, args);
+        assert!(!good && said.contains(instead), "{args:?}: {said}");
+    }
+    // Undercar itself and every other branch get through, and so does a first push.
+    place.swap("b", FREE, "cargo", "just");
+    assert!(place.good("b", &["save", "Just"]).contains("for everyone"));
+    for name in ["HEAD:refs/heads/topic", "HEAD:refs/heads/undercar/logs"] {
+        assert!(push("b", &["origin", name]).0, "{name}");
+    }
+
+    let hook = "b/.git/hooks/pre-push";
+    place.good("b", &["remove", "--yes"]);
+    assert!(!place.at(hook).exists());
+    // A hook of the person stays.
+    place.write("a", ".git/hooks/pre-push", "#!/bin/sh\n# mine\n");
+    place.good("a", &["sync"]);
+    assert!(place.read("a", ".git/hooks/pre-push").contains("# mine"));
 }
