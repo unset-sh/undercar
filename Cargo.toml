@@ -15,6 +15,7 @@ evidence = ["dep:syn", "dep:proc-macro2", "dep:prost", "dep:prost-types", "dep:p
 
 [dependencies]
 clap = "=4.6.10"
+model2vec-rs = { version = "=0.6.1", default-features = false, features = ["fancy-regex", "local-only"] }
 gix = { version = "=0.91.0", default-features = false, features = ["dirwalk", "parallel", "revision", "sha1", "sha256", "status"] }
 pulldown-cmark = { version = "=0.13.6", default-features = false }
 tantivy = { version = "=0.27.0", default-features = false }

@@ -14,6 +14,7 @@ pub mod import;
 pub mod install;
 pub mod links;
 pub mod log;
+mod meaning;
 mod named;
 pub mod passages;
 mod related;

@@ -295,7 +295,7 @@ fn code_passages(path: &str, text: &str) -> Vec<Passage> {
 }
 
 /// `readBlob` is also found by its parts.
-fn parts(text: &str) -> String {
+pub(crate) fn parts(text: &str) -> String {
     let mut out = String::new();
     let mut lower = false;
     for c in text.chars() {
@@ -405,7 +405,20 @@ fn rank(files: &Snapshot, question: &str, filter: &Filter) -> Result<Found> {
         }
         items.push(item);
     }
-    let (order, terms) = order(&texts, question)?;
+    let (mut order, terms) = order(&texts, question)?;
+    // EXPERIMENT
+    let mode = std::env::var("UC_MODE").unwrap_or_default();
+    if !mode.is_empty() {
+        let m = crate::meaning::load(&crate::meaning::folder()?)?;
+        let mut lists = Vec::new();
+        for part in mode.split('+') {
+            let (k, w) = part.split_once('=').unwrap_or((part, "1"));
+            let l = match (k, &m) { ("b", _) => order.clone(), ("d", Some(m)) => m.by_meaning(&texts, question), (_, Some(m)) => m.by_words(&texts, question)?, _ => return Err("no models".into()) };
+            lists.push((w.parse()?, l));
+        }
+        let paths: Vec<_> = passages.iter().map(|(_, p)| p.path.as_str()).collect();
+        order = crate::meaning::settle(&lists, &paths, question, &STOP);
+    }
     let mut passages: Vec<_> = passages.into_iter().map(Some).collect();
     let mut found = Found {
         hits: Vec::new(),
