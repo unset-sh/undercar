@@ -1103,6 +1103,28 @@ fn a_machine_can_keep_its_notes_and_still_get_those_of_others() {
 }
 
 #[test]
+fn status_says_when_the_last_fetch_failed() {
+    let place = Place::new();
+    place.clone("b");
+    let url = place.git("b", &["config", "remote.origin.url"]);
+    place.good("b", &["sync", "notes"]);
+    assert!(!place.good("b", &["status"]).contains("last fetch failed"));
+    place.git("b", &["config", "remote.origin.url", "/nowhere.git"]);
+    place.says("b", &["sync", "notes"]);
+    let status = place.good("b", &["status"]);
+    let line = status.lines().find(|l| l.contains("last fetch failed"));
+    let line = line.expect(&status);
+    assert!(
+        line.contains("/nowhere.git") && line.contains("run undercar sync"),
+        "{line}"
+    );
+    place.git("b", &["config", "remote.origin.url", &url]);
+    // Every command that reaches the server settles it, not only sync.
+    place.good("b", &["save", "Nothing new"]);
+    assert!(!place.good("b", &["status"]).contains("last fetch failed"));
+}
+
+#[test]
 fn a_repository_can_keep_the_hook_from_fetching_notes() {
     let place = Place::new();
     let config = place.read("a", ".undercar.toml") + "\n[sync]\nnotes = \"off\"\n";

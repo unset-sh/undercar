@@ -20,7 +20,7 @@ Undercar keeps notes beside the code, in Git. It says which notes are about a fi
 ## Set up a repository
 
 ```sh
-cargo install --locked --path .    # once, from this repository
+cargo install --locked --git https://github.com/unset-sh/undercar   # once
 undercar install tools             # once: ripgrep, ast-grep, gh, jq and prek, where they are missing
 undercar init                      # in your repository: shows the changes and asks. It commits nothing
 undercar status                    # whether everything works
@@ -30,6 +30,8 @@ undercar hooks                     # what runs by itself, such as before a commi
 undercar import hooks REPOSITORY   # hooks of another repository, each with your yes
 undercar remove                    # shows what takes it out again, and asks. The notes stay
 ```
+
+Whoever starts an agent in a repository with Undercar, but has not installed it, gets one message with the command above. `git config undercar.notice false` turns it off, and with `--global` for every repository. `undercar status` lists what is missing or broken, with the fix.
 
 At a terminal, a command that changes your setup shows the changes and asks once. In a script, add `--yes`. Without it, nothing changes. `import` always needs a person.
 
