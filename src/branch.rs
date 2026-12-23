@@ -176,6 +176,46 @@ pub struct Report {
     pub good: bool,
 }
 
+const GUARD: &str = include_str!("templates/pre-push.txt");
+
+/// Where the hook before a push is or can be. `None` if a person or a tool has one there, or
+/// keeps the hooks elsewhere.
+fn guard_file(root: &Path) -> Option<PathBuf> {
+    let git = Git {
+        folder: root,
+        index: None,
+    };
+    // The last one is how Undercar turns hooks off for its own calls.
+    let paths = git.run(&["config", "--get-all", "core.hooksPath"]).ok()?;
+    if paths.lines().count() > 1 {
+        return None;
+    }
+    let args = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+    let file = Path::new(&git.run(&args).ok()?).join("hooks/pre-push");
+    (fs::symlink_metadata(&file).is_err() || is_guard(&file)).then_some(file)
+}
+
+fn is_guard(file: &Path) -> bool {
+    fs::read_to_string(file).is_ok_and(|text| text.contains("# Written by Undercar. It stops"))
+}
+
+/// Takes the hook before a push away.
+pub fn unguard(root: &Path) -> Result<()> {
+    let git = Git {
+        folder: root,
+        index: None,
+    };
+    let args = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+    let hooks = Path::new(&git.run(&args)?).join("hooks");
+    // prek and pre-commit keep an earlier hook under the second name and go on running it.
+    for file in [hooks.join("pre-push"), hooks.join("pre-push.legacy")] {
+        if is_guard(&file) {
+            fs::remove_file(file)?;
+        }
+    }
+    Ok(())
+}
+
 /// Whether the folder is a working tree of its own.
 pub(crate) fn mounted(root: &Path, config: &Config) -> bool {
     root.join(&config.notes).join(".git").is_file()
@@ -445,6 +485,8 @@ impl<'a> Notes<'a> {
             }
         }
         self.place_rules(&mut out)?;
+        // Some sandboxes let nobody write there, and the notes work without it.
+        let _ = self.guard();
         self.write("CODES.md", self.config.list().as_bytes())?;
         let head = self.git().id("HEAD").unwrap_or_default();
         let state = match good {
@@ -466,6 +508,26 @@ impl<'a> Notes<'a> {
             );
         }
         Ok(Report { text: out, good })
+    }
+
+    /// Puts a Git hook in this clone that stops a push to these branches without Undercar. Git
+    /// tells it exactly what a push changes, so it has no false alarms, whoever starts the push.
+    fn guard(&self) -> Result<()> {
+        let Some(file) = guard_file(self.root) else {
+            return Ok(());
+        };
+        let text = GUARD.replace("{prefix}", self.prefix);
+        if fs::read_to_string(&file).is_ok_and(|old| old == text) {
+            return Ok(());
+        }
+        fs::create_dir_all(file.parent().ok_or("expected a folder")?)?;
+        fs::write(&file, text)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o755))?;
+        }
+        Ok(())
     }
 
     /// Makes the folder a working tree. Returns tracked files that something deleted.
