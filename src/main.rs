@@ -4,7 +4,8 @@ use std::{path::Path, time::Duration};
 use undercar::{
     Result, branch,
     checkout::{Checkout, New},
-    codes, connect, find, finish, graph, hook, hooks, import, install, log, report, review, setup,
+    codes, connect, find, finish, graph, guides, hook, hooks, import, install, log, report, review,
+    setup,
     snapshot::{self, Snapshot},
     sync, tools, usage,
 };
@@ -294,6 +295,11 @@ fn checkout_command() -> Command {
                 .arg(arg!(--history "List the earlier versions of a note instead, with the reason of each change")),
         )
         .subcommand(
+            Command::new("guide")
+                .about("List the guides for kinds of task, or print one with all that is added to it here")
+                .arg(arg!([TARGET] "The name of a guide, such as git")),
+        )
+        .subcommand(
             Command::new("hook")
                 .about("Answer a hook of an agent's client. Reads its JSON from stdin")
                 .arg(arg!([REPOSITORY] "The checkout to use when the client works in a folder without Undercar")),
@@ -451,7 +457,7 @@ fn run(args: &clap::ArgMatches) -> Result<bool> {
     }
     if matches!(
         name,
-        "overview" | "list" | "search" | "read" | "links" | "check" | "repin"
+        "overview" | "guide" | "list" | "search" | "read" | "links" | "check" | "repin"
     ) {
         return inspect(name, args);
     }
@@ -643,6 +649,7 @@ fn inspect(name: &str, args: &clap::ArgMatches) -> Result<bool> {
     let target = text("TARGET").unwrap_or_default();
     let answer = match name {
         "overview" => find::overview(&files)?,
+        "guide" => guides::read(&files, args.get_one::<String>("TARGET").map(String::as_str))?,
         "read" if args.get_flag("history") => find::versions(&files, &target)?,
         "read" => find::read(&files, &target)?,
         "links" => {

@@ -799,7 +799,9 @@ pub fn remove(files: &Snapshot, notes: bool) -> Result<Plan> {
         }
     } else if let Some((config, raw)) = config {
         let inside = format!("{}/", config.notes);
-        let own = |p: &&String| p.starts_with(&inside) && Code::of_file(p).is_some();
+        let own = |p: &&String| {
+            p.starts_with(&inside) && Code::of_file(p).is_some() || config.is_guide(p)
+        };
         let own: BTreeSet<_> = files.files.keys().filter(own).collect();
         let codes = config.codes_path();
         if notes || own.is_empty() {

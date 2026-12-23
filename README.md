@@ -51,6 +51,29 @@ They need no setup or path list, and they include uncommitted files. [The design
 
 An agent rarely has to call anything. A hook that `undercar init` adds shows unfinished work and the rules for a task when an agent starts, and the rules, decisions and planned work about a file when it first opens that file. It also says when another branch changed the same file. [This note](https://github.com/unset-sh/undercar/blob/undercar/notes/04-interfaces/UN-04-01-01-010-002-what-agents-see.md) says when it stays silent.
 
+### Guides for kinds of tasks
+
+A guide is a short text for one kind of task. Undercar brings general ones for Git, code and research. The Git guide appears with the first `git add` or `git commit`, and the others are named at the start.
+
+```sh
+undercar guide        # what there is, and where each part comes from
+undercar guide git    # one of them, with everything that is added to it here
+```
+
+To add something for everyone in a repository, write it in `undercar/guides/git.md` and run `undercar save "Why"`. It keeps its history and needs a person's yes, like a rule. A header is only needed to change more than the text:
+
+```yaml
+---
+when: you change the database    # needed for a guide with a new name
+commands: [sqlx migrate]         # shows it when one of these runs
+files: ["migrations/**"]         # shows it when one of these is opened
+replaces: true                   # leaves out the general text
+status: archived                 # switches the guide off
+---
+```
+
+Lines only for you go in `~/.config/undercar/guides/git.md`. They hold in every repository on your machine and are never shared.
+
 ## See what agents do, and improve it
 
 ```sh

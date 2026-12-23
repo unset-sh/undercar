@@ -1,6 +1,8 @@
 # Undercar
 
-Read [the working contract](guidance/contract.md), then use the [local router](guidance/router.md) to load only the relevant guidance. Apply [Ponytail adaptations](guidance/ponytail.md) when using the vendored foundation.
+For Git, code and research, start with `undercar guide`. For what it leaves open, read [the working contract](guidance/contract.md), then use the [local router](guidance/router.md) to load only the relevant guidance. Apply [Ponytail adaptations](guidance/ponytail.md) when using the vendored foundation.
+
+**One task per thread.** If a separate task comes up, offer to start it in a thread or session of its own, and finish this one first. If work here stays unfinished, write a handoff. Follow-ups and fixes that belong to this task stay here.
 
 In a cloud thread of a Claude project, the hooks of this repository don't run. If no text of Undercar appears when you open a file, run `undercar links PATH` before you change it.
 
@@ -18,6 +20,7 @@ Validation includes `bun test scripts/install-bundle.test.ts` for installer chan
 The rules, decisions and designs of this repository are notes in `undercar/`.
 
 - **You don't have to look anything up first.** Unfinished work and the rules for what a task names appear at the start. The rules, decisions and planned work about a file appear when you open it. Only if your client runs no hooks, run `undercar links PATH` before you change a file.
+- **For each kind of task there is a guide.** `undercar guide` lists them, and `undercar guide NAME` prints one. Read the one that fits before you start, unless you already got it. What this repository adds to them is in `undercar/guides/`. A guide is advice, and a rule goes before it.
 - **If the code leaves open why something is so,** run `undercar search "WORDS"`. `undercar links PATH` lists every note about a file and its last changes.
 - **If you change a note, or your change makes one untrue,** update it in the same change and run `undercar check`. For a pull request, run `undercar check --summary` and put what it prints at the top of the text.
 - **A test that checks a rule** names the rule's code in a comment above it. When you finish, the tests of the rules that you touched run by themselves.

@@ -1,0 +1,29 @@
+---
+title: "Code"
+status: current
+when: "you write or change code"
+---
+
+# Code
+
+Good code is easy to change. When two ways work, take the one that is easier to change or
+undo later.
+
+- **Look before you write.** The helper may exist here, in the standard library or in a
+  dependency that is already installed. Agents write the same thing twice more often than
+  people do, and reviewers seldom notice.
+- **Keep each piece of knowledge in one place.** Code that only looks alike, but changes for
+  different reasons, can stay apart.
+- **Get a thin version working from end to end,** then widen it. If you build something only
+  to learn, throw it away afterwards.
+- **Build what was asked.** Leave out options, layers and cases that nobody needs yet.
+- **Delete what your change makes useless.** Adding is easy, and the leftovers mislead.
+- **Know why it works.** A passing test that you can't explain is luck.
+- **After you fix a bug, search once for the same mistake.** Write it as one `ast-grep` pattern.
+  If it matches 5 or fewer other places, read them. If it matches more, drop it. Call a match
+  a bug only if you can show an example that fails.
+- **Let errors show.** A hidden error or an invented default comes back later, far from
+  its cause.
+- **Repair small damage where you work,** and name the rest instead of fixing it on the side.
+- **Comment only a reason that the code can't show.** A longer reason belongs in a note.
+- **Stop when it does what was asked** and reads well. More polishing mostly adds code.
