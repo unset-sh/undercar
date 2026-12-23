@@ -418,8 +418,8 @@ fn an_old_git_works_where_it_has_nothing_to_fetch() {
     let ask = |title: &str| {
         let mut command = Command::new(env!("CARGO_BIN_EXE_undercar"));
         command.current_dir(repo.0.path()).env("PATH", bin.path());
-        let out = command.args(["new", "00-00-00", "design", title]).output();
-        let out = out.unwrap();
+        let out = command.args(["new", "00-00-00", "design", title, "--by", "t"]);
+        let out = out.output().unwrap();
         String::from_utf8([out.stdout, out.stderr].concat()).unwrap()
     };
     let text = ask("Why is the pump slow?");
