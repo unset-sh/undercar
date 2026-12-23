@@ -7,6 +7,7 @@ use std::{
 };
 
 const RULE: &str = "notes/00-common/XX-00-04-00-220-001-limits.md";
+const OTHER: &str = "notes/00-common/XX-00-04-00-220-002-speed.md";
 const FREE: &str = "notes/00-common/XX-00-03-00-110-001-build.md";
 
 struct Place(tempfile::TempDir);
@@ -841,19 +842,37 @@ fn an_archived_rule_can_be_restored_after_its_approval() {
     place.clone("b");
     place.clone("c");
     let before = place.read("b", RULE);
+    // As a person does on GitHub.
+    let merge = |clone: &str, branch: &str| {
+        let folder = place.at("merge");
+        let _ = fs::remove_dir_all(&folder);
+        let hub = format!("file://{}", place.at("hub.git").display());
+        place.git(
+            "",
+            &["clone", "--quiet", "-b", "undercar/rules", &hub, "merge"],
+        );
+        let from = format!("origin/{branch}");
+        place.git(
+            "merge",
+            &["merge", "--quiet", "--no-ff", "-m", "Merge", &from],
+        );
+        place.git("merge", &["push", "--quiet", "origin", "undercar/rules"]);
+        place.good(clone, &["sync"]);
+    };
     let approve = |clone: &str, why: &str| {
         let branch = change(&place.good(clone, &["save", why]));
-        let from = format!("refs/heads/{branch}");
-        place.git(clone, &["fetch", "--quiet", "origin", &from]);
-        let to = "FETCH_HEAD:refs/heads/undercar/rules";
-        place.git(clone, &["push", "--no-verify", "--quiet", "origin", to]);
-        place.good(clone, &["sync"]);
+        merge(clone, &branch);
     };
     place.good("b", &["archive", "XX-00-04-00-220-001"]);
     approve("b", "Not needed");
     assert!(place.read("b", RULE).contains("status: archived"));
     place.good("b", &["restore", "XX-00-04-00-220-001"]);
-    // Neither fetching nor saving takes it away again.
+    // Neither fetching nor saving takes it away again, also if another rule is approved first,
+    // on a branch from before all this.
+    let other = note("XX-00-04-00-220-002", 32, "How fast?", "Fast enough.");
+    place.write("c", OTHER, &other);
+    let branch = change(&place.good("c", &["save", "Speed"]));
+    merge("c", &branch);
     assert!(place.good("b", &["sync"]).contains("not approved"));
     assert_eq!(place.read("b", RULE), before);
     approve("b", "Needed after all");

@@ -19,19 +19,21 @@ export UNDERCAR_COMMIT
 
 # A copy, because a later build could leave the original broken for a while.
 place() {
-    cp "target/$1/undercar" "$folder/.undercar-new" && mv "$folder/.undercar-new" "$folder/undercar"
+    cp "$1/undercar" "$folder/.undercar-new" && mv "$folder/.undercar-new" "$folder/undercar"
 }
 
 build() {
-    cargo build --locked && place debug || return
+    cargo build --locked && place target/debug || return
     # Agrees to share this container's logs where .undercar.toml says. Its disk is deleted later.
     undercar sync --log
     # A cloud clone can lack the older commits, which some tests and the log's outcomes need.
     [ "$(git rev-parse --is-shallow-repository)" = true ] && git fetch --quiet --unshallow
     # This one answers about 6 times faster but takes minutes to build, so the agent goes first.
-    # It builds a copy, because the agent may be changing the code by then.
+    # It builds a copy, because the agent may be changing the code by then. The folder is its own
+    # too, or Cargo would take this program for a build of the agent's changes.
     copy=$(mktemp -d) && git archive "$UNDERCAR_COMMIT" | tar -x -C "$copy" || return
-    (target=$PWD/target && cd "$copy" && CARGO_TARGET_DIR=$target nice cargo build --release --locked) && place release
+    CARGO_TARGET_DIR="$copy/target" nice cargo build --release --locked --manifest-path "$copy/Cargo.toml" &&
+        place "$copy/target/release"
     rm -rf "$copy"
 }
 build >"$log" 2>&1 </dev/null &
