@@ -22,13 +22,14 @@ use undercar::{
     passages::Passage,
     read_blob, report, setup,
     snapshot::{self, Snapshot},
-    tools, valid_commit,
+    tools, trace, valid_commit,
 };
 
 const MAX_HITS: usize = 3;
 
 /// Commands that work on the whole checkout. Searching keeps its own flags.
-const COMMANDS: [&str; 21] = [
+const COMMANDS: [&str; 22] = [
+    "trace",
     "tools",
     "hook",
     "status",
@@ -185,6 +186,13 @@ fn checkout_command() -> Command {
                 .arg(arg!(--remove "Take them out instead")),
         )
         .subcommand(
+            Command::new("trace")
+                .about("Run a failing test, and show which functions ran that fit its error best")
+                .arg(arg!(--limit <N> "Functions to show").default_value("10").value_parser(clap::value_parser!(usize)))
+                .arg(arg!(--timeout <SECONDS> "How long the test may run, without building it").default_value("60").value_parser(clap::value_parser!(u64)))
+                .arg(arg!(<COMMAND> ... "The test's command, after --").last(true)),
+        )
+        .subcommand(
             Command::new("sync")
                 .about("Fetch connected repositories, without touching branches or files"),
         )
@@ -203,6 +211,16 @@ fn run(args: &clap::ArgMatches) -> Result<()> {
         #[cfg(not(feature = "mcp"))]
         return Err("this Undercar was built without its mcp feature".into());
     }
+    if name == "trace" {
+        let command = args.get_many::<String>("COMMAND").into_iter().flatten();
+        let options = trace::Options {
+            limit: *args.get_one("limit").unwrap(),
+            timeout: std::time::Duration::from_secs(*args.get_one("timeout").unwrap()),
+        };
+        let text = trace::run(&command.cloned().collect::<Vec<_>>(), &options)?;
+        print!("{text}");
+        return Ok(());
+    }
     if name == "hook" {
         if let Some(text) = hook::answer(&std::io::read_to_string(std::io::stdin())?)? {
             println!("{text}");
@@ -213,7 +231,7 @@ fn run(args: &clap::ArgMatches) -> Result<()> {
         name,
         "overview" | "search" | "read" | "links" | "check" | "repin"
     ) {
-        return trace(name, args);
+        return inspect(name, args);
     }
     if matches!(name, "connect" | "disconnect" | "sync") {
         let here = Snapshot::worktree()?;
@@ -306,7 +324,7 @@ Nothing has changed yet. Add --write to do this",
     Ok(())
 }
 
-fn trace(name: &str, args: &clap::ArgMatches) -> Result<()> {
+fn inspect(name: &str, args: &clap::ArgMatches) -> Result<()> {
     // Asking clap for an argument that a command does not have is a panic.
     let text = |key: &str| args.try_get_one::<String>(key).ok().flatten().cloned();
     let mut files = match text("at") {

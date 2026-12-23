@@ -1,5 +1,6 @@
 //! Finds functions and types in source files with tree-sitter. No model and no guessing.
 use crate::Result;
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
 use tree_sitter_tags::{TagsConfiguration, TagsContext};
 
 #[derive(Debug, PartialEq)]
@@ -17,9 +18,26 @@ const RUST_CONSTANTS: &str = "
 (static_item name: (identifier) @name) @definition.constant
 ";
 
-fn language(path: &str) -> Option<Result<TagsConfiguration>> {
+thread_local! {
+    /// Building a query takes longer than reading a file with it.
+    static LANGUAGES: RefCell<HashMap<String, Rc<TagsConfiguration>>> = RefCell::default();
+}
+
+fn language(path: &str) -> Option<Result<Rc<TagsConfiguration>>> {
+    let ending = path.rsplit_once('.')?.1;
+    if let Some(known) = LANGUAGES.with_borrow(|all| all.get(ending).cloned()) {
+        return Some(Ok(known));
+    }
+    let new = build(ending)?.map(Rc::new);
+    if let Ok(new) = &new {
+        LANGUAGES.with_borrow_mut(|all| all.insert(ending.to_owned(), new.clone()));
+    }
+    Some(new)
+}
+
+fn build(ending: &str) -> Option<Result<TagsConfiguration>> {
     use tree_sitter_typescript as ts;
-    let (language, query) = match path.rsplit_once('.')?.1 {
+    let (language, query) = match ending {
         "rs" => (
             tree_sitter_rust::LANGUAGE.into(),
             [tree_sitter_rust::TAGS_QUERY, RUST_CONSTANTS],
@@ -52,10 +70,11 @@ pub fn symbols(path: &str, text: &str) -> Option<Result<Vec<Symbol>>> {
         let mut context = TagsContext::new();
         let (tags, _) = context.generate_tags(&config, text.as_bytes(), None)?;
         let mut out = Vec::new();
+        let breaks: Vec<_> = text.match_indices('\n').map(|(at, _)| at).collect();
+        let line = |at: usize| breaks.partition_point(|b| *b < at) + 1;
         for tag in tags {
             let tag = tag?;
             if tag.is_definition {
-                let line = |at: usize| text[..at].matches('\n').count() + 1;
                 out.push(Symbol {
                     name: text[tag.name_range].to_owned(),
                     kind: config.syntax_type_name(tag.syntax_type_id).to_owned(),

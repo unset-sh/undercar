@@ -1,5 +1,6 @@
 //! Existing tools that Undercar offers to agents: which fit a repository, what an agent is told
-//! about each, and the files that some need. Undercar runs and installs none of them.
+//! about each, and the files that some need. Undercar installs none of them, and runs only the
+//! recorders behind `undercar trace`.
 use crate::{codes::Config, links::Source, snapshot::Snapshot};
 use std::{collections::BTreeMap, fmt::Write, path::Path};
 
@@ -33,7 +34,7 @@ struct Agent {
 /// Shows that `undercar tools` wrote a file.
 const MARK: &str = "Written by `undercar tools`.";
 
-pub const TOOLS: [Tool; 2] = [
+pub const TOOLS: [Tool; 3] = [
     Tool {
         name: "checks",
         what: "Compiler errors, lints and tests, once before an agent finishes",
@@ -67,6 +68,45 @@ pub const TOOLS: [Tool; 2] = [
             all.extend(fit.map(|(plugin, _)| {
                 format!("Claude Code can also show compiler errors after each edit, except in the cloud: claude plugin install {plugin}@claude-plugins-official --scope project")
             }));
+            all
+        },
+        agent: None,
+    },
+    Tool {
+        name: "trace",
+        what: "Which functions a failing test really ran, the likeliest first",
+        fits: |files| {
+            let found = |(name, manifests): &(&str, &[&str])| {
+                nearest(files, manifests).map(|_| (*name).to_owned())
+            };
+            let known = |l: &&(&str, &[&str])| matches!(l.0, "rust" | "python");
+            LANGUAGES.iter().filter(known).filter_map(found).collect()
+        },
+        line: |languages| {
+            let test = match languages {
+                [one] if one == "python" => "pytest PATH::NAME",
+                _ => "cargo test NAME",
+            };
+            format!(
+                "- **If a test fails and its error does not show where the cause is,** run `undercar trace -- TEST COMMAND`, such as `undercar trace -- {test}`. It runs that test once and lists the functions that ran, the likeliest first."
+            )
+        },
+        needs: |language| {
+            (language == "rust").then_some(Need {
+                programs: &["cargo-llvm-cov"],
+                install: "rustup component add llvm-tools && cargo install cargo-llvm-cov --locked",
+            })
+        },
+        advice: |files| {
+            let mut all = Vec::new();
+            if nearest(files, &["Cargo.toml"]).is_some() {
+                all.push("The first trace of a Rust test takes as long as a full build, and a second set of build files stays in target/undercar.".into());
+            }
+            if nearest(files, PYTHON).is_some() {
+                all.push(
+                    "Python tests need coverage 7.13 or newer in their own environment.".into(),
+                );
+            }
             all
         },
         agent: None,

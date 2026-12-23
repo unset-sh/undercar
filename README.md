@@ -18,11 +18,20 @@ undercar init                      # in your repository: shows what it would cha
 undercar init --write              # makes the changes, and commits nothing
 undercar status                    # whether everything works
 undercar upgrade                   # shows what a new version of Undercar would update
-undercar tools                     # checks and a debugger that fit, for agents to use
+undercar tools                     # checks, traces and a debugger that fit, for agents to use
 undercar remove                    # shows what takes it out again. The notes stay
 ```
 
 [This note](undercar/04-interfaces/UN-04-02-01-040-001-undercar-set-up-repository-taken.md) lists what each one changes. `undercar archive CODE` retires a single note without deleting it. [Another](undercar/00-common/UN-00-06-00-520-001-undercar-offer-existing-tools-agents.md) explains the tools.
+
+## Trace a failing test
+
+```sh
+undercar trace -- cargo test NAME                  # or cargo nextest run NAME
+undercar trace -- pytest tests/test_a.py::test_b   # or another command that starts Python
+```
+
+It runs the test once and lists the functions that ran, the likeliest first. It says so when the test passes, hangs, crashes or does not exist. Rust needs [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov), and Python needs [coverage](https://coverage.readthedocs.io) 7.13 or newer. [This note](undercar/00-common/UN-00-06-00-520-002-undercar-trace-run-test.md) gives the reasons and the limits.
 
 ## Ask from an agent
 

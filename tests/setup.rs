@@ -397,7 +397,7 @@ fn tools_fit_what_the_repository_holds() {
     let cases: [(Files, &[&str]); 10] = [
         (
             &[("Cargo.toml", RUST)],
-            &["cargo check --tests", "cargo test", "rust"],
+            &["cargo check --tests", "cargo test", "rust", "rust"],
         ),
         (
             &[
@@ -407,6 +407,7 @@ fn tools_fit_what_the_repository_holds() {
             &[
                 "cargo clippy --workspace --all-targets",
                 "cargo test -p PACKAGE",
+                "rust",
                 "rust",
             ],
         ),
@@ -426,7 +427,7 @@ fn tools_fit_what_the_repository_holds() {
                 "pyproject.toml",
                 "[tool.mypy]\nfiles = [\"src\"]\n[tool.pytest]\n",
             )],
-            &["mypy", "pytest -q", "python"],
+            &["mypy", "pytest -q", "python", "python"],
         ),
         (
             &[("go.mod", "module x\n")],
@@ -451,7 +452,7 @@ fn tools_fit_what_the_repository_holds() {
                 ("pyproject.toml", "[project]\n"),
                 ("app.py", "x = 1\n"),
             ],
-            &["python"],
+            &["python", "python"],
         ),
         (&[], &[]),
     ];
@@ -478,13 +479,15 @@ fn tools_go_in_and_out_without_a_trace() {
     assert!(shown.contains("Nothing has changed yet"), "{shown}");
     assert!(before == repo.tree());
 
-    repo.good(&["tools", "checks", "debugger", "--write"]);
+    repo.good(&["tools", "checks", "trace", "debugger", "--write"]);
     let agents = repo.read("AGENTS.md");
     assert!(
         agents.contains("run `cargo check --tests`, `cargo test` once"),
         "{agents}"
     );
     assert!(agents.contains("ask the `debugger` agent"), "{agents}");
+    let trace = "such as `undercar trace -- cargo test NAME`";
+    assert!(agents.contains(trace), "{agents}");
     let claude = repo.read(".claude/agents/debugger.md");
     assert!(claude.starts_with("---\nname: debugger\n"), "{claude}");
     assert!(claude.contains("rust-gdb --batch"), "{claude}");
@@ -495,7 +498,9 @@ fn tools_go_in_and_out_without_a_trace() {
     assert!(claude.ends_with(body), "both clients get the same text");
     assert!(repo.good(&["upgrade"]).contains("already up to date"));
 
-    repo.good(&["tools", "debugger", "checks", "--remove", "--write"]);
+    repo.good(&[
+        "tools", "debugger", "checks", "trace", "--remove", "--write",
+    ]);
     assert!(before == repo.tree());
 }
 
