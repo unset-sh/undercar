@@ -311,11 +311,17 @@ impl Person {
     }
 
     pub fn agrees(&mut self, question: &str) -> Result<bool> {
-        write!(self.screen, "{question} [y/N] ")?;
+        let answer = self.asks(&format!("{question} [y/N] "))?;
+        Ok(matches!(answer.trim(), "y" | "Y" | "yes"))
+    }
+
+    /// What the person types until the end of the line.
+    pub fn asks(&mut self, question: &str) -> Result<String> {
+        write!(self.screen, "{question}")?;
         self.screen.flush()?;
         let mut answer = String::new();
         self.answers.read_line(&mut answer)?;
-        Ok(matches!(answer.trim(), "y" | "Y" | "yes"))
+        Ok(answer)
     }
 }
 

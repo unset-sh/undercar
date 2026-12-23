@@ -23,6 +23,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod reasons;
+use reasons::label;
+pub use reasons::{Edit, answer, assign, table};
+
 /// Copies of the branches that only move forward. A fetch by a person or a client writes
 /// `origin/*` and would take over a history that someone rewrote.
 pub const FREE: &str = "refs/undercar/notes";
@@ -35,6 +39,8 @@ const MINE: &str = "refs/worktree/undercar/";
 const PLACED: &str = "refs/worktree/undercar-placed";
 /// Changed rules that wait for a person's yes, from every folder and clone.
 const WAITING: &str = "refs/undercar/change/";
+/// The message of a commit that `undercar approve` makes.
+pub(crate) const APPROVED: &str = "Approve a changed rule";
 /// How often a save starts again because someone else was faster.
 const TRIES: usize = 8;
 
@@ -268,6 +274,29 @@ fn name(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
 }
 
+/// The first names of a list.
+fn few(names: &[String]) -> String {
+    const MANY: usize = 6;
+    match names.len() > MANY {
+        true => format!(
+            "{} and {} more",
+            names[..MANY - 1].join(", "),
+            names.len() + 1 - MANY
+        ),
+        false => names.join(", "),
+    }
+}
+
+/// A text as a part of an address.
+fn encoded(text: &str) -> String {
+    let plain = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~');
+    let one = |b: u8| match plain(b) {
+        true => char::from(b).to_string(),
+        false => format!("%{b:02X}"),
+    };
+    text.bytes().map(one).collect()
+}
+
 impl<'a> Notes<'a> {
     pub fn new(root: &'a Path, config: &'a Config) -> Result<Self> {
         let prefix = config.branch.as_deref().ok_or(
@@ -483,6 +512,7 @@ impl<'a> Notes<'a> {
         };
         let lost = self.mount(&target, &mut out)?;
         self.restore(&lost, &mut out)?;
+        good &= self.part_rules(limit.saturating_sub(begin.elapsed()), &mut out)?;
         let head = self
             .git()
             .id("HEAD")
@@ -929,28 +959,33 @@ impl<'a> Notes<'a> {
         self.code().id(&name).map(|_| name)
     }
 
+    /// The notes of the folder with every edit. `None` without one.
+    fn unsaved_tree(&self) -> Result<Option<String>> {
+        let (changed, rules) = (self.changed()?, self.proposed()?);
+        if rules.is_empty() && !changed.values().any(|gone| !gone) {
+            return Ok(None);
+        }
+        let there = changed.iter().filter(|(_, gone)| !**gone).map(|(p, _)| p);
+        let there: Vec<_> = there.chain(&rules).collect();
+        let tree = self.git().build(Some("HEAD"), |git| {
+            for path in there {
+                git.run(&["add", "--force", "--", path])?;
+            }
+            Ok(())
+        })?;
+        Ok(Some(tree))
+    }
+
     /// Keeps what is not saved yet in Git, on this machine only. A command such as
     /// `git worktree remove` deletes an ignored folder without a question.
     pub fn keep(&self) -> Result<()> {
         if !mounted(self.root, self.config) {
             return Ok(());
         }
-        let (changed, rules) = (self.changed()?, self.proposed()?);
-        if rules.is_empty() && !changed.values().any(|gone| !gone) {
+        let Some(tree) = self.unsaved_tree()? else {
             return Ok(());
-        }
+        };
         let git = self.git();
-        let tree = git.build(Some("HEAD"), |git| {
-            for path in changed
-                .iter()
-                .filter(|(_, gone)| !**gone)
-                .map(|(p, _)| p)
-                .chain(&rules)
-            {
-                git.run(&["add", "--force", "--", path])?;
-            }
-            Ok(())
-        })?;
         let name = self.unsaved()?;
         if git
             .run(&["rev-parse", &format!("{name}^{{tree}}")])
@@ -969,7 +1004,8 @@ impl<'a> Notes<'a> {
         new: &[String],
         taken: &BTreeMap<String, String>,
         out: &mut String,
-    ) -> Result<()> {
+    ) -> Result<BTreeMap<String, String>> {
+        let mut renamed = BTreeMap::new();
         for path in new {
             let Some(old) = Code::of_file(path) else {
                 continue;
@@ -1014,8 +1050,9 @@ impl<'a> Notes<'a> {
                 out,
                 "{old} was taken in the meantime, so this note is now {code}. Code that you already committed may still name the old one"
             );
+            renamed.insert(path.clone(), to);
         }
-        Ok(())
+        Ok(renamed)
     }
 
     /// Everything that would make a note unsafe or useless for others.
@@ -1053,13 +1090,21 @@ impl<'a> Notes<'a> {
         }
     }
 
-    /// Shares edited notes, and puts changed rules on a branch for a pull request.
-    pub fn save(&self, why: &str, limit: Duration) -> Result<Report> {
+    /// Shares the edits that have a reason, each reason in a commit of its own, and puts changed
+    /// rules on branches for pull requests, one for each reason. Edits without one stay here.
+    pub fn save(&self, edits: &[Edit], limit: Duration) -> Result<Report> {
         if !mounted(self.root, self.config) {
             return Err("there is no notes folder here yet. Run undercar sync".into());
         }
-        if why.trim().is_empty() {
-            return Err("say why the notes changed".into());
+        for why in edits.iter().filter_map(|e| e.why.as_ref()) {
+            if why.trim().is_empty() {
+                return Err("say why the notes changed".into());
+            }
+            if let Some(what) = secret(why) {
+                return Err(
+                    format!("nothing was saved. The reason looks as if it holds {what}").into(),
+                );
+            }
         }
         self.keep()?;
         let mut out = String::new();
@@ -1071,11 +1116,7 @@ impl<'a> Notes<'a> {
         if git.id(FREE).is_none() {
             return Err("the notes branch is not here. Run undercar sync".into());
         }
-        if let Some(what) = secret(why) {
-            return Err(
-                format!("nothing was saved. The reason looks as if it holds {what}").into(),
-            );
-        }
+        let mut good = self.part_rules(limit, &mut out)?;
         self.join_rules(&mut out)?;
         let head = git.id("HEAD").ok_or("the notes folder has no commit")?;
         self.check_commits(&head, &git.id(FREE).ok_or("no notes branch")?)?;
@@ -1100,16 +1141,29 @@ impl<'a> Notes<'a> {
                 ).into());
             }
         }
-        let taken = self.taken()?;
-        let free = |notes: &Self| -> Result<Vec<String>> {
-            let all = notes.changed()?.into_iter().filter(|(_, gone)| !gone);
-            Ok(all.map(|(p, _)| p).collect())
+
+        let mut reasons: BTreeMap<_, _> = edits
+            .iter()
+            .filter_map(|e| Some((e.path.clone(), e.why.clone()?.trim().to_owned())))
+            .collect();
+        let new = reasons.keys().filter(|p| !ours.contains_key(*p));
+        let new: Vec<_> = new.cloned().collect();
+        for (old, new) in self.renumber(&new, &self.taken()?, &mut out)? {
+            let why = reasons.remove(&old).ok_or("expected a reason")?;
+            reasons.insert(new, why);
+        }
+        // What was approved or renamed since the edits were listed counts as it is now.
+        let mut now = self.edits()?;
+        for edit in &mut now {
+            edit.why = reasons.remove(&edit.path);
+        }
+        let (now, left): (Vec<_>, Vec<_>) = now.into_iter().partition(|e| e.why.is_some());
+        let paths = |rule: bool| -> Vec<String> {
+            let of = now.iter().filter(|e| e.rule == rule);
+            of.map(|e| e.path.clone()).collect()
         };
-        let new = free(self)?.into_iter().chain(self.proposed()?);
-        let new: Vec<_> = new.filter(|p| !ours.contains_key(p)).collect();
-        self.renumber(&new, &taken, &mut out)?;
-        let (mine, proposed) = (free(self)?, self.proposed()?);
-        self.refuse(&[&mine[..], &proposed].concat())?;
+        let mine = paths(false);
+        self.refuse(&[&mine[..], &paths(true)].concat())?;
 
         let lessons = mine.iter().filter_map(|path| {
             let text = self.read(path)?;
@@ -1132,33 +1186,107 @@ impl<'a> Notes<'a> {
         });
         // They are kept here even if the server refuses them, so they count now.
         let lessons: Vec<_> = lessons.collect();
-        let mut good = self.share(&mine, why, &mut out, limit)?;
+
+        // Each reason once, in the order of the notes.
+        let mut groups = Vec::<(&str, bool, Vec<String>)>::new();
+        let order = edits.iter().filter_map(|e| e.why.as_deref());
+        for why in order.map(str::trim) {
+            for rule in [false, true] {
+                if groups.iter().any(|(w, r, _)| *w == why && *r == rule) {
+                    continue;
+                }
+                let of = now
+                    .iter()
+                    .filter(|e| e.rule == rule && e.why.as_deref() == Some(why));
+                groups.push((why, rule, of.map(|e| e.path.clone()).collect()));
+            }
+        }
+        for (why, _, _) in &groups {
+            let of = now.iter().filter(|e| e.why.as_deref() == Some(why));
+            // A free note that became a rule leaves the branch of the free notes.
+            let of = of.flat_map(|e| {
+                let own = (!e.rule).then_some(&e.path);
+                own.into_iter().chain(&e.gone)
+            });
+            self.record(why, &of.cloned().collect::<Vec<_>>())?;
+        }
+        good &= self.share(&mut out, limit)?;
         self.hold()?;
-        if !proposed.is_empty() {
-            good &= self.propose(&proposed, why, &mut out)?;
+        let mut first = true;
+        for (why, rule, paths) in &groups {
+            if *rule && !paths.is_empty() {
+                good &= self.propose(paths, why, limit, &mut first, &mut out)?;
+            }
         }
         self.place_rules(&mut out)?;
+        self.name_left(&now, &left, &mut out)?;
         if out.is_empty() {
             out = "nothing to save\n".into();
+            for open in self.open()? {
+                let files: Vec<_> = open.files.iter().map(|p| label(p)).collect();
+                let place = self.place_of(&open.name, None);
+                let _ = writeln!(
+                    out,
+                    "{} waits for a person's yes. {place}",
+                    files.join(", ")
+                );
+            }
         }
-        if good && self.proposed()?.is_empty() {
+        if good && self.unsaved_tree()?.is_none() {
             let _ = git.run(&["update-ref", "-d", &self.unsaved()?]);
         }
         Ok(Report {
             text: out,
-            good,
+            // Whoever only had somebody else's draft here saved nothing.
+            good: good && (left.is_empty() || !now.is_empty()),
             lessons,
         })
     }
 
-    /// Commits every changed note that needs no approval.
-    fn record(&self, why: &str) -> Result<()> {
+    /// Says which edits stay, and what that means for the notes that were saved.
+    fn name_left(&self, now: &[Edit], left: &[Edit], out: &mut String) -> Result<()> {
+        let (drafts, others): (Vec<_>, Vec<_>) = left.iter().partition(|e| e.draft);
+        let names = |all: &[&Edit]| {
+            let all: Vec<_> = all.iter().map(|e| e.label()).collect();
+            all.join(", ")
+        };
+        if !others.is_empty() {
+            let _ = writeln!(out, "Not saved, still only here: {}", names(&others));
+        }
+        if !drafts.is_empty() {
+            let _ = writeln!(
+                out,
+                "Not saved, because somebody edited it before you started: {}. It can be an unfinished draft. If it is yours to save, name it before its reason",
+                names(&drafts)
+            );
+        }
+        let saved = self.taken()?;
+        for new in left.iter().filter(|e| !saved.contains_key(&e.path)) {
+            let to = name(&new.path);
+            let by = now
+                .iter()
+                .filter(|e| self.read(&e.path).is_some_and(|t| t.contains(to)));
+            for by in by {
+                let _ = writeln!(
+                    out,
+                    "{} links to {}, which others don't have until it is saved too",
+                    by.label(),
+                    new.label()
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// Commits these free notes. The other edits stay as they are.
+    fn record(&self, why: &str, paths: &[String]) -> Result<()> {
         let (git, changed) = (self.git(), self.changed()?);
-        if changed.is_empty() {
+        let paths: Vec<_> = paths.iter().filter(|p| changed.contains_key(*p)).collect();
+        if paths.is_empty() {
             return Ok(());
         }
         let tree = git.build(Some("HEAD"), |git| {
-            for path in changed.keys() {
+            for path in &paths {
                 git.run(&["add", "--all", "--force", "--", path])?;
             }
             Ok(())
@@ -1167,6 +1295,104 @@ impl<'a> Notes<'a> {
         // The files already are as in this commit.
         git.run(&["reset", "--quiet", &commit])?;
         Ok(())
+    }
+
+    /// Takes rules out of commits that someone made here with Git or an editor. They would count
+    /// for nobody there, so each one goes where a person can agree to it, with the same reason.
+    fn part_rules(&self, limit: Duration, out: &mut String) -> Result<bool> {
+        let git = self.git();
+        let (Some(head), Some(target)) = (git.id("HEAD"), git.id(FREE)) else {
+            return Ok(true);
+        };
+        if git.has(&head, &target) {
+            return Ok(true);
+        }
+        let base = git.run(&["merge-base", &head, &target])?;
+        let old = git.tree(&base)?;
+        let foreign = |p: &str| p == "CODES.md" || self.config.needs_yes(p);
+        let ours = git.run(&["rev-list", "--reverse", &format!("{base}..{head}")])?;
+        let mut ours: Vec<_> = ours.lines().map(str::to_owned).collect();
+        let mut found = false;
+        for commit in &ours {
+            let tree = git.tree(commit)?;
+            found |= tree
+                .iter()
+                .any(|(p, id)| foreign(p) && old.get(p) != Some(id));
+        }
+        if !found {
+            return Ok(true);
+        }
+        let merges = ["rev-list", "--merges", &format!("{base}..{head}")];
+        let joined = !git.run(&merges)?.is_empty();
+        if joined {
+            ours = vec![head.clone()];
+        }
+        let (mut tip, mut before) = (base.clone(), old.clone());
+        let mut reasons = BTreeMap::new();
+        for commit in &ours {
+            let why = match joined {
+                true => self.messages(&head, &base)?,
+                false => git.run(&["log", "-1", "--format=%B", commit])?,
+            };
+            let why = why.trim().to_owned();
+            let now = git.tree(commit)?;
+            for (path, id) in now.iter().filter(|(p, _)| self.config.needs_yes(p)) {
+                if before.get(path) != Some(id) {
+                    reasons.insert(path.clone(), why.clone());
+                }
+            }
+            let tree = git.build(Some(commit), |git| {
+                for path in now.keys().chain(old.keys()).filter(|p| foreign(p)) {
+                    match old.get(path) {
+                        Some(id) => {
+                            let entry = format!("100644,{id},{path}");
+                            git.run(&["update-index", "--add", "--cacheinfo", &entry])?
+                        }
+                        None => git.run(&["update-index", "--force-remove", "--", path])?,
+                    };
+                }
+                Ok(())
+            })?;
+            if git.run(&["rev-parse", &format!("{tip}^{{tree}}")])? != tree {
+                tip = git.commit(&tree, &[&tip], &why)?;
+            }
+            before = now;
+        }
+        git.run(&["reset", "--quiet", &tip])?;
+        self.join_rules(out)?;
+
+        // A text that was edited again since is not finished.
+        let here = self.rules_on_disk()?;
+        let edited: BTreeSet<_> = self.proposed()?.into_iter().collect();
+        reasons.retain(|p, _| edited.contains(p) && here.get(p) == before.get(p));
+        let taken = self.taken()?;
+        let new: Vec<_> = reasons.keys().cloned().collect();
+        for (old, new) in self.renumber(&new, &taken, out)? {
+            let why = reasons.remove(&old).ok_or("expected a reason")?;
+            reasons.insert(new, why);
+        }
+        let mut groups = BTreeMap::<String, Vec<String>>::new();
+        for (path, why) in reasons {
+            groups.entry(why).or_default().push(path);
+        }
+        let (mut good, mut first) = (true, true);
+        for (why, paths) in &groups {
+            let trouble = match secret(why) {
+                Some(what) => Err(format!("its reason looks as if it holds {what}").into()),
+                None => self.refuse(paths),
+            };
+            if let Err(e) = trouble {
+                good = false;
+                let _ = writeln!(
+                    out,
+                    "Only on this machine, until undercar save shares it: {}. {e}",
+                    paths.join(", ")
+                );
+                continue;
+            }
+            good &= self.propose(paths, why, limit, &mut first, out)?;
+        }
+        Ok(good)
     }
 
     /// Every note that is shared, with rules that wait for approval.
@@ -1202,31 +1428,43 @@ impl<'a> Notes<'a> {
         Ok(both.then_some(base))
     }
 
-    fn share(&self, mine: &[String], why: &str, out: &mut String, limit: Duration) -> Result<bool> {
+    /// What went to others, one line for each reason.
+    fn told(&self, old: &str, new: &str) -> Result<String> {
         let git = self.git();
-        self.record(why)?;
+        let mut out = String::new();
+        for commit in git
+            .run(&["rev-list", "--reverse", &format!("{old}..{new}")])?
+            .lines()
+        {
+            let args = ["diff-tree", "-r", "-z", "--name-only", "--no-commit-id"];
+            let args = [&args[..], &["--no-renames", "--diff-filter=d", commit]].concat();
+            let names = git.run(&args)?;
+            let names: BTreeSet<_> = names.split_terminator('\0').map(label).collect();
+            let why = git.run(&["log", "-1", "--format=%s", commit])?;
+            let names: Vec<_> = names.into_iter().collect();
+            let _ = writeln!(out, "  {}: {}", few(&names), crate::import::lines(&why));
+        }
+        Ok(out)
+    }
+
+    /// Sends the commits of the folder.
+    fn share(&self, out: &mut String, limit: Duration) -> Result<bool> {
+        let git = self.git();
         let shared = self.code().run(&["config", "remote.origin.url"]).is_ok();
         for _ in 0..TRIES {
             let (head, target) = (git.id("HEAD"), git.id(FREE));
             let (head, target) = (head.ok_or("no commit")?, target.ok_or("no notes branch")?);
             if git.has(&head, &target) {
-                self.show(&target)?;
+                self.show_beside(&target, out)?;
                 return Ok(true);
             }
             if let Some(base) = self.same_numbers(&head, &target)? {
-                let range = format!("{base}..{head}");
-                let messages = git.run(&["log", "--reverse", "--format=%B", &range])?;
-                git.run(&["reset", "--quiet", &base])?;
-                let new = git.tree(&head)?.into_keys();
-                let old = git.tree(&base)?;
-                let new: Vec<_> = new.filter(|p| !old.contains_key(p)).collect();
-                self.renumber(&new, &self.taken()?, out)?;
-                self.record(messages.trim())?;
+                self.number_again(&head, &base, out)?;
                 continue;
             }
             let commit = match git.has(&target, &head) {
                 true => head,
-                false => match self.join(&head, &target)? {
+                false => match self.join(&head, &target, out)? {
                     Ok(commit) => commit,
                     Err(both) => {
                         let _ = writeln!(
@@ -1238,9 +1476,10 @@ impl<'a> Notes<'a> {
                     }
                 },
             };
+            let what = self.told(&target, &commit)?;
             if !self.send {
-                self.show(&commit)?;
-                let _ = writeln!(out, "Saved {KEPT}");
+                self.show_beside(&commit, out)?;
+                let _ = write!(out, "Saved {KEPT}\n{what}");
                 return Ok(true);
             }
             if shared {
@@ -1258,23 +1497,22 @@ impl<'a> Notes<'a> {
                     {
                         continue;
                     }
-                    let _ = writeln!(
+                    let _ = write!(
                         out,
-                        "Saved on this machine only, because the server refused it or did not answer: {}. The next undercar sync or session shares it, unless there are unsaved edits then",
+                        "Saved on this machine only, because the server refused it or did not answer: {}. The next undercar sync or session shares it, unless the same notes have unsaved edits then\n{what}",
                         Failed(e).reason()
                     );
                     return Ok(false);
                 }
             }
             git.run(&["update-ref", FREE, &commit])?;
-            self.show(&commit)?;
-            let what = report::count(mine.len().max(1), "note");
             let place = if shared {
                 "for everyone"
             } else {
                 "here, because this repository has no origin"
             };
-            let _ = writeln!(out, "saved {what} {place}, at {}", &commit[..7]);
+            let _ = write!(out, "Saved {place}, at {}:\n{what}", &commit[..7]);
+            self.show_beside(&commit, out)?;
             return Ok(true);
         }
         let _ = writeln!(
@@ -1284,12 +1522,69 @@ impl<'a> Notes<'a> {
         Ok(false)
     }
 
+    /// Makes our commits again from where the others left, with free numbers for the new notes.
+    fn number_again(&self, head: &str, base: &str, out: &mut String) -> Result<()> {
+        let git = self.git();
+        let mut made = Vec::new();
+        let range = format!("{base}..{head}");
+        for commit in git.run(&["rev-list", "--reverse", &range])?.lines() {
+            let args = ["diff-tree", "-r", "-z", "--name-only", "--no-commit-id"];
+            let names = git.run(&[&args[..], &["--no-renames", commit]].concat())?;
+            let names: Vec<_> = names.split_terminator('\0').map(str::to_owned).collect();
+            made.push((git.run(&["log", "-1", "--format=%B", commit])?, names));
+        }
+        git.run(&["reset", "--quiet", base])?;
+        let (new, old) = (git.tree(head)?.into_keys(), git.tree(base)?);
+        let new: Vec<_> = new.filter(|p| !old.contains_key(p)).collect();
+        let renamed = self.renumber(&new, &self.taken()?, out)?;
+        for (why, mut paths) in made {
+            let more: Vec<_> = paths
+                .iter()
+                .filter_map(|p| renamed.get(p).cloned())
+                .collect();
+            paths.extend(more);
+            self.record(why.trim(), &paths)?;
+        }
+        Ok(())
+    }
+
+    /// Shows a commit in the folder. Edits that stay unsaved are joined with it.
+    fn show_beside(&self, commit: &str, out: &mut String) -> Result<()> {
+        let git = self.git();
+        if self.show(commit).is_ok() {
+            return Ok(());
+        }
+        // Git tells of files with two versions by its status, and the texts show them too.
+        let done = git.run(&["checkout", "--quiet", "--merge", "--detach", commit]);
+        if git.id("HEAD").as_deref() != Some(commit) {
+            done?;
+            return Err("cannot show the newest notes in the folder".into());
+        }
+        git.run(&["reset", "--quiet"])?;
+        for (path, gone) in self.changed()? {
+            if !gone && self.read(&path).is_some_and(|t| marked(&t)) {
+                let _ = writeln!(
+                    out,
+                    "Someone else changed the same lines of {path}, which you are editing. Both versions are now in the file, between <<<<<<< and >>>>>>>. Write one text from them before you save it"
+                );
+            }
+        }
+        Ok(())
+    }
+
     /// Shares notes that were saved while the server did not answer. Nobody asked for it at this
     /// moment, so whatever needs a choice is left to `save`. Returns why they stay here.
     fn deliver(&self, head: &str, target: &str, limit: Duration) -> Result<Option<String>> {
         let git = self.git();
         let ask = |why: &str| Ok(Some(format!("{why}. Run undercar save")));
-        if !self.changed()?.is_empty() {
+        let base = git.run(&["merge-base", head, target])?;
+        let mut touched = BTreeSet::new();
+        for side in [head, target] {
+            let args = ["diff", "--name-only", "--no-renames", "-z", &base, side];
+            let names = git.run(&args)?;
+            touched.extend(names.split_terminator('\0').map(str::to_owned));
+        }
+        if self.changed()?.keys().any(|p| touched.contains(p)) {
             return ask("the folder also has edits that are not saved");
         }
         if self.same_numbers(head, target)?.is_some() {
@@ -1307,7 +1602,7 @@ impl<'a> Notes<'a> {
                     let both = both.join(", ");
                     return ask(&format!("someone else changed the same lines of {both}"));
                 }
-                git.commit(&tree, &[target], &self.messages(head, target)?)?
+                self.stack(head, target, &tree)?
             }
         };
         if !self.send {
@@ -1370,16 +1665,68 @@ impl<'a> Notes<'a> {
     }
 
     /// Puts our commits on top of theirs. `Err` names files with two versions, now in the folder.
-    fn join(&self, head: &str, target: &str) -> Result<std::result::Result<String, Vec<String>>> {
+    fn join(
+        &self,
+        head: &str,
+        target: &str,
+        out: &mut String,
+    ) -> Result<std::result::Result<String, Vec<String>>> {
         let git = self.git();
         let (tree, both) = self.merged(head, target)?;
         if both.is_empty() {
-            let messages = self.messages(head, target)?;
-            return Ok(Ok(git.commit(&tree, &[target], &messages)?));
+            return Ok(Ok(self.stack(head, target, &tree)?));
         }
-        self.show(target)?;
-        git.run(&["restore", "--source", &tree, "--worktree", "--", "."])?;
+        let edited = self.changed()?;
+        self.show_beside(target, out)?;
+        let args = ["diff", "--name-only", "--no-renames", "-z", target, &tree];
+        let names = git.run(&args)?;
+        for path in names.split_terminator('\0') {
+            if !edited.contains_key(path) {
+                git.run(&["restore", "--source", &tree, "--worktree", "--", path])
+                    .or_else(|e| match git.tree(&tree) {
+                        // It can only fail for a file that is new to the folder's commit.
+                        Ok(all) if all.contains_key(path) => {
+                            let text = self.blob(&all[path]).unwrap_or_default();
+                            self.write(path, &text).map_err(|e| Failed(e.to_string()))?;
+                            Ok(String::new())
+                        }
+                        _ => Err(e),
+                    })?;
+            }
+        }
         Ok(Err(both))
+    }
+
+    /// Our commits again, one by one after theirs, so that each keeps its reason. `tree` is what
+    /// comes out in the end. If the steps between don't fit, one commit holds everything.
+    fn stack(&self, head: &str, target: &str, tree: &str) -> Result<String> {
+        let git = self.git();
+        let of = |c: &str| git.run(&["rev-parse", &format!("{c}^{{tree}}")]);
+        let mut tip = target.to_owned();
+        let range = format!("{target}..{head}");
+        for commit in git.run(&["rev-list", "--reverse", &range])?.lines() {
+            let base = format!("--merge-base={commit}^");
+            let args = [
+                "-c",
+                "merge.directoryRenames=false",
+                "merge-tree",
+                "--write-tree",
+                "--no-messages",
+                &base,
+                &tip,
+                commit,
+            ];
+            // An older Git doesn't know this option, and a conflict fails too.
+            let Ok(next) = git.run(&args) else { break };
+            if of(&tip)? != next {
+                let why = git.run(&["log", "-1", "--format=%B", commit])?;
+                tip = git.commit(&next, &[&tip], why.trim())?;
+            }
+        }
+        match of(&tip)? == tree {
+            true => Ok(tip),
+            false => Ok(git.commit(tree, &[target], &self.messages(head, target)?)?),
+        }
     }
 
     /// The tree of both versions together, and the files that have two versions in it.
@@ -1422,63 +1769,101 @@ impl<'a> Notes<'a> {
         }
     }
 
-    /// Puts changed rules on a branch of their own. Only a merged pull request makes them count.
-    fn propose(&self, paths: &[String], why: &str, out: &mut String) -> Result<bool> {
-        let git = self.git();
-        let base = git.id(RULES);
-        let accepted = self.rules()?;
-        let was = self.earlier()?;
-        let left = self.left(paths, &accepted)?;
-        let tree = git.build(base.as_deref(), |git| {
-            for path in paths {
-                git.run(&["add", "--force", "--", path])?;
-            }
-            // A moved rule leaves its old name.
-            for old in accepted.keys().filter(|p| self.read(p).is_none()) {
-                let moved = Code::of_file(old).is_some_and(|c| was.contains(&c.to_string()));
-                if moved || left.contains(old) {
-                    git.run(&["rm", "--cached", "--quiet", "--", old])?;
-                }
-            }
-            Ok(())
-        })?;
-        let mine = self
-            .code()
-            .run(&["for-each-ref", "--format=%(refname)", MINE])?;
-        let mine = mine.lines().next().map(str::to_owned);
-        let tip = mine.as_ref().and_then(|m| self.code().id(m));
-        // Once a proposal is merged, the next one starts anew.
-        let tip = tip.filter(|t| base.as_ref().is_none_or(|b| !git.has(t, b)));
-        let merged = |t: &String| {
-            git.run(&["rev-parse", &format!("{t}^{{tree}}")]).ok()
-                == base
-                    .as_ref()
-                    .and_then(|b| git.run(&["rev-parse", &format!("{b}^{{tree}}")]).ok())
-        };
-        let tip = tip.filter(|t| !merged(t));
-        let branch = match (&tip, &mine) {
-            (Some(_), Some(mine)) => mine[MINE.len()..].to_owned(),
-            _ => {
-                let id = uuid::Uuid::now_v7().simple().to_string();
-                let code = paths.first().and_then(|p| Code::of_file(p));
-                let code = code.map_or("templates".to_owned(), |c| c.to_string());
-                format!("change/{code}-{}", &id[id.len() - 6..])
-            }
-        };
+    /// Where a person agrees to a change. The title of a new pull request is filled in.
+    fn place_of(&self, branch: &str, why: Option<&str>) -> String {
         let to = format!("{}/{branch}", self.prefix);
-        let how = match crate::connect::web(self.root) {
-            Some(place) => format!(
-                "Open a pull request: {place}/compare/{}/rules...{to}?expand=1",
-                self.prefix
-            ),
-            None => format!("It is on {to} and a person agrees to it with undercar approve"),
+        let Some(place) = crate::connect::web(self.root) else {
+            return format!("It is on {to} and a person agrees to it with undercar approve");
         };
-        let tree_of = |t: &String| git.run(&["rev-parse", &format!("{t}^{{tree}}")]).ok();
-        if tip.as_ref().and_then(tree_of).as_ref() != Some(&tree) {
+        let url = format!("{place}/compare/{}/rules...{to}?expand=1", self.prefix);
+        match why.and_then(|w| w.lines().next()) {
+            Some(why) => format!(
+                "Open a pull request, its title is filled in: {url}&title={}",
+                encoded(&report::short(why, 200))
+            ),
+            None => format!("Its pull request: {url}"),
+        }
+    }
+
+    /// Puts changed rules on a branch of their own. Only a merged pull request makes them count.
+    /// A rule that already waits for a yes stays on its branch.
+    fn propose(
+        &self,
+        paths: &[String],
+        why: &str,
+        limit: Duration,
+        first: &mut bool,
+        out: &mut String,
+    ) -> Result<bool> {
+        let (code, git) = (self.code(), self.git());
+        let open = self.open()?;
+        let known = code.run(&["for-each-ref", "--format=%(refname)", MINE])?;
+        for name in known.lines() {
+            if !open.iter().any(|o| o.name == name[MINE.len()..]) {
+                code.run(&["update-ref", "-d", name])?;
+            }
+        }
+        let same =
+            |a: &str, b: &str| a == b || (Code::of_file(a).is_some() && label(a) == label(b));
+        let home = |path: &str| {
+            let mut all = open.iter();
+            all.position(|o| o.files.iter().any(|f| same(f, path)))
+        };
+        let other = paths.iter().find_map(|p| home(p));
+        let mut groups = BTreeMap::<Option<usize>, Vec<String>>::new();
+        for path in paths {
+            groups
+                .entry(home(path).or(other))
+                .or_default()
+                .push(path.clone());
+        }
+        if std::mem::take(first) {
+            let what = match self.send {
+                true => "Needs a person's yes. Until then other agents keep the approved version:",
+                false => "Needs a person's yes later:",
+            };
+            let _ = writeln!(out, "{what}");
+        }
+        for (at, mut paths) in groups {
+            let names: BTreeSet<_> = paths.iter().map(|p| label(p)).collect();
+            let names: Vec<_> = names.into_iter().collect();
+            let _ = writeln!(out, "  {}: {}", few(&names), crate::import::lines(why));
             if !self.send {
                 // Not even a branch, or a later save would take it for one that was sent.
-                let _ = writeln!(out, "The changed rules stay {KEPT}");
-                return Ok(true);
+                let _ = writeln!(out, "  The changed rules stay {KEPT}");
+                continue;
+            }
+            let open = at.map(|i| &open[i]);
+            let base = git.id(RULES);
+            let start = match open {
+                Some(open) => match &open.tree {
+                    Some(tree) => Some(tree.clone()),
+                    // The folder holds the text that joins both.
+                    None => {
+                        let here = open.files.iter().filter(|p| self.read(p).is_some());
+                        paths.extend(here.cloned());
+                        base.clone()
+                    }
+                },
+                None => base.clone(),
+            };
+            let tree = self.with_rules(&paths, start.as_deref())?;
+            let tip = open.map(|o| o.tip.clone());
+            let branch = match open {
+                Some(open) => open.name.clone(),
+                None => {
+                    let id = uuid::Uuid::now_v7().simple().to_string();
+                    let folder = paths[0].split('/').next().unwrap_or_default();
+                    let what = Code::of_file(&paths[0]);
+                    let what = what.map_or_else(|| folder.to_owned(), |c| c.to_string());
+                    format!("change/{what}-{}", &id[id.len() - 6..])
+                }
+            };
+            let place = self.place_of(&branch, open.is_none().then_some(why));
+            let _ = writeln!(out, "  {place}");
+            let tree_of = |t: &String| git.run(&["rev-parse", &format!("{t}^{{tree}}")]).ok();
+            if tip.as_ref().and_then(tree_of).as_ref() == Some(&tree) {
+                continue;
             }
             let parents = match (&tip, &base) {
                 (Some(t), Some(b)) if !git.has(b, t) => vec![t.as_str(), b.as_str()],
@@ -1487,44 +1872,48 @@ impl<'a> Notes<'a> {
                 (None, None) => vec![],
             };
             let commit = git.commit(&tree, &parents, why)?;
-            if self.code().run(&["config", "remote.origin.url"]).is_ok()
-                && let Err(e) = git.run(&[
-                    "push",
-                    "--quiet",
-                    "origin",
-                    &format!("{commit}:refs/heads/{to}"),
-                ])
+            let to = format!("{commit}:refs/heads/{}/{branch}", self.prefix);
+            if code.run(&["config", "remote.origin.url"]).is_ok()
+                && let Err(e) = git.bytes(&["push", "--quiet", "origin", &to], Some(limit))
             {
-                let e: Box<dyn std::error::Error> = e.into();
                 let _ = writeln!(
                     out,
-                    "The changed rules are only on this machine, because the server refused them: {e}"
+                    "  But the server refused it, so the changed rules are only on this machine: {}. Run undercar save again",
+                    e.reason()
                 );
                 return Ok(false);
             }
-            if let Some(old) = &mine {
-                self.code().run(&["update-ref", "-d", old])?;
-            }
-            self.code()
-                .run(&["update-ref", &format!("{MINE}{branch}"), &commit])?;
+            code.run(&["update-ref", &format!("{MINE}{branch}"), &commit])?;
             // Without a server, this is where other folders of this repository find it.
-            self.code().run(&[
+            code.run(&[
                 "update-ref",
                 &format!("{WAITING}{}", &branch["change/".len()..]),
                 &commit,
             ])?;
         }
-        let _ = writeln!(
-            out,
-            "{} a person's yes: {}. Until then other agents keep the approved version. {how}",
-            if paths.len() == 1 {
-                "1 rule needs"
-            } else {
-                "These rules need"
-            },
-            paths.join(", ")
-        );
         Ok(true)
+    }
+
+    /// The approved rules with these files of the folder. A rule that moved leaves its old name.
+    fn with_rules(&self, paths: &[String], start: Option<&str>) -> Result<String> {
+        let git = self.git();
+        let old = start.map(|s| git.tree(s)).transpose()?.unwrap_or_default();
+        let left = self.left(paths, &old)?;
+        let headers = paths.iter().filter_map(|p| self.read(p));
+        let headers = headers.filter_map(|t| Header::parse(&t).ok());
+        let was: BTreeSet<_> = headers.flat_map(|(h, _)| h.was).collect();
+        git.build(start, |git| {
+            for path in paths {
+                git.run(&["add", "--force", "--", path])?;
+            }
+            for old in old.keys().filter(|p| self.read(p).is_none()) {
+                let moved = Code::of_file(old).is_some_and(|c| was.contains(&c.to_string()));
+                if moved || left.contains(old) {
+                    git.run(&["rm", "--cached", "--quiet", "--", old])?;
+                }
+            }
+            Ok(())
+        })
     }
 }
 
@@ -1608,7 +1997,7 @@ impl Notes<'_> {
         let tree = git.run(&args).map_err(|_| {
             "another approved change touches the same lines. Run undercar sync where it was written, join both texts, and save it again"
         })?;
-        let commit = git.commit(&tree, &[&base, &change.commit], "Approve a changed rule")?;
+        let commit = git.commit(&tree, &[&base, &change.commit], APPROVED)?;
         let origin = git.run(&["config", "remote.origin.url"]).is_ok();
         if origin {
             let to = format!("{commit}:refs/heads/{}/rules", self.prefix);
@@ -1659,7 +2048,7 @@ pub fn status(root: &Path, config: &Config) -> Vec<(bool, String)> {
         out.push((true, format!("edits from another folder that were never saved: git show {name}. To forget them: git update-ref -d {name}")));
     }
     if there {
-        let changed = notes.changed().map_or(0, |c| c.len());
+        let changed = notes.edits().map_or(0, |c| c.len());
         out.push((
             true,
             format!("{} not saved yet", report::count(changed, "note")),
