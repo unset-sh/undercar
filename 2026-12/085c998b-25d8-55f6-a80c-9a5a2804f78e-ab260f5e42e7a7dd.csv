@@ -284,3 +284,5 @@ time,session,repository,commit,agent,event,tool,target,result,ms,detail
 2026-12-23T22:34:10.403Z,085c998b-25d8-55f6-a80c-9a5a2804f78e,unset-sh/undercar,d3d2af59a28cae6278cc52467ec40e580f544028,helpers,used,claude-sonnet-5-6,,input=37 output=29679 cache_read=2675624 cache_write=171619,,
 2026-12-23T22:34:10.531Z,085c998b-25d8-55f6-a80c-9a5a2804f78e,unset-sh/undercar,d3d2af59a28cae6278cc52467ec40e580f544028,,branch,,claude/project-thread-70cro6,,,
 2026-12-23T22:34:10.531Z,085c998b-25d8-55f6-a80c-9a5a2804f78e,unset-sh/undercar,d3d2af59a28cae6278cc52467ec40e580f544028,,share,,,,,
+2026-12-23T22:34:14.364Z,085c998b-25d8-55f6-a80c-9a5a2804f78e,unset-sh/undercar,d3d2af59a28cae6278cc52467ec40e580f544028,,used,claude-opus-5-6,,input=105 output=104058 cache_read=13523558 cache_write=584470,319,
+2026-12-23T22:34:14.460Z,085c998b-25d8-55f6-a80c-9a5a2804f78e,unset-sh/undercar,d3d2af59a28cae6278cc52467ec40e580f544028,,share,,,,,
