@@ -547,15 +547,7 @@ impl<'a> Notes<'a> {
             let _ = writeln!(out, "created {}/", self.config.notes);
             fresh = true;
         }
-        let mut lost: Vec<_> = self
-            .changed()?
-            .into_iter()
-            .filter(|(_, gone)| *gone)
-            .map(|(p, _)| p)
-            .collect();
-        // A moved note leaves its old name on purpose.
-        let was = self.earlier()?;
-        lost.retain(|p| Code::of_file(p).is_none_or(|c| !was.contains(&c.to_string())));
+        let lost = self.lost()?;
         if fresh && let Some(kept) = self.kept() {
             let _ = writeln!(
                 out,
@@ -594,6 +586,82 @@ impl<'a> Notes<'a> {
             }
         }
         Ok(())
+    }
+
+    /// Whether a commit has the note of a file in the folder, under any name. The `id` in its header
+    /// decides, because two agents can take one code. A data file belongs to the note with its code.
+    fn known(&self, path: &str, tree: &BTreeMap<String, String>) -> Result<bool> {
+        let id = |text: String| Header::parse(&text).ok().map(|(h, _)| h.id);
+        let Some(code) = Code::of_file(path) else {
+            return Ok(false);
+        };
+        let note = |p: &str| p.ends_with(".md") && Code::of_file(p).as_ref() == Some(&code);
+        let theirs = tree.iter().filter(|(p, _)| note(p));
+        let theirs = theirs.filter_map(|(_, blob)| String::from_utf8(self.blob(blob)?).ok());
+        let theirs: BTreeSet<_> = theirs.filter_map(id).collect();
+        if theirs.is_empty() {
+            return Ok(false);
+        }
+        let mine = match note(path) {
+            true => self.read(path),
+            false => {
+                let files = self.files()?.into_iter().filter(|p| note(p));
+                files.filter_map(|p| self.read(&p)).next()
+            }
+        };
+        Ok(mine.and_then(id).is_some_and(|id| theirs.contains(&id)))
+    }
+
+    /// The file of a commit that a file in the folder comes from: the same path, or the same note
+    /// under another name.
+    fn kin(&self, path: &str, tree: &BTreeMap<String, String>) -> Result<Option<(String, String)>> {
+        let copy = |(p, blob): (&String, &String)| (p.clone(), blob.clone());
+        if let Some(same) = tree.get_key_value(path) {
+            return Ok(Some(copy(same)));
+        }
+        if !self.known(path, tree)? {
+            return Ok(None);
+        }
+        let of = |p: &str| {
+            (
+                Code::of_file(p),
+                p.rsplit_once('.').map(|(_, e)| e.to_owned()),
+            )
+        };
+        let same = || tree.iter().filter(|(p, _)| of(p) == of(path));
+        // A note can have several data files. The one that is missing got the new name.
+        let gone = same().find(|(p, _)| !self.folder.join(p).exists());
+        Ok(gone.or_else(|| same().next()).map(copy))
+    }
+
+    /// The names in a commit that new files of the folder had before, and that are free now. A file
+    /// on the branch of the free notes is not new: it must not take the place of an approved rule.
+    fn left(&self, now: &[String], tree: &BTreeMap<String, String>) -> Result<BTreeSet<String>> {
+        let mut out = BTreeSet::new();
+        let saved = self.git().tree("HEAD")?;
+        for path in now.iter().filter(|p| !saved.contains_key(*p)) {
+            if let Some((old, _)) = self.kin(path, tree)?
+                && !self.folder.join(&old).exists()
+            {
+                out.insert(old);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Free notes that are gone. One that was moved or renamed left its old name on purpose.
+    fn lost(&self) -> Result<Vec<String>> {
+        let (gone, there): (Vec<_>, Vec<_>) = self.changed()?.into_iter().partition(|(_, g)| *g);
+        if gone.is_empty() {
+            return Ok(Vec::new());
+        }
+        let there: Vec<_> = there.into_iter().map(|(p, _)| p).collect();
+        let left = self.left(&there, &self.git().tree("HEAD")?)?;
+        let was = self.earlier()?;
+        let gone = gone.into_iter().map(|(p, _)| p).filter(|p| {
+            !left.contains(p) && Code::of_file(p).is_none_or(|c| !was.contains(&c.to_string()))
+        });
+        Ok(gone.collect())
     }
 
     /// Codes that a note in the folder had before.
@@ -658,11 +726,22 @@ impl<'a> Notes<'a> {
             .transpose()?
             .unwrap_or_default();
         let new = git.tree(&now)?;
+        let saved = self.git().tree("HEAD")?;
         for path in self.proposed()? {
-            let (Some(a), Some(b)) = (old.get(&path), new.get(&path)) else {
+            let (Some((was, a)), Some((now, b))) = (self.kin(&path, &old)?, self.kin(&path, &new)?)
+            else {
                 continue;
             };
+            if path != was && saved.contains_key(&path) {
+                continue;
+            }
             let mine = self.read(&path).ok_or("cannot read a rule")?;
+            // Its file got a new name since. A name that someone chose here stays.
+            if path == was && now != was {
+                fs::remove_file(self.folder.join(&path))?;
+                self.write(&now, mine.as_bytes())?;
+            }
+            let path = if path == was { now } else { path };
             if a == b {
                 continue;
             }
@@ -671,7 +750,7 @@ impl<'a> Notes<'a> {
                 return Ok(());
             }
             let folder = tempfile::tempdir()?;
-            let parts = [Some(mine.into_bytes()), self.blob(a), self.blob(b)];
+            let parts = [Some(mine.into_bytes()), self.blob(&a), self.blob(&b)];
             for (name, text) in ["yours", "before", "approved"].iter().zip(parts) {
                 fs::write(folder.path().join(name), text.ok_or("cannot read a rule")?)?;
             }
@@ -706,13 +785,17 @@ impl<'a> Notes<'a> {
         let accepted = self.rules()?;
         let saved = self.git().tree("HEAD")?;
         let was = self.earlier()?;
+        let left = self.left(&self.proposed()?, &accepted)?;
         let here = self.rules_on_disk()?;
         for (path, id) in &accepted {
             let write = match here.get(path) {
                 Some(old) => {
                     old != id && (saved.get(path) == Some(old) || self.was_approved(path, old))
                 }
-                None => Code::of_file(path).is_none_or(|c| !was.contains(&c.to_string())),
+                None => {
+                    !left.contains(path)
+                        && Code::of_file(path).is_none_or(|c| !was.contains(&c.to_string()))
+                }
             };
             if write {
                 self.write(path, &self.blob(id).ok_or("cannot read a rule")?)?;
@@ -804,17 +887,28 @@ impl<'a> Notes<'a> {
     }
 
     /// Two agents can take the same next number. The note that is not shared yet gives way.
-    fn renumber(&self, new: &[String], taken: &BTreeSet<String>, out: &mut String) -> Result<()> {
+    fn renumber(
+        &self,
+        new: &[String],
+        taken: &BTreeMap<String, String>,
+        out: &mut String,
+    ) -> Result<()> {
         for path in new {
             let Some(old) = Code::of_file(path) else {
                 continue;
             };
             let same = |p: &&String| Code::of_file(p).as_ref() == Some(&old);
-            if taken.contains(path) || !taken.iter().any(|p| same(&p)) {
+            if taken.contains_key(path) || !taken.keys().any(|p| same(&p)) {
                 continue;
             }
             let here = self.files()?;
-            let all = taken.iter().chain(&here).filter_map(|p| Code::of_file(p));
+            // Without a readable header nobody can tell whose number it is. `refuse` reports it.
+            let mut notes = here.iter().filter(|p| p.ends_with(".md") && same(p));
+            let unclear = notes.any(|p| self.read(p).is_some_and(|t| Header::parse(&t).is_err()));
+            if unclear || self.known(path, taken)? {
+                continue;
+            }
+            let all = taken.keys().chain(&here).filter_map(|p| Code::of_file(p));
             let highest = all
                 .filter(|c| c.series() == old.series())
                 .map(|c| c.number)
@@ -909,13 +1003,10 @@ impl<'a> Notes<'a> {
         let head = git.id("HEAD").ok_or("the notes folder has no commit")?;
         self.check_commits(&head, &git.id(FREE).ok_or("no notes branch")?)?;
         let (rules, ours) = (self.rules()?, git.tree(&head)?);
-        let was = self.earlier()?;
-        for (path, _) in self.changed()?.iter().filter(|(_, gone)| **gone) {
-            if Code::of_file(path).is_none_or(|c| !was.contains(&c.to_string())) {
-                return Err(format!(
-                    "nothing was saved. {path} is gone, and notes are archived instead of deleted. undercar sync brings it back"
-                ).into());
-            }
+        if let Some(path) = self.lost()?.first() {
+            return Err(format!(
+                "nothing was saved. {path} is gone, and notes are archived instead of deleted. undercar sync brings it back"
+            ).into());
         }
         for path in rules.keys().filter(|p| self.read(p).is_none()) {
             let Some(code) = Code::of_file(path).map(|c| c.to_string()) else {
@@ -976,13 +1067,13 @@ impl<'a> Notes<'a> {
     }
 
     /// Every note that is shared, with rules that wait for approval.
-    fn taken(&self) -> Result<BTreeSet<String>> {
+    fn taken(&self) -> Result<BTreeMap<String, String>> {
         let git = self.code();
         let waiting = git.run(&["for-each-ref", "--format=%(refname)", WAITING])?;
-        let mut out = BTreeSet::new();
+        let mut out = BTreeMap::new();
         for name in [FREE, RULES].into_iter().chain(waiting.lines()) {
             if let Some(id) = git.id(name) {
-                out.extend(git.tree(&id)?.into_keys());
+                out.extend(git.tree(&id)?);
             }
         }
         Ok(out)
@@ -1001,6 +1092,8 @@ impl<'a> Notes<'a> {
             !old.contains_key(&p)
                 && !theirs.contains_key(&p)
                 && codes(&p).is_some()
+                // A file that only got a new name took no number.
+                && !old.keys().any(|o| codes(o) == codes(&p))
                 && theirs.keys().any(|t| codes(t) == codes(&p))
         });
         Ok(both.then_some(base))
@@ -1180,6 +1273,9 @@ impl<'a> Notes<'a> {
     fn merged(&self, head: &str, target: &str) -> Result<(String, Vec<String>)> {
         let git = self.git();
         let args = [
+            // Otherwise Git moves new notes along when all others of a folder were archived.
+            "-c",
+            "merge.directoryRenames=false",
             "merge-tree",
             "--write-tree",
             "--no-messages",
@@ -1219,13 +1315,15 @@ impl<'a> Notes<'a> {
         let base = git.id(RULES);
         let accepted = self.rules()?;
         let was = self.earlier()?;
+        let left = self.left(paths, &accepted)?;
         let tree = git.build(base.as_deref(), |git| {
             for path in paths {
                 git.run(&["add", "--force", "--", path])?;
             }
             // A moved rule leaves its old name.
             for old in accepted.keys().filter(|p| self.read(p).is_none()) {
-                if Code::of_file(old).is_some_and(|c| was.contains(&c.to_string())) {
+                let moved = Code::of_file(old).is_some_and(|c| was.contains(&c.to_string()));
+                if moved || left.contains(old) {
                     git.run(&["rm", "--cached", "--quiet", "--", old])?;
                 }
             }
@@ -1377,6 +1475,9 @@ impl Notes<'_> {
         let git = self.code();
         let base = git.id(RULES).ok_or("the rules are not here")?;
         let args = [
+            // Otherwise Git moves new notes along when all others of a folder were archived.
+            "-c",
+            "merge.directoryRenames=false",
             "merge-tree",
             "--write-tree",
             "--no-messages",

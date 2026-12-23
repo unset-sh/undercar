@@ -38,6 +38,7 @@ fn every_broken_rule_is_reported() {
     Checkout::open().unwrap().write_codes().unwrap();
     assert_eq!(problems(), Vec::<String>::new());
 
+    fs::create_dir("undercar/archive").unwrap();
     let id2 = ID.replace("faa", "fab");
     let new = "AB-00-00-00-040-002";
     let other = format!("undercar/00-common/{new}-b.md");
@@ -83,6 +84,11 @@ fn every_broken_rule_is_reported() {
         ),
         (
             &format!("undercar/{new}-b.md"),
+            note(&id2, new, ""),
+            "belongs in undercar/00-common",
+        ),
+        (
+            &format!("undercar/archive/{new}-b.md"),
             note(&id2, new, ""),
             "belongs in undercar/00-common",
         ),

@@ -2,6 +2,7 @@
 use crate::{
     Result,
     codes::Config,
+    header::Header,
     links::{Pinned, Source},
 };
 use gix::{
@@ -241,8 +242,23 @@ impl Snapshot {
                 free.remove(&path);
             }
         }
+        // A rule with a new name replaces the approved one, although a person has to agree first.
+        let id = |f: &File| Some(Header::parse(f.text.as_deref().ok()?).ok()?.0.id);
+        // One that is already on the branch of the free notes hides nothing, because nobody agreed.
+        let new = notes.proposed.iter().filter(|(_, approved)| !**approved);
+        let new = new.filter_map(|(p, _)| {
+            let file = free.get(p.strip_prefix(&inside)?)?;
+            Some((id(file).filter(|_| file.uncommitted)?, p))
+        });
+        let new: BTreeMap<_, _> = new.map(|(id, p)| (id, p.clone())).collect();
         for (path, file) in accepted {
-            free.entry(path).or_insert(file);
+            let renamed = (!new.is_empty()).then(|| new.get(&id(&file)?)).flatten();
+            match renamed {
+                Some(now) if !free.contains_key(&path) => {
+                    notes.proposed.insert(now.clone(), true);
+                }
+                _ => drop(free.entry(path).or_insert(file)),
+            }
         }
         self.uncommitted += free.values().filter(|f| f.uncommitted).count();
         let all = free.into_iter().map(|(p, f)| (format!("{inside}{p}"), f));

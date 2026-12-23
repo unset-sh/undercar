@@ -279,18 +279,43 @@ fn an_archived_note_leaves_search_and_comes_back_the_same() {
     let repo = Repo::new(&[]);
     repo.good(&["init", "--yes"]);
     let (code, path) = repo.note("Why is the impeller slow?");
-    let before = repo.read(&path);
+    let (_, near) = repo.note("Which pump is it?");
+    let file = |path: &str| path.rsplit('/').next().unwrap().to_owned();
+    let data = path.replace(".md", ".csv");
+    repo.write(&data, "1\n");
+    let links = format!("[n]({}) [d]({})\n", file(&near), file(&data));
+    repo.write(&path, &(repo.read(&path) + &links));
+    let other = format!("[t]({}) [d]({})\n", file(&path), file(&data));
+    let text = repo
+        .read(&near)
+        .replacen("---\n\n#", &format!("files: [{path}]\n---\n\n#"), 1);
+    repo.write(&near, &(text + &other));
+    let before = repo.tree();
     let out = repo.good(&["archive", &code, "--reason", "We \"sold\" it: gone"]);
     assert!(out.contains("is now archived"), "{out}");
+    let away = format!("undercar/archive/{}", file(&path));
+    let folder = near.rsplit('/').nth(1).unwrap();
+    let links = format!("[n](../{folder}/{}) [d]({})\n", file(&near), file(&data));
+    assert!(repo.read(&away).ends_with(&links), "{}", repo.read(&away));
+    // Links with the old place still lead to it.
+    repo.good(&["check"]);
+    let out = repo.good(&["links", &code]);
+    assert!(out.contains(&near), "{out}");
     let out = repo.good(&["search", "impeller"]);
     assert!(
-        out.contains("no match") && out.contains("from archived"),
+        !out.contains("Why is the impeller") && out.contains("from archived"),
         "{out}"
     );
     assert!(repo.good(&["read", &code]).contains("[archived]"));
     assert!(repo.error(&["archive", &code]).contains("already archived"));
+    let (gone, _) = repo.note("Which pipe is it?");
+    repo.good(&["archive", &gone]);
+    let out = repo.good(&["move", &gone, "00-02-00"]);
+    assert!(out.contains("to undercar/archive/"), "{out}");
+    let moved = out.split(" to ").last().unwrap().trim();
+    fs::remove_file(repo.0.path().join(moved)).unwrap();
     repo.good(&["restore", &code]);
-    assert_eq!(repo.read(&path), before);
+    assert_eq!(repo.tree(), before);
     assert!(repo.error(&["restore", &code]).contains("not put away"));
 }
 

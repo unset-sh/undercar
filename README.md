@@ -33,7 +33,7 @@ undercar remove                    # shows what takes it out again, and asks. Th
 
 At a terminal, a command that changes your setup shows the changes and asks once. In a script, add `--yes`. Without it, nothing changes. `import` always needs a person.
 
-[This note](https://github.com/unset-sh/undercar/blob/undercar/notes/04-interfaces/UN-04-02-01-010-001-undercar-set-up-repository-taken.md) lists what each one changes. `undercar archive CODE` retires a single note without deleting it. [Another](https://github.com/unset-sh/undercar/blob/undercar/rules/00-common/UN-00-06-00-520-001-undercar-offer-existing-tools-agents.md) explains the tools, and [a third](https://github.com/unset-sh/undercar/blob/undercar/rules/00-common/UN-00-06-00-520-003-hooks-undercar-set-up-runs.md) the hooks. [A fourth](https://github.com/unset-sh/undercar/blob/undercar/rules/00-common/UN-00-06-00-520-004-person-take-over-hooks-another.md) explains `import`, and [a fifth](https://github.com/unset-sh/undercar/blob/undercar/rules/00-common/UN-00-06-00-520-005-programs-agents-need-get-onto.md) `install`.
+[This note](https://github.com/unset-sh/undercar/blob/undercar/notes/04-interfaces/UN-04-02-01-010-001-setup-and-removal.md) lists what each one changes. `undercar archive CODE` moves a note that no longer matters to `undercar/archive/` instead of deleting it. Links to it still work in Undercar, because they follow its code. [Another](https://github.com/unset-sh/undercar/blob/undercar/rules/00-common/UN-00-06-00-520-001-existing-tools.md) explains the tools, and [a third](https://github.com/unset-sh/undercar/blob/undercar/rules/00-common/UN-00-06-00-520-003-git-hooks.md) the hooks. [A fourth](https://github.com/unset-sh/undercar/blob/undercar/rules/00-common/UN-00-06-00-520-004-import-hooks.md) explains `import`, and [a fifth](https://github.com/unset-sh/undercar/blob/undercar/rules/00-common/UN-00-06-00-520-005-install-programs.md) `install`.
 
 ## Ask from an agent
 
@@ -47,9 +47,9 @@ undercar links src/find.rs                         # what is known about a file
 undercar check --since origin/main                 # what your change made out of date
 ```
 
-They need no setup or path list, and they include uncommitted files. [The design](https://github.com/unset-sh/undercar/blob/undercar/notes/04-interfaces/UN-04-01-01-010-001-agents-ask-undercar.md) explains what an answer promises.
+They need no setup or path list, and they include uncommitted files. [The design](https://github.com/unset-sh/undercar/blob/undercar/notes/04-interfaces/UN-04-01-01-010-001-how-agents-ask.md) explains what an answer promises.
 
-An agent rarely has to call anything. A hook that `undercar init` adds shows unfinished work and the rules for a task when an agent starts, and the rules, decisions and planned work about a file when it first opens that file. It also says when another branch changed the same file. [This note](https://github.com/unset-sh/undercar/blob/undercar/notes/04-interfaces/UN-04-01-01-010-002-agent-see-without-asking.md) says when it stays silent.
+An agent rarely has to call anything. A hook that `undercar init` adds shows unfinished work and the rules for a task when an agent starts, and the rules, decisions and planned work about a file when it first opens that file. It also says when another branch changed the same file. [This note](https://github.com/unset-sh/undercar/blob/undercar/notes/04-interfaces/UN-04-01-01-010-002-what-agents-see.md) says when it stays silent.
 
 ## See what agents do, and improve it
 
@@ -67,7 +67,7 @@ The hook writes one CSV file per session, on your machine. It names files, notes
 share = "github.com/OWNER/PRIVATE-REPOSITORY"      # or "origin", which everyone can read if this repository is public
 ```
 
-They go to the branch `undercar/logs` there, after `undercar sync` ran once on that machine. [This note](https://github.com/unset-sh/undercar/blob/undercar/notes/04-interfaces/UN-04-02-01-010-002-someone-see-agents-use-undercar.md) says exactly what is in them.
+They go to the branch `undercar/logs` there, after `undercar sync` ran once on that machine. [This note](https://github.com/unset-sh/undercar/blob/undercar/notes/04-interfaces/UN-04-02-01-010-002-usage-log.md) says exactly what is in them.
 
 ## See what a file is linked to
 
@@ -79,9 +79,9 @@ cargo run --locked -- check --since origin/main    # broken links and outdated c
 cargo run --locked -- repin                        # follow cited text that only moved
 ```
 
-`links` shows what cites a file and what it cites, with uncommitted files included. A citation pinned to a commit is labeled exact, moved, changed, gone or unverified. [This note](https://github.com/unset-sh/undercar/blob/undercar/notes/03-collection/UN-03-02-01-010-002-local-link-index.md) explains the labels. `check` exits with 1 only for broken names and links. `repin` edits notes and never commits. It leaves tests, results and old notes alone unless you name the file. Add `--at COMMIT` to `links` or `check` to read a commit instead of the checkout.
+`links` shows what cites a file and what it cites, with uncommitted files included. A citation pinned to a commit is labeled exact, moved, changed, gone or unverified. [This note](https://github.com/unset-sh/undercar/blob/undercar/notes/03-collection/UN-03-02-01-010-002-link-index.md) explains the labels. `check` exits with 1 only for broken names and links. `repin` edits notes and never commits. It leaves tests, results and old notes alone unless you name the file. Add `--at COMMIT` to `links` or `check` to read a commit instead of the checkout.
 
-`links` ends with facts from Git and from reports that your tools wrote: how often the code changed, whether tests run it, what fails there, and what a security or lint tool found. Undercar finds `coverage.lcov`, `coverage.json`, `junit.xml`, `results.sarif` and [a few more](src/reports.rs). Name others in `.undercar.toml`, such as `reports = ["build/coverage.lcov"]`. [This note](https://github.com/unset-sh/undercar/blob/undercar/notes/03-collection/UN-03-03-01-010-002-facts-about-code-reach-agent.md) explains the facts. It also names the closest tests of a file, and the command that runs them.
+`links` ends with facts from Git and from reports that your tools wrote: how often the code changed, whether tests run it, what fails there, and what a security or lint tool found. Undercar finds `coverage.lcov`, `coverage.json`, `junit.xml`, `results.sarif` and [a few more](src/reports.rs). Name others in `.undercar.toml`, such as `reports = ["build/coverage.lcov"]`. [This note](https://github.com/unset-sh/undercar/blob/undercar/notes/03-collection/UN-03-03-01-010-002-code-facts.md) explains the facts. It also names the closest tests of a file, and the command that runs them.
 
 ```sh
 undercar links src/find.rs --dot                   # a small graph around it, with calls
@@ -90,7 +90,7 @@ undercar links src/find.rs --tag cites,outdated    # only some links
 undercar links --dot | dot -Tsvg > links.svg       # the whole repository, with Graphviz
 ```
 
-[This note](https://github.com/unset-sh/undercar/blob/undercar/notes/03-collection/UN-03-04-01-010-001-links-between-code-notes-tests.md) explains the graph and its tags.
+[This note](https://github.com/unset-sh/undercar/blob/undercar/notes/03-collection/UN-03-04-01-010-001-link-graph.md) explains the graph and its tags.
 
 ### Connect other repositories
 
@@ -104,7 +104,7 @@ undercar status                                  # what is connected, and how ol
 undercar sync                                    # fetch all of them
 ```
 
-`links` and `check` then follow citations into them. `sync` never changes a branch or a file. [The design](https://github.com/unset-sh/undercar/blob/undercar/notes/03-collection/UN-03-05-01-010-001-agents-read-other-repositories.md) explains the limits.
+`links` and `check` then follow citations into them. `sync` never changes a branch or a file. [The design](https://github.com/unset-sh/undercar/blob/undercar/notes/03-collection/UN-03-05-01-010-001-other-repositories.md) explains the limits.
 
 ## Create and move notes
 
@@ -112,12 +112,12 @@ undercar sync                                    # fetch all of them
 
 ```sh
 undercar new 02-03-01 design "How should code search rank test files?" \
-  --based-on UN-02-02-01-520-001 --file src/find.rs
+  --name rank-test-files --based-on UN-02-02-01-520-001 --file src/find.rs
 undercar move UN-02-03-01-040-001 02-00-00
 undercar codes --write
 ```
 
-- `new` creates a note with the next free number from the template of its type in [undercar/templates](https://github.com/unset-sh/undercar/tree/undercar/rules/templates), which you can change. `--file` names what the note is about: a path, a folder, a pattern or `PATH#NAME`. `--based-on` needs the code of an existing note. `--by` names who decided, if not whoever runs the command.
+- `new` creates a note with the next free number from the template of its type in [undercar/templates](https://github.com/unset-sh/undercar/tree/undercar/rules/templates), which you can change. `--name` gives two to four words for its file name. Without it they come from the title. `--file` names what the note is about: a path, a folder, a pattern or `PATH#NAME`. `--based-on` needs the code of an existing note. `--by` names who decided, if not whoever runs the command.
 - `move` gives a note a new code, renames its files and updates every mention. Links to old commits and recorded CSV or JSON data stay as they are, and the command lists what it left.
 - `list` prints the notes, and `list --tag security` or `--type 220` only some of them. A new tag needs one line under `[tags]` in `.undercar.toml`.
 - `codes` prints the list of components, types and tags. Use `--write` after changing `.undercar.toml`.
@@ -135,7 +135,7 @@ undercar approve                         # shows changed rules and asks you, whe
 undercar read CODE --history             # every version of a note, with its reason
 ```
 
-`undercar branch` prints what to push and which protection to set on the server. After that, `undercar sync` or the first tool call of an agent creates the folder in a fresh clone. [This note](https://github.com/unset-sh/undercar/blob/undercar/notes/01-notes/UN-01-02-01-010-001-notes-live-branch-their-own.md) explains how this works without GitHub or without a server, which notes need a person's yes, and what the move does not solve.
+`undercar branch` prints what to push and which protection to set on the server. After that, `undercar sync` or the first tool call of an agent creates the folder in a fresh clone. [This note](https://github.com/unset-sh/undercar/blob/undercar/notes/01-notes/UN-01-02-01-010-001-notes-branches.md) explains how this works without GitHub or without a server, which notes need a person's yes, and what the move does not solve.
 
 ## Work on Undercar itself
 
