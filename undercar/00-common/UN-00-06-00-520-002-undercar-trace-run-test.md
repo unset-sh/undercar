@@ -26,7 +26,7 @@ It runs only the command that an agent gives it, and an agent can run that anywa
 - **The answer opens with how the test ended**: failed, crashed, stopped after the time limit, passed, not found or not built. The last three list no functions, because a list would look like a finding.
 - **A crash or a hang must leave a record**, because those are the failures that say least. By default LLVM writes its counters when a program exits, so a stack overflow left nothing. `trace` lets the counters live in the file from the start.
 - **What ran within the test comes before what ran around it.** Django runs over a thousand functions to set up a test. Coverage tells the two apart for Python. LLVM does not for Rust.
-- **The order comes from words**, with BM25 between each function and the test, its error and the names in its traceback. Whether a function ran decides only if it is in the list.
+- **The order comes from words**, with BM25 between each function and three texts: the error, the test, and the names of the test and command. Each text counts the same, however long it is. Otherwise a long test hides the few words that say what it is about. Whether a function ran decides only if it is in the list.
 - **Rust gets its own build folder**, `target/undercar`. Recording needs other compiler options, and in the usual folder each switch would rebuild everything.
 - **Building does not count towards the time limit.** The first build can take minutes.
 - **A missing recorder is an error that says how to install it.**

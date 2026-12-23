@@ -754,29 +754,39 @@ fn answer(record: &Record, all: &[Function], command: &str, options: &Options) -
         })
         .map(|(i, _)| i)
         .collect();
-    let mut about = errors[errors.len().saturating_sub(40)..].join("\n");
+    let mut wrong = errors[errors.len().saturating_sub(40)..].join("\n");
     for line in record
         .output
         .lines()
         .filter(|l| l.trim_start().starts_with("File \""))
     {
         if let Some((_, name)) = line.rsplit_once(" in ") {
-            let _ = write!(about, "\n{name}");
+            let _ = write!(wrong, "\n{name}");
         }
     }
-    for i in &tests {
-        about += "\n";
-        about += all[*i].text;
-    }
-    let query: BTreeSet<_> = words(&about).into_iter().collect();
-    let scores = scores(all, &query);
+    let of = |part: fn(&Function) -> String| -> String {
+        let parts: Vec<_> = tests.iter().map(|i| part(&all[*i])).collect();
+        parts.join("\n")
+    };
+    let named = of(|f| f.name.clone()) + "\n" + command;
     let candidate = |i: &usize| !is_test(all[*i].path) && !tests.contains(i);
     let mut found: Vec<usize> = match ran.is_empty() {
-        true => (0..all.len())
-            .filter(|i| candidate(i) && scores[*i] > 0.0)
-            .collect(),
+        true => (0..all.len()).filter(candidate).collect(),
         false => (ran.union(&around).copied()).filter(candidate).collect(),
     };
+    // The error, the test and its name count the same, however many words each has. Otherwise a
+    // long test hides the few words that say what it is about.
+    let mut scores = vec![0.0; all.len()];
+    for text in [wrong, of(|f| f.text.to_owned()), named] {
+        let one = self::scores(all, &words(&text).into_iter().collect());
+        let best = found.iter().map(|i| one[*i]).fold(0.0, f64::max);
+        for i in found.iter().filter(|_| best > 0.0) {
+            scores[*i] += one[*i] / best;
+        }
+    }
+    if ran.is_empty() {
+        found.retain(|i| scores[*i] > 0.0);
+    }
     found.sort_by(|a, b| {
         let later = |i| !ran.is_empty() && !ran.contains(i);
         (later(a).cmp(&later(b)))
