@@ -24,13 +24,6 @@ jobs:
           persist-credentials: false
       # One test measures a commit of this pull request, which a squash keeps off main.
       - run: git fetch origin refs/pull/115/head
-      # The recorders that `undercar trace` uses.
-      - run: |
-          rustup component add llvm-tools
-          cargo install --locked --version 0.9.4 cargo-llvm-cov
-          python3 -m venv "$RUNNER_TEMP/python"
-          "$RUNNER_TEMP/python/bin/pip" install --quiet coverage==7.18.0
-          echo "$RUNNER_TEMP/python/bin" >> "$GITHUB_PATH"
       - run: cargo fmt --all -- --check
       - run: cargo clippy --locked --all-targets --all-features -- -D warnings
       - run: cargo test --locked --all-features --no-fail-fast

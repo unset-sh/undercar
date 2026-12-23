@@ -11,13 +11,9 @@ path = "src/evidence/main.rs"
 required-features = ["evidence"]
 
 [features]
-default = ["mcp"]
 evidence = ["dep:syn", "dep:proc-macro2", "dep:prost", "dep:prost-types", "dep:prost-build", "dep:protoc-bin-vendored", "dep:rusqlite"]
-mcp = ["dep:rmcp", "dep:tokio"]
 
 [dependencies]
-rmcp = { version = "=3.16.0", optional = true, default-features = false, features = ["base64", "macros", "server", "transport-io"] }
-tokio = { version = "=1.54.2", optional = true, features = ["rt"] }
 clap = "=4.6.10"
 gix = { version = "=0.91.0", default-features = false, features = ["dirwalk", "parallel", "revision", "sha1", "sha256", "status"] }
 pulldown-cmark = { version = "=0.13.6", default-features = false }

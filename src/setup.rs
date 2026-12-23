@@ -24,16 +24,6 @@ const END: &str = "<!-- undercar:end -->\n";
 const CLAUDE: &str = "@AGENTS.md\n";
 const AGENTS: &str = include_str!("templates/agents.txt");
 
-/// Entries for the clients that read settings from the repository, and the file each uses.
-const JSON: (&str, &str) = (
-    ".mcp.json",
-    "\n    \"undercar\": { \"type\": \"stdio\", \"command\": \"undercar\", \"args\": [\"mcp\"] }",
-);
-const TOML: (&str, &str) = (
-    ".codex/config.toml",
-    "[mcp_servers.undercar]\ncommand = \"undercar\"\nargs = [\"mcp\"]\n",
-);
-
 /// The hooks file of each client. Both use the same format and the same names.
 const HOOKS: [(&str, &str); 2] = [
     ("claude", ".claude/settings.json"),
@@ -213,37 +203,11 @@ fn agents_part(config: &Config) -> String {
     marked(&text.replace("{tools}", &tools::lines(config)))
 }
 
-/// Plans the files of the tools that are set up, for these clients.
-fn tool_files(plan: &mut Plan, config: &Config, clients: &[&str]) -> Result<()> {
-    for tool in &TOOLS {
-        let entries = tool.chosen(config);
-        for (client, path, text) in tool.files(entries.unwrap_or_default()) {
-            let old = plan.read(&path)?;
-            let ours = old.as_deref().is_none_or(tools::is_ours);
-            match entries {
-                Some(_) if !clients.contains(&client) => {}
-                Some(_) if ours => plan.set(&path, old, Some(text)),
-                Some(_) => plan
-                    .says
-                    .push(format!("{path} is not from Undercar and stays as it is.")),
-                None if ours => plan.set(&path, old, None),
-                None => {}
-            }
-        }
-    }
-    Ok(())
-}
-
 /// The clients that Undercar was set up for, or all if it cannot tell.
 fn clients(plan: &Plan) -> Result<Vec<&'static str>> {
     let mut found = Vec::new();
-    for ((client, hooks), server) in HOOKS.into_iter().zip([JSON.0, TOML.0]) {
-        let has = |path: &str| {
-            Ok::<_, Box<dyn std::error::Error>>(
-                plan.read(path)?.is_some_and(|t| t.contains("undercar")),
-            )
-        };
-        if has(hooks)? || has(server)? {
+    for (client, path) in HOOKS {
+        if plan.read(path)?.is_some_and(|t| t.contains("undercar")) {
             found.push(client);
         }
     }
@@ -306,8 +270,6 @@ fn change(
             tools::lines(&config)
         ));
     }
-    let clients = clients(&plan)?;
-    tool_files(&mut plan, &config, &clients)?;
     if plan.changes.is_empty() {
         plan.says.push("Nothing to change.".into());
     }
@@ -408,37 +370,7 @@ pub fn init(
         plan.set("CLAUDE.md", claude, Some(text));
     }
 
-    if clients.contains(&"claude") {
-        let (path, entry) = JSON;
-        let old = plan.read(path)?;
-        match add_json(old.as_deref(), entry) {
-            Some(new) => plan.set(path, old, Some(new)),
-            None => plan
-                .says
-                .push(format!("Add this to {path} by hand:{entry}")),
-        }
-        plan.says
-            .push("Claude Code asks once whether to use the server in .mcp.json.".into());
-    }
-    if clients.contains(&"codex") {
-        let (path, entry) = TOML;
-        let old = plan.read(path)?;
-        let mut new = old.clone().unwrap_or_default();
-        if !new.is_empty() {
-            new = new.trim_end().to_owned() + "\n\n";
-        }
-        new += entry;
-        match new.parse::<toml_edit::DocumentMut>() {
-            Ok(_) => plan.set(path, old, Some(new)),
-            Err(_) => plan
-                .says
-                .push(format!("Add this to {path} by hand:\n{entry}")),
-        }
-        plan.says
-            .push("Codex reads .codex/config.toml only in a project you trust.".into());
-    }
     hooks_in(&mut plan, clients, &events(&config, true))?;
-    tool_files(&mut plan, &config, clients)?;
     if config.tools.is_empty() && TOOLS.iter().any(|t| !t.fits(files).is_empty()) {
         plan.says
             .push("undercar tools and undercar hooks list what else fits this repository.".into());
@@ -454,27 +386,6 @@ pub fn init(
         ));
     }
     Ok(plan)
-}
-
-/// Adds an entry without touching the rest of the file. `None` if that is not possible.
-fn add_json(old: Option<&str>, entry: &str) -> Option<String> {
-    let Some(old) = old else {
-        return Some(format!("{{\n  \"mcpServers\": {{{entry}\n  }}\n}}\n"));
-    };
-    let mut want: serde_json::Value = serde_json::from_str(old).ok()?;
-    let servers = want.get_mut("mcpServers")?.as_object_mut()?;
-    let comma = if servers.is_empty() { "" } else { "," };
-    let ours: serde_json::Value = serde_json::from_str(&format!("{{{entry}}}")).ok()?;
-    if servers
-        .insert("undercar".into(), ours["undercar"].clone())
-        .is_some()
-    {
-        return None;
-    }
-    let at = old.find("\"mcpServers\"")?;
-    let at = at + old[at..].find('{')? + 1;
-    let new = format!("{}{entry}{comma}{}", &old[..at], &old[at..]);
-    (serde_json::from_str::<serde_json::Value>(&new).ok()? == want).then_some(new)
 }
 
 /// One event with nothing but our line, and a `hooks` object with nothing but our events.
@@ -670,8 +581,6 @@ pub fn upgrade(files: &Snapshot) -> Result<Plan> {
     let codes = config.codes_path();
     let old = plan.read(&codes)?;
     plan.set(&codes, old, Some(config.list()));
-    let clients = clients(&plan)?;
-    tool_files(&mut plan, config, &clients)?;
     // Only a client that already runs the hook gets what is new.
     let runs = |(_, path): &(&str, &str)| {
         let text = plan.read(path).ok().flatten();
@@ -752,12 +661,6 @@ pub fn status(root: &Path) -> String {
             for line in tool.missing(entries) {
                 say(false, &format!("a program for it: {line}"));
             }
-            let there = clients(&plan).unwrap_or_default();
-            for (client, path, text) in tool.files(entries) {
-                if there.contains(&client) && plan.read(&path).ok().flatten() != Some(text) {
-                    say(false, &format!("current {path}, {old}"));
-                }
-            }
         }
         let claude = plan.read("CLAUDE.md").ok().flatten();
         let loads = claude.is_some_and(|t| t.contains("@AGENTS.md") || part(&t).is_some());
@@ -766,24 +669,6 @@ pub fn status(root: &Path) -> String {
             false => say(false, "line in CLAUDE.md that loads AGENTS.md"),
         }
     }
-    match cfg!(feature = "mcp") {
-        true => say(true, "MCP server in this program"),
-        false => say(
-            false,
-            "MCP server in this program. It was built without the mcp feature",
-        ),
-    }
-    let json = plan.read(JSON.0).ok().flatten();
-    let json = json.and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
-    let json = json.is_some_and(|v| v["mcpServers"].get("undercar").is_some());
-    say(json, &format!("entry for Claude Code in {}", JSON.0));
-    let toml = plan.read(TOML.0).ok().flatten();
-    let toml = toml.and_then(|t| t.parse::<toml_edit::DocumentMut>().ok());
-    let toml = toml.is_some_and(|d| {
-        let servers = d.get("mcp_servers");
-        servers.and_then(|s| s.get("undercar")).is_some()
-    });
-    say(toml, &format!("entry for Codex in {}", TOML.0));
     let wanted = config.as_ref().map_or(EVENTS.into(), |c| events(c, true));
     let wants = |name| wanted.iter().any(|e| e.0 == name);
     if !wants("PreToolUse") {
@@ -811,10 +696,10 @@ pub fn status(root: &Path) -> String {
         ),
         false => say(false, "undercar on the PATH, where the clients look for it"),
     }
-    // `new`, `move` and the older search need an option of newer versions.
+    // An older Git cannot be told to leave missing objects alone.
     match crate::git(&["--version"]) {
         Ok(_) => say(true, "a Git that is new enough"),
-        Err(_) => say(false, "a Git that knows --no-lazy-fetch, 2.45 or newer"),
+        Err(_) => say(false, "Git 2.45 or newer, which a partial clone needs"),
     }
     out += "\nThere is no index to refresh. Every call reads the files as they are.\n";
     out
@@ -838,49 +723,8 @@ pub fn remove(files: &Snapshot, notes: bool) -> Result<Plan> {
         };
         plan.set(path, Some(old), Some(rest).filter(|r| !r.is_empty()));
     }
-    let path = JSON.0;
-    if let Some(old) = plan.read(path)? {
-        let parsed = serde_json::from_str::<serde_json::Value>(&old).ok();
-        let has = parsed.is_some_and(|v| v["mcpServers"].get("undercar").is_some());
-        let own = add_json(None, JSON.1).as_ref() == Some(&old);
-        match cut(&old, JSON.1) {
-            _ if own => plan.set(path, Some(old), None),
-            Some(new) if serde_json::from_str::<serde_json::Value>(&new).is_ok() => {
-                plan.set(path, Some(old), Some(new));
-            }
-            _ if has => plan.says.push(format!(
-                "Remove undercar from {path} by hand. It was edited."
-            )),
-            _ => {}
-        }
-    }
     hooks_out(&mut plan, &EVENTS)?;
     hooks::remove(&mut plan)?;
-    let path = TOML.0;
-    if let Some(old) = plan.read(path)? {
-        let parsed = old.parse::<toml_edit::DocumentMut>().ok();
-        let servers = parsed.as_ref().and_then(|d| d.get("mcp_servers"));
-        let has = servers.and_then(|s| s.get("undercar")).is_some();
-        match cut(&old, TOML.1) {
-            Some(new) => {
-                let new = new.trim_end();
-                let new = (!new.is_empty()).then(|| format!("{new}\n"));
-                plan.set(path, Some(old), new);
-            }
-            None if has => plan.says.push(format!(
-                "Remove undercar from {path} by hand. It was edited."
-            )),
-            None => {}
-        }
-    }
-
-    for tool in &TOOLS {
-        for (_, path, _) in tool.files(&[]) {
-            let old = plan.read(&path)?.filter(|t| tools::is_ours(t));
-            plan.set(&path, old, None);
-        }
-    }
-
     let config = match (plan.read(CONFIG)?, mine(files)) {
         (Some(raw), _) => {
             plan.set(CONFIG, Some(raw.clone()), None);
@@ -992,27 +836,6 @@ mod tests {
             "{\"a\": {\"hooks\": {}}, \"hooks\": {}}",
         ] {
             assert_eq!(add_hooks(Some(odd), &EVENTS), None, "{odd}");
-        }
-    }
-
-    #[test]
-    fn an_mcp_entry_goes_in_and_out_without_a_trace() {
-        for old in [
-            "{\"mcpServers\":{}}",
-            "{\n\t\"mcpServers\": {\n\t\t\"a\": {\"command\": \"b\"}\n\t}\n}\n",
-            "{ \"x\": [1], \"mcpServers\" : { \"a\": {} } }",
-        ] {
-            let new = add_json(Some(old), JSON.1).unwrap();
-            assert_eq!(cut(&new, JSON.1).as_deref(), Some(old));
-        }
-        for odd in [
-            "",
-            "[]",
-            "{\"other\": 1}",
-            "{\"mcpServers\": {\"undercar\": {}}}",
-            "{\"a\": {\"mcpServers\": {}}, \"mcpServers\": {}}",
-        ] {
-            assert_eq!(add_json(Some(odd), JSON.1), None, "{odd}");
         }
     }
 }
