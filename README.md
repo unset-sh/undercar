@@ -153,6 +153,8 @@ Start at [AGENTS.md](AGENTS.md). The [working contract](guidance/contract.md) de
 
 The guidance bundle works locally without the Rust CLI, services, or a database. A [local bundle installer](docs/local-installation.md) can copy pinned guidance into an explicit directory; it does not configure clients or migrate repositories. Claude has a thin [entrypoint](CLAUDE.md); other clients should read AGENTS.md through their supported repository-instruction mechanism. Actual discovery and behavior have not yet been verified across Codex, Claude Code and Cursor. No global client settings are changed.
 
+The [development questions](evaluations/datasets) were written for the first search. Their CSV files name lines at commit [`4dba147`](https://github.com/unset-sh/undercar/tree/4dba147eedc59431905e892733faa046d8339215).
+
 The first design and plan, for a shared server with PostgreSQL, were dropped. [Their last version](https://github.com/unset-sh/undercar/tree/22db1ecfaf52ccbeb38b42a954476f4821984a8b/docs) is in Git.
 
 Ponytail is vendored at a fixed revision with its MIT notice; see [provenance](vendor/ponytail/PROVENANCE.md). A repository-wide licence has not yet been selected. Third-party files retain their own licence.
