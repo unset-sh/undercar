@@ -6,6 +6,7 @@ use crate::{
     links::{Index, Source},
     report::count,
     snapshot::Snapshot,
+    tools::{self, TOOLS},
 };
 use std::{
     collections::BTreeSet,
@@ -185,7 +186,93 @@ fn marked(body: &str) -> String {
 }
 
 fn agents_part(config: &Config) -> String {
-    marked(&AGENTS.replace("{notes}", &config.notes))
+    let text = AGENTS.replace("{notes}", &config.notes);
+    marked(&text.replace("{tools}", &tools::lines(config)))
+}
+
+/// Plans the files of the tools that are set up, for these clients.
+fn tool_files(plan: &mut Plan, config: &Config, clients: &[&str]) -> Result<()> {
+    for tool in &TOOLS {
+        let entries = tool.chosen(config);
+        for (client, path, text) in tool.files(entries.unwrap_or_default()) {
+            let old = plan.read(&path)?;
+            let ours = old.as_deref().is_none_or(tools::is_ours);
+            match entries {
+                Some(_) if !clients.contains(&client) => {}
+                Some(_) if ours => plan.set(&path, old, Some(text)),
+                Some(_) => plan
+                    .says
+                    .push(format!("{path} is not from Undercar and stays as it is.")),
+                None if ours => plan.set(&path, old, None),
+                None => {}
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The clients that Undercar was set up for, or all if it cannot tell.
+fn clients(plan: &Plan) -> Result<Vec<&'static str>> {
+    let mut found = Vec::new();
+    for ((client, hooks), server) in HOOKS.into_iter().zip([JSON.0, TOML.0]) {
+        let has = |path: &str| {
+            Ok::<_, Box<dyn std::error::Error>>(
+                plan.read(path)?.is_some_and(|t| t.contains("undercar")),
+            )
+        };
+        if has(hooks)? || has(server)? {
+            found.push(client);
+        }
+    }
+    if found.is_empty() {
+        found = HOOKS.map(|(client, _)| client).into();
+    }
+    Ok(found)
+}
+
+/// Plans what sets existing tools up for agents, or takes them out again.
+pub fn choose(files: &Snapshot, names: &[&str], out: bool) -> Result<Plan> {
+    let mut plan = Plan::new(files.root());
+    let raw = plan.read(CONFIG)?;
+    let raw = raw.ok_or("Undercar is not set up here. Run undercar init")?;
+    let mut config = Config::parse(&raw)?;
+    for name in names {
+        let tool = tools::find(name).ok_or_else(|| format!("there is no tool {name}"))?;
+        if out {
+            config.tools.remove(*name);
+        } else if tool.chosen(&config).is_none() {
+            let fits = tool.fits(files);
+            if fits.is_empty() {
+                return Err(format!("{name} does not fit: no known project file is here").into());
+            }
+            config.tools.insert((*name).to_owned(), fits);
+            plan.says.extend((tool.advice)(files));
+        }
+        if !out {
+            let missing = tool.missing(tool.chosen(&config).unwrap_or_default());
+            plan.says.extend(missing);
+        }
+    }
+    let new = tools::write(&raw, &config.tools);
+    Config::parse(&new)?;
+    plan.set(CONFIG, Some(raw), Some(new));
+    if let Some(old) = plan.read("AGENTS.md")?
+        && let Some((start, end)) = part(&old)
+    {
+        let text = format!("{}{}{}", &old[..start], agents_part(&config), &old[end..]);
+        plan.set("AGENTS.md", Some(old), Some(text));
+    } else {
+        plan.says.push(format!(
+            "AGENTS.md has no section of Undercar, so add this by hand:\n{}",
+            tools::lines(&config)
+        ));
+    }
+    let clients = clients(&plan)?;
+    tool_files(&mut plan, &config, &clients)?;
+    if plan.changes.is_empty() {
+        plan.says.push("Nothing to change.".into());
+    }
+    Ok(plan)
 }
 
 fn mine(files: &Snapshot) -> Option<(&str, &str)> {
@@ -325,7 +412,12 @@ pub fn init(
         plan.says
             .push("Codex runs the hooks after you approve them once with /hooks.".into());
     }
-    if !on_path() {
+    tool_files(&mut plan, &config, clients)?;
+    if config.tools.is_empty() && TOOLS.iter().any(|t| !t.fits(files).is_empty()) {
+        plan.says
+            .push("undercar tools lists checks and a debugger that fit this repository.".into());
+    }
+    if !tools::on_path("undercar") {
         plan.says.push(
             "The clients start a program named undercar, and none is on your PATH. Install it with cargo install --locked --path FOLDER, from Undercar's own repository.".into(),
         );
@@ -336,11 +428,6 @@ pub fn init(
         ));
     }
     Ok(plan)
-}
-
-fn on_path() -> bool {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&path).any(|p| p.join("undercar").is_file())
 }
 
 /// Adds an entry without touching the rest of the file. `None` if that is not possible.
@@ -463,6 +550,8 @@ pub fn upgrade(files: &Snapshot) -> Result<Plan> {
     let codes = config.codes_path();
     let old = plan.read(&codes)?;
     plan.set(&codes, old, Some(config.list()));
+    let clients = clients(&plan)?;
+    tool_files(&mut plan, config, &clients)?;
     if plan.changes.is_empty() {
         plan.says.push("This setup is already up to date.".into());
     }
@@ -524,6 +613,24 @@ pub fn status(root: &Path) -> String {
                 "instructions in AGENTS.md. undercar remove, then init, adds them",
             ),
         }
+        for tool in &TOOLS {
+            let Some(entries) = tool.chosen(config) else {
+                continue;
+            };
+            say(
+                true,
+                &format!("{} for agents: {}", tool.name, entries.join(", ")),
+            );
+            for line in tool.missing(entries) {
+                say(false, &format!("a program for it: {line}"));
+            }
+            let there = clients(&plan).unwrap_or_default();
+            for (client, path, text) in tool.files(entries) {
+                if there.contains(&client) && plan.read(&path).ok().flatten() != Some(text) {
+                    say(false, &format!("current {path}, {old}"));
+                }
+            }
+        }
         let claude = plan.read("CLAUDE.md").ok().flatten();
         let loads = claude.is_some_and(|t| t.contains("@AGENTS.md") || part(&t).is_some());
         match loads {
@@ -561,7 +668,7 @@ pub fn status(root: &Path) -> String {
             &format!("hooks for {client} in {path}"),
         );
     }
-    match on_path() {
+    match tools::on_path("undercar") {
         true => say(
             true,
             "undercar is on the PATH, where the clients look for it",
@@ -639,6 +746,13 @@ pub fn remove(files: &Snapshot, notes: bool) -> Result<Plan> {
                 "Remove undercar from {path} by hand. It was edited."
             )),
             None => {}
+        }
+    }
+
+    for tool in &TOOLS {
+        for (_, path, _) in tool.files(&[]) {
+            let old = plan.read(&path)?.filter(|t| tools::is_ours(t));
+            plan.set(&path, old, None);
         }
     }
 

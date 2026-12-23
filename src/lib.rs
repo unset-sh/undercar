@@ -10,6 +10,7 @@ pub mod report;
 pub mod setup;
 pub mod snapshot;
 pub mod symbols;
+pub mod tools;
 
 use std::process::Command as Git;
 /// What an agent should remember. The MCP server says it, and `undercar init` writes it.

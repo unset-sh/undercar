@@ -22,13 +22,14 @@ use undercar::{
     passages::Passage,
     read_blob, report, setup,
     snapshot::{self, Snapshot},
-    valid_commit,
+    tools, valid_commit,
 };
 
 const MAX_HITS: usize = 3;
 
 /// Commands that work on the whole checkout. Searching keeps its own flags.
-const COMMANDS: [&str; 20] = [
+const COMMANDS: [&str; 21] = [
+    "tools",
     "hook",
     "status",
     "upgrade",
@@ -177,6 +178,13 @@ fn checkout_command() -> Command {
                 .arg(arg!(--write "Make the changes")),
         )
         .subcommand(
+            Command::new("tools")
+                .about("List checks and a debugger that fit here, or show what sets one up for agents")
+                .arg(arg!([TOOL] ... "Set these up, such as checks debugger"))
+                .arg(arg!(--write "Make the changes"))
+                .arg(arg!(--remove "Take them out instead")),
+        )
+        .subcommand(
             Command::new("sync")
                 .about("Fetch connected repositories, without touching branches or files"),
         )
@@ -231,9 +239,22 @@ fn run(args: &clap::ArgMatches) -> Result<()> {
         }
         return Ok(());
     }
-    if matches!(name, "init" | "remove" | "upgrade") {
+    if matches!(name, "init" | "remove" | "upgrade" | "tools") {
         let files = Snapshot::worktree()?;
-        let plan = if name == "init" {
+        let plan = if name == "tools" {
+            let names = args.get_many::<String>("TOOL").into_iter().flatten();
+            let names: Vec<_> = names.map(String::as_str).collect();
+            if names.is_empty() {
+                if args.get_flag("write") || args.get_flag("remove") {
+                    return Err("name the tools, such as undercar tools checks debugger".into());
+                }
+                let config = files.config.as_ref();
+                let config = config.ok_or("Undercar is not set up here. Run undercar init")?;
+                print!("{}", tools::list(&files, config));
+                return Ok(());
+            }
+            setup::choose(&files, &names, args.get_flag("remove"))?
+        } else if name == "init" {
             let clients = args.get_many::<String>("client").into_iter().flatten();
             let clients: Vec<_> = clients.map(String::as_str).collect();
             let product = args.get_one::<String>("product").map(String::as_str);

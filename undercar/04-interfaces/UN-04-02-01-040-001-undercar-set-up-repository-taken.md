@@ -4,7 +4,7 @@ ata: UN-04-02-01-040-001
 title: "How is Undercar set up in a repository, and taken out?"
 status: current
 scope: unset-sh/undercar
-related: [UN-04-01-01-040-002, UN-00-04-00-220-001]
+related: [UN-04-01-01-040-002, UN-00-04-00-220-001, UN-00-06-00-520-001]
 ---
 
 # How is Undercar set up in a repository, and taken out?
@@ -32,7 +32,9 @@ related: [UN-04-01-01-040-002, UN-00-04-00-220-001]
 
 `undercar status` says for each part whether it is in place, and what to do if not. It also lists the connected repositories with their age. It answers in a broken setup too, so it is the first thing to run when something fails.
 
-`undercar upgrade` brings a setup up to the installed version. It replaces the marked section of `AGENTS.md` and `CLAUDE.md` and the list of topics, and nothing else. It also replaces edits inside that section, so put your own rules outside it. A section that was taken out stays out. It does not add a hook to a setup without one.
+`undercar upgrade` brings a setup up to the installed version. It replaces the marked section of `AGENTS.md` and `CLAUDE.md`, the list of topics and the files of tools that are set up, and nothing else. It also replaces edits inside that section, so put your own rules outside it. A section that was taken out stays out. It does not add a hook to a setup without one.
+
+`undercar tools` lists checks and a debugger that fit the repository. With names, it shows what tells agents about them, and `--remove` takes them out. [This note](../00-common/UN-00-06-00-520-001-undercar-offer-existing-tools-agents.md) says why they work as they do.
 
 `undercar archive CODE --reason TEXT` retires one note. It becomes `historical` and keeps its file, code and links. Search leaves it out and says so. `undercar restore CODE` gives it back its earlier status.
 

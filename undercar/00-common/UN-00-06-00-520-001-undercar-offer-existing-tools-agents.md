@@ -1,0 +1,33 @@
+---
+id: 01a2a047-fb32-7083-8ba1-6036a255a916
+ata: UN-00-06-00-520-001
+title: "How does Undercar offer existing tools to agents?"
+status: proposed
+scope: unset-sh/undercar
+related: [UN-04-02-01-040-001]
+---
+
+# How does Undercar offer existing tools to agents?
+
+`undercar tools` lists the tools that fit a repository, and `undercar tools NAME --write` tells agents about them. **Undercar neither runs nor installs these tools.** It writes a line in `AGENTS.md`, and for some tools a file for each client. It starts with checks and a debugger.
+
+A person asked on 23 December 2026 to bring existing tools in without rebuilding them. The choices below are an agent's, and a person has not reviewed them.
+
+## Choices
+
+- **A tool is one entry in [tools.rs](../../src/tools.rs)**: how to see that it fits, what an agent is told, which program it needs, and optionally the instructions of a separate agent. Bug finders, library documentation, structural search, logs and issue history can follow in the same form. One that needs its own MCP server needs an addition.
+- **`.undercar.toml` holds the result**, under `[tools]`. A person changes a command there and runs `undercar upgrade`. Setting a tool up again keeps that change.
+- **Nothing is on by default.** `undercar init` only mentions the command, because each line in `AGENTS.md` costs every agent something.
+- **Checks run once, when a change is complete.** In the middle of a change they report what the agent already knows. Commands that the repository names elsewhere come first.
+- **Clippy is suggested only where the repository already runs it.** In a repository without it, ripgrep, it failed with 271 lines of old warnings, and an agent cannot tell those from its own.
+- **The debugger is a separate agent with one question.** In [Debug2Fix](https://arxiv.org/abs/2602.18571), a debugging agent helped all three models. Giving the main agent the debugger's own tools helped none of them clearly and made one worse. [A second study](https://arxiv.org/abs/2611.08666) found a shell alone better than a debugger alone.
+- **It uses the debuggers that languages already have**, each in one command that ends by itself. `gdb`, `lldb`, `pdb` and `dlv` all stopped at a line and printed the values that way, so a debugger server adds nothing yet. JavaScript has no such command and is left out.
+- **Affected tests come from the test runner**, such as `vitest related`, `jest --findRelatedTests`, `cargo test -p` and Go's own cache. `cargo-affected` would be more exact for Rust, but [its author](https://github.com/max-sixty/cargo-affected) advises others against using it yet.
+
+## Limits
+
+- **No test shows yet that agents do better with this.** Both clients list the debugging agent, and Claude Code starts it with these instructions. No model has used it.
+- Debug2Fix gained most when edits were blocked until the debugger had run. Undercar does not block edits.
+- The debugging agent has no edit tool in Claude Code, but its shell can still change files. In Codex it has the same rights as the main agent.
+- Claude Code's language plugins show compiler errors after each edit, but not in cloud sessions. In a trial, `rust-analyzer-lsp` found an error in another file at once. It also repeated that error once after it was fixed. `undercar tools checks` therefore names the plugin and leaves it to a person.
+- The commands are guesses from project files. Someone has to run them once before agents rely on them.

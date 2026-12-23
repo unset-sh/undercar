@@ -203,6 +203,8 @@ pub struct Config {
     /// Repositories worth connecting. This only suggests, because Git is shared.
     pub related: Vec<String>,
     pub components: BTreeMap<String, Component>,
+    /// Existing tools that agents are told about, and what each uses here.
+    pub tools: BTreeMap<String, Vec<String>>,
 }
 
 impl Config {
@@ -306,6 +308,19 @@ impl Config {
             }
             None => Vec::new(),
         };
+        let mut tools = BTreeMap::new();
+        if let Some(item) = doc.get("tools") {
+            let table = item.as_table_like().ok_or("tools must be a table")?;
+            for (name, item) in table.iter() {
+                let list = item.as_array().map(|a| a.iter().map(|v| v.as_str()));
+                let list = list.and_then(|a| a.map(|v| v.map(str::to_owned)).collect());
+                // They become code in AGENTS.md, one line each.
+                let plain = |v: &String| !v.contains(['`', '\n', '\r']) && !v.trim().is_empty();
+                let list = list.filter(|l: &Vec<_>| !l.is_empty() && l.iter().all(plain));
+                let list = list.ok_or_else(|| format!("tool {name} needs a list of texts"))?;
+                tools.insert(name.to_owned(), list);
+            }
+        }
         let notes = doc.get("notes").and_then(|v| v.as_str());
         Ok(Self {
             name: text("name")?,
@@ -314,6 +329,7 @@ impl Config {
             systems,
             related,
             components,
+            tools,
         })
     }
 

@@ -386,3 +386,139 @@ fn status_answers_in_every_state() {
     );
     assert!(out.contains("cannot be listed"), "{out}");
 }
+
+type Files = &'static [(&'static str, &'static str)];
+const RUST: &str = "[package]\nname = \"a\"\n";
+
+#[test]
+fn tools_fit_what_the_repository_holds() {
+    const CLIPPY: &str = "run: cargo clippy\n";
+    const NODE: &str = r#"{"devDependencies": {"typescript": "5", "vitest": "5"}}"#;
+    let cases: [(Files, &[&str]); 7] = [
+        (
+            &[("Cargo.toml", RUST)],
+            &["cargo check --all-targets", "cargo test", "rust"],
+        ),
+        (
+            &[
+                ("Cargo.toml", "[workspace]\nmembers = [\"a\"]\n"),
+                (".github/workflows/ci.yml", CLIPPY),
+            ],
+            &[
+                "cargo clippy --workspace --all-targets",
+                "cargo test -p PACKAGE",
+                "rust",
+            ],
+        ),
+        (
+            &[("package.json", NODE), ("tsconfig.json", "{}")],
+            &[
+                "npx --no-install tsc --noEmit",
+                "npx --no-install vitest related --run FILES",
+            ],
+        ),
+        (
+            &[("web/package.json", NODE), ("web/pnpm-lock.yaml", "a: 1\n")],
+            &["(cd web && pnpm exec vitest related --run FILES)"],
+        ),
+        (
+            &[(
+                "pyproject.toml",
+                "[tool.mypy]\nfiles = [\"src\"]\n[tool.pytest]\n",
+            )],
+            &["mypy", "pytest -q", "python"],
+        ),
+        (
+            &[("go.mod", "module x\n")],
+            &["go vet ./...", "go test ./...", "go"],
+        ),
+        (&[], &[]),
+    ];
+    for (files, want) in cases {
+        let repo = Repo::new(files);
+        repo.good(&["init", "--write"]);
+        let text = repo.good(&["tools"]);
+        let found = text.lines().filter_map(|l| l.strip_prefix("  "));
+        let found: Vec<_> = found.filter(|l| !l.contains("is not installed")).collect();
+        assert_eq!(found, want, "{text}");
+        if want.is_empty() {
+            let error = repo.error(&["tools", "checks", "--write"]);
+            assert!(error.contains("does not fit"), "{error}");
+        }
+    }
+}
+
+#[test]
+fn tools_go_in_and_out_without_a_trace() {
+    let repo = Repo::new(&[("Cargo.toml", RUST)]);
+    repo.good(&["init", "--write"]);
+    let before = repo.tree();
+    let shown = repo.good(&["tools", "checks", "debugger"]);
+    assert!(shown.contains("Nothing has changed yet"), "{shown}");
+    assert!(before == repo.tree());
+
+    repo.good(&["tools", "checks", "debugger", "--write"]);
+    let agents = repo.read("AGENTS.md");
+    assert!(
+        agents.contains("run `cargo check --all-targets`, `cargo test` once"),
+        "{agents}"
+    );
+    assert!(agents.contains("ask the `debugger` agent"), "{agents}");
+    let claude = repo.read(".claude/agents/debugger.md");
+    assert!(claude.starts_with("---\nname: debugger\n"), "{claude}");
+    assert!(claude.contains("rust-gdb --batch"), "{claude}");
+    assert!(!claude.contains("## Python"), "{claude}");
+    let codex = repo.read(".codex/agents/debugger.toml");
+    let codex = codex.parse::<toml_edit::DocumentMut>().unwrap();
+    let body = codex["developer_instructions"].as_str().unwrap();
+    assert!(claude.ends_with(body), "both clients get the same text");
+    assert!(repo.good(&["upgrade"]).contains("already up to date"));
+
+    repo.good(&["tools", "debugger", "checks", "--remove", "--write"]);
+    assert!(before == repo.tree());
+}
+
+#[test]
+fn a_person_decides_what_agents_are_told_to_run() {
+    let repo = Repo::new(&[("Cargo.toml", RUST)]);
+    repo.good(&["init", "--write"]);
+    repo.good(&["tools", "checks", "--write"]);
+    let config = repo.read(".undercar.toml");
+    let edited = config.replace("cargo test\"", "just test\"");
+    assert_ne!(config, edited);
+    repo.write(".undercar.toml", &edited);
+    repo.good(&["upgrade", "--write"]);
+    assert!(repo.read("AGENTS.md").contains("`just test`"));
+    // Naming it again does not bring the guess back.
+    repo.good(&["tools", "checks", "--write"]);
+    assert_eq!(repo.read(".undercar.toml"), edited);
+
+    repo.write(
+        ".undercar.toml",
+        &edited.replace("just test", "just `test`"),
+    );
+    repo.error(&["upgrade", "--write"]);
+}
+
+#[test]
+fn tools_leave_the_files_of_others_alone() {
+    let own = "---\nname: debugger\n---\nmine\n";
+    let repo = Repo::new(&[("Cargo.toml", RUST), (".claude/agents/debugger.md", own)]);
+    repo.good(&["init", "--client", "claude", "--write"]);
+    let text = repo.good(&["tools", "debugger", "--write"]);
+    assert!(text.contains("stays as it is"), "{text}");
+    assert_eq!(repo.read(".claude/agents/debugger.md"), own);
+    assert!(!repo.0.path().join(".codex").exists());
+    repo.good(&["tools", "debugger", "--remove", "--write"]);
+    assert_eq!(repo.read(".claude/agents/debugger.md"), own);
+}
+
+#[test]
+fn removing_undercar_takes_the_tools_along() {
+    let repo = Repo::new(&[("Cargo.toml", RUST)]);
+    let before = repo.tree();
+    repo.good(&["init", "--write"]);
+    repo.good(&["tools", "checks", "debugger", "--write"]);
+    repo.good(&["remove", "--write"]);
+    assert!(before == repo.tree());
+}
