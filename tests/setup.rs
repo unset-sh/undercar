@@ -148,7 +148,7 @@ fn init_and_remove_leave_no_trace() {
         );
         assert!(before == repo.tree(), "a preview must not write");
 
-        repo.good(&["init", "--write"]);
+        repo.good(&["init", "--yes"]);
         assert!(
             repo.read(".undercar.toml")
                 .contains("name = \"org/water-works\"\nproduct = \"WW\"")
@@ -171,34 +171,34 @@ fn init_and_remove_leave_no_trace() {
         }
         assert!(repo.good(&["check"]).contains("omitted: none"));
 
-        assert!(repo.error(&["init", "--write"]).contains("already set up"));
+        assert!(repo.error(&["init", "--yes"]).contains("already set up"));
         let after = repo.tree();
         repo.good(&["remove"]);
         assert!(after == repo.tree(), "a preview must not write");
-        repo.good(&["remove", "--write"]);
+        repo.good(&["remove", "--yes"]);
         assert!(before == repo.tree());
-        assert!(repo.error(&["remove", "--write"]).contains("not set up"));
+        assert!(repo.error(&["remove", "--yes"]).contains("not set up"));
     }
 }
 
 #[test]
 fn notes_stay_and_a_later_init_continues_with_them() {
     let repo = Repo::new(&[]);
-    repo.good(&["init", "--write"]);
+    repo.good(&["init", "--yes"]);
     let config = repo.read(".undercar.toml")
         + "[systems]\n01 = \"pumps\"\n[components]\n01-01-01 = { name = \"Pump\", holds = \"moving water\" }\n";
     repo.write(".undercar.toml", &config);
     repo.good(&["codes", "--write"]);
     let (code, path) = repo.note("Why is the pump slow?");
     let full = repo.tree();
-    let out = repo.good(&["remove", "--write"]);
+    let out = repo.good(&["remove", "--yes"]);
     assert!(out.contains("1 note file stays"), "{out}");
     assert!(repo.tree().contains_key(&path) && !repo.tree().contains_key(".undercar.toml"));
     assert!(
         repo.error(&["init", "--product", "ZZ"])
             .contains("already holds")
     );
-    repo.good(&["init", "--write"]);
+    repo.good(&["init", "--yes"]);
     assert!(full == repo.tree());
     assert_eq!(code, "WW-00-00-00-040-001");
     assert_eq!(repo.note("And the valve?").0, "WW-00-00-00-040-002");
@@ -208,9 +208,9 @@ fn notes_stay_and_a_later_init_continues_with_them() {
 fn notes_are_deleted_only_when_git_has_them() {
     let repo = Repo::new(&[]);
     let before = repo.tree();
-    repo.good(&["init", "--write"]);
+    repo.good(&["init", "--yes"]);
     let (_, path) = repo.note("Why is the pump slow?");
-    let error = repo.error(&["remove", "--notes", "--write"]);
+    let error = repo.error(&["remove", "--notes", "--yes"]);
     assert!(
         error.contains("not committed, such as undercar/00-common/WW"),
         "{error}"
@@ -218,14 +218,14 @@ fn notes_are_deleted_only_when_git_has_them() {
     repo.commit();
     repo.write(&path, &(repo.read(&path) + "more\n"));
     assert!(
-        repo.error(&["remove", "--notes", "--write"])
+        repo.error(&["remove", "--notes", "--yes"])
             .contains("not committed")
     );
     repo.commit();
     // A file that is no note is not Undercar's to delete.
     repo.write("undercar/mine.txt", "x\n");
     repo.write("README.md", &format!("# Water\n\n[why]({path})\n"));
-    let out = repo.good(&["remove", "--notes", "--write"]);
+    let out = repo.good(&["remove", "--notes", "--yes"]);
     assert!(out.contains("link to 1 of these notes"), "{out}");
     assert_eq!(repo.read("undercar/mine.txt"), "x\n");
     fs::remove_dir_all(repo.0.path().join("undercar")).unwrap();
@@ -236,10 +236,10 @@ fn notes_are_deleted_only_when_git_has_them() {
 #[test]
 fn init_does_not_guess_or_overwrite() {
     let repo = Repo::new(&[("undercar/main.py", "x = 1\n")]);
-    assert!(repo.error(&["init", "--write"]).contains("--folder"));
+    assert!(repo.error(&["init", "--yes"]).contains("--folder"));
     repo.good(&[
         "init",
-        "--write",
+        "--yes",
         "--folder",
         "docs/notes",
         "--client",
@@ -252,20 +252,20 @@ fn init_does_not_guess_or_overwrite() {
     assert!(repo.read(".codex/hooks.json").contains("undercar hook"));
 
     let edited = Repo::new(&[]);
-    edited.good(&["init", "--write"]);
+    edited.good(&["init", "--yes"]);
     let hooks = edited.read(".codex/hooks.json").replace("20", "60");
     edited.write(".codex/hooks.json", &hooks);
-    let out = edited.good(&["remove", "--write"]);
+    let out = edited.good(&["remove", "--yes"]);
     assert!(out.contains("from .codex/hooks.json by hand"), "{out}");
     assert_eq!(edited.read(".codex/hooks.json"), hooks);
 
     let odd = "{\"mcpServers\": {\"undercar\": {\"command\": \"mine\"}}}";
     let repo = Repo::new(&[(".mcp.json", odd)]);
-    let out = repo.good(&["init", "--write", "--product", "QQ"]);
+    let out = repo.good(&["init", "--yes", "--product", "QQ"]);
     assert!(out.contains("Add this to .mcp.json by hand"), "{out}");
     assert_eq!(repo.read(".mcp.json"), odd);
     assert!(
-        repo.good(&["remove", "--write"])
+        repo.good(&["remove", "--yes"])
             .contains("from .mcp.json by hand")
     );
     assert!(
@@ -280,21 +280,21 @@ fn links_between_the_instruction_files_are_respected() {
     use std::os::unix::fs::symlink;
     let repo = Repo::new(&[("AGENTS.md", "# Rules\n")]);
     symlink("AGENTS.md", repo.0.path().join("CLAUDE.md")).unwrap();
-    repo.good(&["init", "--write"]);
+    repo.good(&["init", "--yes"]);
     assert_eq!(repo.read("CLAUDE.md").matches("undercar:start").count(), 1);
     let whole = repo.read("AGENTS.md");
     assert!(repo.good(&["upgrade"]).contains("already up to date"));
     repo.write("AGENTS.md", &whole.replace("call `links`", "old text"));
-    repo.good(&["upgrade", "--write"]);
+    repo.good(&["upgrade", "--yes"]);
     assert_eq!(repo.read("AGENTS.md"), whole);
-    repo.good(&["remove", "--write"]);
+    repo.good(&["remove", "--yes"]);
     assert_eq!(repo.read("CLAUDE.md"), "# Rules\n");
 
     let outside = tempfile::NamedTempFile::new().unwrap();
     let repo = Repo::new(&[]);
     symlink(outside.path(), repo.0.path().join("AGENTS.md")).unwrap();
     assert!(
-        repo.error(&["init", "--write"])
+        repo.error(&["init", "--yes"])
             .contains("outside this repository")
     );
 }
@@ -302,7 +302,7 @@ fn links_between_the_instruction_files_are_respected() {
 #[test]
 fn an_archived_note_leaves_search_and_comes_back_the_same() {
     let repo = Repo::new(&[]);
-    repo.good(&["init", "--write"]);
+    repo.good(&["init", "--yes"]);
     let (code, path) = repo.note("Why is the impeller slow?");
     let before = repo.read(&path);
     let out = repo.good(&["archive", &code, "--reason", "We \"sold\" it: gone"]);
@@ -325,13 +325,10 @@ fn an_archived_note_leaves_search_and_comes_back_the_same() {
 #[test]
 fn upgrade_replaces_only_the_old_section() {
     let repo = Repo::new(&SETTINGS);
-    assert!(
-        repo.error(&["upgrade", "--write"])
-            .contains("undercar init")
-    );
-    repo.good(&["init", "--write"]);
+    assert!(repo.error(&["upgrade", "--yes"]).contains("undercar init"));
+    repo.good(&["init", "--yes"]);
     let new = repo.tree();
-    let same = repo.good(&["upgrade", "--write"]);
+    let same = repo.good(&["upgrade", "--yes"]);
     assert_eq!(same, "This setup is already up to date.\n");
     let agents = repo.read("AGENTS.md");
     let old = agents.replace("call `search`", "call `nothing`");
@@ -352,12 +349,12 @@ fn upgrade_replaces_only_the_old_section() {
         "{out}"
     );
     assert_eq!(repo.read("AGENTS.md"), old);
-    repo.good(&["upgrade", "--write"]);
+    repo.good(&["upgrade", "--yes"]);
     assert!(new == repo.tree());
 
     // A person took the section out, so it stays out.
     repo.write("AGENTS.md", SETTINGS[0].1);
-    repo.good(&["upgrade", "--write"]);
+    repo.good(&["upgrade", "--yes"]);
     assert_eq!(repo.read("AGENTS.md"), SETTINGS[0].1);
 }
 
@@ -369,7 +366,7 @@ fn status_answers_in_every_state() {
     assert!(out.contains("missing settings. Run undercar init"), "{out}");
     assert!(out.contains("no other repository is connected"), "{out}");
     assert!(before == repo.tree());
-    repo.good(&["init", "--write"]);
+    repo.good(&["init", "--yes"]);
     let out = repo.good(&["status"]);
     for part in [
         "settings in",
@@ -493,13 +490,13 @@ fn tools_fit_what_the_repository_holds() {
     ];
     for (files, want) in cases {
         let repo = Repo::new(files);
-        repo.good(&["init", "--write"]);
+        repo.good(&["init", "--yes"]);
         let text = repo.good(&["tools"]);
         let found = text.lines().filter_map(|l| l.strip_prefix("  "));
         let found: Vec<_> = found.filter(|l| !l.contains("is not installed")).collect();
         assert_eq!(found, want, "{text}");
         if want.is_empty() {
-            let error = repo.error(&["tools", "checks", "--write"]);
+            let error = repo.error(&["tools", "checks", "--yes"]);
             assert!(error.contains("does not fit"), "{error}");
         }
     }
@@ -508,13 +505,13 @@ fn tools_fit_what_the_repository_holds() {
 #[test]
 fn tools_go_in_and_out_without_a_trace() {
     let repo = Repo::new(&[("Cargo.toml", RUST)]);
-    repo.good(&["init", "--write"]);
+    repo.good(&["init", "--yes"]);
     let before = repo.tree();
     let shown = repo.good(&["tools", "checks", "debugger"]);
-    assert!(shown.contains("Nothing has changed yet"), "{shown}");
+    assert!(shown.contains("Nothing has changed"), "{shown}");
     assert!(before == repo.tree());
 
-    repo.good(&["tools", "checks", "trace", "debugger", "--write"]);
+    repo.good(&["tools", "checks", "trace", "debugger", "--yes"]);
     let agents = repo.read("AGENTS.md");
     assert!(
         agents.contains("run `cargo check --tests`, `cargo test` once"),
@@ -533,9 +530,7 @@ fn tools_go_in_and_out_without_a_trace() {
     assert!(claude.ends_with(body), "both clients get the same text");
     assert!(repo.good(&["upgrade"]).contains("already up to date"));
 
-    repo.good(&[
-        "tools", "debugger", "checks", "trace", "--remove", "--write",
-    ]);
+    repo.good(&["tools", "debugger", "checks", "trace", "--remove", "--yes"]);
     assert!(before == repo.tree());
 }
 
@@ -549,8 +544,8 @@ fn agents_see_a_pattern_that_works_in_the_main_language() {
     ];
     for (path, want, macros) in cases {
         let repo = Repo::new(&[(path, "x")]);
-        repo.good(&["init", "--write"]);
-        repo.good(&["tools", "ast-grep", "--write"]);
+        repo.good(&["init", "--yes"]);
+        repo.good(&["tools", "ast-grep", "--yes"]);
         let agents = repo.read("AGENTS.md");
         assert!(agents.contains(want), "{agents}");
         assert_eq!(agents.contains("into macros"), macros, "{agents}");
@@ -561,35 +556,35 @@ fn agents_see_a_pattern_that_works_in_the_main_language() {
 #[test]
 fn a_person_decides_what_agents_are_told_to_run() {
     let repo = Repo::new(&[("Cargo.toml", RUST)]);
-    repo.good(&["init", "--write"]);
-    repo.good(&["tools", "checks", "--write"]);
+    repo.good(&["init", "--yes"]);
+    repo.good(&["tools", "checks", "--yes"]);
     let config = repo.read(".undercar.toml");
     let edited = config.replace("cargo test\"", "just test\"");
     assert_ne!(config, edited);
     repo.write(".undercar.toml", &edited);
-    repo.good(&["upgrade", "--write"]);
+    repo.good(&["upgrade", "--yes"]);
     assert!(repo.read("AGENTS.md").contains("`just test`"));
     // Naming it again does not bring the guess back.
-    repo.good(&["tools", "checks", "--write"]);
+    repo.good(&["tools", "checks", "--yes"]);
     assert_eq!(repo.read(".undercar.toml"), edited);
 
     repo.write(
         ".undercar.toml",
         &edited.replace("just test", "just `test`"),
     );
-    repo.error(&["upgrade", "--write"]);
+    repo.error(&["upgrade", "--yes"]);
 }
 
 #[test]
 fn tools_leave_the_files_of_others_alone() {
     let own = "---\nname: debugger\n---\nmine\n";
     let repo = Repo::new(&[("Cargo.toml", RUST), (".claude/agents/debugger.md", own)]);
-    repo.good(&["init", "--client", "claude", "--write"]);
-    let text = repo.good(&["tools", "debugger", "--write"]);
+    repo.good(&["init", "--client", "claude", "--yes"]);
+    let text = repo.good(&["tools", "debugger", "--yes"]);
     assert!(text.contains("stays as it is"), "{text}");
     assert_eq!(repo.read(".claude/agents/debugger.md"), own);
     assert!(!repo.0.path().join(".codex").exists());
-    repo.good(&["tools", "debugger", "--remove", "--write"]);
+    repo.good(&["tools", "debugger", "--remove", "--yes"]);
     assert_eq!(repo.read(".claude/agents/debugger.md"), own);
 }
 
@@ -597,8 +592,8 @@ fn tools_leave_the_files_of_others_alone() {
 fn removing_undercar_takes_the_tools_along() {
     let repo = Repo::new(&[("Cargo.toml", RUST)]);
     let before = repo.tree();
-    repo.good(&["init", "--write"]);
-    repo.good(&["tools", "checks", "debugger", "--write"]);
-    repo.good(&["remove", "--write"]);
+    repo.good(&["init", "--yes"]);
+    repo.good(&["tools", "checks", "debugger", "--yes"]);
+    repo.good(&["remove", "--yes"]);
     assert!(before == repo.tree());
 }

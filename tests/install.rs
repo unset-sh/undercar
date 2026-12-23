@@ -1,13 +1,26 @@
-//! `undercar install`: what it reports, and that nothing unchecked is run. No test uses a network.
+//! `undercar install tools`: what it reports, and that nothing unchecked is run. No test uses a network.
 #![cfg(unix)]
-use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, process::Command};
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt,
+    path::PathBuf,
+    process::Command,
+    sync::{Mutex, MutexGuard},
+};
 
-struct Machine(tempfile::TempDir);
+/// One at a time, because a program that another test still writes cannot start.
+static ALONE: Mutex<()> = Mutex::new(());
+
+struct Machine(
+    tempfile::TempDir,
+    #[allow(dead_code)] MutexGuard<'static, ()>,
+);
 
 impl Machine {
     /// A machine with Undercar, and these other programs.
     fn new(programs: &[(&str, &str)]) -> Self {
-        let machine = Self(tempfile::tempdir().unwrap());
+        let alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+        let machine = Self(tempfile::tempdir().unwrap(), alone);
         fs::create_dir_all(machine.path("bin")).unwrap();
         fs::copy(env!("CARGO_BIN_EXE_undercar"), machine.path("bin/undercar")).unwrap();
         for (name, text) in programs {
@@ -36,7 +49,8 @@ impl Machine {
 #[test]
 fn the_list_leaves_out_what_is_here() {
     let machine = Machine::new(&[("jq", ""), ("rg", "")]);
-    let said = machine.run(&["install"]);
+    let said = machine.run(&["install", "tools"]);
+    assert!(said.contains("add --yes to do this"), "{said}");
     let (here, missing) = said.split_once("\nmissing:\n").unwrap();
     assert!(here.contains("rg is here") && here.contains("jq is here"));
     for name in ["ast-grep", "gh", "prek"] {
@@ -45,6 +59,7 @@ fn the_list_leaves_out_what_is_here() {
     assert!(missing.contains(&machine.path("bin").display().to_string()));
     assert!(!missing.contains("cargo-llvm-cov"));
     assert!(!machine.path("home").exists());
+    assert!(machine.run(&["install"]).contains("undercar install tools"));
 }
 
 #[test]
@@ -52,7 +67,7 @@ fn a_changed_installer_does_not_run() {
     // It writes its own installer to the path after `-o`.
     let curl = "#!/bin/sh\nwhile [ \"$1\" != -o ]; do shift; done\necho 'echo > ran' > \"$2\"\n";
     let machine = Machine::new(&[("curl", curl), ("jq", "mine")]);
-    let said = machine.run(&["install", "--write"]);
+    let said = machine.run(&["install", "tools", "--yes"]);
     assert!(said.contains("is not the one that was checked"), "{said}");
     assert!(!machine.path("bin/rg").exists());
     assert!(
@@ -70,12 +85,12 @@ fn remove_takes_only_its_own_links() {
     fs::create_dir_all(tools.join("data/15.0.0")).unwrap();
     fs::write(tools.join("data/15.0.0/rg"), "").unwrap();
     std::os::unix::fs::symlink(tools.join("data/15.0.0/rg"), machine.path("bin/rg")).unwrap();
-    let said = machine.run(&["install"]);
+    let said = machine.run(&["install", "tools"]);
     assert!(
         said.contains("text search, in place of an older version"),
         "{said}"
     );
-    machine.run(&["install", "--remove"]);
+    machine.run(&["install", "tools", "--remove", "--yes"]);
     assert!(!machine.path("bin/rg").exists() && !tools.exists());
     assert!(machine.path("bin/jq").exists());
 }

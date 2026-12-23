@@ -1,4 +1,4 @@
-# What `undercar install` can fetch, with the checksum of each file. mise reads this.
+# What `undercar install tools` can fetch, with the checksum of each file. mise reads this.
 lockfile_version = 5
 
 [[tools.ripgrep]]

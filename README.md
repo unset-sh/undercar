@@ -14,16 +14,17 @@ Ponytail is vendored at a fixed revision with its MIT notice; see [provenance](v
 
 ```sh
 cargo install --locked --path .    # once, from this repository
-undercar install --write           # once: ripgrep, ast-grep, gh, jq and prek, where they are missing
-undercar init                      # in your repository: shows what it would change
-undercar init --write              # makes the changes, and commits nothing
+undercar install tools             # once: ripgrep, ast-grep, gh, jq and prek, where they are missing
+undercar init                      # in your repository: shows the changes and asks. It commits nothing
 undercar status                    # whether everything works
-undercar upgrade                   # shows what a new version of Undercar would update
+undercar upgrade                   # after a new version of Undercar: shows what changes and asks
 undercar tools                     # checks, code search, traces and a debugger, for agents to use
 undercar hooks                     # what runs by itself, such as before a commit
 undercar import hooks REPOSITORY   # hooks of another repository, each with your yes
-undercar remove                    # shows what takes it out again. The notes stay
+undercar remove                    # shows what takes it out again, and asks. The notes stay
 ```
+
+At a terminal, a command that changes your setup shows the changes and asks once. In a script, add `--yes`. Without it, nothing changes. `import` always needs a person.
 
 [This note](undercar/04-interfaces/UN-04-02-01-040-001-undercar-set-up-repository-taken.md) lists what each one changes. `undercar archive CODE` retires a single note without deleting it. [Another](undercar/00-common/UN-00-06-00-520-001-undercar-offer-existing-tools-agents.md) explains the tools, and [a third](undercar/00-common/UN-00-06-00-520-003-hooks-undercar-set-up-runs.md) the hooks. [A fourth](undercar/00-common/UN-00-06-00-520-004-person-take-over-hooks-another.md) explains `import`, and [a fifth](undercar/00-common/UN-00-06-00-520-005-programs-agents-need-get-onto.md) `install`.
 

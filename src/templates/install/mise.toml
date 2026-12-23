@@ -1,4 +1,4 @@
-# The versions of what `undercar install` can fetch. After a change, run this here:
+# The versions of what `undercar install tools` can fetch. After a change, run this here:
 # mise lock --platform linux-x64,linux-arm64,macos-x64,macos-arm64
 [tools]
 ripgrep = "16.0.0"

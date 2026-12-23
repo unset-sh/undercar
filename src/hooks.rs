@@ -576,6 +576,6 @@ pub fn list(files: &Snapshot, config: &Config) -> Result<String> {
             "\n{other} runs the Git hooks of this repository, and stays."
         );
     }
-    out += "\nundercar hooks NAME shows what turns one on. Add --remove to turn it off.\n";
+    out += "\nundercar hooks NAME turns one on, after showing the changes. Add --remove to turn it off.\n";
     Ok(out)
 }

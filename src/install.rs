@@ -1,4 +1,4 @@
-//! `undercar install`: gets the programs that agents need and that are missing on this machine.
+//! `undercar install tools`: gets the programs that agents need and that are missing on this machine.
 //! mise downloads them, at the versions and checksums of templates/install. It is fetched for
 //! that and deleted afterwards. The programs are linked beside `undercar`, and nothing is replaced.
 use crate::{Result, codes::Config, connect, tools};
@@ -228,7 +228,7 @@ pub fn list(config: Option<&Config>) -> Result<String> {
     if let Some(missing) = missing(config)? {
         let _ = write!(
             out,
-            "\nmissing:\n{missing}\nNothing is installed yet. Add --write to download these from GitHub and link them in {}\n",
+            "\nmissing:\n{missing}\nThey come from GitHub and are linked in {}\n",
             Place::links()?.display()
         );
     }
@@ -240,7 +240,9 @@ pub fn install(config: Option<&Config>) -> Result<String> {
     let mut all = wanted(config);
     all.retain(|p| !matches!(place.state(p), State::Here(_)));
     if cfg!(not(unix)) {
-        return Err("undercar install works on macOS and Linux. Install these by hand".into());
+        return Err(
+            "undercar install tools works on macOS and Linux. Install these by hand".into(),
+        );
     }
     if all.is_empty() {
         return Ok("Everything is here already.\n".into());
@@ -285,24 +287,42 @@ pub fn install(config: Option<&Config>) -> Result<String> {
     Ok(out)
 }
 
+/// The links and the folder that `install` added.
+fn ours() -> Result<Vec<PathBuf>> {
+    let place = Place::new()?;
+    let folder = Place::links()?;
+    let links = ALWAYS.iter().chain([&COVERAGE]);
+    let mut all: Vec<_> = links.map(|p| folder.join(p.command)).collect();
+    all.retain(|link| place.is_ours(link));
+    all.extend(place.root.exists().then_some(place.root));
+    Ok(all)
+}
+
+pub fn any() -> Result<bool> {
+    Ok(!ours()?.is_empty())
+}
+
+/// What `remove` takes out.
+pub fn installed() -> Result<String> {
+    let mut out = String::new();
+    for path in ours()? {
+        let _ = writeln!(out, "  {}", path.display());
+    }
+    Ok(match out.is_empty() {
+        true => "Undercar has installed nothing here.\n".into(),
+        false => format!("installed by Undercar:\n{out}"),
+    })
+}
+
 /// Takes out what `install` added, and nothing else.
 pub fn remove() -> Result<String> {
-    let place = Place::new()?;
     let mut out = String::new();
-    let links = Place::links()?;
-    for program in ALWAYS.iter().chain([&COVERAGE]) {
-        let link = links.join(program.command);
-        if place.is_ours(&link) {
-            fs::remove_file(&link)?;
-            let _ = writeln!(out, "removed {}", link.display());
+    for path in ours()? {
+        match path.is_symlink() {
+            true => fs::remove_file(&path)?,
+            false => fs::remove_dir_all(&path)?,
         }
-    }
-    if place.root.exists() {
-        fs::remove_dir_all(&place.root)?;
-        let _ = writeln!(out, "removed {}", place.root.display());
-    }
-    if out.is_empty() {
-        out = "Undercar has installed nothing here.\n".into();
+        let _ = writeln!(out, "removed {}", path.display());
     }
     Ok(out)
 }

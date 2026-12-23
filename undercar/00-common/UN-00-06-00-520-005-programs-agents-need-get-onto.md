@@ -9,7 +9,7 @@ related: [UN-00-06-00-520-001, UN-00-04-00-220-001]
 
 # How do the programs that agents need get onto a machine?
 
-`undercar install --write` downloads what is missing and links it beside `undercar`. **[mise](https://github.com/jdx/mise) does the downloading, at exact versions and with a checksum for each file. A program that is already there stays as it is.** `undercar init --write` asks a person at a terminal once and then does the same. [install.rs](../../src/install.rs) does it.
+`undercar install tools` downloads what is missing and links it beside `undercar`. **[mise](https://github.com/jdx/mise) does the downloading, at exact versions and with a checksum for each file. A program that is already there stays as it is.** It shows the list and asks a person at a terminal once. A setup script passes `--yes`. `undercar init` offers the same at its end. [install.rs](../../src/install.rs) does it.
 
 A person asked on 23 December 2026 for the tools to be there once Undercar is installed. The choices below are an agent's, and a person has not reviewed them.
 
@@ -26,5 +26,5 @@ A person asked on 23 December 2026 for the tools to be there once Undercar is in
 
 - Tried on Linux with x86-64 only. The files for macOS and ARM have the right checksums, and nobody has run them.
 - ast-grep and cargo-llvm-cov publish no checksums. Theirs were taken from the files on 23 December 2026.
-- New versions come only with a new Undercar. `undercar install` then offers them, and the old files stay until `undercar install --remove`.
+- New versions come only with a new Undercar. `undercar install tools` then offers them, and the old files stay until `undercar install tools --remove`.
 - The programs take about 120 MB.

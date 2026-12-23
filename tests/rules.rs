@@ -33,7 +33,7 @@ fn a_rule_and_its_note_stay_together() {
     let repo = Repo(tempfile::tempdir().unwrap());
     repo.git(&["init", "--quiet"]);
     repo.git(&["commit", "--quiet", "--allow-empty", "-m", "x"]);
-    assert!(repo.run(&["init", "--product", "AB", "--write"]).0);
+    assert!(repo.run(&["init", "--product", "AB", "--yes"]).0);
     repo.write("tools/sgconfig.yml", "ruleDirs: [./rules/]\n");
     repo.write("sgconfig.yml", "ruleDirs:\n- lint\n");
     let (_, new) = repo.run(&["new", "00-04-00", "220", "May code unwrap?"]);

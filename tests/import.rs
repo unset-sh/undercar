@@ -43,7 +43,7 @@ impl World {
             &[(".pre-commit-config.yaml", HOOKS), ("run.sh", "true\n")],
         );
         world.repository("app", &[]);
-        world.undercar(&["init", "--product", "AB", "--write"]);
+        world.undercar(&["init", "--product", "AB", "--yes"]);
         world
     }
 
@@ -88,7 +88,6 @@ impl World {
     /// As a person at a terminal runs it, who types these answers.
     #[cfg(target_os = "linux")]
     fn typed(&self, args: &str, answers: &str) -> String {
-        fs::write(self.path("answers"), answers).unwrap();
         let agents = [
             "CLAUDECODE",
             "CODEX_THREAD_ID",
@@ -98,9 +97,14 @@ impl World {
         for key in agents.iter().chain(&["CURSOR_AGENT", "GEMINI_CLI"]) {
             command.env_remove(key);
         }
-        let line = format!("{} {args}", env!("CARGO_BIN_EXE_undercar"));
+        // `script` can lose what comes last before the end, so the end comes a little later.
+        let line = format!("{} {args}; sleep 0.3", env!("CARGO_BIN_EXE_undercar"));
         command.args(["-qec", &line, "/dev/null"]);
-        self.set_up(command.stdin(fs::File::open(self.path("answers")).unwrap()))
+        use std::io::Write;
+        // The input stays open until the end, or `script` stops early.
+        let (input, mut keyboard) = std::io::pipe().unwrap();
+        keyboard.write_all(answers.as_bytes()).unwrap();
+        self.set_up(command.stdin(input))
     }
 
     fn settings(&self) -> Option<String> {
@@ -177,7 +181,7 @@ fn a_person_chooses_each_hook() {
     assert!(settings.contains("cargo fmt"));
     settings.parse::<toml_edit::DocumentMut>().unwrap();
     // They belong to the person now, so Undercar leaves them when it goes.
-    world.undercar(&["remove", "--write"]);
+    world.undercar(&["remove", "--yes"]);
     assert_eq!(world.settings(), Some(settings));
 }
 
@@ -205,4 +209,23 @@ fn a_source_has_to_be_one_that_can_be_named() {
     let world = World::new();
     let said = world.undercar(&["import", "hooks", "./nowhere"]);
     assert!(said.contains("is not a folder, a connected repository or an address"));
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn a_person_is_asked_and_a_script_says_yes() {
+    let world = World::new();
+    let config = world.path("app/.undercar.toml");
+    let said = world.undercar(&["remove"]);
+    assert!(said.contains("delete .undercar.toml") && said.contains("add --yes"));
+    let said = world.typed("remove", "\n\n");
+    assert!(said.contains("Make these changes? [y/N]"), "{said}");
+    assert!(said.contains("Nothing has changed") && config.exists());
+    let said = world.typed("remove", "y\n\n");
+    assert!(said.contains("Done. Review it"), "{said}");
+    assert!(!config.exists());
+    // The answer about the repository is not one about this machine.
+    let said = world.typed("init --product AB", "y\nn\n\n");
+    assert!(config.exists() && !world.path("home/tools").exists());
+    assert_eq!(said.matches("[y/N]").count(), 2, "{said}");
 }

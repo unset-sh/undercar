@@ -17,7 +17,7 @@ impl Repo {
         repo.git(&["init", "--quiet"]);
         repo.git(&["add", "."]);
         repo.git(&["commit", "--quiet", "--allow-empty", "-m", "x"]);
-        repo.good(&["init", "--product", "AB", "--write"]);
+        repo.good(&["init", "--product", "AB", "--yes"]);
         repo
     }
 
@@ -76,10 +76,10 @@ fn hooks_go_in_and_out_of_every_kind_of_settings() {
         let repo = Repo::new(&files);
         let all = ["hooks", "pre_commit", "pre_push", "pull_request"];
         let shown = repo.good(&all);
-        assert!(shown.contains("Nothing has changed yet"), "{shown}");
+        assert!(shown.contains("Nothing has changed"), "{shown}");
         assert_eq!(repo.read(path).as_deref(), before);
 
-        let done = repo.good(&[&all[..], &["--write"]].concat());
+        let done = repo.good(&[&all[..], &["--yes"]].concat());
         assert!(done.contains("install -t pre-commit -t pre-push"), "{done}");
         let text = repo.read(path).unwrap();
         for want in [
@@ -104,15 +104,15 @@ fn hooks_go_in_and_out_of_every_kind_of_settings() {
         assert_eq!(list.matches("(on").count(), 4, "{list}");
 
         // A second time changes nothing.
-        let again = repo.good(&[&all[..], &["--write"]].concat());
+        let again = repo.good(&[&all[..], &["--yes"]].concat());
         assert!(again.contains("already on"), "{again}");
         assert_eq!(repo.read(path).unwrap(), text);
 
         // One comes out alone, and `remove` takes the rest.
-        repo.good(&["hooks", "pre_push", "--remove", "--write"]);
+        repo.good(&["hooks", "pre_push", "--remove", "--yes"]);
         let less = repo.read(path).unwrap();
         assert!(!less.contains("cargo test") && less.contains("betterleaks"));
-        repo.good(&["remove", "--write"]);
+        repo.good(&["remove", "--yes"]);
         assert_eq!(repo.read(path).as_deref(), before);
         assert!(!repo.path().join(".github").exists());
     }
@@ -123,13 +123,13 @@ fn settings_of_other_people_stay() {
     // What already runs is not added again.
     let has = TOML.replace("builtin", "https://github.com/betterleaks/betterleaks");
     let repo = Repo::new(&[RUST, ("prek.toml", &has)]);
-    let text = repo.good(&["hooks", "pre_commit", "--write"]);
+    let text = repo.good(&["hooks", "pre_commit", "--yes"]);
     assert!(text.contains("already runs"), "{text}");
     assert_eq!(repo.read("prek.toml").unwrap(), has);
 
     // Another manager keeps its place.
     let repo = Repo::new(&[RUST, (".husky/pre-commit", "true\n")]);
-    let text = repo.good(&["hooks", "pre_commit", "--write"]);
+    let text = repo.good(&["hooks", "pre_commit", "--yes"]);
     assert!(text.contains("Husky runs the Git hooks"), "{text}");
     assert!(text.contains("betterleaks stdin"), "{text}");
     assert_eq!(repo.read("prek.toml"), None);
@@ -137,17 +137,17 @@ fn settings_of_other_people_stay() {
     // A list that cannot be edited safely is left to a person.
     let odd = "repos: [{repo: meta, hooks: [{id: identity}]}]\n";
     let repo = Repo::new(&[RUST, (".pre-commit-config.yaml", odd)]);
-    let text = repo.good(&["hooks", "pre_commit", "--write"]);
+    let text = repo.good(&["hooks", "pre_commit", "--yes"]);
     assert!(text.contains("by hand"), "{text}");
     assert_eq!(repo.read(".pre-commit-config.yaml").unwrap(), odd);
 
     // An edited workflow stays.
     let repo = Repo::new(&[RUST]);
-    repo.good(&["hooks", "pull_request", "--write"]);
+    repo.good(&["hooks", "pull_request", "--yes"]);
     let path = ".github/workflows/undercar.yml";
     let mine = repo.read(path).unwrap() + "# mine\n";
     repo.write(path, &mine);
-    let text = repo.good(&["hooks", "pull_request", "--remove", "--write"]);
+    let text = repo.good(&["hooks", "pull_request", "--remove", "--yes"]);
     assert!(text.contains("by hand"), "{text}");
     assert_eq!(repo.read(path).unwrap(), mine);
 }
@@ -155,7 +155,7 @@ fn settings_of_other_people_stay() {
 #[test]
 fn a_check_that_needs_a_shell_gets_one() {
     let repo = Repo::new(&[("sub/go.mod", "module x\n")]);
-    repo.good(&["hooks", "pre_push", "--write"]);
+    repo.good(&["hooks", "pre_push", "--yes"]);
     let text = repo.read("prek.toml").unwrap();
     assert!(
         text.contains(r#"entry = "sh -c '(cd sub && go test ./...)'""#),
@@ -169,7 +169,7 @@ fn notes_on_opening_a_file_can_be_turned_off() {
     let before = repo.read(".claude/settings.json").unwrap();
     let config = repo.read(".undercar.toml").unwrap();
     assert!(before.contains("undercar hook"));
-    repo.good(&["hooks", "file_open", "--remove", "--write"]);
+    repo.good(&["hooks", "file_open", "--remove", "--yes"]);
     let off = repo.read(".undercar.toml").unwrap();
     assert!(off.ends_with("[hooks]\nfile_open = false\n"), "{off}");
     assert_eq!(repo.read(".claude/settings.json"), None);
@@ -177,13 +177,13 @@ fn notes_on_opening_a_file_can_be_turned_off() {
     assert!(repo.good(&["status"]).contains("turned off"));
     assert!(repo.good(&["upgrade"]).contains("already up to date"));
 
-    repo.good(&["hooks", "file_open", "--write"]);
+    repo.good(&["hooks", "file_open", "--yes"]);
     assert_eq!(repo.read(".claude/settings.json").unwrap(), before);
     assert_eq!(repo.read(".undercar.toml").unwrap(), config);
 
     // A person can also edit the setting and let `upgrade` do the rest.
     repo.write(".undercar.toml", &off);
-    repo.good(&["upgrade", "--write"]);
+    repo.good(&["upgrade", "--yes"]);
     assert_eq!(repo.read(".claude/settings.json"), None);
 
     let (good, text) = repo.run(&["hooks", "on_save"]);

@@ -6,6 +6,7 @@ mod task;
 use clap::{ArgAction, Command, arg};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::IsTerminal;
 use std::path::Path;
 use tantivy::{
     Index, TantivyDocument, Term,
@@ -69,21 +70,43 @@ fn is_id(id: &str) -> bool {
     undercar::codes::Code::parse(id).is_some()
 }
 
+const REVIEW: &str = "Review it with git diff. Nothing is committed";
+
+/// Whether the person at the terminal agrees to what was just shown.
+fn agreed(question: &str) -> Result<bool> {
+    // Without a terminal for the text, a person would be asked about something they cannot see.
+    let person = match std::io::stdout().is_terminal() {
+        true => import::Person::new().ok(),
+        false => None,
+    };
+    let Some(mut person) = person else {
+        println!("\nNothing has changed. No person can answer here, so add --yes to do this");
+        return Ok(false);
+    };
+    let agrees = person.agrees(&format!("\n{question}"))?;
+    if !agrees {
+        println!("Nothing has changed");
+    }
+    Ok(agrees)
+}
+
 /// Says which programs are missing, and at a terminal asks to install them.
-fn offer(write: bool) -> Result<()> {
+/// `--yes` does not cover this, because it agreed to changes in the repository only.
+fn offer(yes: bool) -> Result<()> {
     let config = Snapshot::worktree().ok().and_then(|files| files.config);
     let Some(missing) = install::missing(config.as_ref())? else {
         return Ok(());
     };
     println!("\nmissing on this machine, for agents to use:\n{missing}");
-    if write
+    if !yes
+        && std::io::stdout().is_terminal()
         && let Ok(mut person) = import::Person::new()
         && person.agrees("Install these from GitHub?")?
     {
         print!("{}", install::install(config.as_ref())?);
         return Ok(());
     }
-    println!("undercar install --write gets them");
+    println!("undercar install tools gets them");
     Ok(())
 }
 
@@ -122,8 +145,8 @@ fn checkout_command() -> Command {
         )
         .subcommand(
             Command::new("init")
-                .about("Show what adds Undercar to this repository, and with --write do it")
-                .arg(arg!(--write "Make the changes"))
+                .about("Add Undercar to this repository, after showing the changes and asking")
+                .arg(arg!(--yes "Do not ask"))
                 .arg(arg!(--product <LETTERS> "Two capital letters that start every code"))
                 .arg(arg!(--folder <NAME> "Folder for the notes").default_value("undercar"))
                 .arg(
@@ -135,8 +158,8 @@ fn checkout_command() -> Command {
         )
         .subcommand(
             Command::new("remove")
-                .about("Show what takes Undercar out of this repository, and with --write do it")
-                .arg(arg!(--write "Make the changes"))
+                .about("Take Undercar out of this repository, after showing the changes and asking")
+                .arg(arg!(--yes "Do not ask"))
                 .arg(arg!(--notes "Delete the notes too")),
         )
         .subcommand(
@@ -196,28 +219,29 @@ fn checkout_command() -> Command {
         )
         .subcommand(
             Command::new("upgrade")
-                .about("Show what brings the setup up to this version, and with --write do it")
-                .arg(arg!(--write "Make the changes")),
+                .about("Bring the setup up to this version, after showing the changes and asking")
+                .arg(arg!(--yes "Do not ask")),
         )
         .subcommand(
             Command::new("tools")
-                .about("List checks and a debugger that fit here, or show what sets one up for agents")
+                .about("List checks and a debugger that fit here, or set some up for agents")
                 .arg(arg!([TOOL] ... "Set these up, such as checks debugger"))
-                .arg(arg!(--write "Make the changes"))
+                .arg(arg!(--yes "Do not ask"))
                 .arg(arg!(--remove "Take them out instead")),
         )
         .subcommand(
             Command::new("hooks")
-                .about("List what runs by itself, or show what turns one of these on")
+                .about("List what runs by itself, or turn some of it on")
                 .arg(arg!([HOOK] ... "Turn these on, such as pre_commit pull_request"))
-                .arg(arg!(--write "Make the changes"))
+                .arg(arg!(--yes "Do not ask"))
                 .arg(arg!(--remove "Turn them off instead")),
         )
         .subcommand(
             Command::new("install")
-                .about("Show which programs for agents are missing here, and with --write get them")
-                .arg(arg!(--write "Download and link them"))
-                .arg(arg!(--remove "Take out what this command installed").conflicts_with("write")),
+                .about("Install the programs for agents that are missing here, after listing them and asking")
+                .arg(arg!([WHAT] "What to install").value_parser(["tools"]))
+                .arg(arg!(--yes "Do not ask"))
+                .arg(arg!(--remove "Take out what this command installed")),
         )
         .subcommand(
             Command::new("import")
@@ -289,14 +313,32 @@ fn run(args: &clap::ArgMatches) -> Result<()> {
         return Ok(());
     }
     if name == "install" {
+        if !args.contains_id("WHAT") {
+            return Err("say what to install: undercar install tools".into());
+        }
         // It works outside a repository too, for a machine that has none yet.
         let config = Snapshot::worktree().ok().and_then(|files| files.config);
-        let text = match (args.get_flag("write"), args.get_flag("remove")) {
-            (_, true) => install::remove()?,
-            (true, _) => install::install(config.as_ref())?,
-            _ => install::list(config.as_ref())?,
+        let config = config.as_ref();
+        let (out, yes) = (args.get_flag("remove"), args.get_flag("yes"));
+        let (nothing, question) = match out {
+            true => (!install::any()?, "Remove these?"),
+            false => (
+                install::missing(config)?.is_none(),
+                "Install these from GitHub?",
+            ),
         };
-        print!("{text}");
+        if nothing || !yes {
+            match out {
+                true => print!("{}", install::installed()?),
+                false => print!("{}", install::list(config)?),
+            }
+        }
+        if !nothing && (yes || agreed(question)?) {
+            match out {
+                true => print!("{}", install::remove()?),
+                false => print!("{}", install::install(config)?),
+            }
+        }
         return Ok(());
     }
     if name == "import" {
@@ -322,7 +364,7 @@ fn run(args: &clap::ArgMatches) -> Result<()> {
             let names = args.get_many::<String>(key).into_iter().flatten();
             let names: Vec<_> = names.map(String::as_str).collect();
             if names.is_empty() {
-                if args.get_flag("write") || args.get_flag("remove") {
+                if args.get_flag("yes") || args.get_flag("remove") {
                     let such = if tools {
                         "checks debugger"
                     } else {
@@ -354,21 +396,21 @@ fn run(args: &clap::ArgMatches) -> Result<()> {
         } else {
             setup::remove(&files, args.get_flag("notes"))?
         };
-        match args.get_flag("write") {
-            _ if plan.is_empty() => print!("{}", plan.preview()),
-            true => println!(
-                "{}
-Review it with git diff. Nothing is committed",
-                plan.apply()?
-            ),
-            false => println!(
-                "{}
-Nothing has changed yet. Add --write to do this",
-                plan.preview()
-            ),
+        let yes = args.get_flag("yes");
+        if plan.is_empty() {
+            print!("{}", plan.preview());
+        } else if yes {
+            println!("{}\n{REVIEW}", plan.apply()?);
+        } else {
+            print!("{}", plan.preview());
+            if !agreed("Make these changes?")? {
+                return Ok(());
+            }
+            plan.apply()?;
+            println!("Done. {REVIEW}");
         }
         if name == "init" || name == "tools" {
-            offer(args.get_flag("write"))?;
+            offer(yes)?;
         }
         return Ok(());
     }

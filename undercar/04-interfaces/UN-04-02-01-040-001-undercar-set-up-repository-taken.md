@@ -9,7 +9,7 @@ related: [UN-04-01-01-040-002, UN-00-04-00-220-001, UN-00-06-00-520-001]
 
 # How is Undercar set up in a repository, and taken out?
 
-`undercar init` adds it and `undercar remove` takes it out. Both print every change first and write only with `--write`. Neither commits.
+`undercar init` adds it and `undercar remove` takes it out. At a terminal, both show every change and ask once. A script or an agent passes `--yes`, and without it nothing is written. Neither commits.
 
 ## Approach
 
