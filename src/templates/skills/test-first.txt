@@ -1,0 +1,43 @@
+---
+name: test-first
+description: Write the test before the code, when the behaviour is clear and a cheap test can show it.
+metadata:
+  tasks: feature, bug
+  context: rules, failures
+  next: review-change
+  sources: >-
+    https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/engineering/tdd/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/tdd/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/principle-test-behavior-not-implementation/SKILL.md
+---
+
+# Test first
+
+This pays for a bug that you can repeat, and for rules with clear input and output. If a test
+would need a large setup, stand-ins for everything or luck with timing, check it another way,
+such as a script or a run by hand, and say so.
+
+1. **Choose where to test:** the outermost place that is still quick, where callers get their
+   result. A test of a helper inside breaks when someone tidies up.
+2. **Write one test for one behaviour,** with a name that says it: "an expired link shows how to
+   get a new one". Take the expected result from the request, an example worked out by hand
+   or a known good value. If the test calculates it like the code does, both are wrong together.
+3. **Run it and read why it fails.** It must fail because the behaviour is missing, and not
+   because of a typing mistake. If it passes at once, the test is wrong or the work is done.
+4. **Write just enough code** to make it pass, and run the tests around it.
+5. **Take the next behaviour.** One after the other, because each shows you something about the
+   next. Ten tests in advance describe a program that you only imagine.
+6. **Tidy up at the end,** while the tests are green.
+
+Replace with a stand-in only what lies outside: other people's services, time, chance. Copy its
+answers from the real one, or the test proves something about a service that doesn't exist.
+
+**Check each new test from both sides.** Break the behaviour for a moment, and it has to turn red.
+Then think of a cleanup inside, such as another helper. If that would turn it red too, test
+further outside.
+
+Don't loosen or remove an old test to make it pass. If the expected behaviour really changed,
+say why.
+
+You are done when each behaviour that was asked for has a test that you have seen fail and then
+pass.

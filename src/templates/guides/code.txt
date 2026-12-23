@@ -2,32 +2,41 @@
 title: "Code"
 status: current
 when: "you write or change code"
+files: [code]
 ---
 
 # Code
 
-When two ways work, take the one that is easier to change or undo later.
+**First list** what was asked and what the change must reach: callers, tests, settings,
+documentation. An open request includes what its user can't do without, such as clear errors.
+Only name other extras.
 
-- **Look before you write.** The helper may exist here, in the standard library or in an
-  installed dependency.
-- **Before you edit, list what the change must reach:** callers, tests, settings,
-  documentation.
-- **Keep each piece of knowledge in one place.** Code that only looks alike, but changes for
-  different reasons, can stay apart.
-- **Get a thin version working from end to end,** then widen it.
-- **Build what was asked.** Leave out options, layers and cases that nobody needs yet.
-- **Never leave out** checks on outside input, protection against data loss, security,
-  accessibility, or anything the person asked for.
-- **New logic that can go wrong leaves one test** that fails when it breaks. A trivial change
-  needs none.
-- **For a bug, search every caller of the function first.** Fix it where they all pass through.
-- **Delete what your change makes useless.** Adding is easy, and the leftovers mislead.
-- **Know why it works.** A passing test that you can't explain is luck.
-- **Show that a bug's new test fails without the fix,** and say so in the pull request.
-- **After you fix a bug, search once for the same mistake.** Write it as one `ast-grep` pattern.
-  If it matches 5 or fewer other places, read them. If it matches more, drop it. Call a match
-  a bug only if you can show an example that fails.
-- **Let errors show.** A hidden error or an invented default comes back later, far from
-  its cause.
-- **Repair small damage where you work,** and only name the rest.
-- **Comment only a reason that the code can't show.** A longer reason belongs in a note.
+**For a bug,** read every caller of the faulty function, then fix the cause once.
+
+**For everything on the list, take the first that works:**
+
+1. What this repository has, used as the code around it uses it.
+2. The standard library or platform.
+3. An installed dependency.
+4. New code, as little as works.
+
+**Never leave out,** even from code you only move: checks on outside input, protection against
+data loss, security, accessibility.
+
+**Add one test** for new logic that can go wrong and for each bug you fix. See it fail without
+your change. A trivial change needs none.
+
+**At the end,** go through your list. Say what you left out, didn't check or only assumed.
+
+## While you work
+
+- **Try what you assume** about a library or other code, or read its source.
+- **Find out why it works** before you call it done.
+- **Keep each fact in one place,** unless the copies change for different reasons.
+- **Pass errors on,** unless the failure is expected, such as a missing optional file.
+- **After you fix a bug, search once for the same mistake** with one `ast-grep` pattern. Read up
+  to 5 matches, and drop a pattern that finds more. A match is a bug only if an example fails.
+- **Say in the pull request** that the test of a bug failed without the fix.
+- **Delete what your change makes useless.** Repair small damage where you work, and only name
+  the rest.
+- **Comment only a reason that the code can't show.** A longer one belongs in a note.

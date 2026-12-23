@@ -1,0 +1,41 @@
+---
+name: measure-speed
+description: Get a number about speed that one can trust, before you report it or decide by it.
+metadata:
+  tasks: speed
+  context: findings
+  next: make-faster
+  sources: >-
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/benchmark-checklist/SKILL.md,
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/benchmark/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/principle-explain-the-number/SKILL.md
+---
+
+# Measure speed
+
+Most wrong numbers come from measuring something else than you think.
+
+1. **Write down what you want to claim,** with the case: "Opening a project with 5,000 files is
+   faster with the new index". It decides what to run and which number counts.
+2. **Make the case real:** the size of data that people have, a build with the same settings
+   as in daily use, and a first and a later run apart, if something is kept between them.
+3. **Give both sides the same chance.** Same machine, same data, same warm-up, same amount of
+   care for the settings. A new version against a badly set up old one proves nothing.
+4. **Check that the work happened.** Count results and errors. A run that fails early or finds
+   everything already done is very fast.
+5. **Repeat and take turns:** old, new, old, new, at least five each. Then a slow moment of the
+   machine hits both. Report the median and the range, not the best run.
+6. **Ask what sets the number.** Is it the processor, the disk, the network or a wait? Look at
+   where the time goes while it runs. If you can't say why it isn't twice as fast, you don't
+   know yet what you measured.
+7. **Compare it with what is possible.** If it moves more data than the network can carry, the
+   mistake is in the measurement.
+8. **Put it in proportion.** Something ten times faster that takes a hundredth of the whole
+   saves the user nothing that they notice.
+9. **Say one of three things:** faster, slower, or can't tell, if the ranges overlap. The third
+   is a result too.
+
+Don't measure against a live service without permission, because the load hits real users.
+
+You are done when someone else can repeat it from your text: the command, data, version,
+machine, median, range and number of runs, and what limits it.

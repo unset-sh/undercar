@@ -11,6 +11,7 @@ use crate::{
     links::Source,
     log::{self, Event, Row},
     report::{LEAD, count, short},
+    skills,
     snapshot::Snapshot,
 };
 use pulldown_cmark::{Event as Text, Parser};
@@ -215,6 +216,13 @@ struct Target {
     note: bool,
 }
 
+/// Name, path and shared text of each guide and skill.
+fn named(files: &Snapshot) -> Vec<(String, String, String)> {
+    let guides = guides::all(files).into_iter();
+    let guides = guides.map(|g| (g.name.clone(), g.path.clone(), g.shared()));
+    guides.chain(skills::shared(files)).collect()
+}
+
 fn target(files: &Snapshot, raw: &str) -> Result<(Target, String)> {
     let raw = raw.strip_prefix("./").unwrap_or(raw);
     let code = Code::parse(raw).or_else(|| Code::of_file(raw));
@@ -250,13 +258,14 @@ fn target(files: &Snapshot, raw: &str) -> Result<(Target, String)> {
         };
         return Ok((found, path.clone()));
     }
-    let all = guides::all(files);
-    let guide = all.iter().find(|g| g.name == raw || g.path == raw);
-    let (path, text) = match guide {
-        Some(guide) => (guide.path.clone(), guide.shared()),
+    let mut all = named(files).into_iter();
+    let (path, text) = match all.find(|(name, path, _)| name == raw || path == raw) {
+        Some((_, path, text)) => (path, text),
         None => {
             let file = files.files.get(raw).ok_or_else(|| {
-                format!("{raw} is no code of a note, no guide and no file of this repository. Name a skill by the path of its SKILL.md")
+                format!(
+                    "{raw} is no code of a note, no guide, no skill and no file of this repository"
+                )
             })?;
             let text = file.text.as_deref();
             (
@@ -310,7 +319,8 @@ pub fn mark(
         let place = file.map(str::to_owned).or(shown).ok_or(
             "say at which file it was useless, with --file PATH. Undercar did not show it here",
         )?;
-        let place = match std::path::Path::new(&place).strip_prefix(files.root()) {
+        let place = match std::path::Path::new(&place).strip_prefix(fs::canonicalize(files.root())?)
+        {
             Ok(inside) => inside.to_string_lossy().into_owned(),
             Err(_) => place.strip_prefix("./").unwrap_or(&place).to_owned(),
         };
@@ -401,9 +411,8 @@ pub fn list(files: &Snapshot) -> Vec<String> {
             now.insert(path.clone(), (path.clone(), words(text)));
         }
     }
-    for guide in guides::all(files) {
-        let words = words(&guide.shared());
-        now.insert(guide.path, (guide.name, words));
+    for (name, path, text) in named(files) {
+        now.insert(path, (name, words(&text)));
     }
     let mut out: Vec<String> = Vec::new();
     for mark in files.marks.iter().rev() {

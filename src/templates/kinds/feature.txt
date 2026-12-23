@@ -1,0 +1,5 @@
+---
+when: "something new is built"
+---
+
+You have seen it work as a user, also when input is missing or wrong. It is built like the rest, and nothing is there that nobody asked for. Ask first if the request allows two different products.

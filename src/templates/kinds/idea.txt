@@ -1,0 +1,5 @@
+---
+when: "an idea or a question is still open"
+---
+
+It is clear which problem gets solved and for whom, facts are looked up or tried out, and one way is suggested with what speaks against it. Ask only what only the person can know.

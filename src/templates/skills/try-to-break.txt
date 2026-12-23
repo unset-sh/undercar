@@ -1,0 +1,44 @@
+---
+name: try-to-break
+description: Look for the cases where something that works in the normal case goes wrong.
+metadata:
+  tasks: test, review
+  context: runbooks, findings, changes
+  next: diagnose-bug
+  sources: >-
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/qa/SKILL.md,
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/qa-only/SKILL.md
+---
+
+# Try to break it
+
+You look for faults, and you report them before you repair anything.
+
+1. **List what it promises,** one line for each behaviour: from the request, the help text, the
+   rules and the code. Include limits, such as the longest name or who may do what.
+2. **Plan for each promise what could hurt it:**
+   - nothing, one, very many; just below, at and above each limit
+   - wrong kind, strange characters, spaces at the ends, another language or time zone
+   - without permission, with an expired sign-in, as someone else
+   - twice quickly, two at the same time, in another order, back and forward
+   - stopped halfway, a slow or missing connection, a full disk, half of it succeeds
+   - data from an older version
+3. **Work only where nothing can get lost.** Use a test copy with made-up data. Leave real
+   accounts, live services and other people's data alone, and send no mail or payment. Clean
+   up what you created.
+4. **Go first where the damage would be greatest:** lost or mixed-up data, money, access. Then
+   where the code changed last.
+5. **Look at the result, not only at the message.** After "saved", read the data. After an error,
+   see whether half of it was written. Look for errors in the log that nobody shows.
+6. **Repeat each fault** from a clean start, and shorten the way to it. Keep the output or a
+   picture.
+7. **Sort by harm:** loses data or lets someone in; a main task doesn't work; a side task or a
+   way around exists; looks wrong.
+8. **Report each fault** with the steps, what happened, what was promised, and how often it
+   happens. Add what you tried without finding anything, and what you couldn't try.
+
+If you are asked to repair them, take one after the other. Each gets a test that fails before
+the repair.
+
+You are done when each promise from step 1 has been tried in the cases that could hurt it, or
+stands on the list of what is open.

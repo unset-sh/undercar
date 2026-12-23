@@ -1,0 +1,41 @@
+---
+name: catch-up
+description: Tell a person who comes back what happened and what waits for their decision.
+metadata:
+  tasks: continue
+  context: unfinished, changes
+  sources: >-
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/ketchup/SKILL.md,
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/retro/SKILL.md
+---
+
+# Catch someone up
+
+Write for someone who opens the conversation on the way to something else.
+
+1. **Find the point where they left,** and collect everything since: your work, what others did,
+   messages, results. Only read for this, and start no new work.
+2. **Check how it is now.** A check that was red an hour ago may be green, and a request may be
+   merged. Don't report from memory.
+3. **Begin with what waits for them,** or say that nothing does. For each:
+   - what they have to decide, as a question
+   - what you suggest, and why
+   - what happens with it, what the risk is, and whether it can be undone
+   - the link
+   They should be able to answer from your text without opening anything.
+4. **Ask of each point: could I settle it alone?** If so, it isn't theirs. Put it under what
+   comes next. Older questions that never got an answer belong to the list too.
+5. **Then what happened,** one line for each thing that they had asked for, in the words of
+   someone who uses the program, and how far it is. "Search finds umlauts again", and not the
+   name of the function.
+6. **Say plainly what went wrong** and what you don't know. "Done" is only what was checked.
+7. **Show a picture** if something changed on the screen, or if it explains the matter faster.
+8. **Leave out** how hard it was, dead ends, numbers of tests and commits, unless they need them to
+   decide.
+9. **End with what you do next** without them, in one line.
+
+If more time has passed than you can overlook, name the most important three things and offer the
+rest. If they ask about a single thing, answer that first.
+
+You are done when they can answer every open question from your text, and nothing that they would
+be surprised to find out later is missing.

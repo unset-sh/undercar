@@ -1,0 +1,42 @@
+---
+name: write-skill
+description: Write down a way of working for agents, so that it changes what they do and costs little to read.
+metadata:
+  tasks: improve
+  context: findings, unfinished
+  next: plan-experiment
+  sources: >-
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/write-skill/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/poteto-mode/playbooks/authoring-a-skill.md,
+    https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/productivity/writing-for-agents/SKILL.md
+---
+
+# Write a skill
+
+1. **Collect what really went wrong or was asked again,** with two or three cases. If an agent does
+   it well without help, write nothing.
+2. **See whether something better than text helps:** a clearer error message, a default, a test, a
+   script. A program doesn't forget. Text is for what needs judgement.
+3. **Look for the text that covers it already,** and improve that.
+4. **Write the description first.** An agent decides by it alone whether to open the rest. Say in
+   which situation it helps, in the words in which people ask for it. Test it with three
+   requests that should lead there and three that shouldn't.
+5. **Write the way, in order:**
+   - an action in each step, and what it is good for if that isn't plain
+   - what a clever newcomer wouldn't know: the trap, the reason, the odd place
+   - a choice as a list, the best first
+   - what to do, rather than what not to do. Keep a "don't" for real damage.
+   - at the end, how one sees that it is done
+6. **Leave out** what the agent does anyway, what it finds with one look, such as options and
+   file names.
+7. **Keep it short.** What only some cases need goes in a file of its own, with a line that says
+   when to open it. Each further rule makes the others weaker. But keep the line that protects
+   from harm: what it may delete, send out or spend.
+8. **Try it** with a real task and an agent that doesn't know your intention, if that is allowed
+   and worth the cost. If a sentence
+   changes nothing, take it out.
+9. **Say where it comes from,** and keep it neutral: no private data, and no name of a tool that
+   others don't have.
+
+You are done when it would have helped in each case from step 1, and you can't take a line away
+without losing something.

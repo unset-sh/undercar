@@ -1,0 +1,35 @@
+---
+name: save-preferences
+description: Record how a person likes to work, so that they don't have to say it again.
+metadata:
+  tasks: improve
+  sources: >-
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/automate-me/SKILL.md,
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/plan-tune/SKILL.md
+---
+
+# Save preferences
+
+1. **Collect what they really said or did:** corrections, "from now on", things that they ask for
+   each time. Read only what you are allowed to, such as this conversation and this project's
+   records. Don't search private conversations elsewhere.
+2. **Tell a preference from a moment.** "Shorter, please" about one mail isn't a rule for all. It
+   counts if they said that it should stay, or if you see it in several separate cases.
+3. **Find the reason,** if they gave one or it is plain. With the reason, an agent can judge a new
+   case. Without it, it follows the words into nonsense.
+4. **Look for what is saved already.** Change the old entry instead of adding a second one. If the
+   new one contradicts it, ask which holds, or whether both do in different situations.
+5. **Write each in one sentence:** in which situation, what they want, why. Use their words where
+   they are clear. "In the evening only urgent messages, because the phone lies beside the
+   bed."
+6. **Show it to them before you save it,** in full, and let them strike things out. Ask at most two
+   questions, about what matters most. Don't draw conclusions about their character.
+7. **Put it in the right place:** what only concerns them goes with their personal settings, what
+   holds for everyone in the repository goes there. Nothing private in a shared place. Say where
+   it is and how they can change or delete it.
+8. **Know its limits.** A preference never gives permission for something that can't be undone, and
+   what the person says now goes before what is saved.
+9. **Look through it now and then.** Take out what they no longer do.
+
+You are done when they have agreed to each sentence, and a new agent would do it right with
+that text and without asking.

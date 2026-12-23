@@ -1,0 +1,41 @@
+---
+name: try-several
+description: Make several attempts at the same task and choose, when one attempt would be a gamble.
+metadata:
+  tasks: continue, plan
+  context: rules
+  next: review-change
+  sources: >-
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/arena/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/swarm/SKILL.md
+---
+
+# Try several ways
+
+It costs a multiple, so use it where the first idea could be wrong for a long time: a structure, an
+interface, a hard fault. Ask first, if you need others for it.
+
+1. **Write the task so that everyone can start from it alone:** the goal, what is given, what must
+   not change, what to deliver and how to check it. All get the same.
+2. **Write down what a good result has to do,** and in which order that counts, before you see
+   one. Those who try don't get to know it.
+3. **Make the attempts really different.** Give each another starting point, such as "as little new
+   code as possible" or "as if we began today".
+4. **Separate them.** Each has a folder or branch of its own and doesn't see the others.
+5. **Have each say in a few lines** what it decided against, and where it is weak.
+6. **Put all of them through the same check,** and hold each against your list. Read the whole
+   result, since the weak part often comes late. If much depends on it, let someone judge who
+   doesn't know who made which.
+7. **Choose one,** and among equals the one that is easier to change later. Did another one solve
+   a point clearly better? Then rebuild that point in the chosen one, in its own style.
+8. **See what the spread tells you.** Attempts that agree without knowing each other are a good
+   sign. If each understood something else, the task was unclear, and another round with a
+   better text helps more than choosing.
+9. **Check the result anew,** because it is a new one. Clear away the other attempts only when the
+   person has chosen, and note in two lines what they showed.
+
+To share out a large piece of work instead, give each a part of its own, and say at the end
+which parts have no result.
+
+You are done when one result is chosen by points that you had written down before, checked, and the
+reason is on record.

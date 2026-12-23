@@ -697,3 +697,25 @@ fn a_test_brings_the_rule_that_it_guards() {
     );
     assert!(open("tests/valve.rs").contains("no rule"));
 }
+
+#[test]
+fn a_named_or_repeated_note_says_that_its_code_has_changed_since() {
+    let repo = Repo::new();
+    repo.cite(1, "current", "520");
+    let named = json!({ "prompt": "Follow WA-01-01-01-520-001" });
+    let text = repo.hook("UserPromptSubmit", named.clone());
+    assert!(!text.contains("has changed since"), "{text}");
+    repo.write("src/pump.rs", "// pump\nfn start() { run(6) }\n// end\n");
+    let fresh = json!({ "session_id": "t", "prompt": named["prompt"] });
+    let text = repo.hook("UserPromptSubmit", fresh);
+    assert!(text.contains("520-001"), "{text}");
+    assert!(text.contains("cites code that has changed since"), "{text}");
+    // A rule comes back after a shortened history, and says so too.
+    let repo = Repo::new();
+    repo.cite(1, "current", "220");
+    let named = json!({ "prompt": "Follow WA-01-01-01-220-001" });
+    repo.hook("UserPromptSubmit", named);
+    repo.write("src/pump.rs", "// pump\nfn start() { run(6) }\n// end\n");
+    let text = repo.hook("SessionStart", json!({ "source": "compact" }));
+    assert!(text.contains("cites code that has changed since"), "{text}");
+}

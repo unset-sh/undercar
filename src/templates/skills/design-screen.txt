@@ -1,0 +1,43 @@
+---
+name: design-screen
+description: Design a page or component that has no design yet, so that it fits its users and this product.
+metadata:
+  tasks: interface
+  context: rules
+  next: try-prototype, review-screen
+  sources: >-
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/design-consultation/SKILL.md,
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/design-shotgun/SKILL.md,
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/design-html/SKILL.md,
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/design-taste/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/principle-experience-first/SKILL.md
+---
+
+# Design a screen
+
+1. **Say who uses it, where and for what.** One main task for each screen. A control room at
+   night, a phone in the sun and a form once a year need different things.
+2. **Look at what this product has already:** colours, type, spacing, components, words. Use
+   them. A new look for one page makes both worse. If nothing exists, define a small set first
+   and keep to it.
+3. **Collect the real content** before you arrange it: the longest name, a list with none and
+   with a thousand entries, the true error texts. A layout for made-up short words breaks later.
+   Don't invent quotes, numbers or customers. Mark the gap instead.
+4. **Decide what the eye should find first, second and third.** Give the first the most weight,
+   by size, contrast or space. What belongs together stands together.
+5. **Sketch two or three ways that differ in structure,** and not only in colour. Show them side by
+   side if the choice is a matter of taste, and suggest one.
+6. **Prefer what people know** for navigation, forms and icons. Spend new ideas where this
+   product is special. If the page could belong to any other product after you change the name,
+   take something from its own world: its material, its data, its pictures.
+7. **Design each state:** empty, loading, partly loaded, wrong, done, not allowed. Say in each
+   what the person can do next.
+8. **Make it usable for everyone:** readable contrast, visible focus, everything by keyboard,
+   large enough to touch, names for the screen reader, no meaning by colour alone. Check it
+   narrow and wide, and with large text.
+9. **Take things away.** Leave out each text, line and box that helps nobody to do the task.
+
+If a person gave you a picture or brand rules, those come first.
+
+You are done when every state has been drawn or built, and on each one it is plain within a few
+seconds what it is for and what to do next.

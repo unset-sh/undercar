@@ -1,0 +1,41 @@
+---
+name: prove-formally
+description: Check a promise in every possible case with a tool, where a mistake would be very dear.
+metadata:
+  tasks: test
+  context: rules, findings
+  next: check-reach
+  sources: >-
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/create-formal-verification-skill/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/maintain-formal-verification-skill/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/statechart/SKILL.md
+---
+
+# Prove it for every case
+
+A test tries some cases. A model or proof covers all within its limits, but only for what you
+wrote down. It pays for order, money, permissions and things that run at the same time.
+
+1. **Choose one promise** that would do real harm if broken, and that tests can hardly reach:
+   "Two workers never take the same job". It is true or false.
+2. **Take the cheapest tool that can answer it:**
+   - a type or data form in which the wrong state can't be written
+   - a table of all states and events, gone through by a small program
+   - tests with many generated cases against a simple model
+   - a model checker, for order and things at the same time
+   - a proof about the code itself, only if the rest isn't enough
+3. **Keep the model small and true to the code.** Note for each part which function it stands
+   for, and what you left out. Read the code for it, and not its description.
+4. **Test the model too.** Take a lock or a check out of it. Now it has to find a way to the
+   accident.
+5. **If it finds a break,** play the steps through in the real code. If it happens there too,
+   you have a bug and a test for it. If it doesn't, the model is wrong.
+6. **Name each condition.** If the promise holds only as long as, for instance, the clocks agree,
+   that is a result. Write it down, and find out who makes sure of it.
+7. **Say how far it reaches:** how many workers, steps or values were covered, and what the model
+   leaves out.
+8. **Keep it alive.** One command runs it. Note the version of the code that it matches, and
+   where one has to look when that code changes. An old model gives false safety.
+
+You are done when the promise holds within limits that you name, a broken variant fails, and
+someone else can run it with one command.

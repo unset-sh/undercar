@@ -1,0 +1,5 @@
+---
+when: "a version goes to users"
+---
+
+What went out is what was checked, you have seen it run where users get it, and the way back is known. Ask before users see it.

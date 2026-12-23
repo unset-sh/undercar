@@ -19,7 +19,7 @@ use crate::{
     procedures,
     report::{LEAD, Role, count, labelled, lead, rejected, requirements, role, short},
     share::{EVERY, start},
-    since,
+    since, skills,
     snapshot::{self, Snapshot},
     symbols, sync,
 };
@@ -91,6 +91,30 @@ fn named(input: &Value, cwd: &Path, root: &Path) -> Vec<String> {
         }
     }
     out
+}
+
+/// The files that a tool call is about to create, as paths from the root.
+fn created(input: &Value, cwd: &Path, root: &Path) -> Vec<String> {
+    let mut words: Vec<&str> = input["file_path"].as_str().into_iter().collect();
+    if let Some(command) = input["command"].as_str()
+        && command.contains("*** Begin Patch")
+    {
+        let file = |l| str::strip_prefix(l, "*** Add File: ");
+        words.extend(command.lines().filter_map(file).map(str::trim));
+    }
+    let path = |word| {
+        let path = cwd.join(word);
+        // Its folders can be new too.
+        let there = path.ancestors().find(|p| p.exists())?;
+        let rest = path.strip_prefix(there).ok()?;
+        if rest.as_os_str().is_empty() {
+            return None;
+        }
+        let path = fs::canonicalize(there).ok()?.join(rest);
+        let path = path.strip_prefix(root).ok()?;
+        Some(path.to_string_lossy().replace('\\', "/"))
+    };
+    words.into_iter().filter_map(path).collect()
 }
 
 /// The path from the root of a file that exists here.
@@ -295,7 +319,7 @@ pub(crate) fn line(
 /// The rules, decisions and planned work about a file, without those that `seen` knows. Returns
 /// a few lines, and the notes in them with whether each is out of date. `None` if there is
 /// nothing to say.
-fn about(
+pub(crate) fn about(
     files: &Snapshot,
     index: &Index,
     path: &str,
@@ -375,7 +399,7 @@ fn told<'a>(rows: impl IntoIterator<Item = &'a Row>, path: &str) -> bool {
 /// One line with the number of findings about a file and the newest that `seen` does not know.
 /// Only its title, because a finding describes what was seen once, and the agent can judge from
 /// that whether to open it.
-fn finding(
+pub(crate) fn finding(
     files: &Snapshot,
     index: &Index,
     path: &str,
@@ -510,7 +534,7 @@ fn open_requirements(files: &Snapshot, path: &str) -> Option<String> {
 }
 
 /// The newest unfinished handoffs, which an agent wrote for the next one.
-fn handoffs(files: &Snapshot, index: &Index) -> Option<(String, Vec<String>)> {
+pub(crate) fn handoffs(files: &Snapshot, index: &Index) -> Option<(String, Vec<String>)> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
     let mut found = Vec::new();
     for (path, text) in files.texts() {
@@ -645,8 +669,16 @@ fn age(old: bool) -> &'static str {
 fn choice(files: &Snapshot) -> Option<String> {
     let mut all = guides::all(files);
     all.retain(Guide::quiet);
+    let kinds = skills::kinds(files);
+    let skills = match kinds.is_empty() {
+        true => String::new(),
+        false => format!(
+            "For a task of one of these kinds, undercar skill KIND says what a good result is and which skills help: {}\n",
+            kinds.join(", ")
+        ),
+    };
     if all.is_empty() {
-        return None;
+        return Some(skills).filter(|s| !s.is_empty());
     }
     let mut out =
         "Guides for a kind of task. Read the one that fits before you start, with undercar guide NAME:\n"
@@ -657,7 +689,7 @@ fn choice(files: &Snapshot) -> Option<String> {
     if all.len() > CHOICE {
         let _ = writeln!(out, "{} more: undercar guide", all.len() - CHOICE);
     }
-    Some(out)
+    Some(out + &skills)
 }
 
 /// The guides for files that are being opened and for a command, without those that `seen`
@@ -679,7 +711,7 @@ fn guiding(
     }
     let mut out = String::new();
     for (guide, _) in &found {
-        let text = guide.text(files, Some(guides::MAX));
+        let text = guide.brief(files);
         if out.len() + text.len() <= GUIDES {
             out += &text;
         } else {
@@ -732,11 +764,12 @@ fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
         if !new || !binding(&files, note) {
             continue;
         }
-        text += &line(&files, &index, note, false, None).unwrap_or_default();
+        let old = index.from(note).any(outdated);
+        text += &line(&files, &index, note, old, None).unwrap_or_default();
         let known = |p: &str| seen.contains(p) || rows.iter().any(|r| r.target == p);
         text += &elsewhere(&files, &index, note, &asked, known);
         last += &open_requirements(&files, note).unwrap_or_default();
-        rows.push(shown(log, TOOL, note, "", age(false)));
+        rows.push(shown(log, TOOL, note, "", age(old)));
     }
     for path in paths.into_iter().take(FILES) {
         let known = |note: &str| seen.contains(note) || rows.iter().any(|r| r.target == note);
@@ -803,9 +836,11 @@ fn again(log: &Log) -> Result<(Option<String>, Vec<Row>)> {
     order.retain(|r| binding(&files, &r.target) && unique.insert(&r.target));
     let (mut text, mut rows) = (String::new(), Vec::new());
     for row in order.iter().take(AGAIN) {
-        let old = row.result == age(true);
+        // The code may have changed since the note was shown.
+        let here = |l: &&Link| row.detail.is_empty() || l.to == row.detail;
+        let old = index.from(&row.target).filter(here).any(outdated);
         text += &line(&files, &index, &row.target, old, None).unwrap_or_default();
-        rows.push(shown(log, TOOL, &row.target, &row.detail, &row.result));
+        rows.push(shown(log, TOOL, &row.target, &row.detail, age(old)));
     }
     if !text.is_empty() {
         text.insert_str(0, "Rules that you saw before the history was shortened:\n");
@@ -842,6 +877,11 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
     let paths = named(&input["tool_input"], cwd, &log.here.root);
     let new = paths.iter().filter(|p| !seen.contains(p.as_str()));
     let new: Vec<_> = new.take(FILES).collect();
+    // Nothing is known about a new file yet, but a guide can be for it.
+    let fresh = match changes(tool) {
+        true => created(&input["tool_input"], cwd, &log.here.root),
+        false => Vec::new(),
+    };
     let mut rows = changed_on_disk(log);
     let mut first = log.starts();
     if first {
@@ -873,7 +913,7 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
     // A file beyond the first few does not count as seen, so it can still bring up its notes.
     let counts = |p: &&String| seen.contains(p.as_str()) || new.contains(p);
     rows.extend(paths.iter().filter(counts).map(|p| row(event, p)));
-    if new.is_empty() && guided.is_empty() && !first {
+    if new.is_empty() && fresh.is_empty() && guided.is_empty() && !first {
         return Ok((None, rows));
     }
     let files = Snapshot::worktree_in(&log.here.root)?;
@@ -925,7 +965,8 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
         text += OBJECT;
     }
     let known = |p: &str| seen.contains(p) || asked(p);
-    let (words, told) = guiding(&files, &new, command, known);
+    let opened: Vec<_> = new.iter().copied().chain(&fresh).collect();
+    let (words, told) = guiding(&files, &opened, command, known);
     text += &words;
     rows.extend(told.into_iter().map(|(guide, by)| Row {
         detail: by,

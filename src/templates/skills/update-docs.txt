@@ -1,0 +1,39 @@
+---
+name: update-docs
+description: Find the text that a change has made untrue, and correct it in the same change.
+metadata:
+  tasks: docs, release
+  context: changes, unfinished
+  next: write-plainly
+  sources: >-
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/document-release/SKILL.md
+---
+
+# Update the documentation
+
+1. **List what changed for someone outside:** commands, options, settings, defaults, messages,
+   steps, limits, names, what was removed. Read it from the difference, and not from the title
+   of the change. If nothing of that changed, you are nearly done.
+2. **Search for each old and new name** in everything that people or agents read: readme, guides,
+   help text, comments, examples, templates, diagrams, instructions for agents, notes. Search
+   for the words of the behaviour too. "Up to ten files" doesn't name the setting.
+3. **Read each hit in its context,** and decide: still true, untrue, or half true. Half true is
+   the most dangerous.
+4. **Correct what is wrong, and only that.** Keep the voice and order of the page. If you find
+   other old mistakes, name them, and repair them only if they are small.
+5. **Describe today.** "The limit is now 20 instead of 10" belongs in the list of changes, not in
+   the guide. There the limit is 20.
+6. **Leave records alone:** old entries in the list of changes, decisions of their time, reports.
+   Add a new entry, or a note that something else holds today.
+7. **Add an entry to the list of changes** if this repository keeps one: what the user can do or
+   must do now, in their words.
+8. **Run the examples again** that touch the change, and check links to what was moved or
+   renamed. A page that others link to needs a redirect.
+9. **Name what is missing.** If something new has no page at all, say so, or write it if it
+   belongs to the task.
+
+Text that only repeats the code goes out of date each time. Suggest to replace it with a link or
+to generate it.
+
+You are done when a search for each old name finds only records, and no page promises something
+that the program doesn't do.

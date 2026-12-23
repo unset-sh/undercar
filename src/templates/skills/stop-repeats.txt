@@ -1,0 +1,42 @@
+---
+name: stop-repeats
+description: Change the repository so that a mistake that keeps coming back can't be made so easily.
+metadata:
+  tasks: improve
+  context: findings, failures
+  next: review-change
+  sources: >-
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/correct/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/no-prose/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/principle-encode-lessons-in-structure/SKILL.md
+---
+
+# Stop a mistake from coming back
+
+A rule that one has to remember will be forgotten. Change the place where it happens.
+
+1. **Prove that it repeats.** Find at least two cases in commits, reviews or corrections. One case
+   is a bug, and you repair that.
+2. **Describe the mistake in general:** what someone wanted, what they did, and why it looked
+   right to them. Often they copied a neighbour that is old itself.
+3. **Take the first way that works:**
+   - make it impossible: one place instead of two, a type that doesn't allow it, the old way
+     removed
+   - make the right way the easiest: a default, a helper, a good example where people copy from
+   - let the computer notice it: a test, a check, a compiler warning, whose message says
+     what to do instead
+   - write it down, only where judgement is needed, and at the place where one sees it in time
+4. **Clean up the old cases,** or at least those that people copy. If there are too many, put
+   today's cases on a list of exceptions that may only get shorter.
+5. **Show that it works.** Make one of the old mistakes again in a copy, and see that it is
+   caught. Then run it over good code. A check that complains without reason gets switched off.
+6. **Suggest to shorten the text that it replaces.** If a check covers a rule now, one line
+   about it is enough. The person decides.
+7. **Keep it in proportion.** The way out must cost less than the mistake. For something harmless
+   and rare, do nothing, and say so.
+
+New checks that stop other people's work are for the person to decide. Suggest them with the
+cases and the number of places that would fail today.
+
+You are done when an old case is caught or can't be written any more, good code passes, and you
+can say why you didn't take a stronger way.

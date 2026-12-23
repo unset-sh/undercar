@@ -369,7 +369,7 @@ fn a_mark_needs_a_target_a_place_and_a_harmless_reason() {
     bad(&["XX-00-04-00-520-009", "wrong", "x"], "there is no note");
     bad(
         &["nothing", "wrong", "x"],
-        "no code of a note, no guide and no file",
+        "no code of a note, no guide, no skill and no file",
     );
     bad(&[DECISION, "wrong", " "], "say why");
     bad(&[DECISION, "useless", "x"], "--file PATH");
@@ -382,6 +382,7 @@ fn a_mark_needs_a_target_a_place_and_a_harmless_reason() {
     assert!(!place.at("b/notes/marks").exists());
     place.swap("b", &at(FINDING), "sticks", "hangs");
     bad(&[FINDING, "wrong", "x"], "nobody else has");
+    place.says("b", "s", &["mark", "review-change", "useless", "Too long."]);
     // Edits of others stay unsaved, and a guide or file can be marked as well.
     place.says("b", "s", &["mark", "git", "useless", "I knew all that."]);
     place.says(
@@ -406,7 +407,9 @@ fn a_mark_needs_a_target_a_place_and_a_harmless_reason() {
     }
     let log = place.good("b", &["log"]);
     assert!(
-        log.contains("- git: useless on") && log.contains("- src/valve.rs: wrong on"),
+        log.contains("- git: useless on")
+            && log.contains("- review-change: useless on")
+            && log.contains("- src/valve.rs: wrong on"),
         "{log}"
     );
 }
