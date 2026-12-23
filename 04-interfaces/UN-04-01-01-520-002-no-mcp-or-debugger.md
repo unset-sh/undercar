@@ -3,7 +3,7 @@ id: 01a2a139-43cb-73c9-9f63-66da4d61355e
 code: UN-04-01-01-520-002
 title: "Why is there no MCP server, trace or debugger?"
 status: current
-by: [Alex, agent]
+by: [owner, agent]
 files: [Cargo.toml, src/main.rs]
 based_on: [UN-04-01-01-010-001, UN-00-06-00-520-001]
 ---

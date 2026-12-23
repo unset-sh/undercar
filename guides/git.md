@@ -4,3 +4,6 @@
   has to be merged first.
 - **Merge main into your branch** instead of rebasing once it is pushed. Others often build on it.
 - **No line about an AI in a commit,** also if your client adds one by itself.
+- **The title says in one short line what the pull request brings,** written like an instruction.
+  The text says why, what changed, where to look, what was really checked and what is not certain.
+  The rest is folded away.
