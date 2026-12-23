@@ -2,7 +2,8 @@
 id: 01a28da0-0808-7ce0-aa3b-abe730e258d5
 code: UN-01-03-01-040-002
 title: "How should the Rust CLI resolve code_refs in both directions?"
-status: proposed
+status: archived
+archived: {from: proposed, reason: "It belongs to the first search, which `undercar search` replaced"}
 by: agent
 ---
 
@@ -12,7 +13,7 @@ by: agent
 
 Start with [annotations](UN-01-03-01-040-001-code-annotations.md) in one local repository. Keep `--commit` and approved `--path` inputs for current notes. Require a separate full `--code-commit` and one approved `--code` file. A reference grants no access.
 
-Reuse clap, the existing YAML parser, note visibility checks and Git blob reader. Parse [code_refs](../../docs/design.md#code-references-at-an-exact-revision) only for these mutually exclusive modes. Scan approved notes in memory.
+Reuse clap, the existing YAML parser, note visibility checks and Git blob reader. Parse [code_refs](https://github.com/unset-sh/undercar/blob/22db1ecfaf52ccbeb38b42a954476f4821984a8b/docs/design.md#code-references-at-an-exact-revision) only for these mutually exclusive modes. Scan approved notes in memory.
 
 - `--refs-from ID` returns the exact cited code spans in the approved file.
 - `--refs-at START-END` returns candidate note IDs and cited note bodies for overlapping ranges. Omit YAML. Leave relevance selection to the caller.

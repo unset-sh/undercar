@@ -2,7 +2,8 @@
 id: 01a28d6c-3280-7fcf-97fe-c3817907971a
 code: UN-01-02-01-040-001
 title: "How can an author write one Markdown note?"
-status: proposed
+status: archived
+archived: {from: proposed, reason: "`undercar new`, `check` and `save` do this now"}
 by: agent
 based_on: [UN-04-01-01-040-001]
 ---

@@ -2,7 +2,9 @@
 id: 01a28c5f-0070-71c9-8cb6-a821948061c3
 code: UN-02-00-00-040-001
 title: "Local Rust retrieval baseline"
-status: proposed
+status: archived
+archived: {from: proposed, reason: "It belongs to the first search, which `undercar search` replaced"}
+replaced_by: UN-02-02-01-520-001
 by: agent
 based_on: [UN-00-06-00-040-001]
 ---
@@ -11,7 +13,7 @@ based_on: [UN-00-06-00-040-001]
 
 **Use an embedded Tantivy index over a pinned set of Markdown documents.** One Rust CLI invocation reads an approved local Git snapshot, builds an in-memory index, answers one or more queries and exits. Return cited passages for a human or client to read. Keep native Git search as the pilot, comparison and fallback. No implementation is authorized here.
 
-This resolves the first local architecture choice only. A small corpus makes rebuilding practical to try. Measure that cost separately from query time. The [shared service](../../docs/design.md#central-notes-and-automatic-indexing) still needs an engine decision before implementation. Avoid operating two permanent indexes.
+This resolves the first local architecture choice only. A small corpus makes rebuilding practical to try. Measure that cost separately from query time. The [shared service](https://github.com/unset-sh/undercar/blob/22db1ecfaf52ccbeb38b42a954476f4821984a8b/docs/design.md#central-notes-and-automatic-indexing) still needs an engine decision before implementation. Avoid operating two permanent indexes.
 
 ## Why this approach
 
@@ -40,4 +42,4 @@ This resolves the first local architecture choice only. A small corpus makes reb
 
 ## Decision after the baseline
 
-Use the [local dataset](../../docs/plan.md#local-retrieval-and-evaluation-dataset) once implementation is authorized. Keep the simpler native route if the library adds no useful coverage or context savings. If both miss evidence, inspect source coverage and passage boundaries before adding a model. No result here establishes retrieval quality, shared access control or end-to-end answer accuracy.
+Use the [local dataset](https://github.com/unset-sh/undercar/blob/22db1ecfaf52ccbeb38b42a954476f4821984a8b/docs/plan.md#local-retrieval-and-evaluation-dataset) once implementation is authorized. Keep the simpler native route if the library adds no useful coverage or context savings. If both miss evidence, inspect source coverage and passage boundaries before adding a model. No result here establishes retrieval quality, shared access control or end-to-end answer accuracy.

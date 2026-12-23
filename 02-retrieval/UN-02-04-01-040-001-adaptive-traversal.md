@@ -2,7 +2,8 @@
 id: 01a28d6c-3280-7d63-8082-5a96d9793d84
 code: UN-02-04-01-040-001
 title: "How should standard adaptive traversal follow note links?"
-status: proposed
+status: archived
+archived: {from: proposed, reason: "It belongs to the first search, which `undercar search` replaced"}
 by: agent
 based_on: [UN-02-00-00-040-002]
 ---

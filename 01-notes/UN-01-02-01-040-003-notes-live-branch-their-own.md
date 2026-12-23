@@ -2,7 +2,9 @@
 id: 01a2a14a-5c86-7421-a14c-ff98ed592c05
 code: UN-01-02-01-040-003
 title: "How can notes live on a branch of their own?"
-status: proposed
+status: archived
+archived: {from: proposed, reason: "It is built. A concept describes it now"}
+replaced_by: UN-01-02-01-010-001
 by: agent
 based_on: [UN-00-04-00-220-001, UN-01-02-01-040-001, UN-04-01-01-010-002]
 tags: [network]

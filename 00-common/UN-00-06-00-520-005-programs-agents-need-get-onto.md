@@ -2,7 +2,7 @@
 id: 01a2a0dd-3c4a-7454-9c6c-e74f12611b0a
 code: UN-00-06-00-520-005
 title: "How do the programs that agents need get onto a machine?"
-status: proposed
+status: current
 by: agent
 files: [src/install.rs, src/templates/install]
 checked_by: [tests/install.rs]
@@ -14,7 +14,7 @@ tags: [security, network]
 
 `undercar install tools` downloads what is missing and links it beside `undercar`. **[mise](https://github.com/jdx/mise) does the downloading, at exact versions and with a checksum for each file. A program that is already there stays as it is.** It shows the list and asks a person at a terminal once. A setup script passes `--yes`. `undercar init` offers the same at its end. [install.rs](../../src/install.rs) does it.
 
-A person asked on 23 December 2026 for the tools to be there once Undercar is installed. The choices below are an agent's, and a person has not reviewed them.
+A person asked on 23 December 2026 for the tools to be there once Undercar is installed. The choices below were an agent's. A person accepted them with this note.
 
 ## Choices
 

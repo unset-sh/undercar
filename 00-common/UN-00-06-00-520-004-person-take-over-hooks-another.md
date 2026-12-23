@@ -2,7 +2,7 @@
 id: 01a2a0bc-24e2-751a-9612-494c6ebba2fd
 code: UN-00-06-00-520-004
 title: "How can a person take over hooks from another repository?"
-status: proposed
+status: current
 by: agent
 files: [src/import.rs]
 checked_by: [tests/import.rs]
@@ -14,7 +14,7 @@ tags: [security, network]
 
 With `undercar import hooks REPOSITORY`, `import tools` or `import all`. **It shows each hook with the command that it runs, asks a person about each one, and adds only those with a yes.** The repository can be a folder, a connected repository or an address on a Git server. [import.rs](../../src/import.rs) does it.
 
-A person asked for this on 23 December 2026, with the command name. The choices below are an agent's, and a person has not reviewed them.
+A person asked for this on 23 December 2026, with the command name. The choices below were an agent's. A person accepted them with this note.
 
 ## Choices
 

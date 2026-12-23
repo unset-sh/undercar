@@ -2,7 +2,8 @@
 id: 01a28d6c-3280-75d0-8458-bc32ccb6c320
 code: UN-02-00-00-040-002
 title: "What can a traversal return to the caller?"
-status: proposed
+status: archived
+archived: {from: proposed, reason: "It belongs to the first search, which `undercar search` replaced"}
 by: agent
 tags: [security]
 ---

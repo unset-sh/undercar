@@ -2,7 +2,7 @@
 id: 01a2a047-fb32-7083-8ba1-6036a255a916
 code: UN-00-06-00-520-001
 title: "How does Undercar offer existing tools to agents?"
-status: proposed
+status: current
 by: agent
 files: [src/tools.rs, src/rules.rs]
 checked_by: [tests/rules.rs]
@@ -13,7 +13,7 @@ based_on: [UN-04-02-01-010-001]
 
 `undercar tools` lists the tools that fit a repository, and `undercar tools NAME` tells agents about them. **Undercar does not run these tools.** [Another command](UN-00-06-00-520-005-programs-agents-need-get-onto.md) installs the ones that every repository needs. It writes a line in `AGENTS.md`. It offers checks and ast-grep. A debugger and a trace of failing tests [were tried and taken out](../04-interfaces/UN-04-01-01-520-002-no-mcp-server-trace-debugger.md).
 
-A person asked on 23 December 2026 to bring existing tools in without rebuilding them. The choices below are an agent's, and a person has not reviewed them.
+A person asked on 23 December 2026 to bring existing tools in without rebuilding them. The choices below were an agent's. A person accepted them with this note.
 
 ## Choices
 
