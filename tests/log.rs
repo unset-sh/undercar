@@ -342,6 +342,49 @@ fn numbers_of_a_session_are_logged_and_shared_without_its_text() {
     assert!(!shared.contains("hunter2"), "{shared}");
 }
 
+/// A cloud machine can be deleted after the agent's last word.
+#[test]
+fn the_end_shares_the_models_and_tokens_of_a_session() {
+    let all = origin("\n[log]\nshare = \"origin\"\n");
+    let here = Machine::clone(all.path(), "a");
+    let own = all.path().join("session.jsonl");
+    let answer = |id: &str, model: &str| {
+        json!({ "message": { "id": id, "model": model, "content": [{ "text": "hunter2" }], "usage": { "input_tokens": 1, "output_tokens": 2, "cache_read_input_tokens": 3, "cache_creation_input_tokens": 4 } } }).to_string() + "\n"
+    };
+    here.tool("s1", "Read", json!({ "file_path": "src/pump.rs" }));
+    here.good(&["sync", "--log"]);
+    fs::write(&own, answer("1", "opus") + &answer("2", "opus")).unwrap();
+    let helpers = all.path().join("session/subagents");
+    fs::create_dir_all(&helpers).unwrap();
+    fs::write(helpers.join("agent-1.jsonl"), answer("3", "haiku")).unwrap();
+    let input = json!({ "hook_event_name": "Stop", "session_id": "s1", "cwd": here.folder, "transcript_path": own });
+    let (good, text) = here.run(&["hook"], None, &input.to_string());
+    assert!(good && text.is_empty(), "{text}");
+
+    let there = all.path().join("origin.git");
+    let line = ",,used,opus,,input=2 output=4 cache_read=6 cache_write=8,";
+    let mut shared = String::new();
+    for _ in 0..100 {
+        shared = git(&there, &["log", "-p", "undercar/logs"]);
+        if shared.contains(line) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert!(shared.contains(line), "{shared}");
+    assert!(shared.contains(",helpers,used,haiku,,input=1 "), "{shared}");
+    assert!(!shared.contains("hunter2"), "{shared}");
+
+    let report = here.good(&["log"]);
+    for line in [
+        "- opus, 1 session: 2 in, 4 out, 6 from cache, 8 into cache\n",
+        "- haiku in helpers, 1 session: 1 in, 2 out, 3 from cache, 4 into cache\n",
+        "- s1, opus: 2 in, 4 out, 6 from cache, 8 into cache; haiku in helpers: 1 in,",
+    ] {
+        assert!(report.contains(line), "{line} {report}");
+    }
+}
+
 #[test]
 fn the_report_says_how_often_the_same_correction_came() {
     let all = origin("");

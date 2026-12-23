@@ -1,5 +1,5 @@
-//! Counts in the client's own file of a session what cost an agent time. Only numbers leave this
-//! module, and names of missing programs. A client can change the format of that file, so what
+//! Counts in the client's own files of a session what cost an agent time, and which models used how
+//! many tokens. Only numbers leave this module, and names of models and missing programs. A client can change the format of that file, so what
 //! cannot be read is skipped.
 use serde_json::Value;
 use std::{
@@ -170,6 +170,149 @@ impl Counts {
     }
 }
 
+/// What one model used.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Tokens {
+    /// Without what came from or went into the cache.
+    pub input: u64,
+    pub output: u64,
+    pub read: u64,
+    pub write: u64,
+}
+
+impl Tokens {
+    const NAMES: [&str; 4] = ["input", "output", "cache_read", "cache_write"];
+
+    fn each(self) -> [u64; 4] {
+        [self.input, self.output, self.read, self.write]
+    }
+
+    fn of([input, output, read, write]: [u64; 4]) -> Self {
+        Self {
+            input,
+            output,
+            read,
+            write,
+        }
+    }
+
+    pub fn plus(self, other: Self) -> Self {
+        let (a, b) = (self.each(), other.each());
+        Self::of(std::array::from_fn(|i| a[i].saturating_add(b[i])))
+    }
+
+    /// As one field of the log, such as `input=1 output=2 cache_read=3 cache_write=4`.
+    pub fn write(self) -> String {
+        let parts = Self::NAMES.iter().zip(self.each());
+        let parts: Vec<_> = parts.map(|(name, n)| format!("{name}={n}")).collect();
+        parts.join(" ")
+    }
+
+    /// A number that is missing counts as 0.
+    pub fn parse(raw: &str) -> Self {
+        let find = |name: &str| {
+            let mut parts = raw.split(' ').filter_map(|p| p.split_once('='));
+            let (_, n) = parts.find(|(key, _)| *key == name)?;
+            n.parse().ok()
+        };
+        Self::of(Self::NAMES.map(|name| find(name).unwrap_or_default()))
+    }
+}
+
+/// What each model used, first in the session itself and then in all its helpers together. Claude
+/// Code keeps the files of helpers in a folder beside the session's own.
+pub fn tokens(path: &Path) -> [BTreeMap<String, Tokens>; 2] {
+    let mut helpers = BTreeMap::new();
+    let mut folders = vec![path.with_extension("").join("subagents")];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                folders.push(path);
+            } else if path.extension().is_some_and(|e| e == "jsonl") {
+                for (model, more) in used(&path) {
+                    let sum: &mut Tokens = helpers.entry(model).or_default();
+                    *sum = sum.plus(more);
+                }
+            }
+        }
+    }
+    [used(path), helpers]
+}
+
+fn used(path: &Path) -> BTreeMap<String, Tokens> {
+    let mut out: BTreeMap<String, Tokens> = BTreeMap::new();
+    let Ok(file) = File::open(path) else {
+        return out;
+    };
+    if file.metadata().map_or(true, |m| m.len() > LARGEST) {
+        return out;
+    }
+    // Claude Code repeats the numbers of an answer for each of its parts.
+    let mut answers: HashMap<String, (String, Tokens)> = HashMap::new();
+    // Codex names the model once per turn, and then counts up over the whole session.
+    let (mut model, mut before) = (String::new(), Tokens::default());
+    for line in BufReader::new(file).lines() {
+        let Ok(line) = line else { break };
+        if !["\"usage\"", "\"token_count\"", "\"turn_context\""]
+            .iter()
+            .any(|w| line.contains(w))
+        {
+            continue;
+        }
+        let Ok(line) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        let (message, payload) = (&line["message"], &line["payload"]);
+        if let (Some(id), Some(name)) = (message["id"].as_str(), message["model"].as_str())
+            && message["usage"].is_object()
+        {
+            let n = |key: &str| message["usage"][key].as_u64().unwrap_or_default();
+            let tokens = Tokens {
+                input: n("input_tokens"),
+                output: n("output_tokens"),
+                read: n("cache_read_input_tokens"),
+                write: n("cache_creation_input_tokens"),
+            };
+            answers.insert(id.into(), (plain(name), tokens));
+        } else if line["type"] == "turn_context" {
+            model = plain(payload["model"].as_str().unwrap_or_default());
+        } else if payload["type"] == "token_count" && payload["info"].is_object() {
+            let total = &payload["info"]["total_token_usage"];
+            let n = |key: &str| total[key].as_u64().unwrap_or_default();
+            let (read, write) = (n("cached_input_tokens"), n("cache_write_input_tokens"));
+            let now = Tokens {
+                // Codex counts what came from or went into the cache as input too.
+                input: n("input_tokens").saturating_sub(read + write),
+                output: n("output_tokens"),
+                read,
+                write,
+            };
+            let (a, b) = (now.each(), before.each());
+            let new = Tokens::of(std::array::from_fn(|i| a[i].saturating_sub(b[i])));
+            before = now;
+            let sum = out.entry(model.clone()).or_default();
+            *sum = sum.plus(new);
+        }
+    }
+    for (name, tokens) in answers.into_values() {
+        let sum = out.entry(name).or_default();
+        *sum = sum.plus(tokens);
+    }
+    // Claude Code writes some answers itself, and they cost nothing.
+    out.retain(|_, tokens| *tokens != Tokens::default());
+    out
+}
+
+/// The name of a model. An address with an account in it stays out, because logs can be public.
+fn plain(name: &str) -> String {
+    let fine = |c: char| c.is_ascii_alphanumeric() || "-_.[]".contains(c);
+    match !name.is_empty() && name.len() < 60 && name.chars().all(fine) {
+        true => name.into(),
+        false => "unknown".into(),
+    }
+}
+
 /// Codex wraps some outputs in JSON, and both clients can split one into parts.
 fn text(output: &Value) -> String {
     match output {
@@ -283,5 +426,49 @@ mod tests {
         assert_eq!((counts.commands, counts.missing.len()), (1, 1));
         assert_eq!(counted(&[json!({ "tool_use": "new" })]), None);
         assert_eq!(count(Path::new("/nowhere")), None);
+    }
+
+    #[test]
+    fn it_adds_up_tokens_by_model_with_those_of_helpers_apart() {
+        let folder = tempfile::tempdir().unwrap();
+        let write = |at: &str, lines: &[Value]| {
+            let path = folder.path().join(at);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let lines: Vec<_> = lines.iter().map(ToString::to_string).collect();
+            std::fs::write(&path, lines.join("\n")).unwrap();
+            path
+        };
+        let answer = |id: &str, model: &str, n: u64| json!({ "message": { "id": id, "model": model, "usage": { "input_tokens": n, "output_tokens": n * 2, "cache_read_input_tokens": n * 3, "cache_creation_input_tokens": n * 4 } } });
+        let of = |n: u64| Tokens::of([n, n * 2, n * 3, n * 4]);
+        // One answer in two parts, one that the client wrote, and a name with an account.
+        let own = write(
+            "s.jsonl",
+            &[
+                answer("1", "opus", 1),
+                answer("1", "opus", 1),
+                answer("2", "opus", 10),
+                answer("3", "<synthetic>", 0),
+                answer("4", "arn:aws:bedrock:eu:123456:x", 5),
+            ],
+        );
+        write("s/subagents/a.jsonl", &[answer("5", "haiku", 1)]);
+        write("s/subagents/more/b.jsonl", &[answer("6", "haiku", 2)]);
+        let [main, helpers] = tokens(&own);
+        let expected = [("opus", of(11)), ("unknown", of(5))].map(|(m, t)| (m.into(), t));
+        assert_eq!(main, BTreeMap::from(expected));
+        assert_eq!(helpers, BTreeMap::from([("haiku".into(), of(3))]));
+        assert_eq!(Tokens::parse(&of(7).write()), of(7));
+
+        let turn = |model: &str| json!({ "type": "turn_context", "payload": { "model": model } });
+        let total = |n: u64| json!({ "type": "event_msg", "payload": { "type": "token_count", "info": { "total_token_usage": { "input_tokens": n * 10, "cached_input_tokens": n * 3, "cache_write_input_tokens": n * 4, "output_tokens": n * 2 } } } });
+        // The same total again adds nothing.
+        let codex = write(
+            "c.jsonl",
+            &[turn("gpt-a"), total(1), total(1), turn("gpt-b"), total(3)],
+        );
+        let of = |n: u64| Tokens::of([n * 3, n * 2, n * 3, n * 4]);
+        let expected = [("gpt-a", of(1)), ("gpt-b", of(2))].map(|(m, t)| (m.into(), t));
+        assert_eq!(tokens(&codex)[0], BTreeMap::from(expected));
+        assert!(tokens(Path::new("/nowhere"))[0].is_empty());
     }
 }
