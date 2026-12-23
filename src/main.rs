@@ -234,7 +234,7 @@ fn checkout_command() -> Command {
         .subcommand(
             Command::new("hook")
                 .about("Answer a hook of an agent's client. Reads its JSON from stdin")
-                .arg(arg!([REPOSITORY] "The checkout to use when the client works in a folder without Git")),
+                .arg(arg!([REPOSITORY] "The checkout to use when the client works in a folder without Undercar")),
         )
         .subcommand(
             Command::new("log")

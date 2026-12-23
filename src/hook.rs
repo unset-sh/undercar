@@ -863,7 +863,7 @@ fn notes_first(input: &Value, log: &Log) -> Option<String> {
 }
 
 /// Answers one event of Claude Code or Codex, which use the same fields. `None` says nothing.
-/// `fallback` is the repository to use when the agent works in a folder without Git.
+/// `fallback` is the repository to use when the agent works in a folder without Undercar.
 pub fn answer(raw: &str, fallback: Option<&Path>) -> Result<Option<String>> {
     let began = Instant::now();
     let input: Value = serde_json::from_str(raw).map_err(|_| "expected the JSON of a hook")?;
@@ -887,7 +887,9 @@ pub fn answer(raw: &str, fallback: Option<&Path>) -> Result<Option<String>> {
     if !known {
         return Ok(None);
     }
+    let used = |here: &snapshot::Here| here.root.join(".undercar.toml").is_file();
     let here = snapshot::here(cwd).ok();
+    let here = here.filter(|here| fallback.is_none() || used(here));
     let Some(here) = here.or_else(|| snapshot::here(fallback?).ok()) else {
         // An agent can work in a folder without Git.
         return Ok(None);
