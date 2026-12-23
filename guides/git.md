@@ -7,3 +7,5 @@
 - **The title says in one short line what the pull request brings,** written like an instruction.
   The text says why, what changed, where to look, what was really checked and what is not certain.
   The rest is folded away.
+- **The owner reads the description and not all of the code.** Point to the places that need eyes,
+  like a highlighter, and say why.
