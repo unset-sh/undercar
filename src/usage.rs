@@ -89,6 +89,17 @@ pub fn report(here: &Snapshot, rows: &[Row], bad: usize) -> String {
         let _ = writeln!(out, "The last sharing of logs failed: {why}");
     }
 
+    // Only the hook sees files and shows notes. Direct calls are logged without it too.
+    let hooked = |r: &&Row| r.event == Event::Start || r.event == Event::Failed && r.tool == "hook";
+    let hooked: BTreeSet<&str> = rows.iter().filter(hooked).map(|r| &*r.session).collect();
+    let blind = sessions.len() - hooked.len();
+    if blind > 0 {
+        let _ = writeln!(
+            out,
+            "The hook did not run in {blind} of them, so what they opened or changed is not known, and no note was shown there. undercar status says whether the hook is set up."
+        );
+    }
+
     // In how many sessions each file was opened or changed, and changed.
     let mut used: BTreeMap<&str, (BTreeSet<&str>, BTreeSet<&str>)> = BTreeMap::new();
     for row in rows {
@@ -136,6 +147,8 @@ pub fn report(here: &Snapshot, rows: &[Row], bad: usize) -> String {
     let about = |file: &str| index.to(file).any(|l| hook::binding(here, &l.from));
     let quiet = here.texts().map(|(p, _)| p);
     let quiet: Vec<_> = quiet
+        // Without the hook nothing could be shown, and that says nothing about the notes.
+        .filter(|_| !hooked.is_empty())
         .filter(|p| hook::binding(here, p) && !shown.contains_key(p))
         .collect();
     list(
@@ -144,10 +157,13 @@ pub fn report(here: &Snapshot, rows: &[Row], bad: usize) -> String {
         &quiet,
         |p| {
             let links = index.from(p).filter(|l| Code::of_file(&l.to).is_none());
-            match links.count() {
-                0 => format!("{p}: links to no file, so it cannot be"),
-                _ => format!("{p}: none of its files was opened"),
-            }
+            let files: Vec<_> = links.map(|l| &*l.to).collect();
+            let why = match files.iter().any(|f| used.contains_key(f)) {
+                _ if files.is_empty() => "links to no file, so it cannot be",
+                true => "a file of it was opened, perhaps before the note existed",
+                false => "none of its files was opened",
+            };
+            format!("{p}: {why}")
         },
     );
 
