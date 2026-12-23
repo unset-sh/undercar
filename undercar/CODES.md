@@ -53,6 +53,7 @@ UN-SS-SS-CC-TTT-NNN = product, component, type, number. Use 00 at any level, or 
   - 410 finding: A known problem, or what a tool reports, and whether it is real.
 - 500 decisions
   - 520 decision: A choice that was made and carried out, with its reason.
+  - 530 guidance: What a person corrected, and in which situation it applies. It never binds anyone.
 
 ## Tags
 

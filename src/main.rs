@@ -29,12 +29,13 @@ const MAX_HITS: usize = 3;
 const WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Commands that work on the whole checkout. Searching keeps its own flags.
-const COMMANDS: [&str; 28] = [
+const COMMANDS: [&str; 29] = [
     "list",
     "log",
     "watch",
     "branch",
     "save",
+    "approve",
     "install",
     "import",
     "hooks",
@@ -98,6 +99,29 @@ fn agreed(question: &str) -> Result<bool> {
         println!("Nothing has changed");
     }
     Ok(agrees)
+}
+
+/// Asks a person about each changed rule that waits.
+fn approve() -> Result<bool> {
+    let root = snapshot::root(Path::new("."))?;
+    let raw = std::fs::read_to_string(root.join(".undercar.toml"))
+        .map_err(|_| "Undercar is not set up here. Run undercar init")?;
+    let config = codes::Config::parse(&raw)?;
+    let notes = branch::Notes::new(&root, &config)?;
+    let waiting = notes.waiting(WAIT)?;
+    if waiting.is_empty() {
+        println!("no changed rule waits for a yes. undercar save shares one that you just edited");
+        return Ok(true);
+    }
+    let mut person = import::Person::new()?;
+    for change in &waiting {
+        person.show(&change.text)?;
+        match person.agrees("Shall this count from now on?")? {
+            true => print!("{}", notes.accept(change)?),
+            false => println!("left as it is"),
+        }
+    }
+    Ok(true)
 }
 
 /// Says which programs are missing, and at a terminal asks to install them.
@@ -302,6 +326,10 @@ fn checkout_command() -> Command {
                 .arg(arg!(<WHY> "Why they changed, in one sentence. It stays in their history")),
         )
         .subcommand(
+            Command::new("approve")
+                .about("Shows each changed rule that waits, and asks you. Only a person can answer. On GitHub, merge its pull request instead"),
+        )
+        .subcommand(
             Command::new("branch")
                 .about("Give the notes branches of their own, with their history. Only on this machine")
                 .arg(arg!(--name <PREFIX> "What their names start with").default_value("undercar")),
@@ -373,6 +401,9 @@ fn run(args: &clap::ArgMatches) -> Result<bool> {
         let prefix = args.get_one::<String>("name").unwrap();
         print!("{}", branch::start(&Snapshot::worktree()?, prefix)?);
         return Ok(true);
+    }
+    if name == "approve" {
+        return approve();
     }
     let mut fresh = true;
     if name == "save" || name == "sync" && !args.get_flag("log") {

@@ -346,10 +346,10 @@ fn numbers_of_a_session_are_logged_and_shared_without_its_text() {
 fn the_report_says_how_often_the_same_correction_came() {
     let all = origin("");
     let here = Machine::clone(all.path(), "here");
-    let note = NOTE.replace("-220-", "-520-");
+    let note = NOTE.replace("-220-", "-530-");
     let text = fs::read_to_string(here.folder.join(NOTE)).unwrap();
     let text = text
-        .replace("-220-", "-520-")
+        .replace("-220-", "-530-")
         .replace("001\ncode", "002\ncode");
     let learned = "\n**Learned from:**\n\n- 2026-12-01, too fast\n- 2026-12-09, too fast again\n";
     fs::write(here.folder.join(&note), text + learned).unwrap();

@@ -14,7 +14,7 @@ use crate::{
     log::{Event, Log, Row},
     named::Said,
     others::{self, Others},
-    report::{LEAD, Role, count, labelled, lead, learned, rejected, requirements, role, short},
+    report::{LEAD, Role, count, labelled, lead, rejected, requirements, role, short},
     share::{EVERY, start},
     snapshot::{self, Snapshot},
     symbols,
@@ -137,10 +137,10 @@ fn is_rule(path: &str) -> bool {
     Code::of_file(path).is_some_and(|c| RULES.contains(&c.kind))
 }
 
-/// Whether a note keeps what a person's correction taught, and no person made it a rule.
+/// Whether a note keeps what a person's correction taught. Its type says so and not its text, or
+/// an agent could pass a decision off as guidance, which is saved without a person's yes.
 pub(crate) fn guidance(files: &Snapshot, path: &str) -> bool {
-    let learned = |text| !learned(text).is_empty();
-    binding(files, path) && !is_rule(path) && files.text(path).is_some_and(learned)
+    Code::of_file(path).is_some_and(|c| c.kind == "530") && binding(files, path)
 }
 
 /// The guidance that a piece of guidance links to or that links to it. It answers the same
@@ -288,12 +288,71 @@ fn about(
     Some((out, told))
 }
 
+fn is_finding(files: &Snapshot, path: &str) -> bool {
+    Code::of_file(path).is_some_and(|c| c.kind == "410") && role(files, path) == Role::Note
+}
+
+/// Whether an agent has read the line of `finding` about a file.
+fn told<'a>(rows: impl IntoIterator<Item = &'a Row>, path: &str) -> bool {
+    let finding = |note: &str| Code::of_file(note).is_some_and(|c| c.kind == "410");
+    let mut rows = rows.into_iter();
+    rows.any(|r| r.event == Event::Shown && r.detail == path && finding(&r.target))
+}
+
+/// One line with the number of findings about a file and the newest that `seen` does not know.
+/// Only its title, because a finding describes what was seen once, and the agent can judge from
+/// that whether to open it.
+fn finding(
+    files: &Snapshot,
+    index: &Index,
+    path: &str,
+    seen: impl Fn(&str) -> bool,
+) -> Option<(String, Vec<(String, bool)>)> {
+    if Code::of_file(path).is_some() {
+        return None;
+    }
+    let from: BTreeSet<_> = index.about(path).map(|l| l.from.as_str()).collect();
+    let found = from.into_iter().filter(|p| is_finding(files, p));
+    let mut all: Vec<_> = found
+        .filter_map(|p| Some((Header::parse(files.text(p)?).ok()?.0, p)))
+        .collect();
+    // The id begins with the time at which the note was created.
+    all.sort_by_key(|(h, _)| std::cmp::Reverse(h.id));
+    let at = all.iter().position(|(_, p)| !seen(p))?;
+    let (h, note) = &all[at];
+    let which = match (all.len(), at) {
+        (1, _) => "",
+        (_, 0) => ", the newest",
+        _ => ", the newest that you have not seen",
+    };
+    let rest = match all.len() {
+        1 => String::new(),
+        _ => format!(". All: undercar links {path}"),
+    };
+    let old = index.from(note).filter(|l| l.to == path).any(outdated);
+    let words = if old {
+        ", cites code that has changed since"
+    } else {
+        ""
+    };
+    let line = format!(
+        "{} about {path}{which}: {} [{}{words}] Open it if it matters here: undercar read {}{rest}\n",
+        count(all.len(), "finding"),
+        h.title,
+        h.status,
+        h.code
+    );
+    Some((line, vec![((*note).to_owned(), old)]))
+}
+
 /// What was tried in these files and taken back, and which of them nothing is known about, so
 /// that nobody has to look.
 fn tried(files: &Snapshot, index: &Index, paths: &[&str]) -> String {
     // Without a full history nothing is said about it.
     let reverts = history::reverts(files, paths).ok();
     let noted = files.texts().any(|(p, _)| binding(files, p));
+    // A finding has a line of its own, and two lines about one file are too many.
+    let known = |note: &str| binding(files, note) || is_finding(files, note);
     let mut out = String::new();
     for path in paths {
         let revert = reverts.as_ref().map(|r| r.get(*path));
@@ -308,7 +367,7 @@ fn tried(files: &Snapshot, index: &Index, paths: &[&str]) -> String {
             continue;
         }
         let code = symbols::names(path, "").is_some();
-        if noted && code && !index.about(path).any(|l| binding(files, &l.from)) {
+        if noted && code && !index.about(path).any(|l| known(&l.from)) {
             let none = if matches!(revert, Some(None)) {
                 ", and no revert in 12 months"
             } else {
@@ -529,7 +588,13 @@ fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
     }
     for path in paths.into_iter().take(FILES) {
         let known = |note: &str| seen.contains(note) || rows.iter().any(|r| r.target == note);
-        if let Some((words, told)) = about(&files, &index, path, known) {
+        let both = [
+            about(&files, &index, path, known),
+            (!told(log.rows.iter().filter(|r| r.agent.is_empty()), path))
+                .then(|| finding(&files, &index, path, known))
+                .flatten(),
+        ];
+        for (words, told) in both.into_iter().flatten() {
             text += &words;
             rows.extend(
                 told.iter()
@@ -636,7 +701,13 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
     }
     for path in &new {
         let known = |note: &str| seen.contains(note) || rows.iter().any(|r| r.file() == Some(note));
-        if let Some((words, told)) = about(&files, &index, path, known) {
+        let both = [
+            about(&files, &index, path, known),
+            (!told(log.rows.iter().filter(|r| r.agent == agent), path))
+                .then(|| finding(&files, &index, path, known))
+                .flatten(),
+        ];
+        for (words, told) in both.into_iter().flatten() {
             text += &words;
             rows.extend(told.into_iter().map(|(note, old)| Row {
                 result: age(old).into(),

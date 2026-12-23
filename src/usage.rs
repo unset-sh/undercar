@@ -143,7 +143,7 @@ pub fn report(here: &Snapshot, rows: &[Row], bad: usize) -> String {
         )
     });
 
-    let guidance = here.texts().filter(|(p, _)| hook::binding(here, p));
+    let guidance = here.texts().filter(|(p, _)| hook::guidance(here, p));
     let mut guidance: Vec<_> = guidance
         .map(|(path, text)| (path, learned(text).len()))
         .filter(|(_, times)| *times > 0)
