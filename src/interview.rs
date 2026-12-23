@@ -26,6 +26,8 @@ const REST: i32 = 14;
 const DOUBTS: usize = 5;
 /// Decisions named because what they rest on has changed.
 const AGAIN: usize = 3;
+/// A terminal cuts a line here without a word.
+const LINE: usize = 4095;
 /// What one part of a question may take.
 const PART: usize = 400;
 /// How notes say that a person has not decided something.
@@ -63,22 +65,45 @@ impl Question {
         (0..REST).contains(&days).then_some(last)
     }
 
-    /// The question with what is known, for a person or an agent that asks one.
-    fn show(&self, number: usize) -> String {
-        let mut out = format!("{number}  {}  ({})\n", self.header.title, self.code());
-        let options = items(&self.text, "Options");
+    /// The question with what is known. Codes help only an agent.
+    fn show(&self, number: usize, codes: bool) -> String {
+        let mut out = format!("{number}  {}", self.header.title);
+        if codes {
+            let _ = write!(out, "  ({})", self.code());
+        }
+        out.push('\n');
+        let options = items(&self.text, "Options").into_iter().enumerate();
+        let options: String = options
+            .map(|(i, text)| format!("\n     {}. {}", i + 1, short(&text, PART)))
+            .collect();
+        let waits = match codes {
+            true => self.waits.clone(),
+            false => items(&self.text, "Waits for this"),
+        };
+        let after = codes.then(|| self.after.join(", "));
+        // The first questions had another word for it.
+        let today = labelled(&self.text, "Today");
         let parts = [
             ("Why", lead(&self.text, PART)),
-            ("Known", labelled(&self.text, "Known")),
-            ("Options", Some(options.join(" | "))),
-            ("Waits", Some(self.waits.join("; "))),
-            ("After", Some(self.after.join(", "))),
+            ("Today", today.or_else(|| labelled(&self.text, "Known"))),
+            ("Options", Some(options)),
+            ("Waits", Some(waits.join("; "))),
+            ("After", after),
             ("Suggested", labelled(&self.text, "Suggested")),
             ("Against", labelled(&self.text, "Against it")),
         ];
         for (name, text) in parts {
             if let Some(text) = text.filter(|t| !t.is_empty()) {
-                let _ = writeln!(out, "   {:<11}{}", format!("{name}:"), short(&text, PART));
+                let text = match name {
+                    "Options" => text,
+                    _ => format!(
+                        "{:width$}{}",
+                        "",
+                        short(&text, PART),
+                        width = 10 - name.len()
+                    ),
+                };
+                let _ = writeln!(out, "   {name}:{text}");
             }
         }
         out
@@ -282,7 +307,7 @@ pub fn list(files: &Snapshot, whole: bool) -> String {
         );
     }
     for (i, question) in now.iter().take(most(FULL)).enumerate() {
-        let _ = write!(out, "\n{}", question.show(i + 1));
+        let _ = write!(out, "\n{}", question.show(i + 1, true));
     }
     if now.len() > most(FULL) {
         out += "\nThen:\n";
@@ -443,49 +468,92 @@ pub fn keep(files: &Snapshot, code: &str, said: Option<&str>, by: &str) -> Resul
 
 /// Asks a person one question after the other, until none is left or the person stops.
 pub fn ask(person: &mut Person, by: &str) -> Result<String> {
-    let (mut seen, mut kept) = (BTreeSet::new(), 0);
+    let (mut seen, mut kept) = (Vec::<String>::new(), BTreeSet::new());
+    // The question that a person wants to see once more, and the one that they answered last.
+    let (mut again, mut last) = (None::<String>, None::<String>);
     loop {
         // An answer can open the next question.
         let files = Snapshot::worktree()?;
         let all = questions(&files);
-        let now = frontier(&all, today());
-        let Some(question) = now.into_iter().find(|q| !seen.contains(q.code())) else {
+        let question = match again.take() {
+            Some(code) => all.iter().find(|q| q.code() == code),
+            None => {
+                let mut now = frontier(&all, today()).into_iter();
+                now.find(|q| !seen.iter().any(|s| s == q.code()))
+            }
+        };
+        let Some(question) = question else {
             break;
         };
         let code = question.code().to_owned();
-        seen.insert(code.clone());
-        person.show(&format!("\n{}", question.show(seen.len())))?;
+        if !seen.contains(&code) {
+            seen.push(code.clone());
+        }
+        let number = seen.iter().position(|s| *s == code).map_or(0, |i| i + 1);
+        person.show(&format!("\n{}", question.show(number, false)))?;
         let suggested = labelled(&question.text, "Suggested");
-        let yes = match suggested {
-            Some(_) => "yes for the suggestion, ",
-            None => "",
-        };
+        let options = items(&question.text, "Options");
+        let mut ways = "Answer in your own words".to_owned();
+        if !options.is_empty() {
+            ways += ", with the number of an option";
+        }
+        if suggested.is_some() {
+            ways += ", or with yes to the suggestion";
+        }
+        let back = last.as_ref().filter(|l| **l != code);
+        let back = back.map_or("", |_| " back changes the last answer.");
         person.show(&format!(
-            "Your answer, or: {yes}later, never if it doesn't matter, stop. Enter alone skips it"
+            "{ways}.\nOr type later, never if it doesn't matter to you, or stop. Enter alone skips it.{back}"
         ))?;
-        let line = person.asks("> ")?;
+        let line = loop {
+            let line = person.asks("> ")?;
+            let odd = line
+                .trim_end()
+                .contains(|c: char| c.is_control() && c != '\t');
+            if odd || line.len() >= LINE {
+                person.show("This cannot be read: an arrow key is in it, or it is too long. Please type it again")?;
+                continue;
+            }
+            break line;
+        };
         // Without a line end, nobody is there any more.
         if !line.ends_with('\n') {
             break;
         }
         let said = one_line(&line);
         let plain = said.to_lowercase();
-        match (plain.as_str(), &suggested) {
+        let plain = plain.trim_end_matches(['.', '!']);
+        let option = plain.parse::<usize>().ok().and_then(|n| n.checked_sub(1));
+        let option = option.and_then(|n| options.get(n));
+        match (plain, &suggested) {
             ("", _) => continue,
             ("stop", _) => break,
+            ("back", _) if last.is_some() => {
+                // The question that is on the screen now comes again after it.
+                seen.retain(|s| *s != code || kept.contains(s));
+                again = last.clone();
+                continue;
+            }
             ("later", _) => drop(keep(&files, &code, None, by)?),
             ("never", _) => {
                 let why = format!("It doesn't matter, said {}", one_line(by));
                 Checkout::open()?.archive(&code, Some(&why), None)?;
             }
-            ("yes" | "y", Some(text)) => {
-                drop(keep(&files, &code, Some(&format!("Yes. {text}")), by)?);
+            _ => {
+                let words = match (plain, &suggested) {
+                    ("yes" | "y", Some(text)) => format!("Yes. {text}"),
+                    _ => option.unwrap_or(&said).clone(),
+                };
+                drop(keep(&files, &code, Some(&words), by)?);
+                // A number can also be the answer itself, so say how it was taken.
+                person.show(&format!("Written down: {words}"))?;
             }
-            _ => drop(keep(&files, &code, Some(&said), by)?),
         }
-        kept += 1;
+        // An archived question cannot come back.
+        last = (plain != "never").then(|| code.clone());
+        kept.insert(code);
     }
-    Ok(match (seen.len(), kept) {
+    Ok(match (seen.len(), kept.len()) {
         (0, _) => "No open question to ask now\n".into(),
         (_, 0) => "Nothing was written down\n".into(),
         (_, n) => format!(
