@@ -627,3 +627,51 @@ time,session,repository,commit,agent,event,tool,target,result,ms,detail
 2026-12-23T22:24:35.691Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,e77fffb5fdc58378f3357a861e3d92a112cd61f8,,fetch,,,,,
 2026-12-23T22:24:35.691Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,e77fffb5fdc58378f3357a861e3d92a112cd61f8,,told,PreToolUse,,245,,
 2026-12-23T22:24:35.691Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,e77fffb5fdc58378f3357a861e3d92a112cd61f8,,share,,,,,
+2026-12-23T22:24:52.273Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,e77fffb5fdc58378f3357a861e3d92a112cd61f8,,run,Bash,cat,,386,
+2026-12-23T22:24:52.273Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,e77fffb5fdc58378f3357a861e3d92a112cd61f8,,open,Bash,src/templates/guides/start.txt,,,
+2026-12-23T22:25:20.669Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,e77fffb5fdc58378f3357a861e3d92a112cd61f8,,change,,src/guides.rs,,3,seen on disk
+2026-12-23T22:25:20.669Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,e77fffb5fdc58378f3357a861e3d92a112cd61f8,,change,,src/templates/guides/start.txt,,,seen on disk
+2026-12-23T22:25:20.669Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,e77fffb5fdc58378f3357a861e3d92a112cd61f8,,change,,tests/guides.rs,,,seen on disk
+2026-12-23T22:25:20.669Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,e77fffb5fdc58378f3357a861e3d92a112cd61f8,,change,,tests/hook.rs,,,seen on disk
+2026-12-23T22:25:20.669Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,e77fffb5fdc58378f3357a861e3d92a112cd61f8,a5c59a2ee7e0ab878,change,,tests/log.rs,,,seen on disk
+2026-12-23T22:25:20.669Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,e77fffb5fdc58378f3357a861e3d92a112cd61f8,,change,,tests/setup.rs,,,seen on disk
+2026-12-23T22:25:20.670Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,e77fffb5fdc58378f3357a861e3d92a112cd61f8,,run,Bash,python3,,,
+2026-12-23T22:25:43.497Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,e77fffb5fdc58378f3357a861e3d92a112cd61f8,,call,upgrade,,ok,1044,
+2026-12-23T22:25:54.084Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,e77fffb5fdc58378f3357a861e3d92a112cd61f8,,change,,,,3,seen on disk
+2026-12-23T22:25:54.085Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,e77fffb5fdc58378f3357a861e3d92a112cd61f8,,run,Bash,python3,,,
+2026-12-23T22:26:02.254Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,e77fffb5fdc58378f3357a861e3d92a112cd61f8,,call,upgrade,,ok,1064,
+2026-12-23T22:26:16.820Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,e77fffb5fdc58378f3357a861e3d92a112cd61f8,,change,,AGENTS.md,,245,seen on disk
+2026-12-23T22:26:16.821Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,e77fffb5fdc58378f3357a861e3d92a112cd61f8,,run,Bash,python3,,,
+2026-12-23T22:26:17.602Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,e77fffb5fdc58378f3357a861e3d92a112cd61f8,,call,guide,,ok,708,
+2026-12-23T22:26:18.704Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,e77fffb5fdc58378f3357a861e3d92a112cd61f8,,call,check,,ok,1093,
+2026-12-23T22:26:26.335Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,e77fffb5fdc58378f3357a861e3d92a112cd61f8,,change,,README.md,,687,seen on disk
+2026-12-23T22:26:26.335Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,e77fffb5fdc58378f3357a861e3d92a112cd61f8,a5c59a2ee7e0ab878,change,,undercar/04-interfaces/UN-04-01-01-520-001-hook-stays-quiet.md,,,seen on disk
+2026-12-23T22:26:26.336Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,e77fffb5fdc58378f3357a861e3d92a112cd61f8,,run,Bash,python3,,,
+2026-12-23T22:26:26.482Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,e77fffb5fdc58378f3357a861e3d92a112cd61f8,,shown,Bash,undercar/guides/git.md,,,
+2026-12-23T22:26:26.515Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,e77fffb5fdc58378f3357a861e3d92a112cd61f8,,told,PreToolUse,,2117,,
+2026-12-23T22:26:54.533Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,39e4d60fd8eea3ded859cfcc4f92db710193b904,,call,check,,ok,613,
+2026-12-23T22:29:54.380Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,39e4d60fd8eea3ded859cfcc4f92db710193b904,,change,,src/templates/guides/start.txt,,461,seen on disk
+2026-12-23T22:29:54.380Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,39e4d60fd8eea3ded859cfcc4f92db710193b904,aa8a9db4a65cfc3b3,run,Bash,git,,,
+2026-12-23T22:29:55.904Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,39e4d60fd8eea3ded859cfcc4f92db710193b904,aa8a9db4a65cfc3b3,run,Bash,ls cargo tail,,369,
+2026-12-23T22:29:55.904Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,39e4d60fd8eea3ded859cfcc4f92db710193b904,aa8a9db4a65cfc3b3,open,Bash,,,,
+2026-12-23T22:30:25.708Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,39e4d60fd8eea3ded859cfcc4f92db710193b904,,call,check,,ok,25342,
+2026-12-23T22:30:25.664Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,39e4d60fd8eea3ded859cfcc4f92db710193b904,,rule,,undercar/00-common/UN-00-01-00-230-001-naming-standard.md,passed,24524,
+2026-12-23T22:30:25.664Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,39e4d60fd8eea3ded859cfcc4f92db710193b904,,rule,,undercar/00-common/UN-00-04-00-220-001-limits.md,passed,,
+2026-12-23T22:30:25.664Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,39e4d60fd8eea3ded859cfcc4f92db710193b904,,rule,,undercar/00-common/UN-00-04-00-220-001-limits.md,passed,,
+2026-12-23T22:30:25.664Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,39e4d60fd8eea3ded859cfcc4f92db710193b904,,rule,,undercar/00-common/UN-00-04-00-220-001-limits.md,passed,,
+2026-12-23T22:30:25.664Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,39e4d60fd8eea3ded859cfcc4f92db710193b904,,rule,,undercar/00-common/UN-00-04-00-220-001-limits.md,passed,,
+2026-12-23T22:30:25.664Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,39e4d60fd8eea3ded859cfcc4f92db710193b904,,rule,,undercar/00-common/UN-00-04-00-220-001-limits.md,passed,,
+2026-12-23T22:30:25.664Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,39e4d60fd8eea3ded859cfcc4f92db710193b904,,rule,,undercar/00-common/UN-00-04-00-220-001-limits.md,passed,,
+2026-12-23T22:30:25.664Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,39e4d60fd8eea3ded859cfcc4f92db710193b904,,rule,,undercar/00-common/UN-00-04-00-220-001-limits.md,passed,,
+2026-12-23T22:30:25.664Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,39e4d60fd8eea3ded859cfcc4f92db710193b904,,rule,,undercar/00-common/UN-00-04-00-220-001-limits.md,passed,,
+2026-12-23T22:30:25.664Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,39e4d60fd8eea3ded859cfcc4f92db710193b904,,rule,,undercar/00-common/UN-00-04-00-220-001-limits.md,passed,,
+2026-12-23T22:30:25.664Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,39e4d60fd8eea3ded859cfcc4f92db710193b904,,rule,,undercar/00-common/UN-00-04-00-220-001-limits.md,passed,,
+2026-12-23T22:30:25.664Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,39e4d60fd8eea3ded859cfcc4f92db710193b904,,finish,,,let go,,
+2026-12-23T22:30:25.796Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,39e4d60fd8eea3ded859cfcc4f92db710193b904,,count,commands,,130,,
+2026-12-23T22:30:25.796Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,39e4d60fd8eea3ded859cfcc4f92db710193b904,,count,long outputs,,31,,
+2026-12-23T22:30:25.796Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,39e4d60fd8eea3ded859cfcc4f92db710193b904,,count,long outputs of a test or build,,2,,
+2026-12-23T22:30:25.796Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,39e4d60fd8eea3ded859cfcc4f92db710193b904,,count,missing programs,,1,,
+2026-12-23T22:30:25.808Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,39e4d60fd8eea3ded859cfcc4f92db710193b904,,used,claude-opus-5-6,,input=232 output=162721 cache_read=32298778 cache_write=845652,,
+2026-12-23T22:30:25.808Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,39e4d60fd8eea3ded859cfcc4f92db710193b904,helpers,used,claude-sonnet-5-6,,input=60 output=32427 cache_read=3696655 cache_write=424201,,
+2026-12-23T22:30:25.916Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,39e4d60fd8eea3ded859cfcc4f92db710193b904,,branch,,claude/project-thread-7lgxjz,,,
+2026-12-23T22:30:25.916Z,08abfe4f-d34d-53cb-bf96-c41b497e2915,unset-sh/undercar,39e4d60fd8eea3ded859cfcc4f92db710193b904,,share,,,,,
