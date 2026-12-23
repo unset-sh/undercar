@@ -297,3 +297,5 @@ time,session,repository,commit,agent,event,tool,target,result,ms,detail
 2026-12-23T20:56:03.599Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,b2bf7d727fee0668385622e86036fd4db7a6b6bc,,share,,,,,
 2026-12-23T21:07:47.257Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,b2bf7d727fee0668385622e86036fd4db7a6b6bc,,fetch,,,,,
 2026-12-23T21:07:47.257Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,b2bf7d727fee0668385622e86036fd4db7a6b6bc,,share,,,,,
+2026-12-23T21:07:48.116Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,b2bf7d727fee0668385622e86036fd4db7a6b6bc,,shown,compact,undercar/00-common/UN-00-04-00-220-001-limits.md,current,101,src/branch.rs
+2026-12-23T21:07:48.117Z,15e959ad-f0fa-5e96-a2e1-d9d2b98ca681,unset-sh/undercar,b2bf7d727fee0668385622e86036fd4db7a6b6bc,,told,SessionStart,,392,,
