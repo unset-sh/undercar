@@ -4,7 +4,7 @@
 
 Historical source-only review. The later, separately authorized [SQLite CLI fit-test results](basic-memory-fit-test.md) supersede the pending execution status below only for their stated scope; broader runtime and client compatibility remain unverified.
 
-Source/documentation review using [Investigation](../../skills/investigation/SKILL.md), followed by the existing planning guidance. No Basic Memory installation, model download, service, benchmark or upstream test execution occurred. Upstream tests below were read, not run.
+Source/documentation review using [Investigation](https://github.com/unset-sh/undercar/blob/7265d725bdb446db41fb8a2c72a8ef731a8b3e92/skills/investigation/SKILL.md), followed by the existing planning guidance. No Basic Memory installation, model download, service, benchmark or upstream test execution occurred. Upstream tests below were read, not run.
 
 Baseline: Basic Memory v1.1.0, commit `51036fbadc850dc1686dcb9c22df76885d153201`; the [latest release link](https://github.com/basicmachines-co/basic-memory/releases/latest) resolved to this version during the review. This extends the [earlier fit-gap review](https://github.com/unset-sh/agent-kit/blob/1bfdc5db5d9f016b7722f8c3acf327d7e972feb3/notes/undercar-foundation/reports/Basic%20Memory%20comparison.md), without treating its conclusions as runtime proof. Evidence is release-pinned; no conclusion is claimed for uninspected newer code.
 

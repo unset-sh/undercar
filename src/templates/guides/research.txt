@@ -20,7 +20,8 @@ if it seems to answer the question.
 
 **Before you rely on a claim,** find its date, what was measured against what, and who gains from
 it. Search once for what speaks against your answer. If a small try can settle it, do that
-instead of reading on. Popularity is no evidence.
+instead of reading on. Add a case whose result you know, and doubt the setup as much as the
+code. Popularity is no evidence.
 
 **For inspiration,** open two or three good projects that solved the same problem, and one from
 another field. Read their code, issues and removed features, not only the front page. Ask
