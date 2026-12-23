@@ -212,13 +212,14 @@ fn checks(files: &Snapshot) -> Vec<String> {
         let many =
             manifest.lines().any(|l| l.trim() == "[workspace]") && manifest.contains("members");
         let all = if many { " --workspace" } else { "" };
-        // Where nobody runs Clippy, it reports hundreds of old warnings.
-        let lint = match runs(files, "clippy") {
-            true => "clippy",
-            false => "check",
+        // Where nobody runs Clippy, it reports hundreds of old warnings. Benchmarks may need a
+        // nightly compiler, so a plain check leaves them out.
+        let (lint, targets) = match runs(files, "clippy") {
+            true => ("clippy", "--all-targets"),
+            false => ("check", "--tests"),
         };
         let test = if many { " -p PACKAGE" } else { "" };
-        add(folder, format!("cargo {lint}{all} --all-targets"));
+        add(folder, format!("cargo {lint}{all} {targets}"));
         add(folder, format!("cargo test{test}"));
     }
     if let Some((folder, manifest)) = nearest(files, &["package.json"]) {

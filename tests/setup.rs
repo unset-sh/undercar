@@ -397,7 +397,7 @@ fn tools_fit_what_the_repository_holds() {
     let cases: [(Files, &[&str]); 7] = [
         (
             &[("Cargo.toml", RUST)],
-            &["cargo check --all-targets", "cargo test", "rust"],
+            &["cargo check --tests", "cargo test", "rust"],
         ),
         (
             &[
@@ -460,7 +460,7 @@ fn tools_go_in_and_out_without_a_trace() {
     repo.good(&["tools", "checks", "debugger", "--write"]);
     let agents = repo.read("AGENTS.md");
     assert!(
-        agents.contains("run `cargo check --all-targets`, `cargo test` once"),
+        agents.contains("run `cargo check --tests`, `cargo test` once"),
         "{agents}"
     );
     assert!(agents.contains("ask the `debugger` agent"), "{agents}");
