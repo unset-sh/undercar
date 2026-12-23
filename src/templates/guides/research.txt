@@ -6,23 +6,32 @@ when: "you look for facts, compare options or want to see how others solved it"
 
 # Research and inspiration
 
-Know which decision the answer is for. Stop when it can be made.
+**First write down the decision** that the answer is for. Stop when it can be made.
 
-**Where to look.** Start here: notes, code, history. Then the documentation and source of the
-version that is installed, its changelog and its issues. Then everybody else.
+**Look in this order,** and go on only while something is open:
 
-**What to trust.** Prefer the source that owns the fact to a summary of it. Ask how old it is,
-who gains from it, what was measured and against what. Popularity is not evidence. Look for
-what speaks against your answer. A small try of your own often settles more than another article.
+1. What is here: notes, code, history.
+2. The documentation and source of the version that is installed, its changelog and issues.
+3. Whoever owns the fact: the standard, the maker, the authors of the study.
+4. Everybody else. Follow a summary back to its source before you use it.
 
-**Inspiration.** See how two or three good projects solved the same problem, and one from a
-different field. Their code, issues and removed features say more than the front page. Ask
-which problem their solution was made for, whether we have it, and what they would do
-differently today. Take the idea and leave the rest. Check the licence before you copy
-text or code.
+A note or comment about something outside this repository may be old. Check it at 2 or 3, even
+if it seems to answer the question.
 
-**What to bring back.** The answer first, then what you would take, what you would leave, and
-why. Keep apart what you read, what you tried and what you conclude. Give each fact its link,
-date and version. If others will need it, keep it as a research note.
+**Before you rely on a claim,** find its date, what was measured against what, and who gains from
+it. Search once for what speaks against your answer. If a small try can settle it, do that
+instead of reading on. Popularity is no evidence.
 
-Keep names, private code and project details out of searches.
+**For inspiration,** open two or three good projects that solved the same problem, and one from
+another field. Read their code, issues and removed features, not only the front page. Ask
+which problem their solution was made for, and whether we have it. Take the idea and leave the
+rest. Before you copy text or code, check its licence.
+
+**Bring back the answer first,** then what you would take, what you would leave, and why.
+
+- Mark what you read, what you tried and what you conclude.
+- Give each fact its link, date and version. Common knowledge needs none.
+- If you didn't find something, say where you looked.
+- If others will need it, keep it as a research note.
+
+**Never put** names, private code or project details into a search.
