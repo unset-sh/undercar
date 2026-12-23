@@ -96,7 +96,7 @@ description: See a change work on the test pump.
 metadata:
   tasks: test, bug              # the kinds that list it, the main one first
   context: rules, failures      # also unfinished, changes, findings, others and runbooks
-  next: describe-change         # skills that often follow
+  next: describe-pr             # skills that often follow
   files: "pumps/**"             # listed only where such files exist
   replaces: "true"              # leaves out the general text
   status: archived              # switches the skill off

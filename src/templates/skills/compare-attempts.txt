@@ -1,5 +1,5 @@
 ---
-name: try-several
+name: compare-attempts
 description: Make several attempts at the same task and choose, when one attempt would be a gamble.
 metadata:
   tasks: continue, plan
@@ -10,7 +10,7 @@ metadata:
     https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/swarm/SKILL.md
 ---
 
-# Try several ways
+# Compare several attempts
 
 It costs a multiple, so use it where the first idea could be wrong for a long time: a structure, an
 interface, a hard fault. Ask first, if you need others for it.

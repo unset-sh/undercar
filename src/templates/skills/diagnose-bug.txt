@@ -4,7 +4,7 @@ description: Find the cause of a bug that didn't show at a first look, or that c
 metadata:
   tasks: bug
   context: rules, changes, findings, failures, others
-  next: check-reach, review-change
+  next: check-impact, review-change
   sources: >-
     https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/engineering/diagnosing-bugs/SKILL.md,
     https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/poteto-mode/playbooks/bug-fix.md,

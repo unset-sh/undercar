@@ -1,5 +1,5 @@
 ---
-name: bring-home
+name: finish-pr
 description: Bring an open pull request to the point where a person can merge it.
 metadata:
   tasks: review, release
@@ -12,7 +12,7 @@ metadata:
     https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/landing-report/SKILL.md
 ---
 
-# Bring a pull request home
+# Finish a pull request
 
 You make it ready. A person merges it, unless they told you to.
 

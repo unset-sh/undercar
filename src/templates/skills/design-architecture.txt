@@ -1,5 +1,5 @@
 ---
-name: design-structure
+name: design-architecture
 description: Shape new types, modules or a boundary between parts before you write the code.
 metadata:
   tasks: plan, feature, refactor
@@ -16,7 +16,7 @@ metadata:
     https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/principle-make-operations-idempotent/SKILL.md
 ---
 
-# Design the structure
+# Design the architecture
 
 1. **Look at what is there.** Follow the systems that the change touches, and list how the data
    is read, written and searched. If you work around the same obstacle again and again, the

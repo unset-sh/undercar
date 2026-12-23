@@ -1,5 +1,5 @@
 ---
-name: clear-leftovers
+name: clean-workspace
 description: Clear away old branches, work folders and build files without losing anyone's work.
 metadata:
   tasks: release
@@ -8,7 +8,7 @@ metadata:
     https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/poteto-mode/playbooks/worktree-cleanup.md
 ---
 
-# Clear leftovers
+# Clean the workspace
 
 What you delete here has no review and often no way back. So list first, then delete.
 

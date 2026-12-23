@@ -4,7 +4,7 @@ description: Review a change that is ready, or have it reviewed, by someone who 
 metadata:
   tasks: review, feature, bug
   context: rules, failures, others
-  next: describe-change
+  next: describe-pr
   sources: >-
     https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/engineering/code-review/SKILL.md,
     https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/review/SKILL.md,

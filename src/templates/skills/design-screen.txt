@@ -4,7 +4,7 @@ description: Design a page or component that has no design yet, so that it fits 
 metadata:
   tasks: interface
   context: rules
-  next: try-prototype, review-screen
+  next: build-prototype, review-screen
   sources: >-
     https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/design-consultation/SKILL.md,
     https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/design-shotgun/SKILL.md,
