@@ -1,7 +1,7 @@
 //! Which other repositories an agent may read from here, and how fresh their copies are.
 //! `connect` with an address, `sync` and `import` are the only parts of Undercar that use the
 //! network.
-use crate::{Result, snapshot::Snapshot};
+use crate::{Result, github::Pages, snapshot::Snapshot};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -30,7 +30,13 @@ struct Connections {
     /// For each Git folder, the names and paths it may read.
     connected: BTreeMap<PathBuf, BTreeMap<String, PathBuf>>,
     places: BTreeMap<PathBuf, Place>,
+    /// For each Git folder, the place on GitHub whose issues and pull requests it may read.
+    #[serde(default)]
+    github: BTreeMap<PathBuf, String>,
 }
+
+/// What `connect` calls the issues and pull requests of this repository itself.
+const GITHUB: &str = "github";
 
 pub(crate) fn home() -> Result<PathBuf> {
     let set = |key: &str| std::env::var_os(key).filter(|v| !v.is_empty());
@@ -268,8 +274,44 @@ pub fn lend(here: &Snapshot, raw: &str, online: bool) -> Result<Lent> {
     })
 }
 
+fn connect_github(here: &Snapshot) -> Result<String> {
+    let url = here.address().ok_or("this repository has no origin")?;
+    let place = address(&url).map(|(_, _, folder)| folder);
+    let place = place.filter(|p| p.components().count() == 3);
+    let place = place.ok_or("the origin of this repository is not on GitHub")?;
+    let place = place.to_string_lossy().replace('\\', "/");
+    let pages = Pages::sync(&place, now()).map_err(|e| format!("cannot read {place}: {e}"))?;
+    let mine = here.git_folder()?;
+    Connections::change(|all| all.github.insert(mine, place))?;
+    Ok(format!(
+        "connected {}\nagents in {} can now read them. undercar sync fetches what is new. To end this: undercar disconnect {GITHUB}\n",
+        pages.state(),
+        here.name
+    ))
+}
+
+/// Ends access, and deletes the texts unless another clone still reads them.
+fn disconnect_github(here: &Snapshot) -> Result<String> {
+    let mine = here.git_folder()?;
+    let (place, used) = Connections::change(|all| {
+        let place = all.github.remove(&mine);
+        let used = all.github.values().any(|p| Some(p) == place.as_ref());
+        (place, used)
+    })?;
+    let place = place.ok_or("GitHub is not connected here")?;
+    if !used {
+        Pages::delete(&place)?;
+    }
+    Ok(format!(
+        "disconnected the issues and pull requests of {place}\n"
+    ))
+}
+
 /// Lets agents in this repository read another one. Returns what to tell the person.
 pub fn connect(here: &Snapshot, raw: &str) -> Result<String> {
+    if raw == GITHUB {
+        return connect_github(here);
+    }
     let (name, path, copy) = if Path::new(raw).is_dir() {
         let there = Snapshot::worktree_in(Path::new(raw))?;
         let path = fs::canonicalize(there.root())?;
@@ -321,6 +363,9 @@ pub fn connect(here: &Snapshot, raw: &str) -> Result<String> {
 }
 
 pub fn disconnect(here: &Snapshot, name: &str) -> Result<String> {
+    if name == GITHUB {
+        return disconnect_github(here);
+    }
     let mine = here.git_folder()?;
     let found = Connections::change(|all| {
         let path = all.connected.get_mut(&mine)?.remove(name)?;
@@ -337,7 +382,14 @@ pub fn disconnect(here: &Snapshot, name: &str) -> Result<String> {
 
 /// Opens every connected repository, so that links can be followed into it.
 pub fn attach(here: &mut Snapshot) -> Result<()> {
-    let all = Connections::read()?.of(here)?;
+    let list = Connections::read()?;
+    if let Some(place) = list.github.get(&here.git_folder()?) {
+        match Pages::read(place) {
+            Ok(pages) => here.github = Some(pages),
+            Err(e) => here.notices.push(e.to_string()),
+        }
+    }
+    let all = list.of(here)?;
     for (name, path, place) in &all {
         let notice = match place.open(path) {
             Ok(mut there) => {
@@ -374,6 +426,9 @@ pub fn list(here: &mut Snapshot) -> Result<String> {
     for (name, path, _) in Connections::read()?.of(here)? {
         out += &format!("{name} is in {}\n", path.display());
     }
+    if let Some(pages) = &here.github {
+        out += &format!("connected: {}\n", pages.state());
+    }
     if out.is_empty() {
         out = "no other repository is connected. undercar connect adds one\n".to_owned();
     }
@@ -404,6 +459,15 @@ pub fn sync(here: &Snapshot) -> Result<(String, bool)> {
             Err(e) => {
                 good = false;
                 out += &format!("failed {name}: {e}\n");
+            }
+        }
+    }
+    if let Some(place) = Connections::read()?.github.get(&here.git_folder()?) {
+        match Pages::sync(place, now()) {
+            Ok(pages) => out += &format!("synced {}\n", pages.state()),
+            Err(e) => {
+                good = false;
+                out += &format!("failed {place}: {e}\n");
             }
         }
     }

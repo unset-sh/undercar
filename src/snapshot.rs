@@ -42,6 +42,8 @@ pub struct Snapshot {
     pub others: Vec<Rc<Snapshot>>,
     /// What every answer says about connected repositories.
     pub notices: Vec<String>,
+    /// What people wrote on GitHub about this repository, if a person connected it.
+    pub github: Option<crate::github::Pages>,
     pinned: RefCell<HashMap<(String, String), Pinned>>,
 }
 
@@ -202,6 +204,7 @@ impl Snapshot {
             config,
             others: Vec::new(),
             notices: Vec::new(),
+            github: None,
             pinned: RefCell::default(),
         })
     }
@@ -222,6 +225,13 @@ impl Snapshot {
     pub fn has_origin(&self) -> bool {
         let config = self.repo.config_snapshot();
         config.string("remote.origin.url").is_some()
+    }
+
+    /// The address where issues are kept. In a fork that is the original.
+    pub fn address(&self) -> Option<String> {
+        let config = self.repo.config_snapshot();
+        let of = |name: &str| config.string(&format!("remote.{name}.url"));
+        Some(of("upstream").or_else(|| of("origin"))?.to_string())
     }
 
     /// The short commit of the main branch at the last fetch.

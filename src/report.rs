@@ -298,20 +298,20 @@ fn list(
 }
 
 /// How often a place changed. No note repeats it, because it changes with the code.
-fn past(files: &Snapshot, target: &Address) -> Vec<String> {
+fn past(files: &Snapshot, target: &Address) -> (Vec<String>, Vec<u64>) {
     // An uncommitted file has no history.
     if files.files[&target.path].uncommitted && !files.committed(&target.path) {
-        return Vec::new();
+        return Default::default();
     }
     let name = target.name();
-    let mut out = match history::about(files, &target.path, name) {
-        Ok(lines) => lines,
-        Err(e) => vec![format!("its history cannot be read: {e}")],
+    let (mut out, pulls) = match history::about(files, &target.path, name) {
+        Ok(found) => found,
+        Err(e) => (vec![format!("its history cannot be read: {e}")], Vec::new()),
     };
     if target.lines.is_some() && name.is_none() {
         out[0] = format!("the whole file {}", out[0]);
     }
-    out
+    (out, pulls)
 }
 
 /// Answers what points to a file, lines, function or note, and where it points itself.
@@ -362,7 +362,7 @@ pub fn links(here: &Snapshot, raw: &str) -> Result<String> {
     if more > 0 {
         omitted.push(count(more, "more file") + " this links to");
     }
-    let mut facts = past(files, &target);
+    let (mut facts, pulls) = past(files, &target);
     // Reports are about the files in this checkout, not about a commit or another repository.
     if files.worktree {
         facts.extend(reports::about(files, &target.place()));
@@ -372,6 +372,9 @@ pub fn links(here: &Snapshot, raw: &str) -> Result<String> {
         for fact in facts {
             let _ = writeln!(out, "  {fact}");
         }
+    }
+    if let Some(pages) = &files.github {
+        out += &pages.about(&pulls, path, target.name(), lines.is_none());
     }
     let elsewhere = other.len() + rest.len();
     if elsewhere > 0 {

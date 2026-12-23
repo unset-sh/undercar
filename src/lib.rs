@@ -2,6 +2,7 @@ pub mod checkout;
 pub mod codes;
 pub mod connect;
 pub mod find;
+pub mod github;
 pub mod header;
 pub mod history;
 pub mod hook;

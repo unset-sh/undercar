@@ -17,6 +17,7 @@ A person connects a repository once. After that, `links` and `check` follow cita
 | --- | --- | --- |
 | `undercar connect FOLDER` | Uses a clone that is already here, with its uncommitted files | no |
 | `undercar connect github.com/OWNER/NAME` | Keeps a copy without files in Undercar's own folder | yes |
+| `undercar connect github` | Keeps the issues and pull requests of this repository, as [facts about code](UN-03-03-01-040-002-facts-about-code-reach-agent.md) | yes |
 | `undercar status` | Lists each one with its commit, age and place | no |
 | `undercar sync` | Fetches each one into `origin/*` | yes |
 | `undercar disconnect OWNER/NAME` | Ends access, and leaves the copy | no |

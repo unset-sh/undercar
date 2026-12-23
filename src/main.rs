@@ -164,12 +164,12 @@ fn checkout_command() -> Command {
         .subcommand(
             Command::new("connect")
                 .about("Let agents in this repository read another one")
-                .arg(arg!(<REPOSITORY> "A folder, or github.com/OWNER/NAME to fetch a copy")),
+                .arg(arg!(<REPOSITORY> "A folder, github.com/OWNER/NAME to fetch a copy, or github for the issues and pull requests of this repository")),
         )
         .subcommand(
             Command::new("disconnect")
                 .about("Stop agents in this repository from reading another one")
-                .arg(arg!(<NAME> "OWNER/NAME, as undercar status lists it")),
+                .arg(arg!(<NAME> "OWNER/NAME, as undercar status lists it, or github")),
         )
         .subcommand(
             Command::new("status")
@@ -209,7 +209,7 @@ fn checkout_command() -> Command {
         )
         .subcommand(
             Command::new("sync")
-                .about("Fetch connected repositories, without touching branches or files"),
+                .about("Fetch connected repositories and GitHub texts, without touching branches or files"),
         )
         .subcommand(
             Command::new("repin")

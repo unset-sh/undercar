@@ -22,13 +22,20 @@ Alex asked on 23 December 2026 for these facts. How they are shown is an agent's
 | Tests that failed in the file, or passed only when run again, and why | A test report in the JUnit format | [reports.rs](../../src/reports.rs) |
 
 - **Only [`links`](../04-interfaces/UN-04-01-01-040-002-agents-ask-undercar.md) shows them.** [The hook](../04-interfaces/UN-04-01-01-040-003-agent-see-without-asking.md) stays with rules, decisions and planned work, because tests showed that more text distracts.
-- **Nothing is stored.** Each call reads the source again, so a fact cannot be older than its source, and there is no index to rebuild or repair.
+- **No fact is stored.** Each call reads the source again, so a fact cannot be older than its source, and there is no index to rebuild or repair.
 - **Changes are counted as `git log` counts them.** A merge counts only if it differs from every side. For a function, its text is compared in each version of the file, so moving it is no change.
 
 - **Undercar only reads reports.** A person, an agent or CI runs the tools. It looks in the [usual places](../../src/reports.rs) and at the paths under `reports` in `.undercar.toml`.
 - **A report older than the last edit of the file is not used**, because its line numbers may belong to other text. The answer says that it is old.
 
+- **Reasons from GitHub are kept apart from facts.** After a person runs `undercar connect github`, `links` shows why the last pull requests of a file were made, which issues they closed, and what reviews said about the file. `search` adds the two best matches, and `search '#12'` shows one conversation.
+- **Texts from GitHub are the only thing stored**, by `connect` and `sync` in Undercar's own folder and never in the repository. `gh` fetches them with the login of the person. `disconnect github` deletes them.
+- **Anyone can write on GitHub, so its texts never look like a rule.** They have their own heading and an author, and never reach the hook. HTML and invisible characters are left out, because a person reading the page would not see them either.
+
 ## Tradeoffs
+
+- The first time, GitHub is asked for the newest 2,000 issues and pull requests and 2,000 comments of each kind. The answer to `status` says if there were more. A comment deleted on GitHub stays until `disconnect`.
+- A commit leads to its pull request only if its subject names it as GitHub writes it, such as `(#12)`. Commits inside a merged branch do not.
 
 - **Only coverage.py says which test ran a line**, with `pytest --cov --cov-context=test --cov-report=json`. The LCOV files of Rust and JavaScript tools leave the test names empty. For one failing test, [`undercar trace`](../00-common/UN-00-06-00-520-002-undercar-trace-run-test.md) says it.
 - Git usually ignores reports, and [the limits](../00-common/UN-00-04-00-220-001-limits.md) say that ignored files stay out. Reports are the exception. Only what the table lists is shown, and never text of a file that is not a report.

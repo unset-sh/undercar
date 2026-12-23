@@ -1,5 +1,5 @@
 //! When and why a file or function changed, from the commits themselves. Nothing is stored.
-use crate::{Result, snapshot::Snapshot, symbols::symbols};
+use crate::{Result, github, snapshot::Snapshot, symbols::symbols};
 use gix::{
     ObjectId, Repository, revision::walk::Sorting, traverse::commit::simple::CommitTimeOrder,
 };
@@ -138,7 +138,8 @@ pub fn history(files: &Snapshot, path: &str, name: Option<&str>) -> Result<Histo
 }
 
 /// A few lines about the changes, for an answer that also names notes.
-pub fn about(files: &Snapshot, path: &str, name: Option<&str>) -> Result<Vec<String>> {
+/// Also returns the pull requests that these changes name.
+pub fn about(files: &Snapshot, path: &str, name: Option<&str>) -> Result<(Vec<String>, Vec<u64>)> {
     let found = history(files, path, name)?;
     let times = match found.changes.len() {
         0 => "not changed".to_owned(),
@@ -153,10 +154,11 @@ pub fn about(files: &Snapshot, path: &str, name: Option<&str>) -> Result<Vec<Str
     if found.cut {
         first += ". This clone lacks older commits, so there may be more";
     }
-    let mut out = vec![first];
+    let (mut out, mut pulls) = (vec![first], Vec::new());
     for c in found.changes.iter().take(SHOWN) {
+        pulls.extend(github::pull(&c.subject));
         let subject = &c.subject[..c.subject.floor_char_boundary(SUBJECT)];
         out.push(format!("  {} {} {subject}", c.day, &c.commit[..7]));
     }
-    Ok(out)
+    Ok((out, pulls))
 }

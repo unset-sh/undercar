@@ -72,6 +72,7 @@ Undercar reads only this repository until a person connects another one:
 ```sh
 undercar connect ../agent-kit                    # a clone you already have
 undercar connect github.com/unset-sh/agent-kit   # or a copy that Undercar keeps
+undercar connect github                          # issues and pull requests of this repository, through gh
 undercar status                                  # what is connected, and how old it is
 undercar sync                                    # fetch all of them
 ```

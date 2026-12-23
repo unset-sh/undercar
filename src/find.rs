@@ -294,34 +294,23 @@ struct Found {
     terms: HashSet<String>,
 }
 
-fn rank(files: &Snapshot, question: &str, filter: &Filter) -> Result<Found> {
+/// The texts that fit a question, best first, by a name and a body. Also returns its words.
+pub(crate) fn order(
+    texts: &[(String, String)],
+    question: &str,
+) -> Result<(Vec<usize>, HashSet<String>)> {
     let mut schema = Schema::builder();
     let name = schema.add_text_field("name", TEXT);
     let body = schema.add_text_field("body", TEXT);
     let ordinal = schema.add_u64_field("ordinal", STORED);
     let index = Words::create_in_ram(schema.build());
     let mut writer = index.writer_with_num_threads(1, 50_000_000)?;
-    let (mut items, mut passages, mut data) = (Vec::new(), Vec::new(), 0);
-    for (path, text) in files.texts() {
-        if DATA.iter().any(|e| path.ends_with(&format!(".{e}"))) {
-            data += 1;
-            continue;
-        }
-        let item = item(path, text);
-        let split = match path.ends_with(".md") {
-            true => passages::for_ranking(path, text),
-            false => code_passages(path, text),
-        };
-        for p in split {
-            let title = item.title.as_deref().unwrap_or_default();
-            writer.add_document(doc!(
-                ordinal => passages.len() as u64,
-                name => parts(&format!("{path} {title} {}", p.heading)),
-                body => parts(&p.text),
-            ))?;
-            passages.push((items.len(), p));
-        }
-        items.push(item);
+    for (at, (title, text)) in texts.iter().enumerate() {
+        writer.add_document(doc!(
+            ordinal => at as u64,
+            name => parts(title),
+            body => parts(text),
+        ))?;
     }
     writer.commit()?;
     let mut terms = HashSet::new();
@@ -348,7 +337,7 @@ fn rank(files: &Snapshot, question: &str, filter: &Filter) -> Result<Found> {
         .flat_map(|w| [term(name, w, 2.0), term(body, w, 1.0)]);
     let query = BooleanQuery::union(query.collect());
     let searcher = index.reader()?.searcher();
-    let all = TopDocs::with_limit(passages.len().max(1)).order_by_score();
+    let all = TopDocs::with_limit(texts.len().max(1)).order_by_score();
     let mut order = Vec::new();
     for (score, at) in searcher.search(&query, &all)? {
         let doc: TantivyDocument = searcher.doc(at)?;
@@ -357,6 +346,30 @@ fn rank(files: &Snapshot, question: &str, filter: &Filter) -> Result<Found> {
     }
     // Equal scores keep the order of the files, so that the answer never varies.
     order.sort_by(|(a, x), (b, y)| b.total_cmp(a).then(x.cmp(y)));
+    Ok((order.into_iter().map(|(_, at)| at).collect(), terms))
+}
+
+fn rank(files: &Snapshot, question: &str, filter: &Filter) -> Result<Found> {
+    let (mut items, mut passages, mut data) = (Vec::new(), Vec::new(), 0);
+    let mut texts = Vec::new();
+    for (path, text) in files.texts() {
+        if DATA.iter().any(|e| path.ends_with(&format!(".{e}"))) {
+            data += 1;
+            continue;
+        }
+        let item = item(path, text);
+        let split = match path.ends_with(".md") {
+            true => passages::for_ranking(path, text),
+            false => code_passages(path, text),
+        };
+        for p in split {
+            let title = item.title.as_deref().unwrap_or_default();
+            texts.push((format!("{path} {title} {}", p.heading), p.text.clone()));
+            passages.push((items.len(), p));
+        }
+        items.push(item);
+    }
+    let (order, terms) = order(&texts, question)?;
     let mut passages: Vec<_> = passages.into_iter().map(Some).collect();
     let mut found = Found {
         hits: Vec::new(),
@@ -365,7 +378,7 @@ fn rank(files: &Snapshot, question: &str, filter: &Filter) -> Result<Found> {
         data,
         terms,
     };
-    for (_, at) in order {
+    for at in order {
         let Some((i, passage)) = passages[at].take() else {
             continue;
         };
@@ -425,6 +438,19 @@ pub fn search(files: &Snapshot, question: &str, filter: &Filter) -> Result<Strin
     if Code::parse(question).is_some() || files.files.contains_key(question) {
         return read(files, question);
     }
+    if let Some(number) = question.strip_prefix('#').and_then(|n| n.parse().ok()) {
+        let pages = files.github.as_ref();
+        let pages =
+            pages.ok_or("GitHub is not connected. A person can run undercar connect github")?;
+        return Ok(format!("{}\n{}", files.headline(), pages.show(number)?));
+    }
+    let asked = [
+        &filter.kind,
+        &filter.component,
+        &filter.status,
+        &filter.repository,
+    ];
+    let plain = asked.iter().all(|f| f.is_none());
     let filter = filter.check(files)?;
     let wanted = |name: &str| {
         let only = filter.repository.as_ref();
@@ -525,6 +551,13 @@ pub fn search(files: &Snapshot, question: &str, filter: &Filter) -> Result<Strin
     }
     if chosen.is_empty() {
         out += "\nno match. Use other words, or search the text of the files directly\n";
+    }
+    if let Some(pages) = files.github.as_ref().filter(|_| plain) {
+        let more = pages.search(question)?;
+        if !more.is_empty() {
+            out += "\n";
+            out += &more;
+        }
     }
     let _ = writeln!(out, "\n{}", omission(&omitted));
     Ok(out)
