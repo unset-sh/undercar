@@ -12,7 +12,7 @@ use crate::{
     header::Header,
     history::{self, Revert},
     interview::{self, is_question},
-    links::{Index, Link, Origin, Source, Trust},
+    links::{Index, Link, Origin, Pin, Source, Trust},
     log::{Event, Log, Row},
     named::Said,
     others::{self, Others},
@@ -196,6 +196,30 @@ fn outdated(link: &Link) -> bool {
     link.trust == Trust::Gone || lines && link.trust == Trust::Changed
 }
 
+/// Whether code that a note cites has changed, seen from `path`. Lines count in every file. A
+/// whole file elsewhere does not, because a note can name a file that was removed on purpose.
+fn stale(index: &Index, note: &str, path: &str) -> bool {
+    let lines = |l: &Link| l.pin.as_ref().is_some_and(|p| p.lines.is_some());
+    let mut all = index.from(note).filter(|l| lines(l) || l.to == path);
+    all.any(outdated)
+}
+
+/// What to say about the code that a note cites, seen from `path`. Empty if all is well.
+pub(crate) fn citations(files: &Snapshot, index: &Index, note: &str, path: &str) -> &'static str {
+    // Nobody expects the text of a repository that is not connected.
+    let unseen = |l: &Link| {
+        let own = |p: &Pin| p.lines.is_some() && p.repo.eq_ignore_ascii_case(&files.name);
+        l.trust == Trust::Unverified && l.pin.as_ref().is_some_and(own)
+    };
+    if stale(index, note, path) {
+        ", cites code that has changed since"
+    } else if index.from(note).any(unseen) {
+        ", cites code that is not here, so nobody knows whether it changed"
+    } else {
+        ""
+    }
+}
+
 /// Short lines about the related guidance, without what `seen` knows and what `here` holds, the
 /// notes that this answer shows. They do not count as shown, because an agent needs all of it
 /// once it opens a file of that situation.
@@ -223,10 +247,7 @@ fn elsewhere(
         };
         let lead = lead(text, LEAD).unwrap_or_default();
         // The situation is still the same, but the advice may be old.
-        let old = match index.from(other).any(outdated) {
-            true => ", cites code that has changed since",
-            false => "",
-        };
+        let old = citations(files, index, other, "");
         let _ = writeln!(
             out,
             "  In another situation: {} {lead} ({other}{old})",
@@ -240,9 +261,10 @@ fn elsewhere(
     out
 }
 
-/// One note as an agent sees it. If the code that it cites has changed, only its title is left,
+/// One note as an agent sees it when it opens `about`, or nothing. If the code that it cites has changed, only its title is left,
 /// because the rest may be wrong by now. A rule still holds, and the change may break it.
-fn line(files: &Snapshot, path: &str, old: bool) -> Option<String> {
+fn line(files: &Snapshot, index: &Index, path: &str, about: &str) -> Option<String> {
+    let old = stale(index, path, about);
     let text = files.text(path)?;
     let (h, _) = Header::parse(text).ok()?;
     let approved = files.notes.as_ref().and_then(|n| n.proposed.get(path));
@@ -261,11 +283,7 @@ fn line(files: &Snapshot, path: &str, old: bool) -> Option<String> {
     if let Some(lead) = lead(text, LEAD).filter(|_| whole) {
         let _ = write!(out, " {lead}");
     }
-    let words = if old {
-        ", cites code that has changed since"
-    } else {
-        ""
-    };
+    let words = citations(files, index, path, about);
     let newer = history::newer(files, path).map_or(String::new(), |day| {
         format!(
             ", changed on {day}, later than this code: undercar read {} --history",
@@ -323,8 +341,8 @@ pub(crate) fn about(
     let here: Vec<_> = notes.iter().take(NOTES).map(|(from, _)| *from).collect();
     for from in &here {
         // A link to a whole file says nothing about its text, and almost every file changes.
-        let old = index.from(from).filter(|l| l.to == path).any(outdated);
-        out += &line(files, from, old)?;
+        let old = stale(index, from, path);
+        out += &line(files, index, from, path)?;
         out += &elsewhere(files, index, from, &here, &seen);
         told.push(((*from).to_owned(), old));
     }
@@ -376,12 +394,8 @@ pub(crate) fn finding(
         1 => String::new(),
         _ => format!(". All: undercar links {path}"),
     };
-    let old = index.from(note).filter(|l| l.to == path).any(outdated);
-    let words = if old {
-        ", cites code that has changed since"
-    } else {
-        ""
-    };
+    let old = stale(index, note, path);
+    let words = citations(files, index, note, path);
     let line = format!(
         "{} about {path}{which}: {} [{}{words}] Open it if it matters here: undercar read {}{rest}\n",
         count(all.len(), "finding"),
@@ -405,7 +419,7 @@ pub(crate) fn undecided(
     let all: Vec<_> = from.into_iter().filter(open).collect();
     let (mut out, mut told) = (String::new(), Vec::new());
     for note in all.iter().take(OPEN) {
-        out += &line(files, note, false).unwrap_or_default();
+        out += &line(files, index, note, path).unwrap_or_default();
         told.push(((*note).to_owned(), false));
     }
     if all.len() > OPEN {
@@ -724,11 +738,11 @@ fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
         if !new || !(binding(&files, note) || is_question(note)) {
             continue;
         }
-        text += &line(&files, note, false).unwrap_or_default();
+        text += &line(&files, &index, note, "").unwrap_or_default();
         let known = |p: &str| seen.contains(p) || rows.iter().any(|r| r.target == p);
         text += &elsewhere(&files, &index, note, &asked, known);
         last += &open_requirements(&files, note).unwrap_or_default();
-        rows.push(shown(log, TOOL, note, "", age(false)));
+        rows.push(shown(log, TOOL, note, "", age(stale(&index, note, ""))));
     }
     for path in paths.into_iter().take(FILES) {
         let known = |note: &str| seen.contains(note) || rows.iter().any(|r| r.target == note);
@@ -783,6 +797,7 @@ fn again(log: &Log) -> Result<(Option<String>, Vec<Row>)> {
     if off(&files) {
         return Ok((None, Vec::new()));
     }
+    let index = Index::build(&files);
     let changed = |file: &str| {
         let mut all = mine.iter().filter(|r| r.event == Event::Change);
         all.any(|r| r.target == file)
@@ -793,8 +808,9 @@ fn again(log: &Log) -> Result<(Option<String>, Vec<Row>)> {
     order.retain(|r| binding(&files, &r.target) && unique.insert(&r.target));
     let (mut text, mut rows) = (String::new(), Vec::new());
     for row in order.iter().take(AGAIN) {
-        text += &line(&files, &row.target, row.result == age(true)).unwrap_or_default();
-        rows.push(shown(log, TOOL, &row.target, &row.detail, &row.result));
+        text += &line(&files, &index, &row.target, &row.detail).unwrap_or_default();
+        let old = age(stale(&index, &row.target, &row.detail));
+        rows.push(shown(log, TOOL, &row.target, &row.detail, old));
     }
     if !text.is_empty() {
         text.insert_str(0, "Rules that you saw before the history was shortened:\n");
