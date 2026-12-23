@@ -18,7 +18,7 @@ tags: [network]
 | --- | --- | --- |
 | `undercar/notes` | all other types, with guidance from corrections (530) | `undercar save` pushes to it |
 | `undercar/rules` | types 040, 210, 220, 230, 510 and 520, and `templates/` | only by pull request |
-| `undercar/change/CODE-…` | one proposed rule | `undercar save` creates it, for a pull request into `undercar/rules` |
+| `undercar/change/CODE-…` | the rules that changed for one reason | `undercar save` creates it, for a pull request into `undercar/rules` |
 
 - **Two branches, because a server protects whole branches.** On a shared branch, any agent that may save a note could also change a rule.
 - **Approval is a place, not a field.** A rule counts as approved only if its text is on `undercar/rules`. An agent can write any header, but not that. A rule that someone pushes to `undercar/notes` is ignored.
@@ -27,13 +27,24 @@ tags: [network]
 - **`undercar/` is a linked working tree of Git,** ignored on the branches of the code. A line in `.ignore` keeps it visible for ripgrep. `CODES.md` is generated and never saved.
 - **Undercar follows references of its own,** `refs/undercar/notes` and `refs/undercar/rules`, which only move forward. If someone overwrites the history on the server, `sync` says so and keeps the old one.
 
+## Why a note changed
+
+A reason belongs to a group of notes. If one decision changed five notes, one sentence is true for all five. Alex agreed to this form on 23 December 2026.
+
+- **`undercar save "WHY"`** saves everything for one reason. `undercar save CODE CODE "WHY" CODE "WHY" "WHY for the rest"` gives each group its own. Without a reason for the rest, the rest stays unsaved.
+- **Each reason makes one commit,** also if others saved in the meantime, and one pull request for changed rules. So a person can agree to one and refuse another. A later edit of a rule that still waits joins its open pull request.
+- **`undercar save` alone** shows what changed. A person at a terminal answers once, or for some with `1 3: reason`. An agent gets the list and the command to run, and nothing is saved.
+- **Some changes need no reason:** a new note, one that was archived with a reason or restored, a new file name, and citations and links that follow what they point to. Small edits are not on this list. Undercar runs no model, and "must" is as close to "must not" as a word is to its typo.
+- **What somebody edited before an agent's session began stays unsaved** unless the agent names it, because it can be a draft, and a saved note is public. Edits that a person makes later in the same folder are not recognised.
+- **A commit with Git or an editor in the notes folder counts too.** Its message is the reason, and the next `undercar sync`, `undercar save` or session shares it. Rules are taken out of such a commit and go to a pull request.
+
 ## Without GitHub
 
 Everything works on one machine, with another server or with none.
 
 - **A person approves with `undercar approve`.** It shows each changed rule and asks. It needs a terminal and refuses to run for an agent. With GitHub it names the pull requests instead.
 - **Without a server,** all worktrees of the repository share the notes, and a saved note counts as shared.
-- **If the server does not answer,** `save` keeps the notes on this machine. The next `undercar sync` or session shares them by itself. It leaves them to `undercar save` if there are unsaved edits, two versions of the same lines or two notes with one number. Changed rules are never sent this way. `sync` says why something stayed here.
+- **If the server does not answer,** `save` keeps the notes on this machine. The next `undercar sync` or session shares them by itself. It leaves them to `undercar save` if the same notes have unsaved edits, or if there are two versions of the same lines or two notes with one number. A changed rule that the server did not get stays an edit. `sync` says why something stayed here.
 
 An agent with a shell can still get around `undercar approve` with Git commands of its own. It keeps a mistake out, not an attack.
 
@@ -48,7 +59,7 @@ An agent with a shell can still get around `undercar approve` with Git commands 
 
 - **The first task or tool call of a session fetches the notes,** for at most 10 seconds. If they cannot be fetched, it says how old they are. If there are none, it warns that the rules are unknown, and `check` fails.
 - **A proposed rule is marked** `not approved yet` for its author. Everyone else sees the approved text.
-- **A note newer than the code is marked** when an agent works on old code. `undercar read CODE --history` lists the versions, and `undercar read CODE@COMMIT` shows one.
+- **A note newer than the code is marked** when an agent works on old code. `undercar read CODE --history` lists the versions with their reasons, for a merged rule the title of its pull request, and `undercar read CODE@COMMIT` shows one.
 - **A note may be about code that is not merged.** `check` lists it under `NOT IN THIS CODE` and does not fail.
 - **Two agents on one note:** changes to different lines are joined. For the same lines, the second one gets both texts and writes one. If both took the same number, the note that came second gets the next one.
 - **A file can get another name or folder.** `save` knows the note by the `id` in its header. If someone else edited it under the old name, that edit goes along. A rule gets its new name only with a person's yes.
@@ -68,6 +79,7 @@ On a copy of this repository with a local stand-in for GitHub, all 57 cases held
 - **Links between notes and code do not work on GitHub's website.** They work in the folder.
 - **Protection is a setting of the server.** Without a ruleset for `undercar/rules`, anyone who may push can change a rule. An agent that acts with the account of a person can also merge for that person. This was not tried on GitHub.
 - **Without `undercar` installed there is no warning.** AGENTS.md then has a Git command that fetches the notes.
+- **A reason cannot be corrected** once it is shared, because the history only moves forward.
 - **Old change branches stay** until someone deletes them, because cloud agents may not delete a branch.
 - **Without Undercar's hook, unsaved notes can be lost.** `git worktree remove` deletes an ignored folder without a warning. Checking out code from before the move can overwrite it.
 - **No branch may be called `undercar`,** because Git can't keep it beside `undercar/notes`.
@@ -81,4 +93,4 @@ On a copy of this repository with a local stand-in for GitHub, all 57 cases held
 3. Protect both branches against overwriting and deleting, and `undercar/rules` also against pushes without a pull request.
 4. Open a pull request for the code side, which removes the folder. Add `undercar sync` to CI.
 
-[branch.rs](../../src/branch.rs) holds nearly all of it, [snapshot.rs](../../src/snapshot.rs) reads the notes into an answer, and `tests/branch.rs` tries the cases above.
+[branch.rs](../../src/branch.rs) holds nearly all of it, with the reasons in `src/branch/reasons.rs`, [snapshot.rs](../../src/snapshot.rs) reads the notes into an answer, and `tests/branch.rs` tries the cases above.
