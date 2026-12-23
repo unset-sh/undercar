@@ -59,6 +59,16 @@ It knows only what somebody pushed, as of the last fetch. A change that arrives 
 
 Replayed on the branches of this repository from 22 and 23 December 2026, 111 of 855 changed files would have brought up a line, and in 57 of them the two versions conflicted. That replay did not leave out closed or forgotten branches. No agent has worked with these lines yet.
 
+## Corrections
+
+When a person corrects an agent, the agent offers to save it as guidance, and saves it after a yes. That is a decision (type 520) with a list under `**Learned from:**`, one line for each time. [This decision](UN-04-01-01-520-003-becomes-correction-person.md) says why it is not a rule.
+
+- **The hook adds one line to it:** it is guidance and not a rule, and an agent whose situation differs does otherwise and says why.
+- **Linked guidance comes with it:** up to 2 other pieces that link to it or that it links to, each with its title, first sentences and the words "In another situation". One link in either note is enough. They come in full once the agent opens a file of that situation.
+- **It never holds an agent back,** because the check at the end looks only at rules. The page for a second reviewer says that leaving it for a stated reason is no fault.
+- **`undercar log` lists it** with how often the same correction came. A second time means that the text did not help, and the person decides what to do with it.
+- **`undercar check --summary` shows every new rule first,** so a correction cannot become a rule without a person seeing it.
+
 ## Handoffs
 
 A handoff is a note of type 140, written with `undercar new COMPONENT handoff TITLE`. It is a file in the repository, so an agent sees it only in a checkout that has it. `undercar archive` closes it. Its age is shown, because an old one may describe work that somebody finished.
