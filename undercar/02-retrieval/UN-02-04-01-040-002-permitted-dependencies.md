@@ -7,8 +7,8 @@ scope: unset-sh/undercar
 tags: [navigation, access]
 sources:
   - id: S1
-    revision: "8c4693c121f49999359bf823c3de92fdaa6400a9"
-    url: "https://github.com/unset-sh/undercar/blob/8c4693c121f49999359bf823c3de92fdaa6400a9/src/notes.rs#L26-L44"
+    revision: "4f25f34b47784a8179ab94a1a1e8f67161fcfe85"
+    url: "https://github.com/unset-sh/undercar/blob/4f25f34b47784a8179ab94a1a1e8f67161fcfe85/src/notes.rs#L26-L44"
 ---
 
 # Which linked notes may navigation resolve?

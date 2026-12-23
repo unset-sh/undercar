@@ -8,14 +8,14 @@ tags: [code-search]
 related: [UN-02-03-01-020-001]
 sources:
   - id: S1
-    url: "https://github.com/unset-sh/undercar/blob/8c4693c121f49999359bf823c3de92fdaa6400a9/README.md#L150"
-    revision: "8c4693c121f49999359bf823c3de92fdaa6400a9"
+    url: "https://github.com/unset-sh/undercar/blob/4f25f34b47784a8179ab94a1a1e8f67161fcfe85/README.md#L150"
+    revision: "4f25f34b47784a8179ab94a1a1e8f67161fcfe85"
 code_refs:
   - id: S2
     repository: unset-sh/undercar
-    revision: "8c4693c121f49999359bf823c3de92fdaa6400a9"
+    revision: "4f25f34b47784a8179ab94a1a1e8f67161fcfe85"
     path: src/lib.rs
-    lines: [85, 109]
+    lines: [83, 107]
     symbol: read_blob
 ---
 
