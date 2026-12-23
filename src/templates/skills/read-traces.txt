@@ -1,5 +1,5 @@
 ---
-name: read-recording
+name: read-traces
 description: Find the cause in a trace, profile, dump or log, or by recording a program that misbehaves right now.
 metadata:
   tasks: bug, speed
@@ -10,7 +10,7 @@ metadata:
     https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/poteto-mode/playbooks/trace-forensics.md
 ---
 
-# Read a recording
+# Read traces and logs
 
 A recording shows what the program really did. Your idea from reading the code is only a
 guess beside it.

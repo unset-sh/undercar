@@ -4,7 +4,7 @@ description: Find the text that a change has made untrue, and correct it in the 
 metadata:
   tasks: docs, release
   context: changes, unfinished
-  next: write-plainly
+  next: simplify-text
   sources: >-
     https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/document-release/SKILL.md
 ---

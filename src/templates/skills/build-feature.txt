@@ -4,7 +4,7 @@ description: Build something new that takes more than one step, so that it does 
 metadata:
   tasks: feature
   context: rules, unfinished, others
-  next: run-and-see, review-change
+  next: verify-by-running, review-change
   sources: >-
     https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/engineering/implement/SKILL.md,
     https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/poteto-mode/playbooks/feature.md,

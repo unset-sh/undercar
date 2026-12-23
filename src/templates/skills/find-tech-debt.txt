@@ -1,17 +1,17 @@
 ---
-name: find-weak-spots
+name: find-tech-debt
 description: Find the few places in a repository where cleaning up would pay most.
 metadata:
   tasks: refactor
   context: changes, findings
-  next: design-structure, change-structure
+  next: design-architecture, refactor-code
   sources: >-
     https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/engineering/improve-codebase-architecture/SKILL.md,
     https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/health/SKILL.md,
     https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/deslop-shared-libs/SKILL.md
 ---
 
-# Find the weak spots
+# Find the tech debt that matters
 
 You suggest, and the person chooses. Change nothing yet.
 

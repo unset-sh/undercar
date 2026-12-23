@@ -4,7 +4,7 @@ description: Look at a page that works, as its user would, and find what confuse
 metadata:
   tasks: interface, review
   context: rules, findings
-  next: match-picture
+  next: match-design
   sources: >-
     https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/design-review/SKILL.md,
     https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/plan-design-review/SKILL.md,

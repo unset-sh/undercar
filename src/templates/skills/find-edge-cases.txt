@@ -1,5 +1,5 @@
 ---
-name: try-to-break
+name: find-edge-cases
 description: Look for the cases where something that works in the normal case goes wrong.
 metadata:
   tasks: test, review
@@ -10,7 +10,7 @@ metadata:
     https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/qa-only/SKILL.md
 ---
 
-# Try to break it
+# Find the edge cases
 
 You look for faults, and you report them before you repair anything.
 

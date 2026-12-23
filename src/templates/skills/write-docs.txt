@@ -4,7 +4,7 @@ description: Write documentation for a part that has none, so that a reader find
 metadata:
   tasks: docs
   context: rules, runbooks
-  next: write-plainly
+  next: simplify-text
   sources: >-
     https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/document-generate/SKILL.md,
     https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/in-progress/perfect-docs/SKILL.md,
