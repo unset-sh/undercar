@@ -1,10 +1,10 @@
 ---
-name: stand-in-service
+name: fake-service
 description: Give tests a local stand-in for an outside service that you can't or shouldn't call.
 metadata:
   tasks: test
   context: runbooks
-  next: run-and-see
+  next: verify-by-running
   sources: >-
     https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/digital-twin/SKILL.md
 ---

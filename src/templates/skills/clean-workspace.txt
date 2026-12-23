@@ -1,5 +1,5 @@
 ---
-name: clear-leftovers
+name: clean-workspace
 description: Clear away old branches, work folders and build files without losing anyone's work.
 metadata:
   tasks: release

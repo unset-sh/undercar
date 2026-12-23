@@ -1,5 +1,5 @@
 ---
-name: write-plainly
+name: simplify-text
 description: Rewrite a text that is stiff, long or sounds like a machine, without changing what it says.
 metadata:
   tasks: docs

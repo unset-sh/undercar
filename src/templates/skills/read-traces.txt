@@ -1,5 +1,5 @@
 ---
-name: read-recording
+name: read-traces
 description: Find the cause in a trace, profile, dump or log, or by recording a program that misbehaves right now.
 metadata:
   tasks: bug, speed

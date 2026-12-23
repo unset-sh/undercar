@@ -1,5 +1,5 @@
 ---
-name: bring-home
+name: finish-pr
 description: Bring an open pull request to the point where a person can merge it.
 metadata:
   tasks: review, release

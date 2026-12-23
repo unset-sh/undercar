@@ -1,5 +1,5 @@
 ---
-name: catch-up
+name: report-progress
 description: Tell a person who comes back what happened and what waits for their decision.
 metadata:
   tasks: continue

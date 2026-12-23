@@ -1,5 +1,5 @@
 ---
-name: sort-issues
+name: triage-issues
 description: Go through new reports and requests, and give each one a clear next step.
 metadata:
   tasks: plan

@@ -1,5 +1,5 @@
 ---
-name: design-structure
+name: design-architecture
 description: Shape new types, modules or a boundary between parts before you write the code.
 metadata:
   tasks: plan, feature, refactor

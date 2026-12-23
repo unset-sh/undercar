@@ -1,5 +1,5 @@
 ---
-name: try-to-break
+name: find-edge-cases
 description: Look for the cases where something that works in the normal case goes wrong.
 metadata:
   tasks: test, review

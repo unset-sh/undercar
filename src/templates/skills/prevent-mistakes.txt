@@ -1,5 +1,5 @@
 ---
-name: stop-repeats
+name: prevent-mistakes
 description: Change the repository so that a mistake that keeps coming back can't be made so easily.
 metadata:
   tasks: improve

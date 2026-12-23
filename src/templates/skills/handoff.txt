@@ -1,5 +1,5 @@
 ---
-name: hand-over
+name: handoff
 description: Stop before the work is done, so that someone else can go on without asking you.
 metadata:
   tasks: continue

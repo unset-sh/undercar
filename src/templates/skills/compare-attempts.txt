@@ -1,5 +1,5 @@
 ---
-name: try-several
+name: compare-attempts
 description: Make several attempts at the same task and choose, when one attempt would be a gamble.
 metadata:
   tasks: continue, plan

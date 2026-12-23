@@ -1,10 +1,10 @@
 ---
-name: trace-why
+name: find-reason
 description: Find out why something is the way it is, or who decided it, from the record and not by guessing.
 metadata:
   tasks: understand
   context: rules, changes, findings
-  next: settle-terms
+  next: define-terms
   sources: >-
     https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/why/SKILL.md
 ---

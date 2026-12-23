@@ -1,5 +1,5 @@
 ---
-name: build-tool
+name: write-script
 description: Write a small script instead of doing the same by hand many times.
 metadata:
   tasks: improve

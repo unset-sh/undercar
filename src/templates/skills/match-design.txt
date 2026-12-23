@@ -1,5 +1,5 @@
 ---
-name: match-picture
+name: match-design
 description: Make a page look exactly like before, or like a given picture, and prove it by comparing.
 metadata:
   tasks: interface, refactor

@@ -1,5 +1,5 @@
 ---
-name: run-and-see
+name: verify-by-running
 description: See a change work in the real program, the way a user meets it, and keep the evidence.
 metadata:
   tasks: test, feature, bug

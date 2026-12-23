@@ -1,5 +1,5 @@
 ---
-name: try-prototype
+name: build-prototype
 description: Build something small that runs and is thrown away, when only that can answer the question.
 metadata:
   tasks: idea, interface

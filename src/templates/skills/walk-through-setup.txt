@@ -1,5 +1,5 @@
 ---
-name: guide-person
+name: walk-through-setup
 description: Lead a person through steps that only they can do, such as accounts, keys and settings.
 metadata:
   tasks: release

@@ -4,7 +4,7 @@ description: Ask the person only what the notes, the code and the history can't 
 metadata:
   tasks: idea, feature, improve
   context: rules, unfinished
-  next: write-spec, try-prototype
+  next: write-spec, build-prototype
   sources: >-
     https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/productivity/grilling/SKILL.md,
     https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/productivity/grill-me/SKILL.md,

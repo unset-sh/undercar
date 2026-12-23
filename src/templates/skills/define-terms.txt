@@ -1,5 +1,5 @@
 ---
-name: settle-terms
+name: define-terms
 description: Give each thing one name, when a word means two things or two words mean the same.
 metadata:
   tasks: idea, understand

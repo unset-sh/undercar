@@ -1,5 +1,5 @@
 ---
-name: check-reach
+name: check-impact
 description: Find what a change may break outside the lines that it touches, and prove the fact that makes it safe.
 metadata:
   tasks: review, bug, refactor

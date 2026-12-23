@@ -1,5 +1,5 @@
 ---
-name: describe-change
+name: describe-pr
 description: Write or rewrite the text of a pull request, so that a person can decide in a minute.
 metadata:
   tasks: review
