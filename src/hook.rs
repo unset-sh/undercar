@@ -971,7 +971,15 @@ fn stop(input: &Value, log: &Log) -> Result<(Option<String>, Vec<Row>)> {
         return Ok((None, Vec::new()));
     }
     let before = Snapshot::at_in(&log.here.root, &base)?;
-    let all = finish::look(&files, &before, TESTS);
+    // Tests that passed need not run again when only documents changed since.
+    let passed = |path: &str, print: &str| {
+        let rows = log.rows.iter().filter(|r| r.event == Event::Rule);
+        let mut rows = rows
+            .filter(|r| r.target == path && r.tool == print)
+            .peekable();
+        rows.peek().is_some() && rows.all(|r| r.result == "passed")
+    };
+    let all = finish::look(&files, &before, TESTS, passed);
     let bad = ["failed", "skipped", "missing"];
     let told = log.rows.iter().filter(|r| r.event == Event::Rule);
     let told = told.filter(|r| bad.contains(&r.result.as_str()));
@@ -980,6 +988,7 @@ fn stop(input: &Value, log: &Log) -> Result<(Option<String>, Vec<Row>)> {
     let mut hold = Vec::new();
     for rule in &all.rules {
         let row = |result: &str, detail: String| Row {
+            tool: rule.print.clone(),
             target: rule.path.clone(),
             result: result.into(),
             detail,

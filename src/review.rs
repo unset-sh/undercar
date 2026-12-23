@@ -4,7 +4,7 @@
 use crate::{
     Result,
     codes::Code,
-    finish::{Finish, list, look, plain},
+    finish::{Finish, explains, list, look, plain},
     hook::{RELATED, binding, guidance, related},
     links::{Index, Origin, Source, Trust},
     report::{LEAD, count, lead, rejected},
@@ -14,7 +14,6 @@ use crate::{
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write,
-    path::Path,
     time::Duration,
 };
 
@@ -40,13 +39,6 @@ Look for what is wrong or missing in this change, measured by the task that you 
 
 If nothing is wrong, write \"Nothing found\" after the lines about the task, and name what you checked. Don't look for something to say.
 ";
-
-/// Whether a file only explains something. Other text files can be part of a program, such as
-/// `requirements.txt`.
-fn explains(path: &str) -> bool {
-    let kind = Path::new(path).extension().and_then(|e| e.to_str());
-    kind.is_some_and(|k| ["md", "rst", "adoc"].contains(&k))
-}
 
 /// Functions, classes and other names that the changed files defined before and do not now.
 fn gone(now: &Snapshot, before: &Snapshot, changed: &[&str]) -> Vec<String> {
@@ -203,6 +195,6 @@ pub fn review(now: &Snapshot, since: Option<&str>, limit: Duration) -> Result<St
     {
         return Ok("No review is needed: no file changed except documents.\n".to_owned());
     }
-    let all = look(now, &before, limit);
+    let all = look(now, &before, limit, |_, _| false);
     Ok(page(now, &before, &all))
 }

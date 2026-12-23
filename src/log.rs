@@ -273,7 +273,7 @@ pub fn session() -> Option<String> {
 
 /// Writes down that an agent called Undercar. What a person runs is not logged. This never
 /// fails, because the answer matters more than the log.
-pub fn call(tool: &str, target: &str, start: Instant, result: std::result::Result<bool, &str>) {
+pub fn call(tool: &str, target: &str, start: Instant, result: std::result::Result<&str, &str>) {
     let Some(session) = session() else { return };
     let Ok(here) = crate::snapshot::here(Path::new(".")) else {
         return;
@@ -290,10 +290,10 @@ pub fn call(tool: &str, target: &str, start: Instant, result: std::result::Resul
     };
     let _ = match result {
         Err(why) => log.failed(tool, why, start),
-        Ok(good) => log.add(&[Row {
+        Ok(result) => log.add(&[Row {
             tool: tool.into(),
             target: target.into(),
-            result: if good { "ok" } else { "problems" }.into(),
+            result: result.into(),
             ms: Some(ms(start)),
             ..log.row(Event::Call)
         }]),

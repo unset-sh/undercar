@@ -259,6 +259,34 @@ fn the_summary_lists_what_a_reviewer_should_see() {
 }
 
 #[test]
+fn tests_that_could_not_run_are_no_success() {
+    let repo = Repo::new();
+    repo.write("src/lib.rs", "pub fn start() -> u8 {\n    2 + 3\n}\n");
+    let bin = tempfile::tempdir().unwrap();
+    let mut find = Command::new("sh");
+    let git = find.args(["-c", "command -v git"]).output().unwrap().stdout;
+    let git = String::from_utf8(git).unwrap();
+    std::os::unix::fs::symlink(git.trim(), bin.path().join("git")).unwrap();
+    let summary = |path: &str| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_undercar"));
+        let command = command.args(["check", "--summary"]).env("PATH", path);
+        let command = command.env("UNDERCAR_HOME", repo.0.path().join(".git/home"));
+        let command = command.env_remove("CARGO_TARGET_DIR");
+        let out = command.current_dir(repo.0.path()).output().unwrap();
+        (out.status.code(), String::from_utf8(out.stdout).unwrap())
+    };
+    let (code, page) = summary(bin.path().to_str().unwrap());
+    assert_eq!(code, Some(3), "{page}");
+    has(
+        &page,
+        &["Not complete: 1 test of touched rules could not run"],
+    );
+    let (code, page) = summary(&std::env::var("PATH").unwrap());
+    assert_eq!(code, Some(0), "{page}");
+    assert!(!page.contains("Not complete"), "{page}");
+}
+
+#[test]
 fn a_unit_test_is_not_taken_for_one_of_the_same_name() {
     let module = |marker: &str, holds: bool| {
         format!(
@@ -286,6 +314,26 @@ fn a_unit_test_is_not_taken_for_one_of_the_same_name() {
             }],
         );
     }
+}
+
+#[test]
+fn a_change_to_a_document_runs_no_test_again() {
+    let repo = Repo::new();
+    let runs = || {
+        let (_, log) = repo.run(&["log", "--csv"], "");
+        log.lines().filter(|l| l.contains(",passed,")).count()
+    };
+    repo.start("s");
+    repo.write("src/lib.rs", "pub fn start() -> u8 {\n    2 + 3\n}\n");
+    assert_eq!(repo.stop("s"), "");
+    assert_eq!(runs(), 1);
+    repo.write("README.md", "# Pump\n");
+    assert_eq!(repo.stop("s"), "");
+    assert_eq!(runs(), 1);
+    // The rule does not name this file, but its test can depend on it.
+    repo.write("src/valve.rs", "pub fn open() {}\n");
+    assert_eq!(repo.stop("s"), "");
+    assert_eq!(runs(), 2);
 }
 
 #[test]
