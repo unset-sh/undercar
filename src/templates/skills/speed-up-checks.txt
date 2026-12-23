@@ -1,0 +1,41 @@
+---
+name: speed-up-checks
+description: Make tests and checks finish sooner without losing what they catch.
+metadata:
+  tasks: speed
+  context: failures, rules
+  next: prune-tests
+  sources: >-
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/ci-audit/SKILL.md,
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/complexity-killer/SKILL.md
+---
+
+# Speed up the checks
+
+Report first. Change or remove checks only when the person has seen the list.
+
+1. **Measure where the wait comes from.** Take the times of several recent runs, not of one. Find
+   the chain of steps that the whole has to wait for.
+2. **Look for waiting that brings nothing:**
+   - downloads and builds that are made anew each time
+   - the same work in two jobs, or runs for a commit that is already replaced
+   - quick checks that start only after slow ones
+   - the whole history or all platforms, where one is enough for a pull request
+   - one long job that could be cut into equal parts
+   - no time limit, so that a hanging step costs hours
+   - one test that takes much of the time, often because it sleeps
+3. **Ask for each expensive check:** what does it catch that no other does? Look when it last
+   failed for a real reason, and why it was added. Then suggest one of these: keep it, run
+   it less often or only for certain files, put it together with another, remove it, or
+   "I don't know".
+   "It never fails" is no reason to remove it. It may guard something rare and dear.
+4. **Keep the way to the merge covered.** Look which checks a merge requires. If one of them gets
+   another name or doesn't run, the merge may wait for ever or go through unchecked. If a check
+   moves to the night, say who sees it fail.
+5. **Change one thing at a time,** and compare the time and the number of tests that ran, before
+   and after. A run that is suddenly quick may have skipped them.
+6. **Take care with what is kept between runs.** It must become invalid when its input
+   changes, and runs of strangers must not be able to write into it.
+
+You are done when the wait is shorter in several runs, and you can name for each check that
+you touched what catches the same mistake now.

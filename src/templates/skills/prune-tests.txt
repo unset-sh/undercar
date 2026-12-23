@@ -1,0 +1,45 @@
+---
+name: prune-tests
+description: Find tests that prove nothing, repeat others or cost too much, and suggest what to do with each.
+metadata:
+  tasks: test
+  context: rules, failures
+  next: speed-up-checks
+  sources: >-
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/test-audit/SKILL.md
+---
+
+# Prune the tests
+
+A test is worth its place if it fails when something important breaks, and only then. Suggest
+first, and remove only what the person has agreed to.
+
+1. **Choose one area.** Collect its tests with their time, how often they failed without a
+   reason, and what each is meant to protect.
+2. **Look for signs of a weak test:**
+   - it checks nothing, or only that something isn't empty
+   - it calculates the expected result with the same code
+   - it only sees that stand-ins were called
+   - it reads the source text instead of running it
+   - it breaks at each cleanup, though nothing changed for the user
+   - it differs from its neighbour only in the name
+3. **Prove it.** In a copy of the repository, break the behaviour on purpose and see which tests
+   notice. Do that for each important behaviour. A sign alone is a suspicion.
+4. **Ask the history why it exists.** A strange test often guards a bug that really happened.
+   Keep that protection, in this test or a better one.
+5. **Give each one a verdict:**
+   - keep: only this one catches it
+   - rewrite: it means the right thing and checks the wrong one
+   - join: several cases of one rule belong in one table
+   - remove: another test is proven to catch the same, and you name it
+   - don't know: say what is missing to decide
+6. **Name the holes too.** If you broke something and nothing noticed, that is worth more than
+   ten tests removed.
+7. **After a yes, go in small groups.** For each, repeat the break from step 3. The tests that
+   are left must notice it.
+
+Don't count success in removed tests or in covered lines. A line can run without anyone
+checking its result.
+
+You are done when each test that goes has a named one that catches the same, and the list of
+holes is with the person.
