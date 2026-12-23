@@ -283,8 +283,12 @@ impl Checkout {
         if !self.files.contains(path) {
             return Err(format!("no file {path:?} in this checkout").into());
         }
-        let committed = git(&["cat-file", "blob", &format!("HEAD:{path}")])
-            .map_err(|_| format!("{path} is not committed yet, so it cannot be cited"))?;
+        let committed = git(&["cat-file", "blob", &format!("HEAD:{path}")]).map_err(|e| match e
+            .to_string()
+        {
+            old if old.contains("too old") => old,
+            _ => format!("{path} is not committed yet, so it cannot be cited"),
+        })?;
         let lines = |text: &str| -> Vec<String> {
             let lines = text.lines().skip(start.max(1) - 1);
             lines

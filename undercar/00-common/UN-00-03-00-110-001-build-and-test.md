@@ -12,7 +12,7 @@ related: [UN-00-01-00-230-001, UN-00-02-00-110-001]
 ## Prerequisites
 
 - Rust, in the version that `rust-toolchain.toml` names. `rustup` installs it.
-- A Git that knows `--no-lazy-fetch`. Version 2.43 doesn't, and every command then fails with `unknown option: --no-lazy-fetch`. Version 2.51 works.
+- Git 2.45 or newer, which knows `--no-lazy-fetch`. With 2.43, `links`, `check`, `status` and `search` work, but the older search and `new` say that Git is too old, and many tests fail. Version 2.51 works.
 - The full history. In a shallow clone, tests that read old commits fail, and `undercar new` could reuse the number of a deleted note.
 
 ## Procedure

@@ -1,5 +1,5 @@
 use super::{Evidence, Note, visible};
-use crate::{Result, is_id, read_blob, valid_commit};
+use crate::{Result, check_commit, is_id, read_blob};
 use clap::ArgMatches;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -67,9 +67,7 @@ pub fn lookup(args: &ArgMatches, path: &str, query: Query) -> Result<Value> {
     let repo = args.get_one::<String>("repo").unwrap();
     let commit = args.get_one::<String>("commit").unwrap();
     let pin = args.get_one::<String>("code-commit").unwrap();
-    if !valid_commit(pin) {
-        return Err("invalid code pin".into());
-    }
+    check_commit(pin).map_err(|e| format!("invalid code pin: {e}"))?;
     // Only the caller selects Git inputs. Headers can narrow this scope, never extend it.
     let code = read_blob(pin, path, true)?;
     let lines: Vec<_> = code.split_inclusive('\n').collect();

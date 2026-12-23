@@ -32,7 +32,11 @@ pub fn git(args: &[&str]) -> Result<String> {
         .args(args)
         .output()?;
     if !output.status.success() {
-        return Err(String::from_utf8_lossy(&output.stderr).into_owned().into());
+        let error = String::from_utf8_lossy(&output.stderr);
+        if error.starts_with("unknown option: --no-lazy-fetch") {
+            return Err("this Git is too old. Undercar needs 2.45 or newer for this".into());
+        }
+        return Err(error.into_owned().into());
     }
     Ok(String::from_utf8(output.stdout)?)
 }
@@ -63,8 +67,13 @@ pub fn read_blob(commit: &str, path: &str, code: bool) -> Result<String> {
     git(&["cat-file", "blob", oid])
 }
 
-pub fn valid_commit(commit: &str) -> bool {
-    commit.len() == 40
-        && commit.bytes().all(|c| c.is_ascii_hexdigit())
-        && git(&["cat-file", "-t", commit]).is_ok_and(|kind| kind.trim() == "commit")
+/// Fails with the reason, because an old Git and a wrong ID need different help.
+pub fn check_commit(commit: &str) -> Result<()> {
+    if commit.len() != 40 || !commit.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return Err("expected a full 40-digit commit ID".into());
+    }
+    match git(&["cat-file", "-t", commit])?.trim() {
+        "commit" => Ok(()),
+        kind => Err(format!("{commit} is a {kind} and not a commit").into()),
+    }
 }

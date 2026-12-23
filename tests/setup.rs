@@ -282,6 +282,11 @@ fn links_between_the_instruction_files_are_respected() {
     symlink("AGENTS.md", repo.0.path().join("CLAUDE.md")).unwrap();
     repo.good(&["init", "--write"]);
     assert_eq!(repo.read("CLAUDE.md").matches("undercar:start").count(), 1);
+    let whole = repo.read("AGENTS.md");
+    assert!(repo.good(&["upgrade"]).contains("already up to date"));
+    repo.write("AGENTS.md", &whole.replace("call `links`", "old text"));
+    repo.good(&["upgrade", "--write"]);
+    assert_eq!(repo.read("AGENTS.md"), whole);
     repo.good(&["remove", "--write"]);
     assert_eq!(repo.read("CLAUDE.md"), "# Rules\n");
 
@@ -388,6 +393,36 @@ fn status_answers_in_every_state() {
 }
 
 type Files = &'static [(&'static str, &'static str)];
+#[cfg(unix)]
+#[test]
+fn an_old_git_is_named_as_the_reason() {
+    use std::os::unix::fs::PermissionsExt;
+    let repo = Repo::new(&[]);
+    let bin = tempfile::tempdir().unwrap();
+    let git = bin.path().join("git");
+    let old = "#!/bin/sh\necho \"unknown option: $1\" >&2\nexit 129\n";
+    fs::write(&git, old).unwrap();
+    fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).unwrap();
+    let ask = |commit: &str| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_undercar"));
+        command.current_dir(repo.0.path()).env("PATH", bin.path());
+        command.args([
+            "--repo",
+            "r",
+            "--commit",
+            commit,
+            "--path",
+            "README.md",
+            "q",
+        ]);
+        String::from_utf8(command.output().unwrap().stderr).unwrap()
+    };
+    let error = ask(&"a".repeat(40));
+    assert!(error.contains("Git is too old"), "{error}");
+    let error = ask("main");
+    assert!(error.contains("a full 40-digit commit ID"), "{error}");
+}
+
 const RUST: &str = "[package]\nname = \"a\"\n";
 
 #[test]

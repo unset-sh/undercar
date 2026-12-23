@@ -299,6 +299,12 @@ fn letters(name: &str) -> Option<String> {
     Some(two.to_uppercase())
 }
 
+/// Whether CLAUDE.md is only another name of AGENTS.md.
+fn one_file(root: &Path) -> bool {
+    let real = |name| fs::canonicalize(root.join(name)).ok();
+    real("CLAUDE.md").is_some_and(|claude| real("AGENTS.md") == Some(claude))
+}
+
 /// Plans what adds Undercar to this repository. Refuses where it already is.
 pub fn init(
     files: &Snapshot,
@@ -360,11 +366,7 @@ pub fn init(
     plan.set("AGENTS.md", agents, Some(text));
 
     let claude = plan.read("CLAUDE.md")?;
-    let same = |a, b| {
-        fs::canonicalize(files.root().join(a)).ok() == fs::canonicalize(files.root().join(b)).ok()
-    };
-    let one_file = there("CLAUDE.md") && there("AGENTS.md") && same("CLAUDE.md", "AGENTS.md");
-    if !one_file && !claude.as_ref().is_some_and(|t| t.contains("@AGENTS.md")) {
+    if !one_file(files.root()) && !claude.as_ref().is_some_and(|t| t.contains("@AGENTS.md")) {
         let mut text = marked(CLAUDE);
         if let Some(old) = &claude {
             text = format!("{text}\n{old}");
@@ -586,6 +588,10 @@ pub fn upgrade(files: &Snapshot) -> Result<Plan> {
         ("CLAUDE.md", marked(CLAUDE)),
     ];
     for (path, new) in parts {
+        // As a link, CLAUDE.md would lose the instructions that AGENTS.md just got.
+        if path == "CLAUDE.md" && one_file(files.root()) {
+            continue;
+        }
         // A section that a person took out stays out.
         if let Some(old) = plan.read(path)?
             && let Some((start, end)) = part(&old)
@@ -732,7 +738,7 @@ pub fn status(root: &Path) -> String {
     // `new`, `move` and the older search need an option of newer versions.
     match crate::git(&["--version"]) {
         Ok(_) => say(true, "a Git that is new enough"),
-        Err(_) => say(false, "a Git that knows --no-lazy-fetch, such as 2.51"),
+        Err(_) => say(false, "a Git that knows --no-lazy-fetch, 2.45 or newer"),
     }
     out += "\nThere is no index to refresh. Every call reads the files as they are.\n";
     out

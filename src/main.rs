@@ -16,13 +16,13 @@ use tantivy::{
     tokenizer::TokenStream,
 };
 use undercar::{
-    BUDGET, Result,
+    BUDGET, Result, check_commit,
     checkout::Checkout,
     connect, find, hook, hooks, passages,
     passages::Passage,
     read_blob, report, setup,
     snapshot::{self, Snapshot},
-    tools, trace, valid_commit,
+    tools, trace,
 };
 
 const MAX_HITS: usize = 3;
@@ -445,9 +445,7 @@ fn main() -> Result<()> {
         );
     let args = command.get_matches();
     let commit = args.get_one::<String>("commit").unwrap();
-    if !valid_commit(commit) {
-        return Err("expected a full 40-digit commit ID".into());
-    }
+    check_commit(commit)?;
 
     if args.contains_id("refs") {
         let row = notes::refs::cli(&args).map_err(|_| "invalid code reference input")?;

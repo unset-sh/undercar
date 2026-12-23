@@ -6,7 +6,7 @@ use clap::{ArgMatches, Command, arg};
 use record::{Entry, Key};
 use serde_json::json;
 use std::{path::Path, time::SystemTime};
-use undercar::{Result, git, valid_commit};
+use undercar::{Result, check_commit, git};
 use uuid::Uuid;
 
 fn field<'a>(args: &'a ArgMatches, key: &str) -> &'a str {
@@ -142,11 +142,11 @@ fn main() -> Result<()> {
         || !field(a, "repo")
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || b"-_./".contains(&c))
-        || !valid_commit(field(a, "commit"))
         || field(a, "commit").bytes().any(|c| c.is_ascii_uppercase())
     {
         return Err("invalid project, repository or lowercase commit".into());
     }
+    check_commit(field(a, "commit"))?;
     let key = Key {
         project: field(a, "project"),
         repo: field(a, "repo"),
