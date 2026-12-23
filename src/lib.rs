@@ -1,5 +1,6 @@
 pub mod branch;
 pub mod checkout;
+mod client;
 pub mod codes;
 pub mod connect;
 pub mod find;

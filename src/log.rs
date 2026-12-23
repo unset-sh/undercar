@@ -39,6 +39,8 @@ pub enum Event {
     Elsewhere,
     /// Undercar began to fetch the branches of others.
     Fetch,
+    /// How often something happened in the session so far. `tool` says what, `result` how often.
+    Count,
     /// Undercar could not do its work. `detail` says why.
     Failed,
     /// Written by a newer Undercar.
