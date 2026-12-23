@@ -10,7 +10,7 @@ tags: [network]
 
 # How can notes live on a branch of their own?
 
-`undercar branch` moves the notes folder out of the code onto two branches, `undercar/notes` and `undercar/rules`. Agents still see one folder. Notes that only inform are shared at once. A changed rule counts only after a person merges its pull request. Alex asked for both on 23 December 2026, for a clean history of the code and a version history of the notes. The rest is an agent's choice. It is off until someone runs `undercar branch`, and this repository has not moved yet.
+`undercar branch` moves the notes folder out of the code onto two branches, `undercar/notes` and `undercar/rules`. Agents still see one folder. Notes that only inform are shared at once. A changed rule counts only after a person merges its pull request. Alex asked for both on 23 December 2026, for a clean history of the code and a version history of the notes. The rest is an agent's choice. It is off until someone runs `undercar branch`. This repository moved on 23 December 2026.
 
 ## Where a note lives
 
@@ -46,6 +46,7 @@ An agent with a shell can still get around `undercar approve` with Git commands 
 - **Two agents on one note:** changes to different lines are joined. For the same lines, the second one gets both texts and writes one. If both took the same number, the note that came second gets the next one.
 - **An edited rule is joined with what was approved since,** before it is proposed. Otherwise an old folder would undo another person's yes.
 - **`save` refuses** a text that looks like a secret, also in an earlier commit that would be sent along, a link that leads nowhere, a deleted note, and a rule that changed into a free type.
+- **A push that goes around this is stopped.** `sync` puts a Git hook in the clone, which refuses a push that changes or deletes `undercar/notes`, `undercar/rules` or `undercar/logs`, and says what to run instead. It also works for agents that Undercar cannot reach otherwise, and `undercar remove` takes it away. Alex wants agents to follow the system, not high security: `git push --no-verify` and GitHub's own interface get through, and there the protection on the server helps. Pushes to other servers, such as a backup, are not its business. A clone that already has a hook before a push, or keeps its hooks elsewhere, stays as it is. A tool that wants this place later, such as Git LFS, asks to delete the hook first, and `sync` then leaves the new one alone.
 - **Before a command with `git`, `rm` or `mv`,** the hook keeps edits that are not saved, because Git deletes an ignored folder without a question. `undercar status` names them.
 
 ## What was tried
