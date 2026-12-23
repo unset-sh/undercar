@@ -42,8 +42,8 @@ PostgreSQL, shared HTTPS/authentication, complete write denial, automatic Git pr
 
 ## Docs-only follow-up
 
-The [worked mapping](../design.md#worked-mapping-to-basic-memory) now records this proposal and its gaps; it has not been runtime-tested. Original scope:
+The [worked mapping](https://github.com/unset-sh/undercar/blob/22db1ecfaf52ccbeb38b42a954476f4821984a8b/docs/design.md#worked-mapping-to-basic-memory) now records this proposal and its gaps; it has not been runtime-tested. Original scope:
 
-Map the [existing finding fields](../design.md#lightweight-records-and-retrieval) and [record links](../design.md#explicit-record-links) onto Basic Memory's native metadata/permalinks using one worked example in the design. Follow canonical Markdown → derived note → search/full read → original Git citation. Keep stable finding identity, indexed document revision, reviewed code revision and decision states distinct. Show how a rename and a proposed supersession affect the mapping without retiring an accepted finding or its sibling.
+Map the [existing finding fields](https://github.com/unset-sh/undercar/blob/22db1ecfaf52ccbeb38b42a954476f4821984a8b/docs/design.md#lightweight-records-and-retrieval) and [record links](https://github.com/unset-sh/undercar/blob/22db1ecfaf52ccbeb38b42a954476f4821984a8b/docs/design.md#explicit-record-links) onto Basic Memory's native metadata/permalinks using one worked example in the design. Follow canonical Markdown → derived note → search/full read → original Git citation. Keep stable finding identity, indexed document revision, reviewed code revision and decision states distinct. Show how a rename and a proposed supersession affect the mapping without retiring an accepted finding or its sibling.
 
 Record only supported mappings and unresolved gaps; do not create a second schema/graph, implement an importer/adapter, or rewrite consumer source documents. This should determine whether thin integration is plausible before more runtime work. Basic Memory remains a reuse candidate; later runtime tests require a separate scope.
