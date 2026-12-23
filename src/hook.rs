@@ -5,6 +5,7 @@
 use crate::{
     Result,
     branch::Notes,
+    client,
     codes::{self, Code, Config},
     finish,
     header::Header,
@@ -698,6 +699,27 @@ fn conflicts(input: &Value, log: &Log) -> Result<(Option<String>, Vec<Row>)> {
     Ok((Some(others.message(&files)), rows.collect()))
 }
 
+/// Counts what cost time in this session, and writes down the numbers that are new.
+fn counts(input: &Value, log: &Log) -> Vec<Row> {
+    let path = input["transcript_path"].as_str().unwrap_or_default();
+    let Some(counts) = client::count(Path::new(path)) else {
+        return Vec::new();
+    };
+    let counts = counts.list().into_iter().map(|(what, n, names)| Row {
+        tool: what.into(),
+        result: n.to_string(),
+        detail: names,
+        ..log.row(Event::Count)
+    });
+    let last = |new: &Row| {
+        let mut old = log.rows.iter().rev();
+        old.find(|r| r.event == Event::Count && r.tool == new.tool)
+    };
+    counts
+        .filter(|new| last(new).is_none_or(|old| old.result != new.result))
+        .collect()
+}
+
 fn settings(root: &Path) -> Option<Config> {
     let raw = fs::read_to_string(root.join(".undercar.toml")).ok()?;
     Config::parse(&raw).ok()
@@ -802,6 +824,7 @@ pub fn answer(raw: &str) -> Result<Option<String>> {
         "Stop" => stop(&input, &log).and_then(|(text, mut rows)| {
             let (more, told) = conflicts(&input, &log)?;
             rows.extend(told);
+            rows.extend(counts(&input, &log));
             Ok((join(text, more), rows))
         }),
         "UserPromptSubmit" => asked(&input, cwd, &log),

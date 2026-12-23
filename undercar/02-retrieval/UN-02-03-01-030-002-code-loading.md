@@ -18,9 +18,9 @@ code_refs:
     lines: [806, 813]
   - id: S3
     repository: unset-sh/undercar
-    revision: "37d5cb00ee8ce34e3f54e6e70181f25bc714ca83"
+    revision: "d836a94ad1bff6bc58165781028e67be410a842c"
     path: src/lib.rs
-    lines: [102, 105]
+    lines: [103, 106]
 ---
 
 # When does task search open approved code files?
