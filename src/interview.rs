@@ -63,22 +63,43 @@ impl Question {
         (0..REST).contains(&days).then_some(last)
     }
 
-    /// The question with what is known, for a person or an agent that asks one.
-    fn show(&self, number: usize) -> String {
-        let mut out = format!("{number}  {}  ({})\n", self.header.title, self.code());
-        let options = items(&self.text, "Options");
+    /// The question with what is known. Codes help only an agent.
+    fn show(&self, number: usize, codes: bool) -> String {
+        let mut out = format!("{number}  {}", self.header.title);
+        if codes {
+            let _ = write!(out, "  ({})", self.code());
+        }
+        out.push('\n');
+        let options = items(&self.text, "Options").into_iter().enumerate();
+        let options: String = options
+            .map(|(i, text)| format!("\n     {}. {}", i + 1, short(&text, PART)))
+            .collect();
+        let waits = match codes {
+            true => self.waits.clone(),
+            false => items(&self.text, "Waits for this"),
+        };
+        let after = codes.then(|| self.after.join(", "));
         let parts = [
             ("Why", lead(&self.text, PART)),
-            ("Known", labelled(&self.text, "Known")),
-            ("Options", Some(options.join(" | "))),
-            ("Waits", Some(self.waits.join("; "))),
-            ("After", Some(self.after.join(", "))),
+            ("Today", labelled(&self.text, "Today")),
+            ("Options", Some(options)),
+            ("Waits", Some(waits.join("; "))),
+            ("After", after),
             ("Suggested", labelled(&self.text, "Suggested")),
             ("Against", labelled(&self.text, "Against it")),
         ];
         for (name, text) in parts {
             if let Some(text) = text.filter(|t| !t.is_empty()) {
-                let _ = writeln!(out, "   {:<11}{}", format!("{name}:"), short(&text, PART));
+                let text = match name {
+                    "Options" => text,
+                    _ => format!(
+                        "{:width$}{}",
+                        "",
+                        short(&text, PART),
+                        width = 10 - name.len()
+                    ),
+                };
+                let _ = writeln!(out, "   {name}:{text}");
             }
         }
         out
@@ -282,7 +303,7 @@ pub fn list(files: &Snapshot, whole: bool) -> String {
         );
     }
     for (i, question) in now.iter().take(most(FULL)).enumerate() {
-        let _ = write!(out, "\n{}", question.show(i + 1));
+        let _ = write!(out, "\n{}", question.show(i + 1, true));
     }
     if now.len() > most(FULL) {
         out += "\nThen:\n";
@@ -454,14 +475,18 @@ pub fn ask(person: &mut Person, by: &str) -> Result<String> {
         };
         let code = question.code().to_owned();
         seen.insert(code.clone());
-        person.show(&format!("\n{}", question.show(seen.len())))?;
+        person.show(&format!("\n{}", question.show(seen.len(), false)))?;
         let suggested = labelled(&question.text, "Suggested");
-        let yes = match suggested {
-            Some(_) => "yes for the suggestion, ",
-            None => "",
-        };
+        let options = items(&question.text, "Options");
+        let mut ways = "Answer in your own words".to_owned();
+        if !options.is_empty() {
+            ways += ", with the number of an option";
+        }
+        if suggested.is_some() {
+            ways += ", or with yes to the suggestion";
+        }
         person.show(&format!(
-            "Your answer, or: {yes}later, never if it doesn't matter, stop. Enter alone skips it"
+            "{ways}.\nOr type later, never if it doesn't matter to you, or stop. Enter alone skips it."
         ))?;
         let line = person.asks("> ")?;
         // Without a line end, nobody is there any more.
@@ -470,7 +495,10 @@ pub fn ask(person: &mut Person, by: &str) -> Result<String> {
         }
         let said = one_line(&line);
         let plain = said.to_lowercase();
-        match (plain.as_str(), &suggested) {
+        let plain = plain.trim_end_matches(['.', '!']);
+        let option = plain.parse::<usize>().ok().and_then(|n| n.checked_sub(1));
+        let option = option.and_then(|n| options.get(n));
+        match (plain, &suggested) {
             ("", _) => continue,
             ("stop", _) => break,
             ("later", _) => drop(keep(&files, &code, None, by)?),
@@ -481,7 +509,13 @@ pub fn ask(person: &mut Person, by: &str) -> Result<String> {
             ("yes" | "y", Some(text)) => {
                 drop(keep(&files, &code, Some(&format!("Yes. {text}")), by)?);
             }
-            _ => drop(keep(&files, &code, Some(&said), by)?),
+            _ => {
+                drop(keep(&files, &code, Some(option.unwrap_or(&said)), by)?);
+                if let Some(option) = option {
+                    // A number can also be the answer itself, so say how it was taken.
+                    person.show(&format!("Written down: {option}"))?;
+                }
+            }
         }
         kept += 1;
     }

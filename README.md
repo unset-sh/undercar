@@ -64,7 +64,7 @@ undercar interview CODE --later                  # not now: the question rests f
 undercar interview --all                         # the whole list, not only the first of each part
 ```
 
-The question that most work waits for comes first, with what is known, the options and a suggested answer. You can stop at any time. An answer decides nothing yet: an agent writes it into the note that covers it, or into a new decision, and that needs your yes like any other. The list also names notes that say something is not decided, and decisions whose code or basis has changed.
+The question that most work waits for comes first, with how it is today, the options and a suggested answer. Answer in your own words, with the number of an option, or with yes. You can stop at any time. An answer decides nothing yet: an agent writes it into the note that covers it, or into a new decision, and that needs your yes like any other. The list also names notes that say something is not decided, and decisions whose code or basis has changed.
 
 ### Guides for kinds of tasks
 
