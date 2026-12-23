@@ -274,3 +274,26 @@ fn node_runs_one_test_by_its_name() {
         has(&page, &[said]);
     }
 }
+
+#[test]
+fn guidance_stops_nobody_and_a_new_rule_is_shown_to_the_reviewer() {
+    let repo = Repo::new();
+    let rule = fs::read_to_string(repo.0.path().join(NOTE)).unwrap();
+    let guidance = rule.replace("-220-", "-520-") + "\n**Learned from:** 2026-12-01, too fast\n";
+    fs::remove_file(repo.0.path().join(NOTE)).unwrap();
+    repo.write(&NOTE.replace("-220-", "-520-"), &guidance);
+    repo.write(TESTS, &GOOD.replace("-220-", "-520-"));
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "--quiet", "-m", "guidance"]);
+    repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    repo.start("s");
+    repo.write("src/lib.rs", "pub fn start() -> u8 {\n    7\n}\n");
+    assert_eq!(repo.stop("s"), "", "its test fails, but it is no rule");
+    assert!(!repo.summary().1.contains("A new rule"));
+
+    // The same note, made a rule.
+    fs::remove_file(repo.0.path().join(NOTE.replace("-220-", "-520-"))).unwrap();
+    repo.write(NOTE, &guidance.replace("-520-", "-220-"));
+    let new = format!("- A new rule, {RULE}. Did a person ask for it? How fast?");
+    has(&repo.summary().1, &["Look here first", &new]);
+}

@@ -448,3 +448,30 @@ fn a_decision_names_what_was_rejected_and_a_handoff_what_failed() {
     assert!(lines[2].ends_with("start slowly? (undercar/WA-01-01-01-520-002-slow.md, cites code that has changed since)"), "{text}");
     assert_eq!(lines.len(), 3, "{text}");
 }
+
+#[test]
+fn a_correction_is_guidance_and_not_a_rule() {
+    let learned = "Second paragraph.\n\n**Learned from:**\n\n- 2026-12-01, it was slow in a test too\n- 2026-12-09, again\n";
+    let open = json!({ "relative_path": "src/pump.rs" });
+    for (kind, text, guides) in [
+        ("520", learned, true),
+        ("520", "Second paragraph.\n", false),
+        // Someone made this one a rule.
+        ("220", learned, false),
+    ] {
+        let repo = Repo::new();
+        let old = "undercar/WA-01-01-01-220-001-slow.md";
+        fs::remove_file(repo.0.path().join(old)).unwrap();
+        repo.cite(1, "current", kind);
+        let path = format!("undercar/WA-01-01-01-{kind}-001-slow.md");
+        let note = fs::read_to_string(repo.0.path().join(&path)).unwrap();
+        repo.write(&path, &note.replace("Second paragraph.\n", text));
+        let said = repo.tool(open.clone());
+        assert!(said.contains("Five steps"), "{said}");
+        assert_eq!(
+            said.contains("guidance from a correction"),
+            guides,
+            "{said}"
+        );
+    }
+}

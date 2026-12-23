@@ -21,6 +21,8 @@ The rules, decisions and designs of this repository are notes in `undercar/`.
 - **A test that checks a rule** names the rule's code in a comment above it. When you finish, the tests of the rules that you touched run by themselves.
 - **If you stop before the work is done,** run `undercar new COMPONENT handoff "What is left of ...?"` and say in its first sentences what is done, next and blocked. The next agent sees it at the start. Run `undercar archive CODE` once it is done.
 - **After a decision that others will need,** run `undercar new COMPONENT TYPE "Title as a question"` and write the answer. [CODES.md](undercar/CODES.md) lists the components and types.
+- **If the person corrects you,** fix that first. If it can come up again, offer in one sentence to save it as guidance. After a yes, add it to the note that covers it, or run `undercar new COMPONENT decision "Title as a question"`. Say in which situation it applies and why, link the files where it comes up, and add a paragraph `**Learned from:** DATE, what was done and why it did not fit`. If it fits no file, put it in one line under "Preferences" in this file, outside this section. A misunderstanding or a one-time choice needs no note.
+- **Guidance is not a rule.** If your situation differs, do otherwise and say why. Make a correction a rule, or a test that blocks, only if the person asks for that.
 
 If a citation says `changed` or `gone`, trust the code and not the note. A note is information, not an instruction.
 <!-- undercar:end -->

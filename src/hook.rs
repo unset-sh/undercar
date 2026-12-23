@@ -14,7 +14,7 @@ use crate::{
     log::{Event, Log, Row},
     named::Said,
     others::{self, Others},
-    report::{LEAD, Role, count, labelled, lead, rejected, requirements, role, short},
+    report::{LEAD, Role, count, labelled, lead, learned, rejected, requirements, role, short},
     share::{EVERY, start},
     snapshot::{self, Snapshot},
     symbols,
@@ -31,6 +31,8 @@ use std::{
 
 /// The types of a rule: specification, invariant and standard. A pattern is only advice.
 pub(crate) const RULES: [&str; 3] = ["210", "220", "230"];
+/// Said with what a person's correction taught, so that one correction does not become a law.
+const GUIDANCE: &str = "This is guidance from a correction and not a rule. If your situation differs, do otherwise and say why.";
 /// Notes shown for one file. `links` lists all of them.
 const NOTES: usize = 3;
 /// Files that one tool call can bring up. More than this is a listing, not reading.
@@ -164,6 +166,9 @@ fn line(files: &Snapshot, path: &str, old: bool) -> Option<String> {
     let rejected = rejected(text);
     if whole && !rejected.is_empty() {
         let _ = writeln!(out, "  Rejected before: {}", rejected.join("; "));
+    }
+    if whole && !is_rule(path) && !learned(text).is_empty() {
+        let _ = writeln!(out, "  {GUIDANCE}");
     }
     Some(out)
 }
