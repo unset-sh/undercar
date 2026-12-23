@@ -28,7 +28,7 @@ impl Repo {
         repo.write(TESTS, GOOD);
         repo.write(
             NOTE,
-            &format!("---\nid: 019b4794-4c05-7000-8000-000000000001\nata: {RULE}\ntitle: How fast?\nscope: org/water\nstatus: current\n---\n\n# How fast?\n\nIt starts with 5 steps. [The pump](../src/lib.rs) does.\n"),
+            &format!("---\nid: 019b4794-4c05-7000-8000-000000000001\ncode: {RULE}\ntitle: How fast?\nby: agent\nstatus: current\nfiles: [src/lib.rs]\n---\n\n# How fast?\n\nIt starts with 5 steps. [The pump](../src/lib.rs) does.\n"),
         );
         repo.write(
             ".undercar.toml",
@@ -248,6 +248,22 @@ fn the_summary_lists_what_a_reviewer_should_see() {
         &repo.summary().1,
         &["The rule WA-01-01-01-220-001 is no longer in force"],
     );
+}
+
+#[test]
+fn a_test_counts_that_only_the_rule_names() {
+    let repo = Repo::new();
+    let note = fs::read_to_string(repo.0.path().join(NOTE)).unwrap();
+    let guard = format!("checked_by: [\"{TESTS}#other\"]\nfiles:");
+    repo.write(NOTE, &note.replace("files:", &guard));
+    repo.write(TESTS, &GOOD.replace("// WA-01-01-01-220-001\n", ""));
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "--quiet", "-m", "y"]);
+    repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    repo.git(&["checkout", "--quiet", "-b", "work"]);
+    repo.write("src/lib.rs", "pub fn start() -> u8 {\n    12\n}\n");
+    let (good, page) = repo.summary();
+    assert!(!good && page.contains("#other` failed"), "{page}");
 }
 
 #[test]

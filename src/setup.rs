@@ -2,7 +2,7 @@
 //! Both work out every change first, so a person can read them before anything is written.
 use crate::{
     Result,
-    codes::{Code, Config},
+    codes::{Code, Config, TYPES},
     hooks,
     links::{Index, Source},
     report::count,
@@ -368,6 +368,7 @@ pub fn init(
     let codes = config.codes_path();
     let old = plan.read(&codes)?;
     plan.set(&codes, old, Some(config.list()));
+    templates_in(&mut plan, &config)?;
 
     let agents = plan.read("AGENTS.md")?;
     let mut text = agents.clone().unwrap_or_default();
@@ -577,6 +578,17 @@ fn cut(text: &str, entry: &str) -> Option<String> {
     Some(format!("{before}{after}"))
 }
 
+/// Plans to write the templates that are missing. Those that people changed stay as they are.
+fn templates_in(plan: &mut Plan, config: &Config) -> Result<()> {
+    for kind in TYPES {
+        let path = config.template_path(kind);
+        if plan.read(&path)?.is_none() {
+            plan.set(&path, None, Some(kind.template.to_owned()));
+        }
+    }
+    Ok(())
+}
+
 /// Plans what brings an existing setup up to this version of Undercar.
 pub fn upgrade(files: &Snapshot) -> Result<Plan> {
     let config = files.config.as_ref();
@@ -603,6 +615,7 @@ pub fn upgrade(files: &Snapshot) -> Result<Plan> {
         let codes = config.codes_path();
         let old = plan.read(&codes)?;
         plan.set(&codes, old, Some(config.list()));
+        templates_in(&mut plan, config)?;
     }
     // Only a client that already runs the hook gets what is new.
     let runs = |(_, path): &(&str, &str)| {
@@ -790,10 +803,16 @@ pub fn remove(files: &Snapshot, notes: bool) -> Result<Plan> {
         let own: BTreeSet<_> = files.files.keys().filter(own).collect();
         let codes = config.codes_path();
         if notes || own.is_empty() {
-            let new: Vec<_> = own
-                .iter()
-                .filter(|p| files.files[**p].uncommitted)
+            let templates = TYPES.iter().map(|t| (config.template_path(t), t.template));
+            let templates: Vec<_> = templates
+                .filter(|(p, _)| files.files.contains_key(p))
                 .collect();
+            let edited = templates
+                .iter()
+                .filter(|(p, own)| files.text(p) != Some(own));
+            let edited = edited.map(|(p, _)| p);
+            let new = own.iter().copied().chain(edited);
+            let new: Vec<_> = new.filter(|p| files.files[*p].uncommitted).collect();
             if let Some(first) = new.first() {
                 return Err(format!(
                     "{} not committed, such as {first}. Git could not bring them back",
@@ -819,6 +838,10 @@ pub fn remove(files: &Snapshot, notes: bool) -> Result<Plan> {
             }
             for path in &own {
                 plan.set(path, Some(String::new()), None);
+            }
+            for (path, _) in &templates {
+                let old = plan.read(path)?;
+                plan.set(path, old, None);
             }
             if let Some(old) = plan.read(&codes)? {
                 plan.set(&codes, Some(old), None);

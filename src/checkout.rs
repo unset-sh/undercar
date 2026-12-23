@@ -4,10 +4,9 @@ use crate::{
     Result,
     codes::{self, Code, Config},
     git,
-    header::Header,
-    links::{decode, join},
-    report,
-    snapshot::Snapshot,
+    header::{Header, declared},
+    links::{decode, join, matching},
+    log, report,
 };
 use pulldown_cmark::{Event, Parser, Tag};
 use std::{
@@ -168,6 +167,40 @@ fn topic(title: &str) -> String {
     from.into_iter().take(5).collect::<Vec<_>>().join("-")
 }
 
+/// What `undercar new` was asked for.
+#[derive(Default)]
+pub struct New<'a> {
+    pub component: &'a str,
+    pub kind: &'a str,
+    pub title: &'a str,
+    pub files: Vec<&'a str>,
+    pub based_on: Vec<&'a str>,
+    /// Empty for whoever runs this.
+    pub by: Vec<&'a str>,
+}
+
+/// Puts these fields and the title into a template. A field that the template lacks comes last.
+fn fill(template: &str, title: &str, fields: &[(&str, String)]) -> Option<String> {
+    let (head, body) = template.strip_prefix("---\n")?.split_once("\n---\n")?;
+    let mut lines: Vec<_> = head.lines().map(str::to_owned).collect();
+    for (name, value) in fields {
+        let line = format!("{name}: {value}");
+        let start = format!("{name}:");
+        match lines.iter_mut().find(|l| l.starts_with(&start)) {
+            Some(old) => *old = line,
+            None => lines.push(line),
+        }
+    }
+    let body = body.trim_start();
+    // The heading of a template is empty.
+    let body = body.strip_prefix('#').and_then(|b| b.split_once('\n'));
+    let body = body.filter(|(rest, _)| rest.trim().is_empty())?.1;
+    Some(format!(
+        "---\n{}\n---\n\n# {title}\n{body}",
+        lines.join("\n")
+    ))
+}
+
 impl Checkout {
     pub fn open() -> Result<Self> {
         let root = PathBuf::from(git(&["rev-parse", "--show-toplevel"])?.trim_end_matches('\n'));
@@ -199,14 +232,13 @@ impl Checkout {
     fn notes(&self) -> (Vec<Note>, Vec<String>) {
         let (mut notes, mut broken) = (Vec::new(), Vec::new());
         for path in self.files.iter().filter(|p| p.ends_with(".md")) {
+            if self.config.is_template(path) {
+                continue;
+            }
             let Some(text) = self.read(path) else {
                 continue;
             };
-            let declared = text.strip_prefix("---\n").is_some_and(|rest| {
-                let mut header = rest.lines().take_while(|l| *l != "---");
-                header.any(|l| l.starts_with("ata:"))
-            });
-            if !declared && Code::of_file(path).is_none() {
+            if !declared(&text) && Code::of_file(path).is_none() {
                 continue;
             }
             match Header::parse(&text) {
@@ -289,57 +321,15 @@ impl Checkout {
         folder.ok_or_else(|| format!("no folder for component {component}").into())
     }
 
-    /// Pins lines to a commit. The checkout must show the same text as `HEAD` there.
-    fn cite(&self, files: &Snapshot, raw: &str) -> Result<(String, String, usize, usize)> {
-        let wrong = || format!("expected --cite PATH:START-END or PATH#function, got {raw:?}");
-        let named = raw
-            .rsplit_once('#')
-            .and_then(|(path, name)| Some((path, self.read(path)?, name)));
-        let found;
-        let raw = match named {
-            Some((path, text, name)) => {
-                let ((start, end), _) = report::function(path, &text, name)?;
-                found = format!("{path}:{start}-{end}");
-                &found
-            }
-            None => raw,
-        };
-        let (path, range) = raw.rsplit_once(':').ok_or_else(wrong)?;
-        let (start, end) = range.split_once('-').unwrap_or((range, range));
-        let (start, end): (usize, usize) = (
-            start.parse().map_err(|_| wrong())?,
-            end.parse().map_err(|_| wrong())?,
-        );
-        if !self.files.contains(path) {
-            return Err(format!("no file {path:?} in this checkout").into());
+    /// Checks a place for `files`: a path, a folder, a pattern or `PATH#function`.
+    fn place(&self, raw: &str) -> Result<()> {
+        if let Some((path, name)) = raw.rsplit_once('#') {
+            let text = self.read(path).ok_or_else(|| format!("no file {path:?}"))?;
+            report::function(path, &text, name)?;
+        } else if matching(raw, self.files.iter().map(String::as_str)).is_empty() {
+            return Err(format!("no file {raw:?} in this checkout").into());
         }
-        let committed = git(&["cat-file", "blob", &format!("HEAD:{path}")]).map_err(|e| match e
-            .to_string()
-        {
-            old if old.contains("too old") => old,
-            _ => format!("{path} is not committed yet, so it cannot be cited"),
-        })?;
-        let lines = |text: &str| -> Vec<String> {
-            let lines = text.lines().skip(start.max(1) - 1);
-            lines
-                .take((end + 1).saturating_sub(start))
-                .map(str::to_owned)
-                .collect()
-        };
-        let cited = lines(&committed);
-        if start == 0 || start > end || cited.len() != end - start + 1 {
-            return Err(format!("{path} has no lines {start}-{end} at HEAD").into());
-        }
-        if self.read(path).map(|now| lines(&now)).as_ref() != Some(&cited) {
-            return Err(format!(
-                "{path}:{start}-{end} differs from HEAD. Commit it before citing it"
-            )
-            .into());
-        }
-        let cited: Vec<_> = cited.iter().map(String::as_str).collect();
-        let commit = files.commit_with(path, (start, end), &cited);
-        let commit = commit.ok_or_else(|| format!("cannot read {path} at HEAD"))?;
-        Ok((commit, path.to_owned(), start, end))
+        Ok(())
     }
 
     /// Whether the repository has ast-grep rules of its own.
@@ -347,58 +337,62 @@ impl Checkout {
         self.files.contains("sgconfig.yml")
     }
 
-    /// Creates a proposed note and returns its code and path.
-    pub fn create(
-        &self,
-        component: &str,
-        kind: &str,
-        title: &str,
-        related: &[&str],
-        cites: &[&str],
-    ) -> Result<(Code, String)> {
-        let kind = self.target(component, kind)?;
-        let title = title.trim();
+    /// Creates a note from the template of its type and returns its code and path.
+    pub fn create(&self, note: &New) -> Result<(Code, String)> {
+        let kind = self.target(note.component, note.kind)?;
+        let title = note.title.trim();
         let topic = topic(title);
         if topic.is_empty() || title.chars().any(char::is_control) {
             return Err("expected a title on one line".into());
         }
-        let known: BTreeSet<_> = self.notes().0.into_iter().map(|n| n.header.ata).collect();
-        if let Some(missing) = related.iter().find(|c| !known.contains(**c)) {
+        let known: BTreeSet<_> = self.notes().0.into_iter().map(|n| n.header.code).collect();
+        if let Some(missing) = note.based_on.iter().find(|c| !known.contains(**c)) {
             return Err(format!("no note has the code {missing:?}").into());
         }
-        let mut refs = String::new();
-        if !cites.is_empty() {
-            let files = Snapshot::worktree()?;
-            refs += "code_refs:\n";
-            for (i, raw) in cites.iter().enumerate() {
-                let (commit, path, start, end) = self.cite(&files, raw)?;
-                refs += &format!(
-                    "  - id: S{}\n    repository: {}\n    revision: \"{}\"\n    path: {}\n    lines: [{start}, {end}]\n",
-                    i + 1,
-                    self.config.name,
-                    commit,
-                    serde_json::to_string(&path)?
-                );
-            }
+        for file in &note.files {
+            self.place(file)?;
         }
-        if !related.is_empty() {
-            refs = format!("related: [{}]\n{refs}", related.join(", "));
+        let mut by = note.by.clone();
+        let person;
+        if by.is_empty() {
+            person = match log::session() {
+                Some(_) => "agent".to_owned(),
+                None => git(&["config", "user.name"])
+                    .map_err(|_| "Git does not know your name. Add --by NAME")?,
+            };
+            by.push(person.trim());
         }
-        let code = self.next(component, kind)?;
-        let template = codes::TYPES.iter().find(|t| t.number == kind);
-        // The first two paragraphs name the template and explain it to people.
-        let body = template
-            .and_then(|t| t.template.splitn(3, "\n\n").nth(2))
-            .unwrap_or("Write the answer first.\n");
-        let text = format!(
-            "---\nid: {}\nata: {code}\ntitle: {}\nstatus: proposed\nscope: {}\n{refs}---\n\n# {title}\n\n{body}",
-            uuid::Uuid::now_v7(),
-            // A JSON string is a quoted YAML scalar, so punctuation is safe.
-            serde_json::to_string(title)?,
-            self.config.name,
-        );
-        Header::parse(&text)?;
-        let path = format!("{}/{code}-{topic}.md", self.folder(component)?);
+        let code = self.next(note.component, kind)?;
+        let own = codes::TYPES.iter().find(|t| t.number == kind);
+        let own = own.ok_or("this type has no template")?;
+        let path = self.config.template_path(own);
+        let template = self.read(&path);
+        let template = template.as_deref().unwrap_or(own.template);
+        // A JSON value is also YAML, so punctuation is safe.
+        let mut fields = vec![
+            ("id", uuid::Uuid::now_v7().to_string()),
+            ("code", code.to_string()),
+            ("title", serde_json::to_string(title)?),
+            (
+                "by",
+                match by[..] {
+                    [one] => serde_json::to_string(one)?,
+                    _ => serde_json::to_string(&by)?,
+                },
+            ),
+        ];
+        if !note.files.is_empty() {
+            fields.push(("files", serde_json::to_string(&note.files)?));
+        }
+        if !note.based_on.is_empty() {
+            fields.push(("based_on", format!("[{}]", note.based_on.join(", "))));
+        }
+        let text = fill(template, title, &fields)
+            .filter(|t| Header::parse(t).is_ok_and(|(h, _)| h.code == code.to_string()))
+            .ok_or_else(|| {
+                format!("{path} is no template that a note can be made from. Undercar's own comes back if you delete it and run undercar upgrade")
+            })?;
+        let path = format!("{}/{code}-{topic}.md", self.folder(note.component)?);
         let file = self.root.join(&path);
         fs::create_dir_all(file.parent().ok_or("expected a notes directory")?)?;
         fs::File::create_new(file)?.write_all(text.as_bytes())?;
@@ -409,7 +403,7 @@ impl Checkout {
     pub fn relocate(&self, from: &str, component: &str, kind: Option<&str>) -> Result<String> {
         let old = Code::parse(from).ok_or_else(|| format!("{from:?} is not a code"))?;
         let notes = self.notes().0;
-        let mut found = notes.iter().filter(|n| n.header.ata == from);
+        let mut found = notes.iter().filter(|n| n.header.code == from);
         let note = found
             .next()
             .ok_or_else(|| format!("no note has the code {from}"))?;
@@ -464,13 +458,13 @@ impl Checkout {
                     if !(open && line.starts_with("was:")) {
                         out += line;
                     }
-                    if open && line.starts_with("ata:") {
+                    if open && (line.starts_with("code:") || line.starts_with("ata:")) {
                         out += &format!("{was}\n");
                     }
                     out
                 });
                 let (header, _) = Header::parse(&changed)?;
-                if header.ata != new.to_string() || !header.was.iter().any(|c| c == from) {
+                if header.code != new.to_string() || !header.was.iter().any(|c| c == from) {
                     return Err("could not edit the note's header".into());
                 }
             } else if changed == text || (is_data(path) && count == 0) {
@@ -495,10 +489,10 @@ impl Checkout {
         Ok(report)
     }
 
-    /// Rewrites the status line of a note, and drops an earlier `archived` line.
+    /// Rewrites the status line of a note, and drops the lines that `archive` added.
     fn set_status(&self, code: &str, lines: impl Fn(&Header) -> Result<String>) -> Result<String> {
         let notes = self.notes().0;
-        let found: Vec<_> = notes.iter().filter(|n| n.header.ata == code).collect();
+        let found: Vec<_> = notes.iter().filter(|n| n.header.code == code).collect();
         let note = match found[..] {
             [note] => note,
             [] => return Err(format!("no note has the code {code}").into()),
@@ -512,7 +506,7 @@ impl Checkout {
             open &= i == 0 || line.trim_end() != "---";
             match open {
                 true if line.starts_with("status:") => out += &new,
-                true if line.starts_with("archived:") => {}
+                true if line.starts_with("archived:") || line.starts_with("replaced_by:") => {}
                 _ => out += line,
             }
         }
@@ -527,8 +521,18 @@ impl Checkout {
         ))
     }
 
-    /// Search leaves a historical note out, and says that it did. Links to it keep working.
-    pub fn archive(&self, code: &str, reason: Option<&str>) -> Result<String> {
+    /// Search leaves an archived note out, and says that it did. Links to it keep working.
+    pub fn archive(
+        &self,
+        code: &str,
+        reason: Option<&str>,
+        replaced_by: Option<&str>,
+    ) -> Result<String> {
+        if let Some(new) = replaced_by
+            && (new == code || !self.notes().0.iter().any(|n| n.header.code == new))
+        {
+            return Err(format!("no other note has the code {new:?}").into());
+        }
         self.set_status(code, |header| {
             let from = header.status.as_str();
             if !matches!(from, "current" | "proposed") {
@@ -539,15 +543,17 @@ impl Checkout {
                 Some(why) => format!(", reason: {}", serde_json::to_string(why.trim())?),
                 None => String::new(),
             };
+            let new = replaced_by.map(|new| format!("replaced_by: {new}\n"));
             Ok(format!(
-                "status: historical\narchived: {{from: {from}{reason}}}\n"
+                "status: archived\narchived: {{from: {from}{reason}}}\n{}",
+                new.unwrap_or_default()
             ))
         })
     }
 
     pub fn restore(&self, code: &str) -> Result<String> {
         self.set_status(code, |header| match &header.archived {
-            Some(a) if header.status == "historical" => Ok(format!("status: {}\n", a.from)),
+            Some(a) if header.is_archived() => Ok(format!("status: {}\n", a.from)),
             _ => Err(format!(
                 "{code} was not put away with undercar archive. Change its status by hand"
             )

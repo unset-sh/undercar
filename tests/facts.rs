@@ -146,25 +146,31 @@ fn a_shallow_clone_says_that_commits_are_missing() {
 }
 
 #[test]
-fn a_note_can_cite_a_function_by_name() {
+fn a_note_is_about_the_functions_and_tests_that_it_names() {
     let repo = Repo::new();
     repo.write("src/a.rs", "fn a() {\n    1\n}\n\nfn b() {\n    2\n}\n");
+    repo.write("tests/z.rs", "#[test]\nfn two() {}\n");
     repo.commit(1, "Start");
     let made = repo.run(&[
         "new",
         "00-00-00",
-        "design",
+        "decision",
         "Why two?",
-        "--cite",
+        "--file",
         "src/a.rs#b",
     ]);
     let path = made.trim().split_once(' ').unwrap().1;
     let note = fs::read_to_string(repo.0.path().join(path)).unwrap();
-    assert!(note.contains("lines: [5, 7]"), "{note}");
-    assert!(
-        repo.run(&["links", "src/a.rs#b"])
-            .contains("exact, cites src/a.rs:5-7")
+    repo.write(
+        path,
+        &note.replace("checked_by: []", "checked_by: [\"tests/z.rs#two\"]"),
     );
+    let links = repo.run(&["links", "src/a.rs#b"]);
+    assert!(links.contains("governs, names src/a.rs:5-7"), "{links}");
+    assert!(links.contains("tests/z.rs: named by"), "{links}");
+    assert!(repo.run(&["links", "src/a.rs#a"]).contains("IN (0)"));
+    let links = repo.run(&["links", "tests/z.rs"]);
+    assert!(links.contains("checked-by, names tests/z.rs:"), "{links}");
 }
 
 /// What the reports say, without the history.

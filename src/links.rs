@@ -1,6 +1,6 @@
 //! Finds references in files, says where each one leads now, and whether its text is still there.
 //! Nothing here touches Git or the disk: a [`Source`] supplies the files.
-use crate::codes;
+use crate::{codes, symbols};
 use pulldown_cmark::{CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEnd};
 use serde::Deserialize;
 use std::{
@@ -39,6 +39,11 @@ pub trait Source {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Origin {
+    /// A file that a note is about, by its `files`.
+    Files,
+    /// A test that guards a note, by its `checked_by`.
+    Checks,
+    Replaced,
     Header,
     Text,
     Cell,
@@ -47,6 +52,9 @@ pub enum Origin {
 impl fmt::Display for Origin {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         f.write_str(match self {
+            Self::Files => "files",
+            Self::Checks => "checked_by",
+            Self::Replaced => "replaced_by",
             Self::Header => "header",
             Self::Text => "text",
             Self::Cell => "cell",
@@ -66,6 +74,8 @@ pub struct Pin {
 pub enum Target {
     Note(String),
     Path(String),
+    /// An entry of `files` or `checked_by`, which can stand for many files.
+    Files(String),
     Lines(String, Lines),
     Pin(Pin),
 }
@@ -127,7 +137,13 @@ pub struct Link {
 #[derive(Deserialize)]
 struct Header {
     #[serde(default)]
-    related: Vec<String>,
+    files: Texts,
+    #[serde(default)]
+    checked_by: Texts,
+    #[serde(default)]
+    replaced_by: Texts,
+    #[serde(default, alias = "related")]
+    based_on: Vec<String>,
     #[serde(default)]
     code_refs: Vec<CodeRef>,
     #[serde(default)]
@@ -312,6 +328,31 @@ pub fn extract(path: &str, text: &str) -> (Vec<Reference>, bool) {
     (out, readable)
 }
 
+/// A list of texts, or whatever a page of another tool means by the same field.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Texts {
+    One(String),
+    Many(Vec<String>),
+    Other(serde::de::IgnoredAny),
+}
+
+impl Default for Texts {
+    fn default() -> Self {
+        Self::Many(Vec::new())
+    }
+}
+
+impl Texts {
+    fn list(self) -> Vec<String> {
+        match self {
+            Self::One(text) => vec![text],
+            Self::Many(all) => all,
+            Self::Other(_) => Vec::new(),
+        }
+    }
+}
+
 fn header_references(header: Header, text: &str, end: usize, out: &mut Vec<Reference>) {
     let head: usize = text.split_inclusive('\n').take(end).map(str::len).sum();
     let head = &text[..head];
@@ -323,6 +364,28 @@ fn header_references(header: Header, text: &str, end: usize, out: &mut Vec<Refer
         }
         head[..*at].matches('\n').count() + 1
     };
+    for (name, origin, entries) in [
+        ("\nfiles:", Origin::Files, header.files.list()),
+        ("\nchecked_by:", Origin::Checks, header.checked_by.list()),
+    ] {
+        let mut at = field(name);
+        for entry in entries {
+            let line = next(&mut at, &entry);
+            let target = Target::Files(entry);
+            out.push(Reference {
+                line,
+                origin,
+                target,
+            });
+        }
+    }
+    for code in header.replaced_by.list() {
+        out.push(Reference {
+            line: next(&mut field("\nreplaced_by:"), &code),
+            origin: Origin::Replaced,
+            target: Target::Note(code),
+        });
+    }
     let mut push = |line, target| {
         out.push(Reference {
             line,
@@ -330,8 +393,9 @@ fn header_references(header: Header, text: &str, end: usize, out: &mut Vec<Refer
             target,
         });
     };
-    let mut at = field("\nrelated:");
-    for code in header.related {
+    // Old commits say `related`.
+    let mut at = field("\nbased_on:").max(field("\nrelated:"));
+    for code in header.based_on {
         push(next(&mut at, &code), Target::Note(code));
     }
     let mut at = field("\nsources:");
@@ -352,6 +416,52 @@ fn header_references(header: Header, text: &str, end: usize, out: &mut Vec<Refer
         };
         push(next(&mut at, &pin.path), Target::Pin(pin));
     }
+}
+
+impl Origin {
+    /// Whether it names a note by its code, which has nothing to do with the code here.
+    pub fn names_note(self) -> bool {
+        matches!(self, Self::Header | Self::Replaced)
+    }
+
+    /// Whether a note's header says it, and not its text.
+    pub fn in_header(self) -> bool {
+        !matches!(self, Self::Text | Self::Cell)
+    }
+}
+
+/// The files that an entry of `files` stands for: a path, a folder, or a pattern in which `*`
+/// stays in one folder and `**` does not.
+pub fn matching<'a>(entry: &str, paths: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
+    use gix::glob::{wildmatch, wildmatch::Mode};
+    let folder = format!("{}/", entry.trim_end_matches('/'));
+    let pattern = entry.contains(['*', '?', '[']);
+    let fits = |path: &&str| {
+        *path == entry
+            || path.starts_with(&folder)
+            || pattern && wildmatch(entry.into(), (*path).into(), Mode::NO_MATCH_SLASH_LITERAL)
+    };
+    paths.filter(fits).collect()
+}
+
+/// The places that an entry of `files` or `checked_by` leads to. Empty if there is none, or if
+/// two functions of the file have the name.
+fn governed<S: Source>(source: &S, entry: &str) -> Vec<(String, Option<Lines>)> {
+    if let Some((path, name)) = entry.rsplit_once('#') {
+        let found = source.text(path).and_then(|t| symbols::symbols(path, t));
+        let found = found.and_then(Result::ok).unwrap_or_default();
+        let mut found = found.iter().filter(|s| s.name == name);
+        return match (found.next(), found.next()) {
+            (Some(only), None) => vec![(path.to_owned(), Some(only.lines))],
+            _ => Vec::new(),
+        };
+    }
+    let found = matching(entry, source.texts().map(|(p, _)| p));
+    // A file that is no text can be named, but not found by a pattern.
+    if found.is_empty() && source.exists(entry) {
+        return vec![(entry.to_owned(), None)];
+    }
+    found.into_iter().map(|p| (p.to_owned(), None)).collect()
 }
 
 /// Every link in these files, seen from both ends.
@@ -488,7 +598,7 @@ impl Index {
         let mut notes: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for (path, text) in source.texts().filter(|(p, _)| p.ends_with(".md")) {
             if let Ok((header, _)) = crate::header::Header::parse(text) {
-                for code in std::iter::once(header.ata).chain(header.was) {
+                for code in std::iter::once(header.code).chain(header.was) {
                     notes.entry(code).or_default().push(path.to_owned());
                 }
             }
@@ -541,11 +651,11 @@ impl Index {
                 target,
             } in references
             {
-                let (to, lines, trust, pin) = match target {
+                let found = match target {
                     Target::Note(code) => match notes.get(&code).map(Vec::as_slice) {
                         Some([only]) => (only.clone(), None, Trust::Unpinned, None),
                         // Two notes with one code are reported on their own.
-                        _ if origin == Origin::Header => (code, None, Trust::Missing, None),
+                        _ if origin.in_header() => (code, None, Trust::Missing, None),
                         _ => {
                             unknown_codes += 1;
                             continue;
@@ -558,6 +668,34 @@ impl Index {
                         };
                         (to, None, trust, None)
                     }
+                    Target::Files(entry) => {
+                        let mut all = governed(source, &entry);
+                        // The last one goes the way of every other link.
+                        let Some((last, lines)) = all.pop() else {
+                            links.insert(Link {
+                                from: path.to_owned(),
+                                line,
+                                origin,
+                                to: entry,
+                                lines: None,
+                                trust: Trust::Missing,
+                                pin: None,
+                            });
+                            continue;
+                        };
+                        for (to, lines) in all.into_iter().filter(|(to, _)| to != path) {
+                            links.insert(Link {
+                                from: path.to_owned(),
+                                line,
+                                origin,
+                                to,
+                                lines,
+                                trust: Trust::Unpinned,
+                                pin: None,
+                            });
+                        }
+                        (last, lines, Trust::Unpinned, None)
+                    }
                     // A cell that looks like a place is a link only if the file is there.
                     Target::Lines(to, _) if !source.exists(&to) => continue,
                     Target::Lines(to, lines) => (to, Some(lines), Trust::Unpinned, None),
@@ -566,6 +704,7 @@ impl Index {
                         (to, lines, trust, Some(pin))
                     }
                 };
+                let (to, lines, trust, pin) = found;
                 // `[UN-…](file.md)` names one target twice.
                 let new = seen.insert((line, to.clone(), lines, pin.clone()));
                 if new && to != *path {
@@ -594,8 +733,33 @@ impl Index {
         self.links.iter().filter(move |l| l.from == path)
     }
 
+    /// The notes about a file, by their `files`. A note that only mentions it is not among them.
+    pub fn about(&self, path: &str) -> impl Iterator<Item = &Link> {
+        self.to(path).filter(|l| l.origin == Origin::Files)
+    }
+
     pub fn to(&self, path: &str) -> impl Iterator<Item = &Link> {
         let all = self.links.iter().chain(&self.incoming);
         all.filter(move |l| l.to == path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_entry_of_files_can_stand_for_many() {
+        let all = ["src/a.rs", "src/b/c.rs", "src/b.txt", "srcs/a.rs"];
+        for (entry, want) in [
+            ("src/a.rs", &["src/a.rs"][..]),
+            ("src", &["src/a.rs", "src/b/c.rs", "src/b.txt"]),
+            ("src/b/", &["src/b/c.rs"]),
+            ("src/*.rs", &["src/a.rs"]),
+            ("src/**/*.rs", &["src/a.rs", "src/b/c.rs"]),
+            ("a.rs", &[]),
+        ] {
+            assert_eq!(matching(entry, all.into_iter()), want, "{entry}");
+        }
     }
 }

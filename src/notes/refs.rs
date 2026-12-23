@@ -83,7 +83,7 @@ pub fn lookup(args: &ArgMatches, path: &str, query: Query) -> Result<Value> {
         .collect::<BTreeSet<_>>()
     {
         let note = Note::parse(file, read_blob(commit, file, false)?)?;
-        if notes.insert(note.header.ata.clone(), note).is_some() {
+        if notes.insert(note.header.code.clone(), note).is_some() {
             return Err("duplicate note ID".into());
         }
     }

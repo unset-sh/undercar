@@ -79,7 +79,7 @@ pub fn problems(files: &Snapshot) -> Vec<String> {
     let mut notes = BTreeMap::new();
     for (path, text) in files.texts().filter(|(p, _)| p.ends_with(".md")) {
         if let Ok((h, _)) = Header::parse(text) {
-            for code in h.was.into_iter().chain([h.ata]) {
+            for code in h.was.into_iter().chain([h.code]) {
                 notes.insert(code, (path, h.status.clone()));
             }
         }
@@ -98,7 +98,7 @@ pub fn problems(files: &Snapshot) -> Vec<String> {
                 None => {
                     out.insert(format!("{path}: a rule names {code}, which no note has"));
                 }
-                Some((note, status)) if matches!(&status[..], "historical" | "superseded") => {
+                Some((note, status)) if status == "archived" => {
                     out.insert(format!(
                         "{path}: a rule enforces {code}, which is {status}. Change the rule, or remove it ({note})"
                     ));

@@ -4,7 +4,7 @@ use crate::{
     Result,
     codes::Code,
     hook,
-    links::{Index, Source},
+    links::{Index, Origin, Source},
     log::{self, Event, Row},
     report::count,
     share,
@@ -144,7 +144,7 @@ pub fn report(here: &Snapshot, rows: &[Row], bad: usize) -> String {
     });
 
     let index = Index::build(here);
-    let about = |file: &str| index.to(file).any(|l| hook::binding(here, &l.from));
+    let about = |file: &str| index.about(file).any(|l| hook::binding(here, &l.from));
     let quiet = here.texts().map(|(p, _)| p);
     let quiet: Vec<_> = quiet
         // Without the hook nothing could be shown, and that says nothing about the notes.
@@ -156,10 +156,10 @@ pub fn report(here: &Snapshot, rows: &[Row], bad: usize) -> String {
         "Rules, decisions and tasks that were never shown:",
         &quiet,
         |p| {
-            let links = index.from(p).filter(|l| Code::of_file(&l.to).is_none());
+            let links = index.from(p).filter(|l| l.origin == Origin::Files);
             let files: Vec<_> = links.map(|l| &*l.to).collect();
             let why = match files.iter().any(|f| used.contains_key(f)) {
-                _ if files.is_empty() => "links to no file, so it cannot be",
+                _ if files.is_empty() => "names no file under files, so it cannot be",
                 true => "a file of it was opened, perhaps before the note existed",
                 false => "none of its files was opened",
             };

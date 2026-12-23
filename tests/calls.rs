@@ -10,7 +10,7 @@ const NOTE: &str = "notes/01-parts/XX-01-01-01-040-001-pump.md";
 
 fn note(id: u8, number: u8, status: &str, title: &str, body: &str) -> String {
     format!(
-        "---\nid: 01a28b06-1b78-7707-8f3c-74f5967f2f{id:02}\nata: XX-01-01-01-040-00{number}\ntitle: {title}\nscope: org/app\nstatus: {status}\n---\n\n# {title}\n\n{body}\n"
+        "---\nid: 01a28b06-1b78-7707-8f3c-74f5967f2f{id:02}\ncode: XX-01-01-01-040-00{number}\ntitle: {title}\nby: agent\nstatus: {status}\n---\n\n# {title}\n\n{body}\n"
     )
 }
 
@@ -37,7 +37,7 @@ impl Repo {
         );
         repo.write(
             "notes/01-parts/XX-01-01-01-040-002-old.md",
-            &note(11, 2, "superseded", "Old pump", "The impeller spins fast."),
+            &note(11, 2, "archived", "Old pump", "The impeller spins fast."),
         );
         repo.write("data.csv", "impeller,1\n");
         repo
@@ -98,11 +98,11 @@ fn search_shows_current_notes_and_counts_what_it_leaves_out() {
         "{out}"
     );
     assert!(
-        out.contains("1 match in org/app from historical or superseded notes"),
+        out.contains("1 match in org/app from archived notes"),
         "{out}"
     );
     assert!(out.contains("1 data file in org/app"), "{out}");
-    let out = repo.good(&["search", "impeller", "--status", "superseded"]);
+    let out = repo.good(&["search", "impeller", "--status", "archived"]);
     assert!(
         out.contains("spins fast") && !out.contains("spins slowly"),
         "{out}"
@@ -227,4 +227,50 @@ fn every_call_reaches_a_connected_repository() {
         repo.error(&["read", "org/none//a.md"])
             .contains("not connected")
     );
+}
+
+#[test]
+fn list_finds_notes_by_tag_and_check_names_unknown_tags() {
+    let repo = Repo::new();
+    let config = fs::read_to_string(repo.0.path().join(".undercar.toml")).unwrap();
+    let tags = "\n[tags]\nsafety = \"what protects people\"\n";
+    repo.write(".undercar.toml", &(config + tags));
+    let tagged = |tags: &str| {
+        let text = note(10, 1, "current", "Why is the pump slow?", "It is.");
+        repo.write(
+            NOTE,
+            &text.replace("by: agent", &format!("by: agent\ntags: [{tags}]")),
+        );
+    };
+    tagged("safety");
+    let out = repo.good(&["list", "--tag", "safety"]);
+    assert!(
+        out.contains("XX-01-01-01-040-001 [current] Why is the pump slow? (")
+            && out.contains(", safety)"),
+        "{out}"
+    );
+    assert!(
+        repo.good(&["list", "--tag", "safety", "--type", "520"])
+            .contains("no such note")
+    );
+    let all = repo.good(&["list"]);
+    assert!(all.contains("omitted: 1 archived note"), "{all}");
+    assert!(repo.error(&["list", "--tag", "speed"]).contains("no tag"));
+
+    // A template is no note, and a slip in a tag stops nothing.
+    repo.write(
+        "notes/templates/520-decision.md",
+        "---\ncode:\n---\n\n# \n\nimpeller <!-- Why? -->\n",
+    );
+    tagged("safty");
+    repo.good(&["codes", "--write"]);
+    let out = repo.good(&["check"]);
+    assert!(
+        out.contains("LOOK AT (1)")
+            && out.contains("\"safty\" is not under [tags]")
+            && out.contains("Use safety"),
+        "{out}"
+    );
+    let found = repo.good(&["search", "impeller"]);
+    assert!(!found.contains("templates/"), "{found}");
 }

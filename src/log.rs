@@ -228,7 +228,7 @@ fn create(path: &Path) -> Result<()> {
 }
 
 /// The session of the agent that started this program, if one did.
-fn session() -> Option<String> {
+pub(crate) fn session() -> Option<String> {
     let names = ["CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"];
     let mut ids = names.iter().filter_map(|n| std::env::var(n).ok());
     ids.find(|id| !id.is_empty())

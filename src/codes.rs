@@ -7,31 +7,35 @@ use std::{collections::BTreeMap, fmt};
 pub struct Type {
     pub number: &'static str,
     pub name: &'static str,
+    /// What belongs in it.
+    pub holds: &'static str,
+    /// What `undercar init` puts in the repository, where people can change it.
     pub template: &'static str,
 }
 
 macro_rules! types {
-    ($($number:literal $name:literal,)*) => {
+    ($($number:literal $name:literal $holds:literal,)*) => {
         &[$(Type {
             number: $number,
             name: $name,
-            template: include_str!(concat!("templates/", $number, "-", $name, ".md")),
+            holds: $holds,
+            template: include_str!(concat!("templates/", $number, "-", $name, ".txt")),
         }),*]
     };
 }
 
 pub const TYPES: &[Type] = types! {
-    "010" "concept",
-    "030" "code-note",
-    "040" "design",
-    "110" "runbook",
-    "120" "task",
-    "140" "handoff",
-    "220" "invariant",
-    "230" "standard",
-    "330" "research",
-    "410" "finding",
-    "520" "decision",
+    "010" "concept" "What something is and how its parts work together, where no single file shows it.",
+    "030" "code-note" "Why one piece of code is the way it is, when a short comment cannot hold it.",
+    "040" "design" "How something that is not built yet will work.",
+    "110" "runbook" "The steps to do or check something, and what to do when one fails.",
+    "120" "task" "Planned work that is not finished, for whoever opens the files it will change.",
+    "140" "handoff" "Unfinished work that the next agent should continue.",
+    "220" "invariant" "Something that must always or never be true of the program, whatever changes.",
+    "230" "standard" "How people and agents must do something in this repository.",
+    "330" "research" "What was found out by reading, measuring or watching, and what follows from it.",
+    "410" "finding" "A known problem, or what a tool reports, and whether it is real.",
+    "520" "decision" "A choice that was made and carried out, with its reason.",
 };
 
 /// Types that take no new notes, and what replaced them. Archived notes and old commits still
@@ -223,6 +227,8 @@ pub struct Config {
     /// Repositories worth connecting. This only suggests, because Git is shared.
     pub related: Vec<String>,
     pub components: BTreeMap<String, Component>,
+    /// Subjects that cut across the components, and what each covers.
+    pub tags: BTreeMap<String, String>,
     /// Existing tools that agents are told about, and what each uses here.
     pub tools: BTreeMap<String, Vec<String>>,
     /// Whether an agent is told about unfinished work and rules when it gets a task.
@@ -329,6 +335,20 @@ impl Config {
             )
             .into());
         }
+        let mut tags = BTreeMap::new();
+        if let Some(item) = doc.get("tags") {
+            let table = item.as_table_like().ok_or("tags must be a table")?;
+            for (tag, item) in table.iter() {
+                let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+                let holds = item.as_str().map(str::trim).filter(|h| !h.is_empty());
+                let holds = holds.filter(|_| tag.chars().all(plain)).ok_or_else(|| {
+                    format!(
+                        "tag {tag:?} must look like security = \"what it covers, in one sentence\""
+                    )
+                })?;
+                tags.insert(tag.to_owned(), holds.to_owned());
+            }
+        }
         let related = match doc.get("related") {
             Some(item) => {
                 let names = item.as_array().ok_or("related must be a list of names")?;
@@ -430,6 +450,7 @@ impl Config {
             systems,
             related,
             components,
+            tags,
             tools,
             task,
             file_open,
@@ -457,6 +478,17 @@ impl Config {
         let system = component.get(..2)?;
         let name = self.systems.get(system)?;
         Some(format!("{}/{system}-{name}", self.notes))
+    }
+
+    /// Where people can change what `undercar new` writes for a type.
+    pub fn template_path(&self, kind: &Type) -> String {
+        format!("{}/templates/{}-{}.md", self.notes, kind.number, kind.name)
+    }
+
+    /// Whether a file is a template, which says nothing about the code.
+    pub fn is_template(&self, path: &str) -> bool {
+        let inside = path.strip_prefix(&self.notes);
+        inside.is_some_and(|p| p.starts_with("/templates/"))
     }
 
     /// Where the generated list is.
@@ -492,10 +524,13 @@ impl Config {
         for (group, meaning) in GROUPS {
             out += &format!("- {group} {meaning}\n");
             for t in TYPES.iter().filter(|t| t.number[..1] == group[..1]) {
-                // The template's title is "# name · question".
-                let title = t.template.lines().next().unwrap_or_default();
-                let question = title.split_once(" · ").map_or(title, |(_, q)| q);
-                out += &format!("  - {} {}: {question}\n", t.number, t.name);
+                out += &format!("  - {} {}: {}\n", t.number, t.name, t.holds);
+            }
+        }
+        if !self.tags.is_empty() {
+            out += "\n## Tags\n\n";
+            for (tag, holds) in &self.tags {
+                out += &format!("- {tag}: {holds}\n");
             }
         }
         out
