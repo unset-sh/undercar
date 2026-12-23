@@ -407,11 +407,11 @@ pub(crate) fn is_finding(files: &Snapshot, path: &str) -> bool {
     Code::of_file(path).is_some_and(|c| c.kind == "410") && role(files, path) == Role::Note
 }
 
-/// Whether an agent has read the line of `finding` about a file.
-fn told<'a>(rows: impl IntoIterator<Item = &'a Row>, path: &str) -> bool {
-    let finding = |note: &str| Code::of_file(note).is_some_and(|c| c.kind == "410");
+/// Whether an agent was already shown a note of one of these types because of a file.
+fn told<'a>(rows: impl IntoIterator<Item = &'a Row>, path: &str, kinds: &[&str]) -> bool {
+    let kind = |note: &str| Code::of_file(note).is_some_and(|c| kinds.contains(&c.kind));
     let mut rows = rows.into_iter();
-    rows.any(|r| r.event == Event::Shown && r.detail == path && finding(&r.target))
+    rows.any(|r| r.event == Event::Shown && r.detail == path && kind(&r.target))
 }
 
 /// One line with the number of findings about a file and the newest that `seen` does not know.
@@ -520,7 +520,7 @@ pub(crate) fn practice(
         let known = Standing::of(files, text, h);
         (known.useless(path), Reverse(h.id))
     });
-    let (mut parts, mut told) = (Vec::new(), Vec::new());
+    let (mut parts, mut told, mut doubts) = (Vec::new(), Vec::new(), String::new());
     let both = [("Runbook", runbooks), ("Tried before and dropped", dropped)];
     for (what, notes) in both {
         let Some((note, text, h)) = notes.first() else {
@@ -528,46 +528,48 @@ pub(crate) fn practice(
         };
         let known = Standing::of(files, text, h);
         let old = index.from(note).filter(|l| l.to == path).any(outdated);
-        let mut state = Vec::new();
-        if h.status != "current" {
-            state.push(h.status.clone());
-        }
-        state.extend(known.checked.map(|day| format!("checked {day}")));
-        if known.doubt.is_some() {
-            state.push("doubted".into());
-        }
-        if old {
-            state.push("cites code that has changed since".into());
-        }
-        let state = match state.is_empty() {
-            true => String::new(),
-            false => format!(" [{}]", state.join(", ")),
+        let status = match h.status.as_str() {
+            "current" => "",
+            status => &format!("{status}, "),
+        };
+        let words = match old {
+            true => ", cites code that has changed since",
+            false => "",
         };
         parts.push(format!(
-            "{what}: {}{state} undercar read {}",
-            h.title, h.code
+            "{what}: {} [{status}{}{words}] undercar read {}",
+            h.title,
+            standing(files, index, note, h, &known),
+            h.code
         ));
+        if let Some(doubt) = known.warning(&h.code) {
+            let _ = writeln!(doubts, "  {doubt}");
+        }
         told.push(((*note).to_owned(), old));
     }
-    (!parts.is_empty()).then(|| (format!("For {path}. {}\n", parts.join(". ")), told))
+    (!parts.is_empty()).then(|| (format!("For {path}. {}\n{doubts}", parts.join(". ")), told))
 }
 
 /// Everything that an agent sees about a file it did not see before: a few lines each, and the
-/// notes in them. `told` says that it already read the line about findings.
-fn of_file(
+/// notes in them. `mine` is what it did so far. A task can have brought the lines about runbooks and
+/// findings before, and then the next best note must not follow.
+fn of_file<'a>(
     files: &Snapshot,
     index: &Index,
     path: &str,
-    told: bool,
+    mine: impl Iterator<Item = &'a Row> + Clone,
     seen: impl Fn(&str) -> bool,
 ) -> Vec<(String, Vec<(String, bool)>)> {
-    let practice = practice(files, index, path, &seen);
+    let practice = match told(mine.clone(), path, &["110", "410"]) {
+        true => None,
+        false => practice(files, index, path, &seen),
+    };
     // An attempt that was dropped is a finding too, and one line about it is enough.
     let named = |note: &str| {
         let mut here = practice.iter().flat_map(|(_, notes)| notes);
         here.any(|(n, _)| n == note)
     };
-    let finding = match told {
+    let finding = match told(mine, path, &["410"]) {
         true => None,
         false => finding(files, index, path, |n| seen(n) || named(n)),
     };
@@ -933,8 +935,8 @@ fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
     }
     for path in paths.into_iter().take(FILES) {
         let known = |note: &str| seen.contains(note) || rows.iter().any(|r| r.target == note);
-        let told = told(log.rows.iter().filter(|r| r.agent.is_empty()), path);
-        let both = of_file(&files, &index, path, told, known);
+        let mine = log.rows.iter().filter(|r| r.agent.is_empty());
+        let both = of_file(&files, &index, path, mine, known);
         for (words, told) in both {
             text += &words;
             rows.extend(
@@ -1106,8 +1108,7 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
     }
     for path in &new {
         let known = |note: &str| seen.contains(note) || rows.iter().any(|r| r.file() == Some(note));
-        let told = told(mine.iter().copied(), path);
-        let both = of_file(&files, &index, path, told, known);
+        let both = of_file(&files, &index, path, mine.iter().copied(), known);
         for (words, told) in both {
             text += &words;
             rows.extend(told.into_iter().map(|(note, old)| Row {

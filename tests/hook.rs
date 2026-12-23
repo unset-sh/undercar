@@ -299,7 +299,7 @@ fn a_file_names_its_runbook_and_what_was_dropped_in_one_line() {
     let text = repo.hook("PreToolUse", sub("a", "src/pump.rs"));
     assert_eq!(
         first(text.clone()),
-        "For src/pump.rs. Runbook: How do I try the pump? [checked 2026-01-01] undercar read WA-01-01-01-110-002"
+        "For src/pump.rs. Runbook: How do I try the pump? [by an agent, checked 2026-01-01] undercar read WA-01-01-01-110-002"
     );
     assert!(!text.contains("Turn it on"), "only titles: {text}");
     assert_eq!(repo.hook("PreToolUse", sub("a", "src/pump.rs")), "", "once");
@@ -311,7 +311,7 @@ fn a_file_names_its_runbook_and_what_was_dropped_in_one_line() {
     let text = repo.hook("PreToolUse", sub("b", "src/pump.rs"));
     assert!(
         first(text.clone()).ends_with(
-            "110-002. Tried before and dropped: Does a cache help? undercar read WA-01-01-01-410-003"
+            "110-002. Tried before and dropped: Does a cache help? [by an agent, unchecked] undercar read WA-01-01-01-410-003"
         ),
         "{text}"
     );
@@ -337,10 +337,7 @@ fn a_file_names_its_runbook_and_what_was_dropped_in_one_line() {
             .contains("Runbook: How do I try the pump?")
     );
     let again = repo.tool(json!({ "relative_path": "src/pump.rs" }));
-    assert!(
-        !again.contains("110-002") && !again.contains("410-003"),
-        "{again}"
-    );
+    assert_eq!(again, "", "the next best does not follow");
     // What is over is not named.
     note(
         2,
