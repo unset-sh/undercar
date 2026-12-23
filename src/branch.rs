@@ -14,7 +14,7 @@ use crate::{
     sync,
 };
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     fmt::Write as _,
     fs,
     hash::{DefaultHasher, Hash, Hasher},
@@ -41,6 +41,8 @@ const PLACED: &str = "refs/worktree/undercar-placed";
 const WAITING: &str = "refs/undercar/change/";
 /// The message of a commit that `undercar approve` makes.
 pub(crate) const APPROVED: &str = "Approve a changed rule";
+/// Rules without a yes that a sync names. An agent gets this text at its first task.
+const NAMED: usize = 3;
 /// How often a save starts again because someone else was faster.
 const TRIES: usize = 8;
 
@@ -244,7 +246,7 @@ pub(crate) fn mounted(root: &Path, config: &Config) -> bool {
 }
 
 /// Texts that are almost certainly a secret. A note reaches the server without a review.
-fn secret(text: &str) -> Option<&'static str> {
+pub(crate) fn secret(text: &str) -> Option<&'static str> {
     const STARTS: [(&str, usize, &str); 9] = [
         ("AKIA", 16, "an AWS key"),
         ("ghp_", 30, "a GitHub token"),
@@ -396,7 +398,10 @@ impl<'a> Notes<'a> {
 
     /// Whether a rule in the folder is only an approved version that is old by now, and nobody's
     /// edit. An even earlier text is an edit, as `undercar restore` makes.
-    fn was_approved(&self, path: &str, id: &str) -> bool {
+    fn was_approved(&self, past: &HashSet<String>, path: &str, id: &str) -> bool {
+        if !past.contains(id) {
+            return false;
+        }
         let git = self.code();
         let mut args = vec![
             "log",
@@ -424,6 +429,18 @@ impl<'a> Notes<'a> {
         args.extend(["--", path]);
         let log = git.run(&args);
         log.is_ok_and(|l| l.split_whitespace().any(|w| w == id))
+    }
+
+    /// Every text that the approved rules ever had, under any name. One call of Git for all of
+    /// them, because a call for each rule took a minute with a hundred rules.
+    fn past(&self) -> HashSet<String> {
+        let args = ["log", "--format=", "--raw", "--no-abbrev", "--no-renames"];
+        let log = self
+            .code()
+            .run(&[&args[..], &["--root", "-m", RULES]].concat());
+        // Without an answer each rule is asked about on its own, and that says no.
+        let log = log.unwrap_or_default();
+        log.split_whitespace().map(str::to_owned).collect()
     }
 
     fn rules(&self) -> Result<BTreeMap<String, String>> {
@@ -457,11 +474,12 @@ impl<'a> Notes<'a> {
     fn proposed(&self) -> Result<Vec<String>> {
         let accepted = self.rules()?;
         let saved = self.git().tree("HEAD")?;
-        let mut out = Vec::new();
+        let (mut out, past) = (Vec::new(), self.past());
         for (path, id) in self.rules_on_disk()? {
             // Whoever put a rule on the branch of the free notes did not ask anyone.
             let strange = saved.get(&path) == Some(&id) && accepted.contains_key(&path);
-            if accepted.get(&path) != Some(&id) && !strange && !self.was_approved(&path, &id) {
+            if accepted.get(&path) != Some(&id) && !strange && !self.was_approved(&past, &path, &id)
+            {
                 out.push(path);
             }
         }
@@ -573,11 +591,18 @@ impl<'a> Notes<'a> {
         );
         let proposed = self.proposed()?;
         if !proposed.is_empty() {
-            let _ = writeln!(
-                out,
-                "changed here and not approved: {}",
-                proposed.join(", ")
-            );
+            let all = match proposed.len() {
+                0..=NAMED => proposed.join(", "),
+                n => {
+                    let first: Vec<_> = proposed[..NAMED].iter().map(|p| label(p)).collect();
+                    let more = n - NAMED;
+                    format!(
+                        "{} and {more} more. undercar save alone lists them",
+                        first.join(", ")
+                    )
+                }
+            };
+            let _ = writeln!(out, "changed here and not approved: {all}");
         }
         Ok(Report {
             text: out,
@@ -868,12 +893,15 @@ impl<'a> Notes<'a> {
             self.write(&path, &joined.stdout)?;
         }
         // From here on, a text that differs is an edit, so the old ones have to go first.
+        let past = self.past();
         for (path, id) in self.rules_on_disk()? {
             match new.get(&path) {
-                Some(b) if *b != id && self.was_approved(&path, &id) => {
+                Some(b) if *b != id && self.was_approved(&past, &path, &id) => {
                     self.write(&path, &self.blob(b).ok_or("cannot read a rule")?)?;
                 }
-                None if self.was_approved(&path, &id) => fs::remove_file(self.folder.join(&path))?,
+                None if self.was_approved(&past, &path, &id) => {
+                    fs::remove_file(self.folder.join(&path))?
+                }
                 _ => {}
             }
         }
@@ -888,11 +916,12 @@ impl<'a> Notes<'a> {
         let saved = self.git().tree("HEAD")?;
         let was = self.earlier()?;
         let left = self.left(&self.proposed()?, &accepted)?;
-        let here = self.rules_on_disk()?;
+        let (here, past) = (self.rules_on_disk()?, self.past());
         for (path, id) in &accepted {
             let write = match here.get(path) {
                 Some(old) => {
-                    old != id && (saved.get(path) == Some(old) || self.was_approved(path, old))
+                    old != id
+                        && (saved.get(path) == Some(old) || self.was_approved(&past, path, old))
                 }
                 None => {
                     !left.contains(path)
@@ -904,7 +933,7 @@ impl<'a> Notes<'a> {
             }
         }
         for (path, old) in &here {
-            if !accepted.contains_key(path) && self.was_approved(path, old) {
+            if !accepted.contains_key(path) && self.was_approved(&past, path, old) {
                 fs::remove_file(self.folder.join(path))?;
             }
         }
@@ -980,9 +1009,8 @@ impl<'a> Notes<'a> {
         let there = changed.iter().filter(|(_, gone)| !**gone).map(|(p, _)| p);
         let there: Vec<_> = there.chain(&rules).collect();
         let tree = self.git().build(Some("HEAD"), |git| {
-            for path in there {
-                git.run(&["add", "--force", "--", path])?;
-            }
+            let there = there.into_iter().map(String::as_str);
+            git.run(&[&["add", "--force", "--"], &there.collect::<Vec<_>>()[..]].concat())?;
             Ok(())
         })?;
         Ok(Some(tree))
