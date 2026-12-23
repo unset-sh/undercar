@@ -1,0 +1,45 @@
+---
+name: review-change
+description: Review a change that is ready, or have it reviewed, by someone who didn't write it.
+metadata:
+  tasks: review, feature, bug
+  context: rules, failures, others
+  next: describe-change
+  sources: >-
+    https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/engineering/code-review/SKILL.md,
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/review/SKILL.md,
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/review/checklist.md,
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/review/sections/review-army.md,
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/review/sections/plan-completion.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/interrogate/SKILL.md
+---
+
+# Review a change
+
+If you wrote the change, commit it and give steps 1 to 5 to someone who starts fresh. Hand over
+the task in the person's own words and the commit, but not your opinion. Then do step 6. If
+someone else wrote it, do steps 1 to 5 and report.
+
+1. **Get the whole change.** Compare with the point where the branch began, and include edits
+   and new files that aren't committed.
+2. **Ask first whether the task is done.** Give each thing that was asked for one line: done,
+   partly or missing, with the place in the code. Then name what the change does that nobody
+   asked for or mentioned.
+3. **Ask separately whether the rules are kept,** those of the repository that touch these
+   files. Leave out what a formatter, linter or compiler already checks.
+4. **Then look for what goes wrong.** With the callers in view, try:
+   - empty, missing, zero and very large input
+   - a new value or state, in every place that lists or compares its neighbours
+   - an early return or error that skips a step which must still happen
+   - two runs at the same time, or one that stops halfway
+   - input from outside that reaches a command, a query, a path or a page
+   - a test, limit or check that was removed or loosened to get a pass
+5. **Report only what you can show:** the place, the input, the wrong result, and whether you
+   ran it or only read it. Join findings that have one cause. Leave out style, and change
+   nothing yourself. If nothing is wrong, say so and name what you checked.
+6. **As the author, check each finding before you act on it.** Fix the right ones in every
+   place, but keep what the task needs. Tell a later reviewer which findings you rejected and
+   why, so that they don't come back.
+
+You are done when everything asked for has its line and each finding its proof or, for the
+author, its fix or a reason against it.

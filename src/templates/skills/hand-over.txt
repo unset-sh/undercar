@@ -1,0 +1,45 @@
+---
+name: hand-over
+description: Stop before the work is done, so that someone else can go on without asking you.
+metadata:
+  tasks: continue
+  context: unfinished, failures
+  next: resume-work
+  sources: >-
+    https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/productivity/handoff/SKILL.md,
+    https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/in-progress/claude-handoff/SKILL.md,
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/context-save/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/poteto-mode/playbooks/pause-safely.md
+---
+
+# Hand over
+
+The next one knows nothing of this session. If the person told you to keep going, do that.
+
+1. **Stop at a clean point.** Finish the step that you are in, or take it back. Start nothing
+   new, and stop the helpers and programs that you started.
+2. **Do nothing final just because you stop:** no merge, release, deletion or message to
+   others.
+3. **Save the work.** Commit your own files by name, without secrets, on the branch of the
+   work, and mark the commit as unfinished. If it doesn't build or a test fails, say so in the
+   message.
+4. **Write one short handoff** where this repository keeps them, or else in the pull request.
+   It answers, in this order:
+   - **Goal:** what the person wants, in their words.
+   - **Done:** what works, and how you know. Mark each claim as run, read or assumed.
+   - **Next:** the first step, exact enough to start, with file and command.
+   - **Blocked:** what it waits for and who can solve it, or nothing.
+   - **Decided:** what holds now, and who decided it. Leave out what was replaced.
+   - **Did not work:** each way that you dropped, with the reason.
+   - **Check first:** what may have changed by the time someone reads this.
+5. **Link instead of repeating.** The request, the pull request, the notes and the commits are
+   there already. Leave out the session's story, secrets and private data.
+6. **Read it as a stranger.** Does each name, path and command work without your memory? Open
+   the paths and run the command of the next step, if that changes nothing.
+7. **Leave one handoff for this work.** Move what still holds from an older one into yours, then
+   retire the old one.
+8. **Bring both to where the next one looks.** Push them if you may, because this
+   machine can go away. Tell the person in two sentences where it stands and what comes next.
+
+You are done when work and handoff are saved, and the next one could start from the handoff
+alone.

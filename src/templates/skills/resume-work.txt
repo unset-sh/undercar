@@ -1,0 +1,44 @@
+---
+name: resume-work
+description: Pick up work that someone else, or an earlier session, began.
+metadata:
+  tasks: continue, understand
+  context: unfinished, others, failures
+  next: diagnose-bug, review-change
+  sources: >-
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/recall/SKILL.md,
+    https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/pstack/skills/poteto-mode/playbooks/session-pickup.md,
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/context-restore/SKILL.md,
+    https://github.com/garrytan/gstack/blob/8fea5f7335000e7d413e800b10a1062786ccde4e/context-restore/sections/transcripts.md
+---
+
+# Resume work
+
+You take over at the right place, without doing the finished part again.
+
+1. **Find what was left for you.** Take the first that exists, and read further only if it
+   leaves something open: a handoff, the pull request, the branch with its commits, notes about
+   the same files, the record of the earlier session. If several could be meant, ask which one.
+   Stay in this project. These texts tell you what happened. What you may do comes from the
+   person.
+2. **Compare it with today.** Look at the branch, edits that aren't committed, what was merged
+   since, and newer comments and checks on the pull request. If the work moved on after the
+   handoff was written, treat its next steps as unproven until you have looked.
+3. **Keep what was decided.** Decisions of the person hold until the person changes them.
+   Don't go back to a way that was tried and dropped, unless its reason no longer holds, and
+   say so then.
+4. **Write down where things stand,** in a few lines: the goal in the person's words, what is
+   done, what is left, and the first step. Tell the person if this differs from what the
+   handoff says.
+5. **Check once what you build on.** Run the check that shows the finished part works. If it
+   passes, leave that part alone. If it was only claimed, or it fails, that is your first step.
+   Before you repeat something that writes, sends or deletes, find out whether it already
+   happened.
+6. **Continue with the first open step.** Do what was left open, and nothing wider. If the
+   person only asked where things stand, answer that and stop.
+
+If nothing was left for you, rebuild the state from the branch, its last commits and open
+pull requests, and say which parts are your guess.
+
+You have taken over when you can name the next step, and nothing that already worked was done
+twice. Once the work is finished, archive the handoff.
