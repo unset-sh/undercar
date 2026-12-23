@@ -223,3 +223,11 @@ time,session,repository,commit,agent,event,tool,target,result,ms,detail
 2026-12-23T20:04:27.816Z,aba37911-fee9-5db0-8236-07ae168a2b56,unset-sh/undercar,ca125da56aa0783b8bdba4ec653ff1ac587ade25,,run,Bash,python3,,180,
 2026-12-23T20:04:27.816Z,aba37911-fee9-5db0-8236-07ae168a2b56,unset-sh/undercar,ca125da56aa0783b8bdba4ec653ff1ac587ade25,,branch,,,,,
 2026-12-23T20:04:27.816Z,aba37911-fee9-5db0-8236-07ae168a2b56,unset-sh/undercar,ca125da56aa0783b8bdba4ec653ff1ac587ade25,,share,,,,,
+2026-12-23T20:04:54.534Z,aba37911-fee9-5db0-8236-07ae168a2b56,unset-sh/undercar,ca125da56aa0783b8bdba4ec653ff1ac587ade25,,change,,tests/hook.rs,,1,seen on disk
+2026-12-23T20:04:54.534Z,aba37911-fee9-5db0-8236-07ae168a2b56,unset-sh/undercar,ca125da56aa0783b8bdba4ec653ff1ac587ade25,,run,Bash,python3,,,
+2026-12-23T20:05:17.829Z,aba37911-fee9-5db0-8236-07ae168a2b56,unset-sh/undercar,ca125da56aa0783b8bdba4ec653ff1ac587ade25,,run,Bash,wc sed cargo grep tail git gh head,,474,
+2026-12-23T20:05:17.829Z,aba37911-fee9-5db0-8236-07ae168a2b56,unset-sh/undercar,ca125da56aa0783b8bdba4ec653ff1ac587ade25,,open,Bash,,,,
+2026-12-23T20:05:18.126Z,aba37911-fee9-5db0-8236-07ae168a2b56,unset-sh/undercar,ca125da56aa0783b8bdba4ec653ff1ac587ade25,,told,PreToolUse,,90,,
+2026-12-23T20:07:07.944Z,aba37911-fee9-5db0-8236-07ae168a2b56,unset-sh/undercar,ca125da56aa0783b8bdba4ec653ff1ac587ade25,,shown,compact,undercar/00-common/UN-00-04-00-220-001-limits.md,current,88,src/branch.rs
+2026-12-23T20:07:07.945Z,aba37911-fee9-5db0-8236-07ae168a2b56,unset-sh/undercar,ca125da56aa0783b8bdba4ec653ff1ac587ade25,,shown,compact,undercar/00-common/UN-00-01-00-230-001-naming-standard.md,current,,.undercar.toml
+2026-12-23T20:07:07.945Z,aba37911-fee9-5db0-8236-07ae168a2b56,unset-sh/undercar,ca125da56aa0783b8bdba4ec653ff1ac587ade25,,told,SessionStart,,664,,
