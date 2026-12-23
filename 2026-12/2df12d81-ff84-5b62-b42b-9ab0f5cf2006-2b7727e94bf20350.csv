@@ -109,3 +109,5 @@ time,session,repository,commit,agent,event,tool,target,result,ms,detail
 2026-12-23T22:20:31.328Z,2df12d81-ff84-5b62-b42b-9ab0f5cf2006,unset-sh/undercar,12b26699ba1505f524051cd30607fb005178fcc1,,share,,,,,
 2026-12-23T22:44:01.269Z,2df12d81-ff84-5b62-b42b-9ab0f5cf2006,unset-sh/undercar,12b26699ba1505f524051cd30607fb005178fcc1,,fetch,,,,,
 2026-12-23T22:44:01.269Z,2df12d81-ff84-5b62-b42b-9ab0f5cf2006,unset-sh/undercar,12b26699ba1505f524051cd30607fb005178fcc1,,share,,,,,
+2026-12-23T22:44:07.972Z,2df12d81-ff84-5b62-b42b-9ab0f5cf2006,unset-sh/undercar,12b26699ba1505f524051cd30607fb005178fcc1,,used,claude-opus-5-6,,input=63 output=46725 cache_read=7966427 cache_write=481723,132,
+2026-12-23T22:44:07.977Z,2df12d81-ff84-5b62-b42b-9ab0f5cf2006,unset-sh/undercar,12b26699ba1505f524051cd30607fb005178fcc1,,share,,,,,
