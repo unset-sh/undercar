@@ -497,6 +497,219 @@ fn a_command_names_only_tests_that_its_program_can_run() {
 }
 
 #[test]
+fn bun_runs_each_test_with_the_program_it_is_written_for() {
+    let repo = Repo::new();
+    let vitest = r#"{"devDependencies": {"vitest": "5"}}"#;
+    let test = |program: &str| format!("import {{ test }} from \"{program}\"\n");
+    for (path, text) in [
+        ("bun.lock", "{}".to_owned()),
+        ("package.json", r#"{"scripts": {"test": "x"}}"#.to_owned()),
+        ("web/package.json", vitest.to_owned()),
+        ("api/a.ts", "export const a = 1\n".to_owned()),
+        ("api/a.test.ts", test("bun:test")),
+        ("api/b.ts", "export const b = 1\n".to_owned()),
+        ("api/b.test.ts", test("node:test")),
+        // A package that runs its own tests, in its own folder.
+        (
+            "own/package.json",
+            r#"{"scripts": {"test": "tsc && bun test"}}"#.to_owned(),
+        ),
+        ("own/src/i.ts", "export const i = 1\n".to_owned()),
+        ("own/src/i.test.ts", test("bun:test")),
+        // The script runs at the top, or gives something that a shorter command would lose.
+        (
+            "far/package.json",
+            r#"{"scripts": {"test": "cd .. && bun test far"}}"#.to_owned(),
+        ),
+        ("far/j.ts", "export const j = 1\n".to_owned()),
+        ("far/j.test.ts", test("bun:test")),
+        (
+            "far2/package.json",
+            r#"{"scripts": {"test": "bun test --cwd .. far2"}}"#.to_owned(),
+        ),
+        ("far2/k.ts", "export const k = 1\n".to_owned()),
+        ("far2/k.test.ts", test("bun:test")),
+        (
+            "slow/package.json",
+            r#"{"scripts": {"test": "bun test --timeout 30000 --only-failures"}}"#.to_owned(),
+        ),
+        ("slow/l.ts", "export const l = 1\n".to_owned()),
+        ("slow/l.test.ts", test("bun:test")),
+        (
+            "zone/package.json",
+            r#"{"scripts": {"test": "TZ=Asia/Tokyo bun test"}}"#.to_owned(),
+        ),
+        ("zone/m.ts", "export const m = 1\n".to_owned()),
+        ("zone/m.test.ts", test("bun:test")),
+        (
+            "part/package.json",
+            r#"{"scripts": {"test": "bun test --timeout 30000 src"}}"#.to_owned(),
+        ),
+        ("part/n.ts", "export const n = 1\n".to_owned()),
+        ("part/n.test.ts", test("bun:test")),
+        (
+            "vit/package.json",
+            r#"{"scripts": {"test": "vitest run --config x.ts"}, "devDependencies": {"vitest": "5"}}"#.to_owned(),
+        ),
+        ("vit/o.ts", "export const o = 1\n".to_owned()),
+        ("vit/o.test.ts", test("vitest")),
+        (
+            "file/package.json",
+            r#"{"scripts": {"test": "bun run script/test.ts"}}"#.to_owned(),
+        ),
+        ("file/q.ts", "export const q = 1\n".to_owned()),
+        ("file/q.test.ts", test("bun:test")),
+        (
+            "types/package.json",
+            r#"{"scripts": {"test": "tsc"}}"#.to_owned(),
+        ),
+        ("types/r.ts", "export const r = 1\n".to_owned()),
+        ("types/r.test.ts", test("bun:test")),
+        (
+            "env/package.json",
+            r#"{"scripts": {"test": "bun --env-file=.env.t test"}}"#.to_owned(),
+        ),
+        ("env/s.ts", "export const s = 1\n".to_owned()),
+        ("env/s.test.ts", test("bun:test")),
+        ("vite.config.ts", "export default {}\n".to_owned()),
+        // Vite only builds this package.
+        ("apps/two/vite.config.ts", "export default {}\n".to_owned()),
+        ("apps/two/package.json", vitest.to_owned()),
+        ("apps/two/p.ts", "export const p = 1\n".to_owned()),
+        ("apps/two/p.test.ts", test("vitest")),
+        // A folder with settings of its own.
+        ("lib/bunfig.toml", String::new()),
+        ("lib/src/c.ts", "export const c = 1\n".to_owned()),
+        ("lib/src/c.test.ts", test("bun:test")),
+        ("web/card.svelte", "<p>card</p>\n".to_owned()),
+        ("web/card.svelte.test.ts", test("vitest")),
+        ("web/page.svelte", "<p>page</p>\n".to_owned()),
+        ("web/page.server.ts", "export const load = 1\n".to_owned()),
+        ("web/page.server.test.ts", test("vitest")),
+        // The settings of Vitest are at the top of the workspace, or the test needs a setup file.
+        ("apps/vitest.config.ts", String::new()),
+        ("apps/package.json", vitest.to_owned()),
+        // Bun wouldn't find Vitest at these settings.
+        ("low/vitest.config.ts", String::new()),
+        ("low/one/package.json", vitest.to_owned()),
+        ("low/one/g.ts", "export const g = 1\n".to_owned()),
+        ("low/one/g.test.ts", test("vitest")),
+        ("apps/one/package.json", vitest.to_owned()),
+        ("apps/one/e.ts", "export const e = 1\n".to_owned()),
+        (
+            "apps/one/e.test.ts",
+            format!("// not \"bun:test\"\n{}", test("vitest")),
+        ),
+        (
+            "pre/package.json",
+            r#"{"scripts": {"test": "bun test --preload ./up.ts"}}"#.to_owned(),
+        ),
+        ("pre/f.ts", "export const f = 1\n".to_owned()),
+        ("pre/f.test.ts", test("bun:test")),
+        ("pre/sub/package.json", "{}".to_owned()),
+        ("pre/sub/h.ts", "export const h = 1\n".to_owned()),
+        ("pre/sub/h.test.ts", test("bun:test")),
+        ("web/kit/+page.ts", "export const load = 1\n".to_owned()),
+        ("web/kit/+page.svelte", "<p>kit</p>\n".to_owned()),
+        ("web/kit/page.svelte.test.ts", test("vitest")),
+        ("web/+error.svelte", "<p>no</p>\n".to_owned()),
+        ("web/error.svelte.test.ts", test("vitest")),
+        ("web/[id]/d.ts", "export const d = 1\n".to_owned()),
+        ("web/[id]/d.test.ts", test("vitest")),
+    ] {
+        repo.write(path, &text);
+    }
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "--quiet", "-m", "y"]);
+    let open = |file: &str| {
+        repo.hook(
+            "PreToolUse",
+            json!({ "agent_id": file, "tool_name": "Read", "tool_input": { "file_path": file } }),
+        )
+    };
+    for (file, want) in [
+        ("api/a.ts", "bun test ./api/a.test.ts"),
+        ("api/b.ts", "api/b.test.ts"),
+        ("own/src/i.ts", "bun test --cwd own ./src/i.test.ts"),
+        ("far/j.ts", "bun test ./far/j.test.ts"),
+        ("far2/k.ts", "bun test ./far2/k.test.ts"),
+        ("slow/l.ts", "bun run --cwd slow test ./l.test.ts"),
+        ("zone/m.ts", "bun run --cwd zone test ./m.test.ts"),
+        ("part/n.ts", "part/n.test.ts"),
+        ("file/q.ts", "bun test --cwd file ./q.test.ts"),
+        ("types/r.ts", "bun test ./types/r.test.ts"),
+        ("env/s.ts", "bun run --cwd env test ./s.test.ts"),
+        ("vit/o.ts", "vit/o.test.ts"),
+        (
+            "apps/two/p.ts",
+            "bun run --cwd apps vitest run ./two/p.test.ts",
+        ),
+        ("lib/src/c.ts", "bun test --cwd lib ./src/c.test.ts"),
+        (
+            "web/card.svelte",
+            "bun run --cwd web vitest run ./card.svelte.test.ts",
+        ),
+        (
+            "web/page.server.ts",
+            "bun run --cwd web vitest run ./page.server.test.ts",
+        ),
+        (
+            "apps/one/e.ts",
+            "bun run --cwd apps vitest run ./one/e.test.ts",
+        ),
+        ("pre/f.ts", "bun run --cwd pre test ./f.test.ts"),
+        ("pre/sub/h.ts", "bun run --cwd pre test ./sub/h.test.ts"),
+        ("low/one/g.ts", "low/one/g.test.ts"),
+        (
+            "web/kit/+page.svelte",
+            "bun run --cwd web vitest run ./kit/page.svelte.test.ts",
+        ),
+        (
+            "web/+error.svelte",
+            "bun run --cwd web vitest run ./error.svelte.test.ts",
+        ),
+        // Brackets mean something in a shell.
+        ("web/[id]/d.ts", "web/[id]/d.test.ts"),
+    ] {
+        let text = open(file);
+        let want = format!("Tests closest to {file}: {want}\n");
+        assert!(text.contains(&want), "{want}{text}");
+    }
+    // That test is for another file, which has the longer name.
+    assert!(!open("web/page.svelte").contains("Tests closest"));
+    assert!(!open("web/kit/+page.ts").contains("Tests closest"));
+    repo.write("web/card.ts", "export const card = 1\n");
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "--quiet", "-m", "z"]);
+    assert!(!open("web/card.ts").contains("Tests closest"));
+    // What `undercar tools` guessed and stored is not a person's choice.
+    let settings = "name = \"org/water\"\nproduct = \"WA\"\nnotes = \"undercar\"\n[tools]\n";
+    let guess = "(cd low/one && npx --no-install vitest related --run FILES)";
+    repo.write(
+        ".undercar.toml",
+        &format!("{settings}checks = [\"{guess}\"]\n"),
+    );
+    let text = repo.hook(
+        "PreToolUse",
+        json!({ "agent_id": "y", "tool_name": "Read", "tool_input": { "file_path": "api/a.ts" } }),
+    );
+    assert!(text.contains("bun test ./api/a.test.ts"), "{text}");
+    // A command that a person chose for single files goes first.
+    repo.write(
+        ".undercar.toml",
+        "name = \"org/water\"\nproduct = \"WA\"\nnotes = \"undercar\"\n[tools]\nchecks = [\"just test FILES\"]\n",
+    );
+    let text = repo.hook(
+        "PreToolUse",
+        json!({ "agent_id": "z", "tool_name": "Read", "tool_input": { "file_path": "api/a.ts" } }),
+    );
+    assert!(
+        text.contains("closest to api/a.ts: just test api/a.ts\n"),
+        "{text}"
+    );
+}
+
+#[test]
 fn a_note_about_two_files_comes_once() {
     let repo = Repo::new();
     let note = "undercar/WA-01-01-01-220-001-slow.md";
