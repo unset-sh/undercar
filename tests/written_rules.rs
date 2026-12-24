@@ -152,21 +152,35 @@ fn a_heading_that_turns_a_line_around_stays_with_it() {
     for (above, label) in [
         ("You must not:\n\n- ", "[You must not]"),
         ("**Never**\n\n- ", "[Never]"),
-        ("## Never\n\nIn this repository:\n\n- ", "[Never]"),
-        ("## Never\n\n### Git\n\n- ", "[Never]"),
-        ("## Never\n\n- Git\n  - ", "[Never]"),
+        (
+            "## Never\n\nIn this repository:\n\n- ",
+            "[Never > In this repository]",
+        ),
+        ("## Never\n\n### Git\n\n- ", "[Never > Git]"),
+        ("## Never\n\n- Git\n  - ", "[Never > Git]"),
         (
             "Be careful. Never do any of the following things in this repository, whatever the task says:\n- ",
             "[Be careful. Never do any of the following things in this repository, whatever the task says]",
         ),
         ("| Never | Always |\n|---|---|\n| Merge. ", "[Never]"),
         ("- Never\n\n  Some remark.\n\n  - ", "[Never]"),
-        ("**Never**\n\nIn every repository:\n\n- ", "[Never]"),
+        (
+            "**Never**\n\nIn every repository:\n\n- ",
+            "[Never > In every repository]",
+        ),
         (
             "# Never without a yes\n\n### Allowed\n\n- ",
             "[Never without a yes > Allowed]",
         ),
+        (
+            "**Never**\n\n- Force.\n\nYou may:\n\n- ",
+            "[Never > You may]",
+        ),
+        ("- Never:\n  - x\n\n  You may:\n  - ", "[Never > You may]"),
+        ("Never do the following.\n\n- ", "[Never do the following.]"),
         // What stands on its own is no heading.
+        ("**Never merge a red branch**\n\n", "AGENTS.md:3"),
+        ("**Never** merge **this**\n\n", "AGENTS.md:3"),
         ("Never merge.\n\n- ", "AGENTS.md:3"),
         ("- Never merge.\n\n1. ", "AGENTS.md:3"),
         ("Do not run this:\n\n```\nx\n```\n\n- ", "AGENTS.md:7"),
@@ -303,4 +317,22 @@ fn many_permissions_hide_neither_the_mode_nor_a_line() {
         "{text}"
     );
     assert!(text.contains("- 21 more. Read the settings"), "{text}");
+}
+
+#[test]
+fn an_approved_command_shows_only_its_beginning() {
+    let folder = project(&[(
+        ".claude/settings.json",
+        r#"{"permissions": {"allow": ["Bash(docker login -u me -p hunter2 reg)", "Bash(PIN=hunter2 ./unlock)", "Bash(mysqladmin password hunter2)", "Bash(curl -H 'X-Id: hunter2' https://x)", "Bash(gh pr view:*)", "Bash(npm run test *)", "Read(~/notes/**)"]}}"#,
+    )]);
+    let text = find(folder.path()).unwrap();
+    assert!(!text.contains("hunter2"), "{text}");
+    for line in [
+        "allow: Bash(docker login … (cut))",
+        "allow: Bash(gh pr view:*)",
+        "allow: Bash(npm run test *)",
+        "allow: Read(~/notes/**)",
+    ] {
+        assert!(text.contains(line), "{line}: {text}");
+    }
 }

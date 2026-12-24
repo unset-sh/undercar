@@ -170,11 +170,10 @@ fn about(text: &str, above: &[&str]) -> Option<(About, String)> {
     let says = |a: &&&str| {
         turns.is_match(a) || short(a) && (over_limit.is_match(a) || over_end.is_match(a))
     };
-    let shown: Vec<_> = above
-        .iter()
-        .filter(says)
-        .map(|a| a.trim_end_matches(':'))
-        .collect();
+    // With all that stand nearer, because each can turn it once more.
+    let first = above.iter().position(|a| says(&a));
+    let shown = first.map_or(&[][..], |first| &above[first..]);
+    let shown: Vec<_> = shown.iter().map(|a| a.trim_end_matches(':')).collect();
     let shown = shown.join(" > ");
     if limits || end {
         let about = if limits {
@@ -331,7 +330,8 @@ fn lines(source: &str) -> Vec<Line> {
             let text = &done.text;
             last = text.split_whitespace().collect::<Vec<_>>().join(" ");
             // A sentence of its own is no title of the list after it.
-            if title.is_none() && last.ends_with(['.', '!', '?', ';']) {
+            let leads = ["following", "these"].iter().any(|w| last.contains(w));
+            if title.is_none() && !leads && last.ends_with(['.', '!', '?', ';']) {
                 last.clear();
             }
             // The first text of an entry is the title of all that stands in the entry.
@@ -340,10 +340,11 @@ fn lines(source: &str) -> Vec<Line> {
             }
             // A line in bold type often stands for a heading.
             let whole = source.get(range.clone()).unwrap_or_default().trim();
-            let bold = ["**", "__"]
-                .iter()
-                .any(|m| whole.starts_with(m) && whole.ends_with(m));
-            if bold && open.is_empty() && last.chars().count() <= TITLE && !last.is_empty() {
+            let bold = ["**", "__"].iter().any(|m| {
+                let inner = whole.strip_prefix(m).and_then(|w| w.strip_suffix(m));
+                inner.is_some_and(|i| !i.contains(m) && i.split_whitespace().count() <= 3)
+            });
+            if bold && open.is_empty() && !last.is_empty() {
                 headings.retain(|(l, _)| *l < HeadingLevel::H6);
                 headings.push((HeadingLevel::H6, std::mem::take(&mut last)));
             }
@@ -507,15 +508,33 @@ fn show(text: &str) -> String {
 /// The beginning of a command, up to its first option or setting. What comes later can be a key in
 /// any form.
 fn command(text: &str) -> String {
+    const WORDS: usize = 3;
+    const BEFORE_KEY: [&str; 6] = ["login", "password", "passwd", "auth", "token", "secret"];
     let words: Vec<_> = text.split_whitespace().collect();
     let plain = |w: &&&str| !w.starts_with('-') && !w.contains(['=', ':', '@', '?', '%']);
-    let begin: Vec<_> = words.iter().take_while(plain).copied().collect();
-    let more = if begin.len() < words.len() {
+    let begin = words.iter().take(WORDS).take_while(plain).count();
+    let key = words[..begin].iter().position(|w| BEFORE_KEY.contains(w));
+    let begin = key.map_or(begin, |at| at + 1);
+    let more = if begin < words.len() {
         " … (cut)"
     } else {
         ""
     };
-    format!("{}{more}", show(&begin.join(" ")))
+    format!("{}{more}", show(&words[..begin].join(" ")))
+}
+
+/// An entry such as `Bash(git push:*)`. Clients save approved commands word for word.
+fn permission(text: &str) -> String {
+    let parts = text.strip_suffix(')').and_then(|t| t.split_once('('));
+    let Some((tool @ ("Bash" | "Shell" | "PowerShell"), inner)) = parts else {
+        return show(text);
+    };
+    let end = [":*", " *"].into_iter().find(|e| inner.ends_with(e));
+    let end = end.unwrap_or_default();
+    format!(
+        "{tool}({}{end})",
+        command(&inner[..inner.len() - end.len()])
+    )
 }
 
 impl Found {
@@ -578,7 +597,11 @@ impl Found {
                 };
                 // The rest is only counted.
                 all.push(match all.len() < SETTINGS {
-                    true => format!("{} {list}: {}", places.value(value, &mut from), show(value)),
+                    true => format!(
+                        "{} {list}: {}",
+                        places.value(value, &mut from),
+                        permission(value)
+                    ),
                     false => String::new(),
                 });
             }
