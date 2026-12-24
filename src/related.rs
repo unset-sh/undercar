@@ -743,6 +743,33 @@ pub(crate) fn to_run(files: &Snapshot, index: &Index, path: &str) -> (Vec<String
     (all, command)
 }
 
+const RUST: [&str; 2] = ["cargo test", "cargo nextest"];
+const PYTHON: [&str; 3] = ["pytest", "runtests.py", "manage.py test"];
+const SCRIPT: [&str; 6] = [
+    "vitest",
+    "jest",
+    "npm test",
+    "pnpm test",
+    "yarn test",
+    "bun test",
+];
+
+/// Whether a block of code in this text names one of these programs.
+fn runs(text: &str, programs: &[&str]) -> bool {
+    let mut code = false;
+    text.lines().any(|line| {
+        let fence = line.trim_start().starts_with("```");
+        code ^= fence;
+        code && !fence && programs.iter().any(|p| line.contains(p))
+    })
+}
+
+/// Whether a runbook with this text can come up at code that it does not name.
+pub(crate) fn runs_tests(text: &str) -> bool {
+    let mut all = [&RUST[..], &PYTHON, &SCRIPT].into_iter();
+    all.any(|programs| runs(text, programs))
+}
+
 /// The first current runbook with a command that runs tests of this language. Nobody has to name
 /// all files of code in its header.
 pub(crate) fn runbook<'a>(
@@ -752,28 +779,13 @@ pub(crate) fn runbook<'a>(
 ) -> Option<(&'a str, &'a str, Header)> {
     let _code = names(path, "")?;
     let programs: &[&str] = match family(path) {
-        "rust" => &["cargo test", "cargo nextest"],
-        "python" => &["pytest", "runtests.py", "manage.py test"],
-        _ => &[
-            "vitest",
-            "jest",
-            "npm test",
-            "pnpm test",
-            "yarn test",
-            "bun test",
-        ],
-    };
-    let runs = |text: &str| {
-        let mut code = false;
-        text.lines().any(|line| {
-            let fence = line.trim_start().starts_with("```");
-            code ^= fence;
-            code && !fence && programs.iter().any(|p| line.contains(p))
-        })
+        "rust" => &RUST,
+        "python" => &PYTHON,
+        _ => &SCRIPT,
     };
     files.texts().find_map(|(note, text)| {
         let kind = Code::of_file(note).is_some_and(|c| c.kind == "110");
-        if !kind || role(files, note) != Role::Note || !runs(text) {
+        if !kind || role(files, note) != Role::Note || !runs(text, programs) {
             return None;
         }
         let (header, _) = Header::parse(text).ok()?;

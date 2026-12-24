@@ -84,6 +84,21 @@ pub(crate) fn plain(words: &str) -> bool {
     words.chars().all(fine)
 }
 
+/// Merges two commits without touching a file. Returns the tree and the files in conflict.
+pub(crate) fn merge(root: &str, ours: &str, theirs: &str) -> Result<(String, Vec<String>)> {
+    let args = ["merge-tree", "--write-tree", "--name-only", "-z"];
+    let words = ["-C", root];
+    let out = git_output(&[&words, &args[..], &["--no-messages", ours, theirs]].concat())?;
+    // 1 means conflicts, and anything above that a failure, such as a Git before 2.38.
+    if !matches!(out.status.code(), Some(0 | 1)) {
+        return Err(String::from_utf8_lossy(&out.stderr).into_owned().into());
+    }
+    let text = String::from_utf8(out.stdout)?;
+    let mut parts = text.split('\0').filter(|p| !p.is_empty());
+    let tree = parts.next().ok_or("Git named no tree")?.trim().to_owned();
+    Ok((tree, parts.map(str::to_owned).collect()))
+}
+
 pub struct Others {
     root: String,
     /// `COPIES` or `CLONED`.
@@ -200,25 +215,10 @@ impl Others {
         Ok(out)
     }
 
-    /// Merges two commits without touching a file. Returns the tree and the files in conflict.
-    fn merge(&self, ours: &str, theirs: &str) -> Result<(String, Vec<String>)> {
-        let args = ["merge-tree", "--write-tree", "--name-only", "-z"];
-        let words = ["-C", &self.root];
-        let out = git_output(&[&words, &args[..], &["--no-messages", ours, theirs]].concat())?;
-        // 1 means conflicts, and anything above that a failure, such as a Git before 2.38.
-        if !matches!(out.status.code(), Some(0 | 1)) {
-            return Err(String::from_utf8_lossy(&out.stderr).into_owned().into());
-        }
-        let text = String::from_utf8(out.stdout)?;
-        let mut parts = text.split('\0').filter(|p| !p.is_empty());
-        let tree = parts.next().ok_or("Git named no tree")?.trim().to_owned();
-        Ok((tree, parts.map(str::to_owned).collect()))
-    }
-
     /// Whether the main branch has all that a branch did to a file, as after a squash.
     fn arrived(&self, branch: &str, path: &str) -> bool {
         let main = self.reference(&self.main);
-        let Ok((tree, conflicts)) = self.merge(&main, &self.reference(branch)) else {
+        let Ok((tree, conflicts)) = merge(&self.root, &main, &self.reference(branch)) else {
             return false;
         };
         !conflicts.iter().any(|c| c == path)
@@ -402,7 +402,7 @@ impl Others {
 
     /// The files in which the commits here conflict with the main branch.
     pub fn conflicts(&self) -> Result<Vec<String>> {
-        let (_, files) = self.merge("HEAD", &self.reference(&self.main))?;
+        let (_, files) = merge(&self.root, "HEAD", &self.reference(&self.main))?;
         let files: BTreeSet<_> = files.into_iter().collect();
         Ok(files.into_iter().collect())
     }

@@ -757,6 +757,16 @@ fn command(args: &clap::ArgMatches) -> Result<bool> {
                 by: list("by"),
             })?;
             println!("{code} {path}");
+            // Where notes are saved with Undercar, that says it once the text is written. A script
+            // may read what is printed, so this goes beside it.
+            if list("file").is_empty()
+                && checkout.config.branch.is_none()
+                && hook::comes_with_files(&path)
+            {
+                eprintln!(
+                    "It names no file yet. If it is about files, list them under files in its header, or an agent only finds it by searching"
+                );
+            }
             if kind.starts_with('2') && checkout.has_rules() {
                 println!(
                     "If the shape of code can break this, add an ast-grep rule whose message names {code}. undercar check then says when the rule and the note part"

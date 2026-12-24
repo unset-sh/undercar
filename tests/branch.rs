@@ -1705,6 +1705,77 @@ fn a_reason_from_an_editor_waits_for_the_server() {
 }
 
 #[test]
+fn a_new_note_without_files_hears_that_no_agent_will_see_it() {
+    let place = Place::new();
+    let at = "notes/00-common/XX-00-03-00-010-005-flow.md";
+    let body = "See `src/pump.rs` and [the plan](XX-00-03-00-010-001-plan.md), not src/none.rs.";
+    let text = note("XX-00-03-00-010-005", 40, "How does it flow?", body);
+    place.write("a", at, &text);
+    let said = place.good("a", &["save", "Flow"]);
+    let hint = "010-005 names no file";
+    assert!(said.contains(hint), "{said}");
+    assert!(said.contains("Its text names src/pump.rs\n"), "{said}");
+    // It is said once, because some notes are about no file.
+    place.swap("a", at, "not src", "but not src");
+    let said = place.good("a", &["save", "Clearer"]);
+    assert!(!said.contains("names no file"), "{said}");
+    let file = "by: agent\nfiles: [src/pump.rs]";
+    let new = |code: &str, id: u8, from: &str, to: &str| {
+        let text = note(code, id, "What else?", "Nothing.").replace(from, to);
+        place.write("a", &format!("notes/00-common/{code}-else.md"), &text);
+        place.good("a", &["save", "More"])
+    };
+    let said = new("XX-00-03-00-010-006", 41, "by: agent", file);
+    assert!(!said.contains("names no file"), "{said}");
+    // A runbook for the tests comes up with every file of code.
+    let tests = "Nothing.\n\n```sh\ncargo test\n```";
+    let said = new("XX-00-03-00-110-008", 43, "Nothing.", tests);
+    assert!(!said.contains("names no file"), "{said}");
+    // Research comes up nowhere by itself, with files or without.
+    let said = new(
+        "XX-00-03-00-330-007",
+        42,
+        "by: agent",
+        "by: agent\nverified: 2026-01-01 at 1234567",
+    );
+    assert!(!said.contains("names no file"), "{said}");
+}
+
+#[test]
+fn a_note_that_a_sync_brings_is_no_change_of_the_agent() {
+    let place = Place::new();
+    place.clone("b");
+    let open = format!("{{\"file_path\":\"{FREE}\"}}");
+    let news = || {
+        place.hook("a", "s", "{\"command\":\"true\"}");
+        let csv = place.good("a", &["log", "--csv"]);
+        let lines = csv.lines().filter(|l| l.contains(FREE));
+        let words = lines.filter_map(|l| l.split(',').nth(5));
+        let words = words.filter(|w| ["change", "renewed"].contains(w));
+        words.map(str::to_owned).collect::<Vec<_>>()
+    };
+    place.hook("a", "s", &open);
+    place.swap("b", FREE, "cargo", "just");
+    place.good("b", &["save", "Use just"]);
+    place.good("a", &["sync"]);
+    assert_eq!(news(), ["renewed"]);
+    place.swap("a", FREE, "just", "make");
+    assert_eq!(news(), ["renewed", "change"]);
+    // Edited and saved in one call.
+    place.swap("a", FREE, "make", "ninja");
+    let mut save = place.command("a", env!("CARGO_BIN_EXE_undercar"));
+    save.env("CLAUDE_CODE_SESSION_ID", "s");
+    assert!(
+        save.args(["save", "Ninja"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    assert_eq!(news(), ["renewed", "change", "change"]);
+}
+
+#[test]
 fn a_line_that_looks_like_a_field_needs_a_reason() {
     let place = Place::new();
     place.swap("a", FREE, "Run cargo.", "Run cargo.\n\ncode: retries 3");

@@ -23,6 +23,7 @@ use crate::{
     since, skills,
     snapshot::{self, Snapshot},
     symbols, sync,
+    touched::{self, Written},
 };
 use serde_json::{Value, json};
 use std::{
@@ -833,9 +834,22 @@ fn was_dropped(note: &str) -> bool {
     !text.is_empty() || !reasons.is_empty()
 }
 
-/// One line for an agent that starts to work on a file: the runbook that shows how to try it, and
-/// the newest attempt that was dropped. Only titles, because both can be out of date. Neither has
-/// to be looked for, because nobody searches for what they don't know about.
+/// The types that explain what is there: concept and code note.
+const EXPLAIN: [&str; 2] = ["010", "030"];
+
+/// Whether notes of this type come up at the files that they name. A handoff comes at the start,
+/// and a design or a piece of research only to whoever asks.
+pub fn comes_with_files(path: &str) -> bool {
+    Code::of_file(path).is_some_and(|c| {
+        let own = ["110", "120", "410"].contains(&c.kind) || c.kind.starts_with('5');
+        own || RULES.contains(&c.kind) || EXPLAIN.contains(&c.kind)
+    })
+}
+
+/// One line for an agent that starts to work on a file: the runbook that shows how to try it, the
+/// newest attempt that was dropped, and the note that explains how it works. Only titles, because
+/// all can be out of date. None has to be looked for, because nobody searches for what they don't
+/// know about.
 pub(crate) fn practice(
     files: &Snapshot,
     index: &Index,
@@ -853,30 +867,38 @@ pub(crate) fn practice(
         let text = files.text(p)?;
         Some((p, text, Header::parse(text).ok()?.0))
     });
-    let (mut runbooks, mut dropped) = (Vec::new(), Vec::new());
+    let (mut runbooks, mut dropped, mut explained) = (Vec::new(), Vec::new(), Vec::new());
     for (note, text, header) in new {
         if Code::of_file(note).is_some_and(|c| c.kind == "110") {
             runbooks.push((note, text, header));
         } else if is_finding(files, note) && was_dropped(text) {
             dropped.push((note, text, header));
+        } else if Code::of_file(note).is_some_and(|c| EXPLAIN.contains(&c.kind)) {
+            explained.push((note, text, header));
         }
     }
     // The one that is about the fewest files fits best.
-    runbooks.sort_by_cached_key(|(note, text, h)| {
-        let known = Standing::of(files, text, h);
-        let wide = index.from(note).filter(|l| l.origin == Origin::Files);
-        let checked = known.checked.map(str::to_owned);
-        let last = (wide.count(), Reverse(checked), *note);
-        (known.useless(path), known.doubt.is_some(), last)
-    });
+    for all in [&mut runbooks, &mut explained] {
+        all.sort_by_cached_key(|(note, text, h)| {
+            let known = Standing::of(files, text, h);
+            let wide = index.from(note).filter(|l| l.origin == Origin::Files);
+            let checked = known.checked.map(str::to_owned);
+            let last = (wide.count(), Reverse(checked), *note);
+            (known.useless(path), known.doubt.is_some(), last)
+        });
+    }
     // The id begins with the time at which the note was created.
     dropped.sort_by_cached_key(|(_, text, h)| {
         let known = Standing::of(files, text, h);
         (known.useless(path), Reverse(h.id))
     });
     let (mut parts, mut told, mut doubts) = (Vec::new(), Vec::new(), String::new());
-    let both = [("Runbook", runbooks), ("Tried before and dropped", dropped)];
-    for (what, notes) in both {
+    let all = [
+        ("Runbook", runbooks),
+        ("Tried before and dropped", dropped),
+        ("Explained in", explained),
+    ];
+    for (what, notes) in all {
         let Some((note, text, h)) = notes.first() else {
             continue;
         };
@@ -992,7 +1014,7 @@ fn of_file<'a>(
     mine: impl Iterator<Item = &'a Row> + Clone,
     seen: impl Fn(&str) -> bool,
 ) -> Vec<(String, Vec<(String, bool)>)> {
-    let practice = match told(mine.clone(), path, &["110", "410"]) {
+    let practice = match told(mine.clone(), path, &["110", "410", "010", "030"]) {
         true => None,
         false => practice(files, index, path, &seen),
     };
@@ -1190,28 +1212,42 @@ fn programs(command: &str) -> Vec<&str> {
 }
 
 /// Files that changed since their last line in the log. A shell command can change a file in any
-/// way, so only the disk tells. It does not tell who did it.
-fn changed_on_disk(log: &Log) -> Vec<Row> {
+/// way, so only the disk tells, and Git says whether it was the agent.
+///
+/// Also returns the files that nobody can judge yet. A line about them now would hide the change.
+fn changed_on_disk(log: &Log) -> (Vec<Row>, BTreeSet<String>) {
+    let about = |r: &&Row| r.file().is_some() || r.event == Event::Renewed;
     let last: BTreeMap<_, _> = log
         .rows
         .iter()
-        .filter_map(|r| Some((r.file()?, r)))
+        .filter(about)
+        .map(|r| (&*r.target, r))
         .collect();
-    let later = |(path, row): &(&str, &Row)| {
+    let mut files = Vec::new();
+    for (path, last) in last {
         let time = fs::metadata(log.here.root.join(path)).and_then(|m| m.modified());
-        let after = time.ok().and_then(|time| row.before(time));
+        let Ok(time) = time else { continue };
         // A tool that was logged as changing the file did so a moment after its line.
-        let own = Duration::from_secs(if row.event == Event::Change { 60 } else { 0 });
-        after.is_some_and(|after| after > own)
+        let tool = last.event == Event::Change && !last.tool.is_empty();
+        let own = Duration::from_secs(if tool { 60 } else { 0 });
+        if last.before(time).is_some_and(|after| after > own) {
+            files.push(Written { path, last, time });
+        }
+    }
+    let Some(own) = touched::by_agent(log, &files) else {
+        let later = files.iter().map(|f| f.path.to_owned());
+        return (Vec::new(), later.collect());
     };
-    let rows = last.into_iter().filter(later);
-    rows.map(|(path, row)| Row {
-        agent: row.agent.clone(),
-        target: path.into(),
+    let rows = files.iter().map(|file| Row {
+        agent: file.last.agent.clone(),
+        target: file.path.into(),
         detail: "seen on disk".into(),
-        ..log.row(Event::Change)
-    })
-    .collect()
+        ..log.row(match own.contains(file.path) {
+            true => Event::Change,
+            false => Event::Renewed,
+        })
+    });
+    (rows.collect(), BTreeSet::new())
 }
 
 /// The first line of a session.
@@ -1485,7 +1521,7 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
         true => created(&input["tool_input"], cwd, &log.here.root),
         false => Vec::new(),
     };
-    let mut rows = changed_on_disk(log);
+    let (mut rows, later) = changed_on_disk(log);
     let mut first = log.starts();
     if first {
         rows.push(Row {
@@ -1515,7 +1551,9 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
     };
     // A file beyond the first few does not count as seen, so it can still bring up its notes.
     let counts = |p: &&String| seen.contains(p.as_str()) || new.contains(p);
-    rows.extend(paths.iter().filter(counts).map(|p| row(event, p)));
+    let judged = |p: &&String| event == Event::Change || !later.contains(*p);
+    let known = paths.iter().filter(counts).filter(judged);
+    rows.extend(known.map(|p| row(event, p)));
     rows.extend(fresh.iter().map(|p| row(Event::New, p)));
     if new.is_empty() && fresh.is_empty() && guided.is_empty() && !first {
         return Ok((None, rows));
@@ -1624,6 +1662,8 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
         detail: by,
         ..row(Event::Shown, &guide)
     }));
+    // A later line about such a file would hide its change.
+    rows.retain(|r| r.event != Event::Shown || !later.contains(&r.target));
     Ok(((!text.is_empty()).then_some(text), rows))
 }
 

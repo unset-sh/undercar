@@ -523,6 +523,7 @@ fn line(row: &Row) -> String {
         Event::Start => ("starts", format!("{} {}", row.tool, row.detail)),
         Event::Open => ("opens", row.target.clone()),
         Event::Change => ("changes", row.target.clone()),
+        Event::Renewed => ("gets", format!("another {}", row.target)),
         Event::Run => ("runs", row.target.clone()),
         Event::Shown => {
             let name = row.target.rsplit('/').next().unwrap_or_default();
