@@ -85,6 +85,8 @@ On a copy of this repository with a local stand-in for GitHub, all 57 cases held
 - **Without Undercar's hook, unsaved notes can be lost.** `git worktree remove` deletes an ignored folder without a warning. Checking out code from before the move can overwrite it.
 - **No branch may be called `undercar`,** because Git can't keep it beside `undercar/notes`.
 - **It costs time.** In one cloud container, the first tool call of a session took 1.0 second instead of 0.1, with a server on the same machine. A command with `git`, `rm` or `mv` took 0.3 seconds longer.
+  - **The number of branches is not the reason.** On 24 December 2026, with a release build and no fetch, that call took 1.6 seconds with about 230 references and also with about 410. Without notes branches it took 0.4. The time goes into starting Git, about 80 times then. In a cloud container each start costs more, because the client checks it.
+  - **To find such a cause,** run the hook with `GIT_TRACE=/some/file` and count which questions Git gets twice.
 - **CI has to run `undercar sync` before `undercar check`.**
 
 ## Moving a repository
