@@ -1960,10 +1960,12 @@ pub fn answer(raw: &str, fallback: Option<&Path>) -> Result<Option<String>> {
         rows.extend(branch(&log));
     }
     let said = join(trouble, text);
-    if let Some(said) = &said {
+    // A shortened history is logged also without a text, because the agent lost what it was told.
+    if said.is_some() || event == "SessionStart" {
+        let length = said.as_deref().unwrap_or_default().chars().count();
         rows.push(Row {
             tool: event.into(),
-            result: said.chars().count().to_string(),
+            result: length.to_string(),
             ..log.row(Event::Told)
         });
     }

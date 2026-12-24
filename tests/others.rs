@@ -339,6 +339,36 @@ fn a_quiet_branch_that_gets_a_new_commit_is_named_again() {
 }
 
 #[test]
+fn a_quiet_branch_is_named_again_after_an_older_commit_or_a_shortened_history() {
+    let world = World::new();
+    world.write("other", "pump.rs", "1\ntwo\nthree\nfour\nfive\nsix\n");
+    world.write("other", "valve.rs", "paused\n");
+    world.push_old("paused", 20);
+    let files = ["valve.rs", "one.rs", "two.rs"];
+    for file in &files[1..] {
+        world.write("me", file, "mine\n");
+    }
+    world.start("a");
+    assert!(world.open("a", "pump.rs").contains("the branch paused, "));
+    // It got a commit that was made some time ago.
+    let other = world.at("other");
+    git(&other, &["fetch", "--quiet"]);
+    git(&other, &["reset", "--quiet", "--hard", "origin/paused"]);
+    for file in files {
+        world.write("other", file, "later\n");
+    }
+    world.push_old("paused", 13);
+    let copies = "+refs/heads/*:refs/undercar/heads/*";
+    git(&world.at("me"), &["fetch", "--quiet", "origin", copies]);
+    assert!(world.open("a", "valve.rs").contains("the branch paused, "));
+    assert_eq!(world.open("a", "one.rs"), "");
+    let short = json!({ "source": "compact" });
+    world.hook("me", "a", "SessionStart", short);
+    let text = world.open("a", "two.rs");
+    assert!(text.contains("the branch paused, "), "{text}");
+}
+
+#[test]
 fn a_branch_that_rests_for_a_night_or_goes_on_is_named_at_every_file() {
     let world = World::new();
     let pump = "1\ntwo\nthree\nfour\nfive\nsix\n";

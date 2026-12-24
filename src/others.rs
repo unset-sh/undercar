@@ -27,7 +27,8 @@ const SINCE: &str = "--since=2.days";
 /// once per session and not at every file. Longer than most nights, so that work that goes on the
 /// next morning counts as going on.
 const QUIET: Duration = Duration::from_secs(12 * 60 * 60);
-/// Stands in the log before the name of such a branch. No branch name can hold a colon.
+/// Stands in the log before the newest commit and the name of such a branch, with colons between
+/// them. No branch name can hold a colon.
 const ASLEEP: &str = "quiet:";
 /// Branches named for one file, and files named at the end.
 const BRANCHES: usize = 2;
@@ -101,12 +102,13 @@ pub struct Told {
     pub branches: String,
 }
 
-/// The quiet branches that these lines of the log name, as far as the agent still knows them.
+/// The quiet branches that these lines of the log name, each with its newest commit, as far as the
+/// agent still knows them.
 pub fn quiet<'a>(rows: impl IntoIterator<Item = &'a Row>) -> BTreeSet<String> {
     let mut told = BTreeSet::new();
     for row in rows {
-        // The client shortened its history, and the line about the branch may be gone.
-        if row.tool == "compact" {
+        // The client shortened its history, so the line about the branch may be gone.
+        if row.event == Event::Told && row.tool == "SessionStart" {
             told.clear();
         }
         if row.event == Event::Elsewhere {
@@ -225,16 +227,18 @@ impl Others {
                 .is_ok()
     }
 
-    /// The branches whose newest commit is old, whatever file it changed.
-    fn asleep(&self) -> BTreeSet<String> {
-        let args = ["for-each-ref", "--format=%(committerdate:unix) %(refname)"];
-        let raw = self.git(&[&args[..], &[self.prefix]].concat());
+    /// The branches whose newest commit is old, whatever file it changed, with `COMMIT:NAME`.
+    fn asleep(&self) -> BTreeMap<String, String> {
+        let format = "--format=%(committerdate:unix) %(objectname) %(refname)";
+        let raw = self.git(&["for-each-ref", format, self.prefix]);
         let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
         let now = now.map(|n| n.as_secs()).unwrap_or_default();
         let old = |line: &str| {
-            let (time, name) = line.split_once(' ')?;
-            let age = now.saturating_sub(time.parse().ok()?);
-            (age > QUIET.as_secs()).then(|| name.strip_prefix(self.prefix).map(str::to_owned))?
+            let mut parts = line.splitn(3, ' ');
+            let age = now.saturating_sub(parts.next()?.parse().ok()?);
+            let commit = parts.next()?.get(..12)?;
+            let name = parts.next()?.strip_prefix(self.prefix)?;
+            (age > QUIET.as_secs()).then(|| (name.to_owned(), format!("{commit}:{name}")))
         };
         raw.unwrap_or_default().lines().filter_map(old).collect()
     }
@@ -261,7 +265,7 @@ impl Others {
             false => self.changes(&[&main, "^HEAD"], paths).unwrap_or_default(),
         };
         let asleep = match branches.is_empty() {
-            true => BTreeSet::new(),
+            true => BTreeMap::new(),
             false => self.asleep(),
         };
         let mut out = Vec::new();
@@ -280,14 +284,19 @@ impl Others {
             }
             let result = if text.is_empty() { "branch" } else { "main" };
             let open = branches.get(*path).into_iter().flatten();
-            let open = open.filter(|c| !(asleep.contains(&c.branch) && told.contains(&c.branch)));
+            let known = |c: &&Change| {
+                asleep
+                    .get(&c.branch)
+                    .is_some_and(|mark| told.contains(mark))
+            };
+            let open = open.filter(|c| !known(c));
             // Work that goes on comes first.
-            let (old, new): (Vec<_>, Vec<_>) = open.partition(|c| asleep.contains(&c.branch));
+            let (old, new): (Vec<_>, Vec<_>) = open.partition(|c| asleep.contains_key(&c.branch));
             let open = new.into_iter().chain(old);
             let open = open.filter(|c| !self.arrived(&c.branch, path));
             let open: Vec<_> = open.take(BRANCHES).collect();
             for c in open {
-                let quiet = asleep.contains(&c.branch);
+                let quiet = asleep.get(&c.branch);
                 let _ = write!(
                     text,
                     "{path} also changed on the branch {}, {}: \"{}\".",
@@ -297,7 +306,7 @@ impl Others {
                 if plain(&command) {
                     let _ = write!(text, " See it: git diff {command}");
                 }
-                if quiet {
+                if let Some(mark) = quiet {
                     let hours = QUIET.as_secs() / 3600;
                     let _ = write!(
                         text,
@@ -307,9 +316,12 @@ impl Others {
                     if plain(&command) {
                         let _ = write!(text, " All of them: git diff --stat {command}");
                     }
-                    told.insert(c.branch.clone());
+                    told.insert(mark.clone());
                 }
-                names.push(format!("{}{}", if quiet { ASLEEP } else { "" }, c.branch));
+                names.push(match quiet {
+                    Some(mark) => format!("{ASLEEP}{mark}"),
+                    None => c.branch.clone(),
+                });
                 text.push('\n');
             }
             if !text.is_empty() {
@@ -404,30 +416,5 @@ impl Others {
             "Your commits conflict with {} in {names}. If this work is meant to go in, merge {0} and solve it now, while you know what your side means. If not, say so in your answer. You are told this once per file.\n",
             self.main
         )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_quiet_branch_is_forgotten_when_the_history_was_shortened() {
-        let row = |event, tool: &str, detail: &str| Row {
-            event,
-            tool: tool.into(),
-            detail: detail.into(),
-            ..Row::default()
-        };
-        let mut rows = vec![row(
-            Event::Elsewhere,
-            "Read",
-            "awake quiet:old/one quiet:two",
-        )];
-        let names = BTreeSet::from(["old/one".to_owned(), "two".to_owned()]);
-        assert_eq!(quiet(&rows), names);
-        rows.push(row(Event::Shown, "compact", "pump.rs"));
-        rows.push(row(Event::Elsewhere, "Read", "quiet:two"));
-        assert_eq!(quiet(&rows), BTreeSet::from(["two".to_owned()]));
     }
 }
