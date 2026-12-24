@@ -1,6 +1,6 @@
 //! What others changed at the same time: on branches that are not merged yet, and on the main
 //! branch since this work began. Git knows both, as far as somebody pushed them.
-use crate::{Result, connect::clean_git, git, git_output, log::Row, report::short};
+use crate::{Result, connect::clean_git, git, git_output, log::Row, report::short, snapshot};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write,
@@ -87,29 +87,34 @@ struct Change {
 impl Others {
     /// `None` if no main branch was fetched, or if the history here is not whole.
     pub fn new(root: &Path) -> Option<Self> {
-        let root = root.to_string_lossy().into_owned();
-        let run = |args: &[&str]| git(&[&["-C", &root], args].concat()).ok();
-        if run(&["rev-parse", "--is-shallow-repository"])?.trim() != "false" {
+        // Read here, because the hook asks this often, and each start of Git takes time.
+        let repo = snapshot::open(root).ok()?;
+        if !matches!(repo.is_shallow(), Ok(false)) {
             return None;
         }
-        let head = run(&["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]);
-        let head = head.and_then(|h| Some(h.trim().strip_prefix(CLONED)?.to_owned()));
+        // Where a reference to another one leads.
+        let next = |name: &String| {
+            let found = repo.try_find_reference(name.as_str()).ok()??;
+            Some(found.target().try_name()?.as_bstr().to_string())
+        };
+        // Someone may keep an old name of the main branch that leads to the new one. Git follows
+        // five steps, so that a circle has an end.
+        let head = std::iter::successors(next(&format!("{CLONED}HEAD")), next);
+        let head = head.take(5).last();
+        let head = head.and_then(|h| Some(h.strip_prefix(CLONED)?.to_owned()));
         let names = head
             .into_iter()
             .chain(["main", "master"].map(str::to_owned));
         let names: Vec<_> = names.collect();
         let (prefix, main) = [COPIES, CLONED].iter().find_map(|prefix| {
+            // One that leads nowhere does not count.
             let there = |name: &&String| {
-                run(&[
-                    "rev-parse",
-                    "--verify",
-                    "--quiet",
-                    &format!("{prefix}{name}"),
-                ])
-                .is_some()
+                let name = format!("{prefix}{name}");
+                repo.rev_parse_single(&*name).is_ok()
             };
             Some((*prefix, names.iter().find(there)?.clone()))
         })?;
+        let root = root.to_string_lossy().into_owned();
         Some(Self { root, prefix, main })
     }
 
@@ -198,7 +203,10 @@ impl Others {
             false => vec![SINCE, &own, &all, "^HEAD", &not],
         };
         let branches = self.changes(&there, paths).unwrap_or_default();
-        let newer = self.changes(&[&main, "^HEAD"], paths).unwrap_or_default();
+        let newer = match self.within(&main, "HEAD") {
+            true => BTreeMap::new(),
+            false => self.changes(&[&main, "^HEAD"], paths).unwrap_or_default(),
+        };
         let mut out = Vec::new();
         for path in paths {
             let mut text = String::new();
@@ -249,8 +257,15 @@ impl Others {
 
     /// Whether a commit is part of another one.
     pub fn within(&self, commit: &str, of: &str) -> bool {
-        self.git(&["merge-base", "--is-ancestor", commit, of])
-            .is_ok()
+        let known = || -> Result<bool> {
+            let repo = snapshot::open(Path::new(&self.root))?;
+            let id = |name: &str| repo.rev_parse_single(&*format!("{name}^{{commit}}"));
+            let (commit, of) = (id(commit)?.detach(), id(of)?.detach());
+            Ok(repo
+                .merge_base(commit, of)?
+                .is_some_and(|base| base.detach() == commit))
+        };
+        known().unwrap_or(false)
     }
 
     /// Whether the main branch has this commit.

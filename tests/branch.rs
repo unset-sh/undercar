@@ -1154,6 +1154,33 @@ fn status_says_when_the_last_fetch_failed() {
     assert!(!place.good("b", &["status"]).contains("last fetch failed"));
 }
 
+/// The first tool call of a session waits for this, and each start of Git costs time.
+#[test]
+fn a_session_begins_without_reading_the_same_notes_again_and_again() {
+    let place = Place::new();
+    let trace = place.at("trace");
+    let input = place.at("first.json");
+    let folder = place.at("a");
+    let json = format!(
+        "{{\"hook_event_name\":\"PreToolUse\",\"session_id\":\"s\",\"cwd\":{:?},\"tool_input\":{{\"file_path\":\"src/pump.rs\"}}}}",
+        folder.to_str().unwrap()
+    );
+    fs::write(&input, json).unwrap();
+    let mut hook = place.command("a", env!("CARGO_BIN_EXE_undercar"));
+    hook.arg("hook").stdin(fs::File::open(input).unwrap());
+    let out = hook.env("GIT_TRACE", &trace).output().unwrap();
+    assert!(String::from_utf8_lossy(&out.stdout).contains("must never leak"));
+    let trace = fs::read_to_string(trace).unwrap();
+    let starts = |what: &str| {
+        let started = |l: &&str| l.contains("built-in: git") && l.contains(what);
+        trace.lines().filter(started).count()
+    };
+    // Once for what was unsaved before the fetch, and once for what the fetch brought.
+    assert_eq!(starts(" ls-files "), 2, "{trace}");
+    // Every rule is the approved one, so nobody needs their history.
+    assert_eq!(starts(" --root "), 0, "{trace}");
+}
+
 #[test]
 fn a_repository_can_keep_the_hook_from_fetching_notes() {
     let place = Place::new();
