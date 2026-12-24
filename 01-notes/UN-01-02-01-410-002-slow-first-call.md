@@ -4,7 +4,7 @@ code: UN-01-02-01-410-002
 title: "Is the first call of a session slow? Count the Git processes, not the branches"
 status: current
 by: "agent"
-files: ["src/sync.rs","src/snapshot.rs"]
+files: ["src/branch.rs","src/sync.rs","src/snapshot.rs"]
 ---
 
 # Is the first call of a session slow? Count the Git processes, not the branches
