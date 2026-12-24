@@ -497,6 +497,89 @@ fn a_command_names_only_tests_that_its_program_can_run() {
 }
 
 #[test]
+fn a_package_of_a_workspace_gets_a_command_that_runs() {
+    let repo = Repo::new();
+    repo.write(
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"crates/*\"]\nresolver = \"2\"\n",
+    );
+    let package = |name: &str, more: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"1.0.0\"\nedition = \"2021\"\n{more}")
+    };
+    repo.write(
+        "crates/tank/Cargo.toml",
+        &package(
+            "tank",
+            "[features]\nslow = []\nhot = []\n[[test]]\nname = \"level\"\nrequired-features = [\"slow\", \"hot\"]\n[[test]]\nname = \"other-name\"\npath = \"tests/named.rs\"\n",
+        ),
+    );
+    repo.write(
+        "crates/tank/src/lib.rs",
+        "pub fn fill() {}\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn a() {}\n}\n",
+    );
+    let uses = "mod common;\n#[test]\nfn a() {\n    tank::fill();\n}\n";
+    repo.write(
+        "crates/tank/tests/common/mod.rs",
+        "pub fn help() { tank::fill(); tank::fill() }\n",
+    );
+    repo.write("crates/tank/tests/level.rs", uses);
+    repo.write("crates/tank/tests/named.rs", uses);
+    repo.write(
+        "crates/pipe/Cargo.toml",
+        &package(
+            "pipe",
+            "[dev-dependencies]\ntank = { path = \"../tank\" }\n",
+        ),
+    );
+    repo.write("crates/pipe/src/lib.rs", "");
+    repo.write(
+        "crates/pipe/tests/both.rs",
+        "#[test]\nfn a() {\n    tank::fill();\n}\n",
+    );
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "--quiet", "-m", "y"]);
+    let text = repo.tool(json!({ "file_path": "crates/tank/src/lib.rs" }));
+    let line = text
+        .lines()
+        .find(|l| l.starts_with("Tests closest"))
+        .expect(&text);
+    let command = line.split(": ").nth(1).unwrap();
+    let command = command.split(" (").next().unwrap();
+    for part in [
+        "cargo test --manifest-path crates/tank/Cargo.toml --lib --bins",
+        "--test level",
+        "--test other-name",
+        "--features hot --features slow",
+    ] {
+        assert!(command.contains(part), "{line}");
+    }
+    assert!(
+        line.ends_with("(and in another package: crates/pipe/tests/both.rs)"),
+        "{line}"
+    );
+    assert!(!line.contains("common"), "{line}");
+    let words: Vec<_> = command.split(' ').skip(1).collect();
+    let out = Command::new("cargo")
+        .args(words)
+        .arg("--offline")
+        .current_dir(repo.0.path())
+        .env_remove("CARGO_TARGET_DIR")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        said.matches("test result: ok. 1 passed").count(),
+        3,
+        "{said}"
+    );
+}
+
+#[test]
 fn a_note_about_two_files_comes_once() {
     let repo = Repo::new();
     let note = "undercar/WA-01-01-01-220-001-slow.md";

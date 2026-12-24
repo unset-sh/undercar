@@ -591,7 +591,17 @@ fn testing(files: &Snapshot, index: &Index, path: &str, rows: &[&Row]) -> Option
     if command.is_none() && tests.is_empty() {
         return None;
     }
-    let how = command.unwrap_or_else(|| tests.join(", "));
+    let how = match command {
+        Some(command) => {
+            let names: Vec<_> = tests.iter().map(String::as_str).collect();
+            let left = related::left(files, &command, &names);
+            match left.is_empty() {
+                true => command,
+                false => format!("{command} (and in another package: {})", left.join(", ")),
+            }
+        }
+        None => tests.join(", "),
+    };
     let mut text = format!("Tests closest to {path}: {how}\n");
     let mut hints = vec![(path.to_owned(), String::new())];
     let mut new = None;
