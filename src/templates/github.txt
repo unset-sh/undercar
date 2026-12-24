@@ -94,3 +94,34 @@ agents:
 # What to ask you each time, because it differs or isn't decided yet.
 ask:
 #  - "What is it for, in one sentence? That becomes its description"
+
+# Only if your repositories differ: what comes on top of all the above for one kind of them. Lists
+# grow, and a setting here goes before the same one above. An agent chooses the kind by "when".
+# Many advise to work with the main branch alone, because every branch that lives long drifts away
+# (https://dora.dev/capabilities/trunk-based-development/). Branches for a test system and the live
+# one help where a change has to be tried there before people get it.
+kinds:
+#  small:
+#    when: "A library or tool, without a system that people use"
+#  live:
+#    when: "People use a running system that is built from it"
+#    starts_with:
+#      - "The first branch is dev, then staging and main from the same commit"
+#    repository:
+#      allow_merge_commit: true       # from dev to staging to main. Squashed, they drift apart
+#    rulesets:
+#      - name: Promotion
+#        target: branch
+#        enforcement: active
+#        conditions: {ref_name: {include: ["refs/heads/staging", "refs/heads/main"], exclude: []}}
+#        rules:
+#          - type: deletion
+#          - type: non_fast_forward
+#          - type: pull_request
+#            parameters:
+#              allowed_merge_methods: [merge]
+#              required_approving_review_count: 0
+#              dismiss_stale_reviews_on_push: false
+#              require_code_owner_review: false
+#              require_last_push_approval: false
+#              required_review_thread_resolution: false
