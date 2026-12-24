@@ -544,15 +544,12 @@ pub(crate) fn practice(
             continue;
         };
         let known = Standing::of(files, text, h);
-        let old = index.from(note).filter(|l| l.to == path).any(outdated);
+        let old = stale(index, note, path);
         let status = match h.status.as_str() {
             "current" => "",
             status => &format!("{status}, "),
         };
-        let words = match old {
-            true => ", cites code that has changed since",
-            false => "",
-        };
+        let words = citations(files, index, note, path);
         parts.push(format!(
             "{what}: {} [{status}{}{words}] undercar read {}",
             h.title,
