@@ -120,26 +120,10 @@ fn programs(system: &mut System) {
     system.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
 }
 
-/// The use of the processor since the last look, in percent of what programs here may use.
-/// `None` if the system does not tell.
+/// The use of all cores since the last look, in percent. `None` if the system does not tell, for
+/// which the library says 0. In a container with a smaller limit, nothing tells when it is reached.
 fn used(system: &System) -> Option<f32> {
-    let all = system.global_cpu_usage();
-    // Windows says 0 if its counters are off.
-    if system.cpus().is_empty() || cfg!(windows) && all == 0.0 {
-        return None;
-    }
-    // The computer can be idle while a container has reached its own limit.
-    let Some(mine) = allowed().filter(|n| *n < system.cpus().len()) else {
-        return Some(all);
-    };
-    let here: f32 = system
-        .processes()
-        .values()
-        .map(sysinfo::Process::cpu_usage)
-        .sum();
-    #[allow(clippy::cast_precision_loss)]
-    let here = here / mine as f32;
-    Some(all.max(here))
+    Some(system.global_cpu_usage()).filter(|used| *used > 0.0)
 }
 
 #[allow(clippy::cast_precision_loss)]
@@ -175,7 +159,7 @@ pub fn look(place: &Path) -> Result<String> {
         (Some(used), None) => writeln!(out, "processor: {used:.0}% of {cores} cores in use")?,
         (Some(used), Some(mine)) => writeln!(
             out,
-            "processor: {used:.0}% in use. Programs here may use {mine} of {cores} cores"
+            "processor: {used:.0}% of {cores} cores in use. Programs here may use {mine}"
         )?,
     }
     if let Some((free, all)) = memory(&system) {
@@ -235,16 +219,9 @@ fn disk(place: &Path) -> Option<u64> {
 
 /// Whether one more large run would find room. `None` if the system does not tell.
 fn room(system: &mut System) -> Option<bool> {
-    let limited = allowed().is_some_and(|n| n < system.cpus().len());
-    let look = |system: &mut System| {
-        if limited {
-            programs(system);
-        }
-        system.refresh_cpu_usage();
-    };
-    look(system);
+    system.refresh_cpu_usage();
     thread::sleep(SAMPLE);
-    look(system);
+    system.refresh_cpu_usage();
     system.refresh_memory();
     #[allow(clippy::cast_precision_loss)]
     let tight = memory(system).is_some_and(|(free, all)| (free as f64) < TIGHT * all as f64);

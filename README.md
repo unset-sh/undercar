@@ -66,7 +66,7 @@ undercar computer                     # load, processor, memory, disk and the bu
 undercar computer --wait; COMMAND     # begins once there is room, or after 10 minutes at the latest
 ```
 
-Those that wait begin one after the other as room appears. If the computer stays busy, they go on after 10 minutes anyway. There is room when less than 75% of the processor and 95% of the memory is in use, in a container of what it may use. The load is always that of the whole computer, so the hook does not notice a container that only reached its own limit. It stays silent on Windows, which has no such number.
+Those that wait begin one after the other as room appears. If the computer stays busy, they go on after 10 minutes anyway. There is room when less than 75% of the processor and 95% of the memory is in use. Load and processor are always those of the whole computer, so neither notices a container that only reached its own limit. The hook stays silent on Windows, which has no such load.
 
 ### What nobody has decided yet
 

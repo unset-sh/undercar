@@ -551,7 +551,7 @@ fn command(args: &clap::ArgMatches) -> Result<bool> {
         // Not among the output of the command that follows. It runs in any case.
         match free {
             Some(true) => eprintln!("undercar: room for a large run after {waited} seconds"),
-            None => eprintln!("undercar: this system does not tell how busy it is, going on"),
+            None => eprintln!("undercar: cannot tell how busy this computer is, going on"),
             Some(false) => {
                 eprintln!("undercar: still busy after {waited} seconds, going on anyway")
             }
