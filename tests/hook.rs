@@ -1685,6 +1685,66 @@ fn a_place_that_the_person_names_is_known_and_not_logged() {
 }
 
 #[test]
+fn how_the_person_wants_work_done_comes_at_its_moment_and_is_not_logged() {
+    let repo = Repo::new();
+    repo.write(".undercar.toml", "name = \"org/water\"\nproduct = \"WA\"\n");
+    let ask = || repo.hook("UserPromptSubmit", json!({ "prompt": "Go on" }));
+    let run = |command: &str, load: &str, agent: &str| {
+        let input = json!({ "command": command });
+        repo.hook(
+            "PreToolUse",
+            json!({ "tool_name": "Bash", "tool_input": input, "agent_id": agent, "load": load }),
+        )
+    };
+    const HOW: &str = "wants agents to work";
+    assert!(!ask().contains(HOW));
+    let file = ".git/home/work.yaml";
+    repo.write(
+        file,
+        "never: [Zebra]\nfinished: [Yak]\nbusy: [Gnu]\nhelpers: 2\n",
+    );
+    let text = ask();
+    assert!(
+        text.contains("- Never: Zebra") && text.contains("at most 2 helpers"),
+        "{text}"
+    );
+    assert!(!text.contains("Yak") && !text.contains("Gnu"), "{text}");
+    assert!(!ask().contains(HOW), "only once");
+    assert!(!run("git status", "0/1", "").contains("Yak"));
+    let text = run("git add x && git commit -m x", "0/1", "");
+    assert!(text.contains("- Finished means: Yak"), "{text}");
+    assert!(!run("git push", "0/1", "").contains("Yak"), "only once");
+    assert!(run("git push", "0/1", "helper").contains("Yak"));
+    let text = run("ls", "28/10", "");
+    assert!(
+        text.contains("overloaded") && text.contains("busy: Gnu") && text.contains("2 helpers"),
+        "{text}"
+    );
+    // The client dropped what the agent had heard.
+    let again = || repo.hook("SessionStart", json!({ "source": "compact" }));
+    assert!(again().contains("Never: Zebra") && again().contains("Never: Zebra"));
+    // Limits that nobody can read are not the same as none.
+    repo.write(file, "never: [Zebra");
+    let text = repo.hook(
+        "UserPromptSubmit",
+        json!({ "prompt": "Go on", "session_id": "t" }),
+    );
+    assert!(
+        text.contains("near line 1") && text.contains("ask before") && !text.contains("Zebra"),
+        "{text}"
+    );
+    for file in fs::read_dir(repo.0.path().join(".git/home/log"))
+        .unwrap()
+        .flatten()
+    {
+        let text = fs::read_to_string(file.path()).unwrap();
+        for word in ["Zebra", "Yak", "Gnu", "work.yaml"] {
+            assert!(!text.contains(word), "{text}");
+        }
+    }
+}
+
+#[test]
 fn the_computer_is_described() {
     let home = tempfile::tempdir().unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_undercar"));

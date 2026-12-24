@@ -97,6 +97,19 @@ undercar github acme/shop             # prints the commands for a new repository
 
 The file is `github.yaml`, in the same folder as the list of machines. An agent in the cloud doesn't have it, so give it a copy.
 
+### How you want agents to work
+
+What an agent may do alone, when work is finished and how much your computer can take are not in the code either. Write it down once for all your projects, with other lines for a single one:
+
+```sh
+undercar work --new                   # makes the file from a template with instructions
+undercar work                         # what holds in this project
+```
+
+[The template](src/templates/work.txt) explains each field. The file is `work.yaml`, beside the list of machines, and nothing about it goes into the log. In a repository that uses Undercar, the hook shows each part at its moment: what an agent may do alone at the first task and again after the client shortened its history, what finished means at the first commit, push or pull request, and what to do on a busy computer together with the warning about it. The numbers for helpers and heavy runs come at the first task and with that warning.
+
+This is guidance. It stops no agent, and it tells each one that it gives no permission: if the client or a rule of the repository is stricter, that holds. For a real limit, use the permission settings of Claude Code or Codex, or protect the branch on the server. Undercar changes neither. A project is known by the end of its `origin` address, so a repository can't claim in its own files to be another. An agent in the cloud can't see the file.
+
 ### What nobody has decided yet
 
 Some things only a person can decide. An agent that had to guess writes the question down with `undercar new COMPONENT question "TITLE"`. The next agent that opens one of its files sees "not decided yet" and does not take the guess for a decision.

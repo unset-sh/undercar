@@ -72,7 +72,7 @@ struct List {
 }
 
 /// Whether a value holds a password in one of the forms that are common in commands and settings.
-fn password(text: &str) -> bool {
+pub(crate) fn password(text: &str) -> bool {
     const FORMS: [&str; 7] = [
         r"://[^/\s:@]*:[^/\s@]+@",
         r"\bsshpass\s+-p",

@@ -49,6 +49,7 @@ pub mod tools;
 mod touched;
 pub mod usage;
 mod weigh;
+pub mod work;
 mod written;
 
 use std::{

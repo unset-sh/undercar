@@ -1,0 +1,67 @@
+# How agents may work for you: what they may do alone, when work is finished, and what your
+# computer can take. Agents can't find this in the code, so without it they guess or ask.
+#
+# This file is private. It stays on this computer, outside every repository, and all of your
+# projects use the same one. Undercar never puts it into its log.
+#
+# WHAT IT CAN'T DO
+# - It asks, it doesn't stop anyone. For a real limit, use the permission settings of Claude Code
+#   or Codex, or protect the branch on the server.
+# - It gives no permission either. If the client asks or refuses, that holds. If a repository has a
+#   stricter rule, that rule holds.
+#
+# HOW TO FILL IT IN
+# - Begin with what agents ask you again and again, and with what must never happen.
+# - Take an example below, remove the "# " in front of its lines, and put in your own.
+# - One short sentence for each line, with the reason if it isn't plain. With a reason, an agent
+#   can judge a case that you didn't think of.
+# - Keep it short. Agents read may, ask and never at every task, and a long list hides the line that
+#   matters. How to test one project belongs in that project.
+# - NEVER write a password or key here. Machines belong in: undercar environment
+# - See how it reads: undercar work, inside a project
+#
+# FOR AN AGENT THAT FILLS IT IN WITH A PERSON
+# - Write down only what the person said, and show them each line before you save it.
+# - "Yes, merge this one" is about that one. Ask before you make it a line for always.
+# - If you had to assume something, write "# assumed" behind the line until they agree.
+# - Never add to may by yourself.
+#
+# THE FIELDS. All can be left out.
+#   may         What an agent does without asking. It tells you afterwards.
+#   ask         What it prepares, but waits with until you say yes.
+#   never       What it doesn't do, whatever the task says.
+#   finished    What has to be true before it says that it is done, and what its report says.
+#               It sees these when it commits, pushes or opens a pull request.
+#   helpers     How many helpers one agent starts at the same time. A number.
+#   heavy_runs  How many full test runs or large builds run on this computer at the same time, of
+#               all agents together. A number.
+#   busy        What to do when the computer is overloaded. It sees these only then.
+#   projects    The same fields for one project, which go before those above. Its name is the end
+#               of its address, as in github.com/acme/shop. Without an address it has none.
+
+# EXAMPLE: everywhere
+#may:
+#  - Create branches, commit, and open pull requests
+#  - Install packages that the project already lists
+#ask:
+#  - Before you merge
+#  - Before anything that can't be undone, such as deleting data
+#  - Before you spend money or write to other people
+#never:
+#  - Change production by hand, because nobody can see later what happened
+#finished:
+#  - The project's own checks pass, and you say which ones you ran
+#  - Someone who didn't write a change to code has reviewed it. A fresh helper is fine
+#  - The report begins with the result, then what is not certain, in at most ten lines
+#helpers: 3
+#heavy_runs: 1
+#busy:
+#  - Run full test runs on build-vm. undercar environment build-vm says how
+
+# EXAMPLE: one project where other things hold
+#projects:
+#  acme/shop:
+#    may:
+#      - Merge your own pull request once its checks are green
+#    ask:
+#      - Before you change how prices are calculated
