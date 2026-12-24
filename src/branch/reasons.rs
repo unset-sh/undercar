@@ -310,7 +310,7 @@ impl Notes<'_> {
             waiting.extend(tree.into_iter().filter(|(p, _)| open.files.contains(p)));
         }
         let (gone, there): (Vec<_>, Vec<_>) = self.changed()?.into_iter().partition(|(_, g)| *g);
-        let here = self.rules_on_disk()?;
+        let here = self.rules_on_disk(&self.files()?)?;
         let rules = self.proposed()?.into_iter();
         let rules = rules.filter(|p| waiting.get(p) != here.get(p));
         let free = there.into_iter().map(|(p, _)| p);

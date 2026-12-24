@@ -1169,7 +1169,8 @@ fn python_counts_only_an_assertion_that_failed() {
         &[
             "**2 new or changed tests failed on the old code and passed on the new:** `test_real` (`test_lib.py:2`), `test_same` (`test_lib.py:18`)",
             "`test_lib.py#test_data`: `it passes on the old code once the new files with data are there`",
-            "**3 new or changed tests could not be tried on the old code,**",
+            "**1 new or changed test stopped on the old code before an assertion failed, and passed on the new:** `test_key`",
+            "**2 new or changed tests could not be tried on the old code,**",
         ],
     );
 }
@@ -1375,7 +1376,7 @@ fn rust_and_node_count_only_an_assertion_that_failed() {
             ),
             (
                 "tests/it.rs",
-                "#[test]\nfn key() {\n    assert_eq!(pump::all()[\"new\"], 1);\n}\n#[test]\nfn setting() {\n    pump::one().expect(\"the new setting\");\n}\n#[test]\nfn later() {\n    pump::later();\n}\n#[test]\nfn real() {\n    assert!(pump::sum() == 2, \"wrong sum\");\n}\n#[test]\n#[should_panic]\nfn panics() {\n    assert_eq!(pump::sum(), 1);\n}\n",
+                "#[test]\nfn key() {\n    assert_eq!(pump::all()[\"new\"], 1);\n}\n#[test]\nfn setting() {\n    pump::one().expect(\"the new setting\");\n}\n#[test]\nfn later() {\n    pump::later();\n}\n#[test]\nfn real() {\n    assert!(pump::sum() == 2, \"the sum is not defined\");\n}\n#[test]\n#[should_panic]\nfn panics() {\n    assert_eq!(pump::sum(), 1);\n}\n",
             ),
             // What a run leaves beside the copy is no reason for another to pass.
             (
@@ -1390,7 +1391,8 @@ fn rust_and_node_count_only_an_assertion_that_failed() {
         &[
             "**2 new or changed tests failed on the old code and passed on the new:** `panics`",
             "`real`",
-            "**3 new or changed tests could not be tried on the old code,**",
+            "**3 new or changed tests stopped on the old code before an assertion failed, and passed on the new:**",
+            "`tests/it.rs#setting`: `the new setting`",
             "in a copy it does not pass with the new code",
         ],
     );

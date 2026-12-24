@@ -226,13 +226,18 @@ fn write(page: &Page, proof: &std::result::Result<Proof, String>, review: &Revie
                 let n = count(proof.none.len(), "new or changed test");
                 doubts.push(format!("**{n} passed on the old code too,** which is no proof that this change works: {tests}."));
             }
+            if !proof.stopped.is_empty() {
+                let tests = page.tests(proof.stopped.iter().map(|(t, _)| t));
+                let n = count(proof.stopped.len(), "new or changed test");
+                doubts.push(format!("**{n} stopped on the old code before an assertion failed, and passed on the new:** {tests}. What it said there is below. That is a proof only if it is the bug, and not something that the old code lacks."));
+            }
             if !proof.new.is_empty() {
                 let tests = page.tests(proof.new.iter());
                 let n = count(proof.new.len(), "new or changed test");
                 doubts.push(format!("**{n} could not be tried on the old code,** because it may lack something that they need: {tests}."));
             }
             let line = |(t, why): &(Test, String)| format!("`{}`: `{}`", plain(&id(t)), plain(why));
-            old.extend(proof.good.iter().map(line));
+            old.extend(proof.good.iter().chain(&proof.stopped).map(line));
             untried.extend(proof.open.iter().map(line));
         }
         Err(why) => untried.push(words(why)),
