@@ -1,6 +1,7 @@
 //! Finds references in files, says where each one leads now, and whether its text is still there.
 //! Nothing here touches Git or the disk: a [`Source`] supplies the files.
 use crate::{codes, symbols};
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use pulldown_cmark::{CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEnd};
 use serde::Deserialize;
 use std::{
@@ -163,23 +164,27 @@ struct Web {
     url: Option<String>,
 }
 
+/// The bytes of a part of an address that need no escape.
+const PLAIN: AsciiSet = NON_ALPHANUMERIC
+    .remove(b'-')
+    .remove(b'_')
+    .remove(b'.')
+    .remove(b'~');
+const PATH: AsciiSet = PLAIN.remove(b'/');
+
 /// Percent-decodes a link target. A broken escape stays as written and then fails to resolve.
 pub fn decode(raw: &str) -> String {
-    let (mut out, bytes, mut i) = (Vec::new(), raw.as_bytes(), 0);
-    while i < bytes.len() {
-        let hex = raw.get(i + 1..i + 3).filter(|_| bytes[i] == b'%');
-        match hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
-            Some(byte) => {
-                out.push(byte);
-                i += 3;
-            }
-            None => {
-                out.push(bytes[i]);
-                i += 1;
-            }
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
+    percent_decode_str(raw).decode_utf8_lossy().into_owned()
+}
+
+/// A text as one part of an address, such as the value of a query.
+pub(crate) fn encode(text: &str) -> String {
+    utf8_percent_encode(text, &PLAIN).to_string()
+}
+
+/// A path in an address, with its slashes.
+pub(crate) fn encode_path(path: &str) -> String {
+    utf8_percent_encode(path, &PATH).to_string()
 }
 
 /// Reads a GitHub link to a file at a fixed commit.
@@ -780,6 +785,14 @@ impl Index {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_address_is_read_and_written() {
+        assert_eq!(decode("a%20b%C3%A9"), "a bé");
+        assert_eq!(decode("100%/%+5/%zz%2"), "100%/%+5/%zz%2");
+        assert_eq!(encode("a b/é&~"), "a%20b%2F%C3%A9%26~");
+        assert_eq!(encode_path("src/a [b].rs"), "src/a%20%5Bb%5D.rs");
+    }
 
     #[test]
     fn an_entry_of_files_can_stand_for_many() {

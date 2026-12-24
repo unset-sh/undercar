@@ -2,7 +2,9 @@
 //! no test or when all tests are skipped, and an agent then takes its change for tested. An agent
 //! stops reading warnings that are often wrong, so in doubt nothing is said.
 
-use regex::Regex;
+use crate::shell::commands;
+use anstream::adapter::strip_str;
+use regex::{Captures, Regex};
 use std::sync::LazyLock;
 
 /// Programs that only run tests. The summary at their end counts all of them.
@@ -43,11 +45,11 @@ const WITH_WORD: [(&str, &[&str], bool); 13] = [
 const STARTERS: [&str; 5] = ["npm", "pnpm", "yarn", "bun", "deno"];
 /// Other commands that may stand beside the tests. Any other one could run tests too, and say so in
 /// words that are not known here.
-const BESIDE: [&str; 38] = [
+const BESIDE: [&str; 39] = [
     "cd", "pushd", "popd", "export", "unset", "set", "source", ".", "echo", "printf", "cat", "tee",
     "true", ":", "exit", "sleep", "pwd", "date", "which", "ls", "mkdir", "rm", "cp", "mv", "touch",
-    "chmod", "git", "tsc", "eslint", "prettier", "jq", "wc", "diff", "[", "ruff", "mypy", "gofmt",
-    "rustfmt",
+    "chmod", "git", "tsc", "eslint", "prettier", "jq", "wc", "diff", "[", "[[", "ruff", "mypy",
+    "gofmt", "rustfmt",
 ];
 /// Words with which these only prepare or check something.
 const PREPARE: [&str; 11] = [
@@ -155,46 +157,61 @@ struct Tests {
 /// One command in a line of shell.
 struct Part {
     words: Vec<String>,
-    /// It can run several times, or another command reads what it prints.
+    /// It can run several times.
     inside: bool,
 }
 
-/// The commands in a line of shell, each as its words, without variables before it, where output
-/// goes, and data after `<<`. Agents often change a file with such data and run the tests after it.
+/// The commands in a line of shell, each as its words, without where its output goes. None if
+/// something can't be read.
 fn parts(command: &str) -> Vec<Part> {
-    let mut parser = tree_sitter::Parser::new();
-    if parser
-        .set_language(&tree_sitter_bash::LANGUAGE.into())
-        .is_err()
-    {
-        return Vec::new();
-    }
-    let Some(tree) = parser.parse(command, None) else {
-        return Vec::new();
-    };
+    // Their `&` ends no command, as in `2>&1`.
+    static JOINED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d*>&[\d-]+|&>").unwrap());
+    static GOES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d*[<>]+(.?)").unwrap());
+    let command = JOINED.replace_all(command, |c: &Captures| match &c[0] {
+        "&>" => ">",
+        _ => " ",
+    });
     let mut all = Vec::new();
-    let mut open = vec![(tree.root_node(), false)];
-    while let Some((node, inside)) = open.pop() {
-        let mut walk = node.walk();
-        let children: Vec<_> = node.named_children(&mut walk).collect();
-        if node.kind() == "command" {
-            let words = children.iter().filter(|n| {
-                let kind = n.kind();
-                kind != "variable_assignment" && !kind.contains("redirect")
-            });
-            let text = |n: &tree_sitter::Node| command.get(n.byte_range());
-            let words = words.filter_map(text).map(|w| w.replace(['\'', '"'], ""));
-            let words: Vec<_> = words.collect();
-            if !words.is_empty() {
-                all.push(Part { words, inside });
+    let mut loops = 0_usize;
+    for text in commands(&command) {
+        let Some(split) = shlex::split(&text) else {
+            return Vec::new();
+        };
+        let mut words = Vec::new();
+        let mut target = false;
+        for word in split {
+            if std::mem::take(&mut target) {
+                continue;
+            }
+            match GOES.captures(&word) {
+                // The name of the file can be the next word.
+                Some(goes) => target = goes[1].is_empty(),
+                None => words.push(word),
             }
         }
-        // In the order of the text.
-        let kind = node.kind();
-        let ends = ["for_statement", "while_statement", "function_definition"];
-        let inside =
-            inside || kind.ends_with("_substitution") || ends.iter().any(|e| kind.ends_with(e));
-        open.extend(children.into_iter().rev().map(|n| (n, inside)));
+        while let Some(first) = words.first() {
+            match first.as_str() {
+                "for" | "select" => {
+                    loops += 1;
+                    words.clear();
+                }
+                "while" | "until" => loops += 1,
+                "done" => {
+                    loops = loops.saturating_sub(1);
+                    words.clear();
+                    break;
+                }
+                "do" | "if" | "then" | "else" | "elif" | "fi" | "{" | "}" | "!" => {}
+                _ => break,
+            }
+            if !words.is_empty() {
+                words.remove(0);
+            }
+        }
+        if !words.is_empty() {
+            let inside = loops > 0;
+            all.push(Part { words, inside });
+        }
     }
     all
 }
@@ -660,7 +677,9 @@ pub(crate) fn nothing(command: &str, output: &str, whole: bool, one_crate: bool)
     if tests.all() != 1 {
         return None;
     }
-    let output = crate::named::plain(output);
+    // Each line begins anew after a code without an end.
+    let lines = output.lines().map(|l| strip_str(l).to_string());
+    let output = lines.collect::<Vec<_>>().join("\n");
     let seen = match (seen(&all, output.lines().count()), whole) {
         // The client keeps the end of what is too long.
         (Seen::Whole, false) => Seen::End,
@@ -786,6 +805,14 @@ mod tests {
             (
                 "python3 - <<'X'\nprint(1)\nX\nnpx mocha",
                 "1\n  0 passing (2ms)",
+            ),
+            (
+                "(cd web && FORCE_COLOR=0 npx mocha 'a b' > a.log 2>&1); cat < a.log",
+                "\u{1b}[32m  0 passing\u{1b}[0m (2ms)",
+            ),
+            (
+                "for f in a b; do cat $f; done; if true; then npx mocha &> x; fi",
+                "  0 passing (2ms)",
             ),
             ("yarn test", "$ mocha\n\n  0 passing (2ms)"),
             (

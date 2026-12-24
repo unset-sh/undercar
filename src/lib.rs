@@ -36,6 +36,7 @@ pub mod review;
 pub mod rules;
 pub mod setup;
 pub mod share;
+mod shell;
 pub mod since;
 pub mod skills;
 pub mod snapshot;

@@ -7,7 +7,7 @@ use crate::{
     codes::{Code, Config},
     connect::clean_git,
     header::Header,
-    links::Source,
+    links::{Source, encode},
     report,
     report::learned,
     snapshot::{Snapshot, open_here},
@@ -335,16 +335,6 @@ fn few(names: &[String]) -> String {
         ),
         false => names.join(", "),
     }
-}
-
-/// A text as a part of an address.
-fn encoded(text: &str) -> String {
-    let plain = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~');
-    let one = |b: u8| match plain(b) {
-        true => char::from(b).to_string(),
-        false => format!("%{b:02X}"),
-    };
-    text.bytes().map(one).collect()
 }
 
 impl<'a> Notes<'a> {
@@ -2056,7 +2046,7 @@ impl<'a> Notes<'a> {
         match why.and_then(|w| w.lines().next()) {
             Some(why) => format!(
                 "Open a pull request, its title is filled in: {url}&title={}",
-                encoded(&report::short(why, 200))
+                encode(&report::short(why, 200))
             ),
             None => format!("Its pull request: {url}"),
         }

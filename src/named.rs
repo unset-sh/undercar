@@ -3,13 +3,16 @@
 use crate::{
     Result, graph::family, links::Source, reports, snapshot::Snapshot, symbols::symbols, tools,
 };
+use anstream::adapter::strip_str;
+#[cfg(unix)]
+use rustix::process::{Pid, Signal, kill_process_group};
 use serde_json::Value;
 use std::{
     collections::BTreeMap,
     ffi::OsString,
     fs,
     path::{Path, PathBuf},
-    process::{Command, ExitStatus, Stdio},
+    process::{Child, Command, ExitStatus, Stdio},
     time::{Duration, Instant},
 };
 
@@ -866,9 +869,9 @@ fn watch(
             // A recorder can still save what it has when it is asked to stop.
             if late.is_some() && !asked {
                 asked = true;
-                stop(&mut child, "TERM");
+                stop(&mut child, false);
             } else if late.is_some_and(|l| l > GRACE) {
-                stop(&mut child, "KILL");
+                stop(&mut child, true);
                 child.wait()?;
                 break None;
             }
@@ -877,39 +880,31 @@ fn watch(
     };
     if asked {
         // Programs that the test started can outlive it.
-        stop(&mut child, "KILL");
+        stop(&mut child, true);
     }
     if let Some(group) = group {
         // Programs that the test started can outlive it, and would change the copy.
-        stop(&mut child, "KILL");
+        stop(&mut child, true);
         fs::remove_file(group)?;
     }
     let all = fs::read(file.path())?;
     let text = String::from_utf8_lossy(&all[all.len().saturating_sub(TAIL)..]);
-    Ok((status, plain(&text)))
+    // Without the codes that color a terminal. One that never ends would hide all that follows, so
+    // each line begins anew.
+    let lines = text.split('\n').map(|l| strip_str(l).to_string());
+    Ok((status, lines.collect::<Vec<_>>().join("\n")))
 }
 
-fn stop(child: &mut std::process::Child, signal: &str) {
-    if cfg!(unix) {
-        let group = format!("-{}", child.id());
-        let mut kill = Command::new("kill");
-        kill.args([&format!("-{signal}"), "--", &group]);
-        let _ = kill.stdout(Stdio::null()).stderr(Stdio::null()).status();
-    } else {
-        let _ = child.kill();
-    }
+/// Sends a signal to a program and all that it started.
+#[cfg(unix)]
+fn stop(child: &mut Child, force: bool) {
+    let signal = if force { Signal::KILL } else { Signal::TERM };
+    let _ = kill_process_group(Pid::from_child(child), signal);
 }
 
-/// Text without the codes that color a terminal.
-pub(crate) fn plain(text: &str) -> String {
-    let mut out = String::new();
-    let mut rest = text;
-    while let Some((before, after)) = rest.split_once("\u{1b}[") {
-        out += before;
-        let end = after.find(|c: char| c.is_ascii_alphabetic());
-        rest = end.map_or("", |end| &after[end + 1..]);
-    }
-    out + rest
+#[cfg(not(unix))]
+fn stop(child: &mut Child, _force: bool) {
+    let _ = child.kill();
 }
 
 #[cfg(test)]
@@ -955,6 +950,14 @@ mod unit {
             skips("a.rs", "it.skip(1)") + skips("a.js", "items.skip(1)"),
             0
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn colors_and_links_of_a_terminal_are_left_out() {
+        let print = r"printf '\033[1;31mred\033[0m \033]8;;https://a.b\033\\link\033]8;;\033\\\n\033]0;open\nred'";
+        let (_, said) = watch(Command::new("sh").args(["-c", print]), None, None).unwrap();
+        assert_eq!(said, "red link\n\nred");
     }
 
     #[test]

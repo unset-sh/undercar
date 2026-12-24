@@ -3,7 +3,7 @@
 use crate::{
     Result,
     finish::{Finish, Point, Verdict, Why, changed, explains, id, list, look, plain},
-    links::Source,
+    links::{Source, encode_path},
     named::{Said, Test, tests},
     proof::{Proof, own, prove},
     report::count,
@@ -35,17 +35,6 @@ struct Page<'a> {
     all: &'a Finish,
     /// The repository's address on GitHub.
     web: Option<String>,
-}
-
-fn encoded(path: &str) -> String {
-    let mut out = String::new();
-    for b in path.bytes() {
-        match b.is_ascii_alphanumeric() || b"/._~-".contains(&b) {
-            true => out.push(b.into()),
-            false => drop(write!(out, "%{b:02X}")),
-        }
-    }
-    out
 }
 
 impl Page<'_> {
@@ -86,7 +75,7 @@ impl Page<'_> {
                 };
                 format!(
                     "[{name}]({web}/blob/{commit}/{}{plain}{lines})",
-                    encoded(path)
+                    encode_path(path)
                 )
             }
             _ if name == format!("`{}`", plain(path)) => name,

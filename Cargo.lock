@@ -2975,16 +2975,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tree-sitter-bash"
-version = "0.25.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9e5ec769279cc91b561d3df0d8a5deb26b0ad40d183127f409494d6d8fc53062"
-dependencies = [
- "cc",
- "tree-sitter-language",
-]
-
-[[package]]
 name = "tree-sitter-javascript"
 version = "0.25.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3089,26 +3079,29 @@ checksum = "eaea85b334db583fe3274d12b4cd1880032beab409c0d774be044d4480ab9a94"
 name = "undercar"
 version = "0.1.0"
 dependencies = [
+ "anstream",
  "clap",
  "csv",
  "gix",
  "jiff",
  "lcov",
  "model2vec-rs",
+ "percent-encoding",
  "proptest",
  "pulldown-cmark",
  "quick-xml",
  "regex",
+ "rustix",
  "serde",
  "serde-saphyr",
  "serde_json",
  "sha2",
+ "shlex",
  "sysinfo",
  "tantivy",
  "tempfile",
  "toml_edit",
  "tree-sitter",
- "tree-sitter-bash",
  "tree-sitter-javascript",
  "tree-sitter-python",
  "tree-sitter-rust",
