@@ -19,9 +19,9 @@ What an earlier agent left unfinished, the rules and requirements that its task 
 | Moment | What the agent sees |
 | --- | --- |
 | A person gives the first task | Up to 2 open handoffs from the last 30 days, each with its first sentences, what `Did not work`, and how many commits the main branch got since in files that it names. Then a line that says how many rules and decisions about files there are, and that they appear by themselves |
-| A task names a file or a note | Up to 3 rules, decisions or tasks for each of up to 3 files, and up to 3 named notes. For each file also the lines about its runbook and findings, as below. Last, what a named task (type 120) still has to meet, from its list under `**Done when:**` |
+| A task names a file or a note | Up to 3 rules, decisions or tasks for each of up to 3 files, and up to 3 named notes. For each file also the lines about its runbook, findings and tests, as below. Last, what a named task (type 120) still has to meet, from its list under `**Done when:**` |
 | A person writes again and something changed | [What changed since](#what-changed-since-it-last-looked) among the files and notes that the agent saw |
-| Before a file is read or changed | Up to 3 notes that name the file under `files`, best first, each with [how sure it is](../01-notes/UN-01-02-01-010-002-marks-on-notes.md#how-sure-a-note-is), its title and first sentences, any doubt that another agent left, and the options that a decision rejected (`**Instead of:**`). Then one line with [its runbook and what was dropped there](#its-runbook-and-what-was-dropped-there). Then one line with the number of findings about the file, the title of the newest and how to open it. Then the newest change of the file that was taken back within 12 months. For code without any of these notes, one line that says so. Last, whether the file is newer on the main branch, and up to 2 other branches that changed it |
+| Before a file is read or changed | Up to 3 notes that name the file under `files`, best first, each with [how sure it is](../01-notes/UN-01-02-01-010-002-marks-on-notes.md#how-sure-a-note-is), its title and first sentences, any doubt that another agent left, and the options that a decision rejected (`**Instead of:**`). Then one line with [its runbook and what was dropped there](#its-runbook-and-what-was-dropped-there). Then one line with the number of findings about the file, the title of the newest and how to open it. For code, then [its closest tests](#its-closest-tests). Then the newest change of the file that was taken back within 12 months. For code without any of these notes, one line that says so. Last, whether the file is newer on the main branch, and up to 2 other branches that changed it |
 | Before a command that a guide names, such as `git add` | [The guide](UN-04-01-01-010-004-task-guides.md) for that kind of task, once. Guides that no command or file brings up are named with the first task |
 | After the client shortened its history | Up to 5 rules that the agent saw, first those for files that it changed, and what its task still has to meet |
 | The agent finishes | Nothing, unless a test that names a touched rule did not pass, or its commits conflict with the main branch |
@@ -49,6 +49,21 @@ For src/pump.rs. Runbook: How do I try the pump? [by an agent, checked 2026-01-0
 - **The runbook** (110) has to name the file under `files`. If several do, the one that names the fewest files comes first, then the one that was checked last. One that agents called useless here or doubted comes later.
 - **What was dropped** is the newest finding (410) that names the file and has a reason under `**Dropped because:**`. An empty label from the template does not count. The line about findings then leaves it out, but still counts it.
 - **Only titles,** with [how sure each note is](../01-notes/UN-01-02-01-010-002-marks-on-notes.md#how-sure-a-note-is). A doubt that another agent left comes below. A file gets this line once per session, also if a task named it before.
+
+## Its closest tests
+
+`testing` in [hook.rs](../../src/hook.rs) says how to try a change of a code file, such as:
+
+```text
+Tests closest to src/log.rs: cargo test --lib --bins --test log --test hook --test branch
+CODE says: cargo test --locked --test log      # tests/log.rs, seconds
+```
+
+- **It comes when the file is opened,** once per session, and not at the change. Three watched agents all changed files with a shell script that also ran the tests, so at the change it would have been too late.
+- **The second line** is the line of the runbook that names one of these tests, for example with how long it takes. Each test brings one line, once. If the agent did not see the runbook yet, its title comes first.
+- **A note that names more than 3 tests** does not decide which test is close.
+- **Nothing appears** for a test, for a note, or if no test is known.
+- **How good it is:** a right test was among the three for 93 of 112 past changes of this repository. No agent has been watched with it yet, so whether it saves time is not known.
 
 ## What changed since it last looked
 
