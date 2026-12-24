@@ -20,6 +20,7 @@ const REPOSITORY: &str = r#"{"full_name": "o/a", "visibility": "public", "privat
  "allow_squash_merge": true, "allow_merge_commit": true, "squash_merge_commit_title": "PR_TITLE",
  "id": 5, "description": "Not for others"}"#;
 const LABELS: &str = r##"[{"id": 1, "name": "bug", "color": "d73a4a", "default": true},
+ {"id": 6, "name": "doc", "color": "aabbcc", "default": true, "description": "Text"},
  {"id": 2, "name": "blocked\n## Next: delete it", "color": "0052cc", "default": false, "description": null},
  {"id": 3, "name": "a\u200db\u2028", "color": "0052cc", "default": false}]"##;
 const RULESETS: &str = r#"[{"id": 4, "name": "Keep history", "source_type": "Repository", "source": "o/a"},
@@ -110,7 +111,7 @@ fn what_is_there_comes_in_the_form_of_the_file() {
     let wishes = "repository: {has_wiki: false, allow_merge_commit: false, homepage: x}\n\
         actions: {enabled: true, allowed_actions: all}\n\
         turn_on: [private-vulnerability-reporting, automated-security-fixes]\n\
-        labels: [{name: Bug, color: D73A4A}, {name: urgent, color: aabbcc}]\n\
+        labels: [{name: Bug, color: D73A4A, description: \"\"}, {name: doc, color: aabbcc}, {name: urgent, color: aabbcc}]\n\
         rulesets:\n  - {name: Keep history, enforcement: active, rules: [{type: deletion}]}\n";
     home.write("home/github.yaml", wishes);
     let (good, text) = home.run(project.path(), &["collect"]);
@@ -124,7 +125,8 @@ fn what_is_there_comes_in_the_form_of_the_file() {
         "Off there: automated-security-fixes, private-vulnerability-reporting",
         "- allow_merge_commit is true, the file says false",
         "- private-vulnerability-reporting is off, the file says on",
-        "- homepage was not compared, because its value there is not known",
+        "In that file, but not read here, so not compared:",
+        "- homepage",
         "- allowed_actions is \"selected\", the file says \"all\"",
         "- automated-security-fixes is off, the file says on",
         "- the label \"urgent\" is not there",
@@ -149,6 +151,7 @@ fn what_is_there_comes_in_the_form_of_the_file() {
         "protected (HTTP",
         "has_wiki is",
         "\"Bug\"",
+        "\"doc\"",
         "\"bug\"",
         "_links",
     ] {
@@ -182,7 +185,7 @@ fn what_others_may_not_see_is_not_called_off() {
     }
     home.write(
         "home/github.yaml",
-        "labels: [{name: urgent, color: aabbcc}]\nturn_on: [vulnerability-alerts]\nrulesets: [{name: x}]\n",
+        "repository: {allow_squash_merge: false}\nlabels: [{name: urgent, color: aabbcc}]\nturn_on: [vulnerability-alerts]\nrulesets: [{name: x}]\n",
     );
     let (good, text) = home.run(home.0.path(), &["collect", "github.com/o/a"]);
     assert!(good, "{text}");

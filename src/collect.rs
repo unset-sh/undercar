@@ -252,9 +252,15 @@ impl Found {
             }
         };
         let (rules, lost) = as_rulesets(branch, &old);
-        self.beside.push(format!(
+        if rules.is_empty() {
+            self.beside.push(format!(
+                "{branch} has an older branch protection that holds none of the rules known here"
+            ));
+        } else {
+            self.beside.push(format!(
             "{branch} has an older branch protection. It is written here in the form of rulesets, whose names begin with \"Protection of\". They are not on GitHub"
         ));
+        }
         for what in lost {
             self.beside.push(format!(
                 "The protection of {branch} also has {what}, which is not in the rulesets here"
@@ -356,6 +362,16 @@ impl Found {
         Ok(out)
     }
 
+    /// Settings of the person's file that are not above, so nobody knows here whether they differ.
+    fn not_compared(&self, wishes: &Wishes) -> Vec<String> {
+        let chosen = |key: &str| key == "allowed_actions" && self.chosen;
+        let settings = wishes.repository.keys();
+        let settings = settings.filter(|k| !self.repository.contains_key(*k));
+        let actions = wishes.actions.keys();
+        let actions = actions.filter(|k| !self.actions.contains_key(*k) && !chosen(k));
+        settings.chain(actions).cloned().collect()
+    }
+
     /// Where this differs from what the person wrote down. What was not read is not compared.
     fn differences(&self, wishes: &Wishes) -> Vec<String> {
         let mut out = Vec::new();
@@ -371,13 +387,16 @@ impl Found {
             for (key, wish) in wish {
                 match here.get(key) {
                     Some(here) if within(wish, here) => {}
-                    Some(here) => out.push(format!("{key} is {here}, the file says {wish}")),
+                    Some(here) => out.push(format!(
+                        "{key} is {}, the file says {}",
+                        escaped(here),
+                        escaped(wish)
+                    )),
                     None if key == "allowed_actions" && self.chosen => {
                         out.push(format!("{key} is \"selected\", the file says {wish}"));
                     }
-                    None => out.push(format!(
-                        "{key} was not compared, because its value there is not known"
-                    )),
+                    // Named apart, because nobody knows whether it differs.
+                    None => {}
                 }
             }
         }
@@ -399,8 +418,14 @@ impl Found {
                 }),
                 _ => v.clone(),
             };
-            for (name, wish) in wishes.iter().map(|w| (&w["name"], plain(w))) {
-                let same = here.iter().map(plain).find(|h| h["name"] == wish["name"]);
+            for (name, wish) in wishes.iter().map(|w| (escaped(&w["name"]), plain(w))) {
+                let mut same = here.iter().map(plain).find(|h| h["name"] == wish["name"]);
+                // No description is the same as an empty one.
+                if let Some(label) = same.as_mut().filter(|_| kind == "label")
+                    && label["description"].is_null()
+                {
+                    label["description"] = "".into();
+                }
                 let good = match &same {
                     None if self.partly.contains(kind) => continue,
                     None => {
@@ -437,6 +462,11 @@ fn short_label(label: &Value) -> Value {
         }
     }
     Value::Object(short)
+}
+
+/// The same for a sentence.
+fn escaped(value: &Value) -> String {
+    yaml(value).unwrap_or_default()
 }
 
 /// JSON on one line, which is also YAML. Hidden characters are written out, so that they are seen
@@ -577,6 +607,7 @@ fn as_rulesets(branch: &str, old: &Value) -> (Vec<Value>, Vec<&'static str>) {
             "enforcement": "active",
             "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
             "rules": rules,
+            "bypass_actors": [],
         })
     };
     let name = format!("Protection of {branch}");
@@ -655,14 +686,15 @@ pub fn collect(projects: &[&str]) -> Result<(String, bool)> {
         if !found.off.is_empty() {
             writeln!(out, "\nOff there: {}", found.off.join(", "))?;
         }
-        let differs = match &wishes {
-            Ok(Some(wishes)) => found.differences(wishes),
-            _ => Vec::new(),
+        let (differs, open) = match &wishes {
+            Ok(Some(wishes)) => (found.differences(wishes), found.not_compared(wishes)),
+            _ => Default::default(),
         };
         for (title, all) in [
             ("Not read, so don't take it for missing", &found.unread),
             ("Good to know", &found.beside),
             ("Differs from the person's file for new projects", &differs),
+            ("In that file, but not read here, so not compared", &open),
         ] {
             if !all.is_empty() {
                 writeln!(out, "\n{title}:")?;
@@ -716,7 +748,7 @@ mod tests {
             rule["rules"][2]["parameters"]["required_status_checks"],
             json!([{"context": "test", "integration_id": 7}, {"context": "any"}, {"context": "lint"}])
         );
-        assert!(rule["bypass_actors"].is_null());
+        assert_eq!(rule["bypass_actors"], json!([]));
         assert_eq!(lost.len(), 2);
         // Administrators go around the rest, but not around these two.
         let on = json!({"enabled": true});
@@ -738,7 +770,7 @@ mod tests {
         let review = &open["rules"][3]["parameters"];
         assert_eq!(review["require_code_owner_review"], true);
         assert_eq!(review["dismiss_stale_reviews_on_push"], false);
-        assert!(always["bypass_actors"].is_null());
+        assert_eq!(always["bypass_actors"], json!([]));
         assert_eq!(
             always["rules"],
             json!([{"type": "deletion"}, {"type": "non_fast_forward"}])
