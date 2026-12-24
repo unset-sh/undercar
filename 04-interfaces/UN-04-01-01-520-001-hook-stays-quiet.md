@@ -25,6 +25,8 @@ based_on: [UN-04-01-01-010-002]
 
 **A sixth addition takes effect when a person merges it:** what changed since the agent last looked, only among what it saw, and with each note how sure it is and any doubt that another agent left. The owner asked for these on 23 December 2026, with guidance and retrieval when needed instead of more rules. They replace the word `current`, stay silent without news, and add one line for each agent that says how to object. No agent has used them in real work yet.
 
+**On the same day the owner agreed to a seventh addition:** one line that names the runbook of an opened file, and the newest attempt there that was tried and dropped. Two runbooks named `src/hook.rs`, and an agent that opened it saw neither. A search for almost the exact title of the one for starting Undercar listed it fifth. The line shows only titles, so a file gets at most one line more, and a second only if another agent doubts what it names. No agent has used it yet. An agent proposed to look at the log after 20 more sessions, and to take the line out again if agents rarely open what it names.
+
 [Eight sessions with agents](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/05-evaluation/UN-05-01-01-320-002-did-8-agent-sessions-hook.md) used a hook that said more. It did not help, and most of what it showed was in the way:
 
 - It showed 38 notes, 10 of them repeats, and most had nothing to do with the task. Applied to the same sessions, the present rules leave 7.
