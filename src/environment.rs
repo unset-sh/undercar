@@ -81,7 +81,7 @@ fn password(text: &str) -> bool {
         // `-P3306` is a port.
         r"\bmysql\S*\s(.*\s)?(?-i:-p)\S",
         // `-u 1000:1000` is a user and a group.
-        r"\s(-u|--user)[ =]?([^\s:]*[^\s:\d][^\s:]*:\S|\d+:\d*[^\s\d])",
+        r"\s(-u|--user)[ =]?([^\s:=]*[^\s:=\d][^\s:]*:\S|\d+:\d*[^\s\d])",
         r"\bbearer\s+\S{8}",
         r"--?(password|passwd|passphrase|token|secret)[= ]\S",
         // `1Password: entry` is a place that keeps one.
@@ -565,6 +565,7 @@ mod tests {
             "mysql -u root -phunter2",
             "curl -u me:hunter2 nas",
             "curl -u me:123456 nas",
+            "curl --user=me:123456 nas",
             "curl -u 1000:hunter2 nas",
             "Authorization: Bearer hunter2hunter2",
             "password: hunter2",
@@ -581,6 +582,7 @@ mod tests {
             "https://nas:8006",
             "docker run -u 1000 -p 80:80 app",
             "docker run -u 1000:1000 app",
+            "docker run --user=1000:1000 app",
             "mysql -h nas -P3306",
         ] {
             assert!(!password(good), "{good}");

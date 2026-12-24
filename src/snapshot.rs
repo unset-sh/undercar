@@ -38,7 +38,7 @@ pub struct Snapshot {
     /// Changed or new files, deleted ones included.
     pub uncommitted: usize,
     /// New files left out because their names suggest a secret.
-    pub withheld: usize,
+    pub withheld: Vec<String>,
     /// `None` without `.undercar.toml`. Links work without it, names do not.
     pub config: Option<Config>,
     /// Connected repositories. Links are followed into them.
@@ -237,7 +237,7 @@ impl Snapshot {
                 let commit = repo.head_id()?.detach();
                 notes.free = Some(commit);
                 let (files, _, withheld) = on_disk(&repo, &folder, commit)?;
-                self.withheld += withheld;
+                self.withheld.extend(withheld);
                 files
             }
             (_, Some(commit)) => committed(&self.repo, commit)?,
@@ -339,7 +339,7 @@ impl Snapshot {
             .and_then(|id| Ok(id.object()?.peel_to_commit()?.id))
             .map_err(|_| format!("no commit {revision:?} in this repository"))?;
         let files = committed(&repo, commit)?;
-        Self::new(repo, commit, false, files, 0, 0)
+        Self::new(repo, commit, false, files, 0, Vec::new())
     }
 
     fn new(
@@ -348,7 +348,7 @@ impl Snapshot {
         worktree: bool,
         files: BTreeMap<String, File>,
         uncommitted: usize,
-        withheld: usize,
+        withheld: Vec<String>,
     ) -> Result<Self> {
         let config = files
             .get(".undercar.toml")
@@ -592,8 +592,8 @@ impl Snapshot {
         for why in self.files.values().filter_map(|f| f.text.as_ref().err()) {
             *skipped.entry(*why).or_insert(0) += 1;
         }
-        if self.withheld > 0 {
-            skipped.insert("new and named like a secret", self.withheld);
+        if !self.withheld.is_empty() {
+            skipped.insert("new and named like a secret", self.withheld.len());
         }
         if !skipped.is_empty() {
             let list: Vec<_> = skipped
@@ -676,14 +676,14 @@ fn on_disk(
     repo: &gix::Repository,
     root: &Path,
     commit: gix::ObjectId,
-) -> Result<(BTreeMap<String, File>, usize, usize)> {
+) -> Result<(BTreeMap<String, File>, usize, Vec<String>)> {
     let mut files = committed(repo, commit)?;
     let status = repo
         .status(gix::progress::Discard)?
         .untracked_files(UntrackedFiles::Files)
         .index_worktree_rewrites(None)
         .tree_index_track_renames(TrackRenames::Disabled);
-    let (mut uncommitted, mut withheld) = (std::collections::BTreeSet::new(), 0);
+    let (mut uncommitted, mut withheld) = (std::collections::BTreeSet::new(), Vec::new());
     for item in status.into_iter(None)? {
         let (path, new) = match item? {
             Item::TreeIndex(change) => (change.location().to_string(), false),
@@ -695,7 +695,7 @@ fn on_disk(
             }
         };
         if new && !files.contains_key(&path) && looks_secret(&path) {
-            withheld += 1;
+            withheld.push(path);
             continue;
         }
         let on_disk = root.join(&path);
