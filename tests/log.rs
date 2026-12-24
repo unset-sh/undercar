@@ -319,7 +319,25 @@ fn a_repository_cannot_take_the_logs_of_another_by_using_its_name() {
     other.home = own.home.clone();
     own.tool("s1", "Read", json!({ "file_path": "src/pump.rs" }));
     let text = other.good(&["sync", "logs", "--yes"]);
-    assert_eq!(text, "no log of an agent to share yet\n");
+    assert_eq!(
+        text,
+        "no log of an agent to share yet\nno logs at origin yet\n"
+    );
+}
+
+#[test]
+fn a_new_machine_without_logs_of_its_own_gets_those_of_the_others() {
+    let all = origin("\n[log]\nshare = \"origin\"\n");
+    let old = Machine::clone(all.path(), "old");
+    old.tool("s1", "Read", json!({ "file_path": "src/pump.rs" }));
+    old.good(&["sync", "logs", "--yes"]);
+    let new = Machine::clone(all.path(), "new");
+    assert_eq!(
+        new.good(&["sync", "logs", "--yes"]),
+        "no log of an agent to share yet\nfetched the logs of others from origin\n"
+    );
+    let report = new.good(&["log"]);
+    assert!(report.starts_with("org/water: 1 session"), "{report}");
 }
 
 #[test]
