@@ -30,7 +30,7 @@ include!(concat!(env!("OUT_DIR"), "/texts.rs"));
 const HERE: [(&str, &str); 5] = [
     (
         "collect-preferences",
-        "Here, undercar collect FOLDER... reads the projects and names file and line, so step 2 is one command. It changes nothing. Words choose its lines, so read the place before you draft from one. The person's own file is work.yaml: undercar work prints what it says already, and undercar work --new makes it with instructions. What the command shows from GitHub is for new repositories: say what stands out, ask one thing at a time, and put only what they choose into github.yaml, which undercar github --new makes. Both are private and lie outside of every repository. Never quote them in a commit, a note or a pull request.",
+        "Here, undercar collect FOLDER... reads the projects and names file and line, so step 2 is one command. It changes nothing. Words choose its lines, so read the place before you draft from one. The person's own file is work.yaml: undercar work prints what it says already, and undercar work --new makes it with instructions. What the command shows from GitHub is for new repositories: say what stands out, ask one thing at a time, and put only what they choose into github.yaml. undercar github --new makes it, and kinds: there tells projects with a live system from small tools. Both are private and lie outside of every repository. Never quote them in a commit, a note or a pull request.",
     ),
     (
         "explore-repository",
