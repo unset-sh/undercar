@@ -2,6 +2,7 @@ pub mod branch;
 pub mod checkout;
 mod client;
 pub mod codes;
+pub mod computer;
 pub mod connect;
 pub mod fields;
 pub mod find;

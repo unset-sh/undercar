@@ -59,6 +59,17 @@ They need no setup or path list, and they include uncommitted files. [The design
 
 An agent rarely has to call anything. A hook that `undercar init` adds shows unfinished work and the rules for a task when an agent starts, and the rules, decisions and planned work about a file when it first opens that file. It also says when another branch changed the same file. [This note](https://github.com/unset-sh/undercar/blob/undercar/notes/04-interfaces/UN-04-01-01-010-002-what-agents-see.md) says when it stays silent.
 
+### Several agents on one computer
+
+Agents don't see each other's test runs. If the load of the last minute is at least twice the number of processor cores, the hook tells each agent that runs a command or opens a file, and again after 15 minutes. Nothing is blocked, and nothing about the computer goes into the log.
+
+```sh
+undercar computer                     # load, processor, memory, disk and the busiest programs
+undercar computer --wait; COMMAND     # begins once there is room, or after 10 minutes at the latest
+```
+
+Those that wait begin one after the other as room appears. If the computer stays busy, they go on after 10 minutes anyway. There is room when less than 75% of the processor and 95% of the memory is in use. Load and processor are always those of the whole computer, so neither notices a container that only reached its own limit. The hook stays silent on Windows, which has no such load.
+
 ### What nobody has decided yet
 
 Some things only a person can decide. An agent that had to guess writes the question down with `undercar new COMPONENT question "TITLE"`. The next agent that opens one of its files sees "not decided yet" and does not take the guess for a decision.

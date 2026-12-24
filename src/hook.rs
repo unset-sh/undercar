@@ -7,7 +7,7 @@ use crate::{
     branch::Notes,
     client,
     codes::{self, Code, Config},
-    finish,
+    computer, finish,
     guides::{self, Guide},
     header::Header,
     history::{self, Revert},
@@ -1958,13 +1958,18 @@ pub fn answer(raw: &str, fallback: Option<&Path>) -> Result<Option<String>> {
     if stops || pushes {
         rows.extend(branch(&log));
     }
-    let said = join(trouble, text);
+    let mut said = join(trouble, text);
     if let Some(said) = &said {
         rows.push(Row {
             tool: event.into(),
             result: said.chars().count().to_string(),
             ..log.row(Event::Told)
         });
+    }
+    // Below the line that counts what was said, because the log can be public.
+    if event == "PreToolUse" && settings(&log.here.root).is_some_and(|c| c.file_open) {
+        let agent = input["agent_id"].as_str().unwrap_or_default();
+        said = join(said, computer::warning((id, agent)));
     }
     let shares = shares(&log, pushes, stops && said.is_none());
     if shares {
