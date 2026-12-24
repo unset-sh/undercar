@@ -936,6 +936,7 @@ fn a_check_is_only_taken_over_whole_and_harmless() {
         "services: {db: {image: postgres}}",
         "env: {DATABASE_URL: x}",
         "runs-on: windows-latest",
+        "container: img",
     ] {
         let found = taken(&files(&[(CI, &job(more))]));
         wrong.extend(found.into_iter().map(|f| format!("{more}: {f}")));
@@ -943,6 +944,26 @@ fn a_check_is_only_taken_over_whole_and_harmless() {
     let heredoc = "on: push\njobs:\n  a:\n    steps:\n      - run: |\n          cat <<E > x\n          pyright\n          E\n";
     for (path, text) in [
         (CI, heredoc),
+        (
+            CI,
+            "on: push\nenv: {DATABASE_URL: x}\njobs:\n  a:\n    steps:\n      - run: pytest\n",
+        ),
+        (
+            CI,
+            "on: push\njobs:\n  a:\n    steps:\n      - run: |\n          cd \"web\"\n          pyright\n",
+        ),
+        (
+            "Makefile",
+            "a:\n\tcd web && \\\n\t  pyright\nb:\n\tdocker run x \\\n\t  pyright\n",
+        ),
+        (
+            ".gitlab-ci.yml",
+            "a:\n  before_script: [cd web]\n  script: [pyright]\n",
+        ),
+        (
+            ".gitlab-ci.yml",
+            "variables: {A: x}\na:\n  script: [pyright]\n",
+        ),
         (
             ".gitlab-ci.yml",
             "a:\n  only: [tags]\n  script: [pyright]\n",
@@ -980,6 +1001,18 @@ fn a_check_is_only_taken_over_whole_and_harmless() {
     let good = "cargo test --all-features   [as in .github/workflows/ci.yml]";
     let plain = job("env: {CARGO_TERM_COLOR: always}");
     assert_eq!(taken(&files(&[(CI, &plain)])), [good]);
+    // Another variable can decide what a test does, but no linter reads it.
+    let step = |value: &str| {
+        let lint = "cargo clippy --all-targets -- -D warnings";
+        format!(
+            "on: push\nenv: {{A: '{value}'}}\njobs:\n  a:\n    steps:\n      - run: {lint}\n      - run: cargo test --all-features\n"
+        )
+    };
+    assert_eq!(
+        taken(&files(&[(CI, &step("x"))])),
+        ["cargo clippy --all-targets -- -D warnings   [as in .github/workflows/ci.yml]"]
+    );
+    assert!(taken(&files(&[(CI, &step("db://x"))])).is_empty());
     let called = plain.replace("on: push", "on: workflow_call");
     assert!(taken(&files(&[(CI, &called)])).is_empty());
     let caller = "on: push\njobs:\n  a:\n    uses: ./.github/workflows/ci.yml\n";
@@ -993,17 +1026,17 @@ fn a_check_is_only_taken_over_whole_and_harmless() {
         taken(&files(&[(CI, ok)])),
         ["npm run ok   [as in .github/workflows/ci.yml]"]
     );
-    // Not every package has the feature.
-    let step =
-        "on: push\njobs:\n  a:\n    steps:\n      - run: cargo test --workspace --features x\n";
-    let many = Repo::new(&[
-        ("Cargo.toml", "[workspace]\nmembers = [\"a\"]\n"),
-        (CI, step),
-    ]);
+    // Not every package has the feature, so it stays for all of them or is left out.
+    let many = |run: &str| {
+        let step = format!("on: push\njobs:\n  a:\n    steps:\n      - run: {run}\n");
+        let manifest = "[workspace]\nmembers = [\"a\"]\n";
+        taken(&Repo::new(&[("Cargo.toml", manifest), (CI, &step)]))
+    };
     assert_eq!(
-        taken(&many),
+        many("cargo test --workspace --features x"),
         ["cargo test --workspace --features x   [as in .github/workflows/ci.yml]"]
     );
+    assert!(many("cargo test --features x").is_empty());
 }
 
 #[test]

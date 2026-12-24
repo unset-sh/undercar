@@ -45,8 +45,8 @@ pub(crate) fn best<'a>(all: &'a [Written], kind: Kind, folder: &str) -> Option<&
 pub(crate) fn commands(files: &Snapshot) -> Vec<Written> {
     let mut out = Vec::new();
     for (path, text) in sources(files) {
-        for (folder, script) in scripts(files, path, text) {
-            read(files, path, &folder, &script, &mut out);
+        for script in scripts(files, path, text) {
+            read(files, path, &script, &mut out);
         }
     }
     out
@@ -76,15 +76,35 @@ fn sources(files: &Snapshot) -> Vec<(&str, &str)> {
     all.into_iter().map(|(_, p, t)| (p, t)).collect()
 }
 
-/// The shell texts in a file, each with the folder where it starts.
-fn scripts(files: &Snapshot, path: &str, text: &str) -> Vec<(String, String)> {
+struct Script {
+    /// Where it starts.
+    folder: String,
+    text: String,
+    /// Whether its variables could decide what a test does. A linter or a compiler reads none.
+    set: bool,
+}
+
+/// The shell texts in a file.
+fn scripts(files: &Snapshot, path: &str, text: &str) -> Vec<Script> {
     let name = path.rsplit('/').next().unwrap_or(path);
-    let at_top = |text: String| (String::new(), text);
+    let at_top = |text: String| Script {
+        folder: String::new(),
+        text,
+        set: false,
+    };
     if path.starts_with(".github/workflows/") {
         return workflow(files, path, text);
     }
     if name == ".gitlab-ci.yml" {
         let all: Value = serde_saphyr::from_str(text).unwrap_or_default();
+        // What stands here holds for each job.
+        let shared = |v: &Value| {
+            let more = ["variables", "services", "before_script"];
+            more.iter().any(|m| v.get(m).is_some())
+        };
+        if shared(&all) || shared(&all["default"]) {
+            return Vec::new();
+        }
         let jobs = all.as_object().into_iter().flatten().map(|(_, job)| job);
         // Only some changes start such a job, or it needs more than the code.
         let more = [
@@ -94,6 +114,7 @@ fn scripts(files: &Snapshot, path: &str, text: &str) -> Vec<(String, String)> {
             "when",
             "services",
             "variables",
+            "before_script",
             "extends",
             "allow_failure",
         ];
@@ -127,6 +148,7 @@ fn scripts(files: &Snapshot, path: &str, text: &str) -> Vec<(String, String)> {
         return all.into_iter().take(end).map(at_top).collect();
     }
     // Make starts a shell for each line, and Just does so too.
+    let text = text.replace("\\\n", " ");
     let lines = text.lines().filter(|l| l.starts_with([' ', '\t']));
     let lines = lines.map(|l| l.trim_start().trim_start_matches(['@', '-']));
     lines.map(|l| at_top(l.to_owned())).collect()
@@ -146,7 +168,7 @@ fn for_changes(all: &Value) -> bool {
 }
 
 /// The steps of a workflow that need nothing but the code.
-fn workflow(files: &Snapshot, path: &str, text: &str) -> Vec<(String, String)> {
+fn workflow(files: &Snapshot, path: &str, text: &str) -> Vec<Script> {
     let all: Value = serde_saphyr::from_str(text).unwrap_or_default();
     // Another workflow can start this one.
     let calls = |(p, t): (&str, &str)| {
@@ -164,8 +186,8 @@ fn workflow(files: &Snapshot, path: &str, text: &str) -> Vec<(String, String)> {
                 .to_owned(),
         )
     };
-    // Colors and the compiler's own settings don't change what a command needs.
-    let plain = |(name, value): (&String, &Value)| {
+    // Colors and the compiler's own settings don't change what a test needs.
+    let plain = |name: &String| {
         let known = [
             "CARGO_",
             "RUST",
@@ -176,14 +198,25 @@ fn workflow(files: &Snapshot, path: &str, text: &str) -> Vec<(String, String)> {
             "TERM",
         ];
         known.iter().any(|k| name.starts_with(k))
-            && !value.as_str().is_some_and(|v| v.contains("${{"))
+    };
+    let set = |v: &Value| {
+        let mut names = v["env"].as_object().into_iter().flatten();
+        names.any(|(name, _)| !plain(name))
     };
     let free = |v: &Value| {
-        let mut set = v["env"].as_object().into_iter().flatten();
-        let more = ["if", "services", "continue-on-error"];
-        set.all(plain) && !more.iter().any(|m| v.get(m).is_some())
+        let mut values = v["env"].as_object().into_iter().flatten();
+        // A secret, a matrix or a server, which a compiler can ask too.
+        let other = |v: &Value| {
+            v.as_str()
+                .is_some_and(|v| v.contains("${{") || v.contains("://"))
+        };
+        let more = ["if", "services", "container", "continue-on-error"];
+        !values.any(|(_, v)| other(v)) && !more.iter().any(|m| v.get(m).is_some())
     };
     let mut out = Vec::new();
+    if !free(&all) {
+        return out;
+    }
     for (_, job) in all["jobs"].as_object().into_iter().flatten() {
         let system = job["runs-on"].as_str().unwrap_or_default();
         if !free(job) || system.starts_with("windows") || system.starts_with("macos") {
@@ -193,7 +226,11 @@ fn workflow(files: &Snapshot, path: &str, text: &str) -> Vec<(String, String)> {
         for step in job["steps"].as_array().into_iter().flatten() {
             if let Some(run) = step["run"].as_str().filter(|_| free(step)) {
                 let own = step["working-directory"].as_str();
-                out.push((own.unwrap_or(&usual).to_owned(), run.to_owned()));
+                out.push(Script {
+                    folder: own.unwrap_or(&usual).to_owned(),
+                    text: run.to_owned(),
+                    set: set(&all) || set(job) || set(step),
+                });
             }
         }
     }
@@ -278,15 +315,16 @@ fn blocks(text: &str) -> Vec<String> {
 
 /// Reads the commands of one shell text. It stops where only a shell knows what runs, and passes
 /// over what has quotes or joins that can hide a failure, so it needs no reader for them.
-fn read(files: &Snapshot, path: &str, folder: &str, script: &str, out: &mut Vec<Written>) {
+fn read(files: &Snapshot, path: &str, script: &Script, out: &mut Vec<Written>) {
+    let Script { folder, text, set } = script;
     let start = folder.trim_start_matches("./").trim_end_matches('/');
     let mut folder = if start == "." { "" } else { start }.to_owned();
     // Text after << is data.
-    if folder.contains('$') || script.contains("<<") {
+    if folder.contains('$') || text.contains("<<") {
         return;
     }
-    let script = script.replace("\\\n", " ");
-    for line in script.lines().map(str::trim) {
+    let text = text.replace("\\\n", " ");
+    for line in text.lines().map(str::trim) {
         let line = line.trim_start_matches("$ ");
         let line = line.split(" #").next().unwrap_or_default();
         if line.starts_with('#') {
@@ -302,6 +340,9 @@ fn read(files: &Snapshot, path: &str, folder: &str, script: &str, out: &mut Vec<
             return;
         }
         if line.contains(['\'', '"']) {
+            if line.contains("cd ") {
+                return;
+            }
             continue;
         }
         for command in line.split("&&") {
@@ -328,7 +369,14 @@ fn read(files: &Snapshot, path: &str, folder: &str, script: &str, out: &mut Vec<
                 files,
                 folder: &folder,
             };
-            if let Some((kind, covers)) = here.checks(&words, 3) {
+            let found = here.checks(&words, 3);
+            let tests = [
+                Kind::RustTest,
+                Kind::RustDoc,
+                Kind::PythonTest,
+                Kind::GoTest,
+            ];
+            if let Some((kind, covers)) = found.filter(|(k, _)| !(*set && tests.contains(k))) {
                 out.push(Written {
                     kind,
                     folder: folder.clone(),
@@ -431,6 +479,8 @@ impl Here<'_> {
                 ("poetry" | "pdm" | "pipenv" | "hatch", "run") => rest,
                 ("python" | "python3", "-m") => rest,
                 ("npx", "--no-install" | "--no") | ("bunx", "--no-install") => rest,
+                // Another program has this name where this one is not installed.
+                ("npx" | "bunx", "tsc" | "biome") => return None,
                 ("npx" | "bunx", _) => &words[1..],
                 ("pnpm" | "yarn", "exec") => rest,
                 _ => break,
@@ -448,7 +498,17 @@ impl Here<'_> {
         };
         let first = |name: &str| words.split_first().filter(|w| *w.0 == name).map(|w| w.1);
         match *program {
-            "cargo" => rust(words),
+            "cargo" => {
+                // Without all packages, this one leaves out those that lack the feature.
+                let has = |all: &[&str]| {
+                    let same = |w: &&str| all.contains(&w.split('=').next().unwrap_or_default());
+                    words.iter().any(same)
+                };
+                let manifest = self.files.text(&within(self.folder, "Cargo.toml"));
+                let many = manifest.is_some_and(|m| m.contains("[workspace]"));
+                let part = has(&["--features", "-F"]) && !has(&["--workspace", "--all"]);
+                rust(words).filter(|_| !(many && part))
+            }
             "npm" | "pnpm" | "yarn" | "bun" => self.script(program, words, deep),
             "tsc" | "vue-tsc" => {
                 let valued = ["-p", "--project"];
