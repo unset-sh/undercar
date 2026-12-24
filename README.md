@@ -14,7 +14,7 @@
   <a href="#agent-guidance">Agent guidance</a>
 </p>
 
-Undercar keeps notes beside the code, in Git. It says which notes are about a file, and whether the code that they cite has changed since.
+Undercar keeps notes beside the code, in Git. It says which notes are about a file. If a note cites lines at a commit, it also says whether they have changed since.
 
 ## Set up a repository
 
@@ -46,7 +46,10 @@ undercar search "why is a note left out?"          # notes, documents and code
 undercar read UN-00-04-00-220-001                  # or a path, lines, function or PATH@COMMIT
 undercar links src/find.rs                         # what is known about a file
 undercar check --since origin/main                 # what your change made out of date
+undercar check --summary                           # runs the tests of touched rules, and prints a page for the review
 ```
+
+`check --summary` runs code of your repository: the tests that name a rule that your change touches. The hook does the same when an agent finishes. It ends with 0 if all of them passed, with 1 if something is wrong, and with 3 if some could not run, for example because a program is missing.
 
 They need no setup or path list, and they include uncommitted files. [The design](https://github.com/unset-sh/undercar/blob/undercar/notes/04-interfaces/UN-04-01-01-010-001-how-agents-ask.md) explains what an answer promises.
 
@@ -182,7 +185,7 @@ cargo run --locked -- check --since origin/main    # broken links and outdated c
 cargo run --locked -- repin                        # follow cited text that only moved
 ```
 
-`links` shows what cites a file and what it cites, with uncommitted files included. A citation pinned to a commit is labeled exact, moved, changed, gone or unverified. [This note](https://github.com/unset-sh/undercar/blob/undercar/notes/03-collection/UN-03-02-01-010-002-link-index.md) explains the labels. `check` exits with 1 only for broken names and links. `repin` edits notes and never commits. It leaves tests, results and old notes alone unless you name the file. Add `--at COMMIT` to `links` or `check` to read a commit instead of the checkout.
+`links` shows what cites a file and what it cites, with uncommitted files included. A citation pinned to a commit is labeled exact, moved, changed, gone or unverified. An agent is warned about old code only by such a citation with lines, such as `https://github.com/OWNER/REPOSITORY/blob/COMMIT/src/find.rs#L10-L14`. A plain link to a file, or `files` in the header, says nothing about its text. Cite lines where a rule or decision depends on the exact code, and nowhere else, because each change of them then needs a look. [This note](https://github.com/unset-sh/undercar/blob/undercar/notes/03-collection/UN-03-02-01-010-002-link-index.md) explains the labels. `check` exits with 1 only for broken names and links. `repin` edits notes and never commits. It leaves tests, results and old notes alone unless you name the file. Add `--at COMMIT` to `links` or `check` to read a commit instead of the checkout.
 
 `links` ends with facts from Git and from reports that your tools wrote: how often the code changed, whether tests run it, what fails there, and what a security or lint tool found. Undercar finds `coverage.lcov`, `coverage.json`, `junit.xml`, `results.sarif` and [a few more](src/reports.rs). Name others in `.undercar.toml`, such as `reports = ["build/coverage.lcov"]`. [This note](https://github.com/unset-sh/undercar/blob/undercar/notes/03-collection/UN-03-03-01-010-002-code-facts.md) explains the facts. It also names the closest tests of a file, and the command that runs them.
 
@@ -207,7 +210,7 @@ undercar status                                  # what is connected, and how ol
 undercar sync                                    # fetch all of them
 ```
 
-`links` and `check` then follow citations into them. `sync` never changes a branch or a file. [The design](https://github.com/unset-sh/undercar/blob/undercar/notes/03-collection/UN-03-05-01-010-001-other-repositories.md) explains the limits.
+`links` and `check` then follow citations into them. In a connected repository, `sync` updates only what Git knows of its server, never a branch or a file. In your own repository it also fetches the notes into `undercar/`, and shares saved notes and logs as [chosen](#choose-what-is-sent-and-fetched). [The design](https://github.com/unset-sh/undercar/blob/undercar/notes/03-collection/UN-03-05-01-010-001-other-repositories.md) explains the limits.
 
 ## Create and move notes
 
@@ -262,4 +265,6 @@ The first design and plan, for a shared server with PostgreSQL, were dropped. [T
 
 The guide for code takes ideas from [Ponytail](https://github.com/DietrichGebert/ponytail/tree/c01848810e995f356b91dfcf5d1d24fa8c5dda67) (MIT). The earlier copy of its text, the first guidance and their installer [are in Git](https://github.com/unset-sh/undercar/tree/7265d725bdb446db41fb8a2c72a8ef731a8b3e92/guidance).
 
-A repository-wide licence has not yet been selected. Third-party files retain their own licence.
+## License
+
+Undercar is under the [MIT license](LICENSE). The two search models keep their own, also MIT: [Blink](vendor/blink/PROVENANCE.md) and [Shimmer](vendor/shimmer/PROVENANCE.md).

@@ -291,6 +291,72 @@ fn a_note_about_two_files_comes_once() {
     assert_eq!(repo.tool(json!({ "relative_path": "src/pump.rs" })), "");
 }
 
+// UN-00-04-00-220-001
+#[test]
+fn old_code_is_named_on_every_way_to_a_note() {
+    let repo = Repo::new();
+    let note = "undercar/WA-01-01-01-220-001-slow.md";
+    let at = repo.0.path().join(note);
+    let text = fs::read_to_string(&at).unwrap();
+    let two = text.replace("[src/pump.rs]", "[src/pump.rs, src/valve.rs]");
+    repo.write(note, &two);
+    let ways = |session: &str| {
+        let valve = json!({ "session_id": session, "tool_input": { "file_path": "src/valve.rs" } });
+        let first = repo.hook("PreToolUse", valve);
+        let task =
+            json!({ "session_id": format!("{session}t"), "prompt": format!("Follow {note}") });
+        let named = repo.hook("UserPromptSubmit", task);
+        let short = json!({ "session_id": session, "source": "compact" });
+        let short = repo.hook("SessionStart", short);
+        let mut search = Command::new(env!("CARGO_BIN_EXE_undercar"));
+        let search = search.args(["search", "why does the pump start slowly"]);
+        let search = search.env("UNDERCAR_HOME", repo.0.path().join(".git/home"));
+        let found = search.current_dir(repo.0.path()).output().unwrap().stdout;
+        let found = String::from_utf8(found).unwrap();
+        [first, named, short, found]
+    };
+    for text in ways("a") {
+        assert!(
+            text.contains("220-001") && !text.contains(", cites"),
+            "{text}"
+        );
+    }
+    repo.write("src/pump.rs", "// pump\nfn start() { run(6) }\n// end\n");
+    for text in ways("b") {
+        assert!(
+            text.contains(", cites code that has changed since"),
+            "{text}"
+        );
+    }
+    // The first session saw the note before the code changed.
+    let short = json!({ "session_id": "a", "source": "compact" });
+    let text = repo.hook("SessionStart", short);
+    assert!(
+        text.contains(", cites code that has changed since"),
+        "{text}"
+    );
+
+    let (before, rest) = two.split_once("/blob/").unwrap();
+    let missing = format!("{before}/blob/{}{}", "1".repeat(40), &rest[40..]);
+    repo.write(note, &missing);
+    for text in ways("c") {
+        assert!(
+            text.contains(", cites code that cannot be checked here"),
+            "{text}"
+        );
+    }
+    // A file that a note cites as a whole may be gone on purpose.
+    repo.write(
+        note,
+        &two.replace("#L2", "").replace("pump.rs, ", "valve.rs, "),
+    );
+    fs::remove_file(repo.0.path().join("src/pump.rs")).unwrap();
+    for text in ways("d") {
+        assert!(text.contains(", cites a file that is gone"), "{text}");
+        assert!(text.contains("protect the"), "{text}");
+    }
+}
+
 #[test]
 fn an_agent_that_is_done_is_left_alone() {
     let repo = Repo::new();

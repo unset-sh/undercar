@@ -21,6 +21,8 @@ const GRACE: Duration = Duration::from_secs(5);
 pub struct Test {
     pub path: String,
     pub name: String,
+    /// The Rust modules around it in this file, such as `tests::`.
+    inside: String,
     /// With the comments and attributes above it.
     pub text: String,
 }
@@ -80,9 +82,10 @@ pub fn tests(path: &str, text: &str) -> Vec<Test> {
         let before = lines[..line].iter().rev();
         line - before.take_while(|l| above(l)).count()
     };
-    let test = |name: String, start: usize, end: usize| Test {
+    let test = |name: String, inside: String, start: usize, end: usize| Test {
         path: path.into(),
         name,
+        inside,
         text: lines[up(start)..end.min(lines.len())].join("\n"),
     };
     if !matches!(family(path), "rust" | "python") {
@@ -101,15 +104,26 @@ pub fn tests(path: &str, text: &str) -> Vec<Test> {
                     true => Some(0),
                     false => lines[i + 1..].iter().position(closes).map(|n| n + 1),
                 };
-                test(name, i, i + 1 + end.unwrap_or(0))
+                test(name, String::new(), i, i + 1 + end.unwrap_or(0))
             })
             .collect();
     }
     let found = symbols(path, text).and_then(Result::ok).unwrap_or_default();
-    let found = found
-        .into_iter()
-        .filter(|s| s.kind != "class" && s.kind != "module");
-    let all = found.map(|s| test(s.name, s.lines.0 - 1, s.lines.1));
+    let (modules, found): (Vec<_>, Vec<_>) = found.into_iter().partition(|s| s.kind == "module");
+    let inside = |at: usize| {
+        let mut around: Vec<_> = modules
+            .iter()
+            .filter(|m| m.lines.0 <= at && at <= m.lines.1)
+            .collect();
+        around.sort_by_key(|m| m.lines.0);
+        let names = around.into_iter().map(|m| format!("{}::", m.name));
+        names.collect::<String>()
+    };
+    let found = found.into_iter().filter(|s| s.kind != "class");
+    let all = found.map(|s| {
+        let inside = inside(s.lines.0);
+        test(s.name, inside, s.lines.0 - 1, s.lines.1)
+    });
     let marked = |t: &Test| {
         let mut marks = t.text.lines().map(str::trim).take_while(|l| above(l));
         marks.any(|l| l.starts_with("#[") && (l.contains("test]") || l.contains("test(")))
@@ -119,6 +133,21 @@ pub fn tests(path: &str, text: &str) -> Vec<Test> {
         _ => t.name.starts_with("test"),
     })
     .collect()
+}
+
+/// How Cargo names the tests of a file in the program that starts at `root`: `pump::valve::` for
+/// `src/pump/valve.rs` in `src/main.rs`. `None` if the file cannot be part of it.
+fn module(root: &str, path: &str) -> Option<String> {
+    if root == path {
+        return Some(String::new());
+    }
+    let folder = root.rsplit_once('/').map_or("", |(folder, _)| folder);
+    let path = path.strip_prefix(folder)?.trim_start_matches('/');
+    let mut names: Vec<_> = path.strip_suffix(".rs")?.split('/').collect();
+    if names.last() == Some(&"mod") {
+        names.pop();
+    }
+    Some(names.into_iter().map(|n| format!("{n}::")).collect())
 }
 
 /// How often a text says that a test should not count.
@@ -192,7 +221,19 @@ impl Run<'_> {
             *at == folder && w.starts_with(&["cargo", "test"]) && !w.contains(&"PACKAGE")
         });
         let base = own.next().map_or(vec!["cargo", "test"], |(_, w)| w);
-        let base = base.into_iter().take_while(|w| *w != "--");
+        let mut base = base.into_iter().take_while(|w| *w != "--").peekable();
+        // The packages of a workspace can hold tests with the same name in files with the same
+        // name, so only the one of this folder is asked.
+        let base = std::iter::from_fn(|| {
+            loop {
+                match base.next()? {
+                    "--workspace" | "--all" => {}
+                    "--exclude" => drop(base.next()),
+                    word if word.starts_with("--exclude=") => {}
+                    word => return Some(word),
+                }
+            }
+        });
         let mut argv: Vec<_> = base.map(str::to_owned).collect();
         argv.push("--no-fail-fast".into());
         let inside = |path: &str| path[folder.len()..].trim_start_matches('/').to_owned();
@@ -236,17 +277,55 @@ impl Run<'_> {
             }
             return Err(error);
         }
+        let is = |test: &Test, file: &str, name: &str| {
+            let module = module(file, &inside(&test.path));
+            let rest =
+                module.and_then(|m| name.strip_prefix(&format!("{m}{}{}", test.inside, test.name)));
+            // `rstest` writes one test for each of its cases.
+            rest.is_some_and(|r| r.is_empty() || r.starts_with("::case_"))
+        };
         Ok(self.answers(which, |test| {
-            let path = inside(&test.path);
-            let mine = lines.iter().filter(|(file, name, _)| {
-                let last = name.rsplit("::").next();
-                // A unit test is named by the program that it became part of.
-                last == Some(&test.name) && (*file == path || !path.starts_with("tests/"))
-            });
+            let mut mine: Vec<_> = lines.iter().filter(|(f, n, _)| is(test, f, n)).collect();
+            if mine.is_empty() {
+                // `#[path]` and `include!` put a file into any module. Then the name is enough, if
+                // no other test in the sources has it.
+                let end = format!("{}{}", test.inside, test.name);
+                let alike = |name: &str| name == end || name.ends_with(&format!("::{end}"));
+                mine = lines.iter().filter(|(_, n, _)| alike(n)).collect();
+                let sources = self.files.texts().filter(|(p, t)| {
+                    p.ends_with(".rs") && p.starts_with(folder) && t.contains(&test.name)
+                });
+                let others: Vec<_> = sources
+                    .flat_map(|(p, t)| tests(p, t))
+                    .filter(|t| t.name == test.name)
+                    .filter(|t| t.path != test.path || t.inside != test.inside)
+                    .collect();
+                let found = mine.len();
+                mine.retain(|(f, n, _)| !others.iter().any(|t| is(t, f, n)));
+                // Another test that is not where its file says could be the one that ran.
+                let astray = |t: &Test| {
+                    t.inside == test.inside && !lines.iter().any(|(f, n, _)| is(t, f, n))
+                };
+                if found > 0 && (mine.is_empty() || others.iter().any(astray)) {
+                    let why = "it cannot be told from another test with the same name";
+                    return vec![Said::Unknown(why.into())];
+                }
+            }
+            // Only the end of a long output is kept.
+            if mine.is_empty() && output.len() >= TAIL {
+                return vec![Said::Unknown("its answer was lost in a long output".into())];
+            }
+            let mine = mine.into_iter();
             mine.map(|(_, name, said)| match *said {
                 "ok" => Said::Passed,
                 said if said.starts_with("ignored") => Said::Skipped,
-                _ => Said::Failed(panic(&output, name)),
+                said if said.starts_with("FAILED")
+                    || output.contains(&format!("---- {name} stdout ----")) =>
+                {
+                    Said::Failed(panic(&output, name))
+                }
+                // What a test's own programs print can stand where the answer should be.
+                _ => Said::Unknown("other output hides its answer".into()),
             })
             .collect()
         }))
@@ -257,7 +336,8 @@ impl Run<'_> {
         let rank = |s: &Said| match s {
             Said::Failed(_) => 0,
             Said::Skipped => 1,
-            _ => 2,
+            Said::Unknown(_) => 2,
+            _ => 3,
         };
         let worst = |i: &usize| {
             let found = find(&self.tests[*i]).into_iter().min_by_key(rank);

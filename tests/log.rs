@@ -68,6 +68,12 @@ impl Machine {
         assert!(good, "{text}");
     }
 
+    /// Keeps the yes of a person to sending logs to this address.
+    fn agree(&self, there: &Path) {
+        let place = format!("origin ({})", there.display());
+        git(&self.folder, &["config", "undercar.share", &place]);
+    }
+
     fn csv(&self) -> String {
         self.good(&["log", "--csv"])
     }
@@ -290,7 +296,25 @@ fn a_push_of_the_agent_shares_in_the_background_and_a_failure_is_reported() {
     // The repository alone cannot decide this. Someone has to agree once.
     here.tool("s1", "Bash", json!({ "command": "git push origin x" }));
     assert!(!here.csv().contains(",share,"));
-    git(&here.folder, &["config", "undercar.share", "origin"]);
+    here.agree(&there);
+    // A yes is for an address. The name can lead somewhere else later.
+    let other = all.path().join("other.git");
+    git(
+        &here.folder,
+        &[
+            "remote",
+            "set-url",
+            "--push",
+            "origin",
+            other.to_str().unwrap(),
+        ],
+    );
+    here.tool("s1", "Bash", json!({ "command": "git push origin x" }));
+    assert!(!here.csv().contains(",share,"));
+    git(
+        &here.folder,
+        &["config", "--unset", "remote.origin.pushurl"],
+    );
     here.tool("s1", "Bash", json!({ "command": "git push origin x" }));
     assert!(wait(&|| !git(
         &there,
@@ -303,6 +327,38 @@ fn a_push_of_the_agent_shares_in_the_background_and_a_failure_is_reported() {
     assert!(wait(&|| here
         .good(&["log"])
         .contains("The last sharing of logs failed: origin:")));
+}
+
+#[test]
+fn a_yes_ends_when_git_leads_the_address_somewhere_else() {
+    let all = origin("\n[log]\nshare = \"github.com/o/n\"\n");
+    let here = Machine::clone(all.path(), "here");
+    here.tool("s1", "Read", json!({ "file_path": "src/pump.rs" }));
+    git(
+        &here.folder,
+        &["config", "undercar.share", "github.com/o/n"],
+    );
+    let plan = here.good(&["sync", "--dry-run"]);
+    assert!(plan.contains("logs: send to github.com/o/n"), "{plan}");
+    for key in ["insteadOf", "pushInsteadOf"] {
+        let key = format!("url.https://{key}.example.com/.{key}");
+        git(&here.folder, &["config", &key, "https://github.com/"]);
+        let plan = here.good(&["sync", "--dry-run"]);
+        let asks = "logs: send, once a person agrees, to github.com/o/n (https://";
+        assert!(plan.contains(asks), "{plan}");
+        // The server of a pushInsteadOf goes before the other one.
+        let server = key.split('/').nth(2).unwrap().to_lowercase();
+        assert!(plan.to_lowercase().contains(&server), "{plan}");
+    }
+    // Git takes the first of two that fit equally well.
+    let second = "url.https://second.example/a b/.pushInsteadOf";
+    git(&here.folder, &["config", second, "https://github.com/"]);
+    let plan = here.good(&["sync", "--dry-run"]);
+    assert!(!plan.contains("second.example"), "{plan}");
+    let own = "remote.https://github.com/o/n.pushurl";
+    git(&here.folder, &["config", own, "https://third.example/x"]);
+    let plan = here.good(&["sync", "--dry-run"]);
+    assert!(plan.contains("(https://third.example/x)"), "{plan}");
 }
 
 #[test]
@@ -602,7 +658,7 @@ fn logs_leave_only_after_a_yes_and_never_where_a_machine_or_the_repository_says_
     git(&here.folder, &["config", "undercar.sync.logs", "fetch"]);
     let text = here.good(&["sync", "logs", "--yes"]);
     assert!(text.starts_with("no logs at origin yet"), "{text}");
-    git(&here.folder, &["config", "undercar.share", "origin"]);
+    here.agree(&all.path().join("origin.git"));
     here.tool("s1", "Bash", json!({ "command": "git push origin x" }));
     assert!(!here.csv().contains(",share,"));
     git(&here.folder, &["config", "undercar.sync.logs", "of"]);

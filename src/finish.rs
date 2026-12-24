@@ -12,8 +12,13 @@ use crate::{
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write,
-    time::Duration,
+    hash::{DefaultHasher, Hash, Hasher},
+    path::Path,
+    time::{Duration, SystemTime},
 };
+
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 
 /// Lines in one part of the summary. A list that is longer is no longer read.
 const SHOWN: usize = 8;
@@ -27,6 +32,15 @@ pub struct Rule {
     pub tests: Vec<(Test, Said)>,
     /// Names of tests that named it before and do not now.
     gone: Vec<String>,
+}
+
+/// Whether the tests of all touched rules are in order.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Verdict {
+    Good,
+    /// None is known to be wrong, but at least one could not run.
+    Open,
+    Bad,
 }
 
 impl Rule {
@@ -119,6 +133,36 @@ pub(crate) fn changed(now: &Snapshot, before: &Snapshot) -> BTreeSet<String> {
         now.exists(path) != before.exists(path) || now.text(path) != before.text(path)
     };
     paths.into_iter().filter(differs).cloned().collect()
+}
+
+/// Whether a file only explains something. Other text files can be part of a program, such as
+/// `requirements.txt`.
+pub(crate) fn explains(path: &str) -> bool {
+    let kind = Path::new(path).extension().and_then(|e| e.to_str());
+    kind.is_some_and(|k| ["md", "rst", "adoc"].contains(&k))
+}
+
+/// Stands for the content of all files here that Git does not ignore. A commit alone changes
+/// nothing in it. Any file counts, because a test can read any.
+pub fn state(now: &Snapshot) -> String {
+    let mut state = DefaultHasher::new();
+    for (path, file) in &now.files {
+        path.hash(&mut state);
+        if let Ok(text) = &file.text {
+            text.hash(&mut state);
+        }
+        let known = now.root().join(path).symlink_metadata().ok();
+        // Nobody looks into another repository, so what is in it could be new each time.
+        if known.as_ref().is_some_and(std::fs::Metadata::is_dir) {
+            SystemTime::now().hash(&mut state);
+        }
+        if let (Some(known), Err(_)) = (&known, &file.text) {
+            (known.len(), known.modified().ok()).hash(&mut state);
+        }
+        #[cfg(unix)]
+        known.map(|m| m.permissions().mode()).hash(&mut state);
+    }
+    format!("{:016x}", state.finish())
 }
 
 /// Compares the checkout with an earlier version, and runs the tests of the touched rules.
@@ -260,6 +304,17 @@ pub(crate) fn list(out: &mut String, title: &str, lines: &[String]) -> bool {
 }
 
 impl Finish {
+    fn verdict(&self) -> Verdict {
+        let mut said = self.rules.iter().flat_map(|r| &r.tests);
+        if self.rules.iter().any(|r| !r.wrong().is_empty()) {
+            Verdict::Bad
+        } else if said.any(|(_, said)| matches!(said, Said::Unknown(_))) {
+            Verdict::Open
+        } else {
+            Verdict::Good
+        }
+    }
+
     /// What a reviewer should see first: tests of rules that are not in order, then rules, tests
     /// and files that were edited, skipped or removed.
     pub(crate) fn first(&self) -> Vec<String> {
@@ -319,6 +374,13 @@ impl Finish {
                 _ => {}
             }
         }
+        if !open.is_empty() {
+            let _ = writeln!(
+                out,
+                "\nNot complete: {} of touched rules could not run, so nothing is known about them.",
+                count(open.len(), "test")
+            );
+        }
         let new: Vec<_> = self.new.iter().map(|n| format!("`{}`", plain(n))).collect();
         let parts = [
             ("Look here first", self.first()),
@@ -370,9 +432,8 @@ impl Finish {
 
 /// The summary of the checkout since it left the main branch or a named commit, and whether the
 /// tests of all touched rules are in order.
-pub fn summary(now: &Snapshot, since: Option<&str>, limit: Duration) -> Result<(String, bool)> {
+pub fn summary(now: &Snapshot, since: Option<&str>, limit: Duration) -> Result<(String, Verdict)> {
     let before = Snapshot::at_in(now.root(), &now.base(since)?)?;
     let all = look(now, &before, limit);
-    let good = all.rules.iter().all(|r| r.wrong().is_empty());
-    Ok((all.summary(), good))
+    Ok((all.summary(), all.verdict()))
 }

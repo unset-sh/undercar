@@ -38,6 +38,10 @@ notes = "undercar"
 network = "what uses the network, and when"
 security = "what Undercar and agents may read, run or send out"
 
-# Logs of agents' sessions go to the branch undercar/logs of this public repository.
+# Logs of agents' sessions stay on their machine. Earlier ones are on the public branch
+# undercar/logs, and undercar log still counts them.
 [log]
 share = "origin"
+
+[sync]
+logs = "fetch"

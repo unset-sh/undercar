@@ -472,25 +472,71 @@ pub fn list(here: &mut Snapshot) -> Result<String> {
     Ok(out)
 }
 
-/// A place for a person to read. An address in Git's settings can hold a password.
-pub fn shown(root: &Path, place: &str, send: bool) -> String {
-    if place != "origin" {
-        return place.to_owned();
-    }
-    // Git can send to another address than it fetches from.
-    let args = ["remote", "get-url", "--push", "origin"];
-    let args = args.into_iter().filter(|a| send || *a != "--push");
-    let url = git(root, &args.collect::<Vec<_>>(), &[], None).unwrap_or_default();
-    let url = url.trim();
-    let url = match url.split_once("://") {
+/// An address without a password.
+fn clean(url: &str) -> String {
+    match url.split_once("://") {
         Some((kind, rest)) => {
             let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
             let host = host.rsplit('@').next().unwrap_or(host);
             format!("{kind}://{host}/{path}")
         }
         None => url.to_owned(),
+    }
+}
+
+/// Where Git sends what is pushed to an address.
+fn pushed(root: &Path, url: &str) -> String {
+    let ask = |args: &[&str]| git(root, args, &[], None).unwrap_or_default();
+    let real = |url: &str| {
+        let real = ask(&["ls-remote", "--get-url", url]);
+        if real.is_empty() {
+            url.to_owned()
+        } else {
+            real.trim().to_owned()
+        }
     };
-    format!("origin ({url})")
+    // Settings of a remote can also be written under its address.
+    let own = ask(&["config", "--get-all", &format!("remote.{url}.pushurl")]);
+    if !own.is_empty() {
+        return own.lines().map(real).collect::<Vec<_>>().join(" and ");
+    }
+    let all = ask(&["config", "-z", "--get-regexp", r"^url\..*\.pushinsteadof$"]);
+    let mut best: Option<(usize, String)> = None;
+    for entry in all.split('\0') {
+        let (key, start) = entry.split_once('\n').unwrap_or((entry, ""));
+        let to = key.strip_prefix("url.").and_then(|k| k.rsplit_once('.'));
+        if let (Some((to, _)), Some(rest)) = (to, url.strip_prefix(start))
+            // The longest one counts, and the first of several.
+            && best.as_ref().is_none_or(|(length, _)| start.len() > *length)
+        {
+            best = Some((start.len(), format!("{to}{rest}")));
+        }
+    }
+    // It goes before `insteadOf`.
+    best.map_or_else(|| real(url), |(_, to)| to)
+}
+
+/// A place for a person to read. An address in Git's settings can hold a password.
+pub fn shown(root: &Path, place: &str, send: bool) -> String {
+    if place != "origin" {
+        // Git's settings can lead an address to another one.
+        let Some((url, ..)) = address(place).filter(|_| send) else {
+            return place.to_owned();
+        };
+        let real = pushed(root, &url);
+        return match real == url {
+            true => place.to_owned(),
+            false => format!("{place} ({})", clean(&real)),
+        };
+    }
+    // Git can send to another address than it fetches from, and to several at once.
+    let args: &[_] = match send {
+        true => &["remote", "get-url", "--push", "--all", "origin"],
+        false => &["remote", "get-url", "origin"],
+    };
+    let urls = git(root, args, &[], None).unwrap_or_default();
+    let urls: Vec<_> = urls.lines().map(|u| clean(u.trim())).collect();
+    format!("origin ({})", urls.join(" and "))
 }
 
 /// What `sync` would fetch.
