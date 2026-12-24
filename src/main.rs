@@ -12,7 +12,7 @@ use undercar::{
     graph, guides, hook, hooks, import, install, interview, log, marks, new_repository, page,
     report, review, setup, skills,
     snapshot::{self, Snapshot},
-    sync, tools, usage,
+    sync, tools, usage, work,
 };
 
 /// How long a person or agent waits for a server.
@@ -397,6 +397,11 @@ fn checkout_command() -> Command {
                 .arg(arg!(--new "Make the file for it, a template with instructions").conflicts_with("REPOSITORY")),
         )
         .subcommand(
+            Command::new("work")
+                .about("Show how you want agents to work here: what they may do alone, when work is finished and what the computer can take. The file is private and stays on this computer")
+                .arg(arg!(--new "Make the file, a template with instructions")),
+        )
+        .subcommand(
             Command::new("log")
                 .about("Show how agents used Undercar here, and what that says about the notes")
                 .arg(arg!(--csv "Print every event instead, as CSV"))
@@ -515,7 +520,7 @@ fn logged(args: &clap::ArgMatches) -> Result<Verdict> {
     if !own
         && !matches!(
             name,
-            "hook" | "log" | "watch" | "computer" | "environment" | "github"
+            "hook" | "log" | "watch" | "computer" | "environment" | "github" | "work"
         )
     {
         let target = words.try_get_one::<String>("TARGET").ok().flatten();
@@ -589,6 +594,14 @@ fn command(args: &clap::ArgMatches) -> Result<bool> {
             false => {
                 new_repository::plan(args.get_one::<String>("REPOSITORY").map(String::as_str))?
             }
+        };
+        print!("{text}");
+        return Ok(true);
+    }
+    if name == "work" {
+        let text = match args.get_flag("new") {
+            true => work::new()?,
+            false => work::look(Path::new("."))?,
         };
         print!("{text}");
         return Ok(true);

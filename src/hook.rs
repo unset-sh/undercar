@@ -25,6 +25,7 @@ use crate::{
     snapshot::{self, Snapshot},
     symbols, sync,
     touched::{self, Written},
+    work::{self, Moment},
 };
 use serde_json::{Value, json};
 use std::{
@@ -2352,14 +2353,27 @@ pub fn answer(raw: &str, fallback: Option<&Path>) -> Result<Option<String>> {
             ..log.row(Event::Told)
         });
     }
-    // Both below the line that counts what was said, because the log can be public.
+    // All below the line that counts what was said, because the log can be public.
     if event == "UserPromptSubmit" && settings(&log.here.root).is_some_and(|c| c.task) {
         let prompt = input["prompt"].as_str().unwrap_or_default();
         said = join(said, environment::named(id, prompt));
+        said = join(said, work::begin((id, ""), cwd, Moment::Task));
+    }
+    if event == "SessionStart" && settings(&log.here.root).is_some_and(|c| c.task) {
+        said = join(said, work::begin((id, ""), cwd, Moment::Again));
     }
     if event == "PreToolUse" && settings(&log.here.root).is_some_and(|c| c.file_open) {
         let agent = input["agent_id"].as_str().unwrap_or_default();
-        said = join(said, computer::warning((id, agent)));
+        // An agent can move to another project, and a helper got no task from the person. One that
+        // only reads needs no limits.
+        if input["tool_name"] != "Read" {
+            said = join(said, work::begin((id, agent), cwd, Moment::Tool));
+        }
+        let warning = computer::warning((id, agent));
+        let busy = warning.as_ref().and_then(|_| work::busy(cwd));
+        said = join(join(said, warning), busy);
+        let end = command.and_then(|c| work::end((id, agent), cwd, c));
+        said = join(said, end);
     }
     let shares = shares(&log, pushes, stops && said.is_none());
     if shares {
