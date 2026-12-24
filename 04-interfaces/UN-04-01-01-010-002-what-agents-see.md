@@ -83,7 +83,14 @@ A test belongs to a rule (210, 220 or 230) when it names the rule's code, in a c
 - **It stays silent** if everything passes, if no test names a touched rule, if no file changed since the last check, or if Undercar cannot tell what the test said. The log says which. A commit alone changes no file. Any other change runs the tests again, also of a document, because a test can read any file. With another repository inside this one, they run after every turn. A change of files that Git ignores is not noticed.
 - **Two minutes at most.** A test that takes longer counts as one that Undercar could not run.
 
-`undercar check --summary` does the same for a whole branch and prints one page for the review: rules, tests and files that were edited, skipped or deleted, then the touched rules with and without tests, then new tests. A list ends after 8 lines and says how many are missing. It ends with 0 if all is well, with 1 if a test failed, was skipped or is missing, and with 3 and "Not complete" if a test gave no clear answer. So a check that could not run never looks like a success. `undercar check --review` prints [a page for a second agent](UN-04-01-01-010-003-second-reviewer.md) instead.
+`undercar check --summary` does the same for a whole branch and prints how its pull request should begin: Why, What changed, Look here, Checked and Not certain. The agent writes the first two. The rest is folded away, and a list there ends after 8 lines and says how many are missing. [page.rs](../../src/page.rs) writes the page.
+
+- **Look here** links to the exact lines that need eyes: edited rules, weakened, removed or switched-off tests, deleted files, stored data, packages from outside, what runs by itself and the settings of checks.
+- **Checked** says which new and changed tests failed on the old code and pass on the new. [proof.rs](../../src/proof.rs) runs both in a temporary copy. Only an assertion that failed counts, because the old code may lack what a test calls. A test that passes on both is named under Not certain.
+- **The copy keeps ordinary tests away from the real files:** they get their own home folder and a short list of variables, and no link or Git setting leads out. It is no locked room. A test that names a fixed place, or opens a connection itself, still reaches it. A test that needs a database, a key or installed JavaScript packages is listed as not tried.
+- **`--reviewed COMMIT`** lists what changed after that review.
+
+It ends with 0 if all is well, with 1 if a test failed, was skipped or is missing, and with 3 and "Not complete" if a test gave no clear answer. So a check that could not run never looks like a success. `undercar check --review` prints [a page for a second agent](UN-04-01-01-010-003-second-reviewer.md) instead.
 
 Cargo names a test only by its module and program. If that fits no test or more than one, for example with `#[path]`, the answer counts as unclear instead of passed. Two cases still go wrong: `#[path]` that puts a file under the name of an existing one, and a test of the same name that a macro writes.
 
