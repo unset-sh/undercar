@@ -2,95 +2,172 @@
 //! Only the names are read here, from `secretspec.toml`. Undercar never starts that program: it
 //! would get the values, could ask the person for a password and could use the network.
 use crate::{links::Source, snapshot::Snapshot};
-use std::{collections::BTreeSet, fmt::Write as _, path::Path};
+use std::{collections::BTreeSet, fmt::Write as _, fs, path::Path};
 
 const FILE: &str = "secretspec.toml";
 /// How many names an agent is told. The file has the others.
 const NAMES: usize = 12;
+/// A list of names is never as large as this.
+const LARGE: u64 = 1 << 20;
 
-/// Whether a name can stand in a text for agents. It comes from the repository, and one could
-/// carry a command or a sentence.
+/// Whether SecretSpec takes this for the name of a secret. Any other could be a sentence.
+fn secret(name: &str) -> bool {
+    let part = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    !name.starts_with(|c: char| c.is_ascii_digit()) && name.len() <= 80 && name.chars().all(part)
+}
+
+/// Whether the name of a profile or folder can stand in a text for agents. It comes from the
+/// repository, and one could carry a command.
 fn plain(name: &str) -> bool {
     let part = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.');
-    !name.starts_with('-') && (1..=60).contains(&name.len()) && name.chars().all(part)
+    !name.starts_with('-') && (1..=40).contains(&name.len()) && name.chars().all(part)
 }
 
 /// The names for a text, and how many are not in it.
-fn list(names: &BTreeSet<&str>) -> String {
-    let good: Vec<_> = names
-        .iter()
-        .filter(|n| plain(n))
-        .take(NAMES)
-        .copied()
-        .collect();
-    match (good.len(), names.len() - good.len()) {
-        (_, 0) => good.join(", "),
+fn list(names: &BTreeSet<String>, good: fn(&str) -> bool) -> String {
+    let few = names.iter().filter(|n| good(n)).take(NAMES);
+    let few: Vec<&str> = few.map(String::as_str).collect();
+    match (few.len(), names.len() - few.len()) {
+        (_, 0) => few.join(", "),
         (0, more) => format!("{more} with unusual names"),
-        (_, more) => format!("{} and {more} more", good.join(", ")),
+        (_, more) => format!("{} and {more} more", few.join(", ")),
     }
 }
 
-/// The file that counts in a folder, as SecretSpec finds it: there or in a folder above.
-/// `None` for the second part if it is elsewhere in the repository.
-fn nearest<'a>(files: &'a Snapshot, folder: &str) -> Option<(&'a str, bool)> {
-    let mut above = Some(folder);
-    while let Some(folder) = above {
-        let path = match folder {
-            "" => FILE.to_owned(),
-            folder => format!("{folder}/{FILE}"),
-        };
-        if let Some((path, _)) = files.files.get_key_value(&path) {
-            return Some((path, true));
-        }
-        let up = folder.rsplit_once('/').map_or("", |f| f.0);
-        above = (!folder.is_empty()).then_some(up);
+/// What the file says, or why nobody read it. Its text is never part of the answer.
+fn text(files: &Snapshot, path: &str) -> Result<String, &'static str> {
+    if let Some(text) = files.text(path) {
+        return Ok(text.to_owned());
     }
-    let mut others = files
-        .files
-        .keys()
-        .filter(|p| p.ends_with(&format!("/{FILE}")));
-    others.next().map(|p| (p.as_str(), false))
+    // The snapshot holds back a new file with such a name, or a value in it could be shown.
+    let whole = files.root().join(path);
+    let about = fs::symlink_metadata(&whole).map_err(|_| "it cannot be read")?;
+    if about.is_symlink() {
+        return Err("it is a link to another file");
+    }
+    // Git lists the file unless it ignores it. `check-ignore` refuses literal paths.
+    let root = files.root().to_string_lossy();
+    let args = [
+        "-C",
+        &root,
+        "ls-files",
+        "-co",
+        "--exclude-standard",
+        "--",
+        path,
+    ];
+    match crate::git(&args) {
+        Ok(listed) if listed.is_empty() => return Err("Git ignores it"),
+        Ok(_) => {}
+        Err(_) => return Err("Git did not say whether it ignores it"),
+    }
+    if about.len() > LARGE {
+        return Err("it is too large");
+    }
+    fs::read_to_string(whole).map_err(|_| "it cannot be read")
 }
 
 /// What an agent is told once with its first task, if the project declares secrets. `folder` is
 /// the one that it works in, from the top of the repository.
 pub(crate) fn brief(files: &Snapshot, folder: &str) -> Option<String> {
-    let (path, here) = nearest(files, folder)?;
-    let place = match path.strip_suffix(&format!("/{FILE}")) {
-        Some(folder) if !folder.split('/').all(plain) => format!("a {FILE} in another folder"),
-        _ => path.to_owned(),
+    // SecretSpec takes the first one in this folder or above.
+    let mut above = Some(folder);
+    let mut found = None;
+    while let Some(folder) = above {
+        let path = match folder {
+            "" => FILE.to_owned(),
+            folder => format!("{folder}/{FILE}"),
+        };
+        if fs::symlink_metadata(files.root().join(&path)).is_ok() {
+            found = Some(path);
+            break;
+        }
+        let up = folder.rsplit_once('/').map_or("", |f| f.0);
+        above = (!folder.is_empty()).then_some(up);
+    }
+    let all = files.files.keys().filter_map(|p| p.strip_suffix(FILE));
+    let all = all.filter(|p| p.is_empty() || p.ends_with('/'));
+    let here = found.as_deref().and_then(|p| p.strip_suffix(FILE));
+    let others: BTreeSet<_> = all
+        .filter(|p| Some(*p) != here)
+        .map(str::to_owned)
+        .collect();
+    let mut out = found.and_then(|path| one(files, &path)).unwrap_or_default();
+    if !others.is_empty() {
+        let good = |p: &str| p.split_terminator('/').all(plain);
+        let (also, more) = match out.is_empty() {
+            true => (
+                "",
+                " It lists the secrets of that part without values, and there a command gets them with secretspec run --reason \"WHY\" -- COMMAND.",
+            ),
+            false => ("also ", ""),
+        };
+        let _ = writeln!(
+            out,
+            "There is {also}a {FILE} for other folders: {}.{more}",
+            list(&others, good)
+        );
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// The text about the file that counts where the agent works.
+fn one(files: &Snapshot, path: &str) -> Option<String> {
+    let place = match path.split('/').all(plain) {
+        true => path,
+        false => "secretspec.toml, in this folder or one above,",
     };
-    let Some(doc) = files.text(path)?.parse::<toml_edit::DocumentMut>().ok() else {
-        return Some(format!(
-            "{place} should declare the secrets of this project, but it is no valid TOML.\n"
-        ));
+    let doc = text(files, path).and_then(|text| {
+        let doc = text.parse::<toml_edit::DocumentMut>();
+        doc.map_err(|_| "it is no valid TOML")
+    });
+    let doc = match doc {
+        Ok(doc) => doc,
+        Err(why) => {
+            return Some(format!(
+                "{place} should list the secrets of this project, but {why}, so Undercar did not read it.\n"
+            ));
+        }
     };
     let (mut names, mut profiles) = (BTreeSet::new(), BTreeSet::new());
-    for (profile, all) in doc.get("profiles").and_then(|p| p.as_table_like())?.iter() {
-        profiles.insert(profile);
+    let tables = doc.get("profiles").and_then(|p| p.as_table_like());
+    for (profile, all) in tables.into_iter().flat_map(|t| t.iter()) {
+        profiles.insert(profile.to_owned());
         let all = all.as_table_like().into_iter().flat_map(|t| t.iter());
-        names.extend(all.map(|(name, _)| name).filter(|name| *name != "defaults"));
+        let all = all.map(|(name, _)| name).filter(|name| *name != "defaults");
+        names.extend(all.map(str::to_owned));
     }
     let extends = doc.get("project").and_then(|p| p.get("extends")).is_some();
     if names.is_empty() && !extends {
         return None;
     }
-    let mut all = list(&names);
+    let mut all = list(&names, secret);
     if extends {
         all += match names.is_empty() {
             true => "those of the files under extends",
             false => ", and those of the files under extends",
         };
     }
+    // Without the option it takes the profile `default`, which may not be there.
+    let only = profiles.len() == 1 && profiles.contains("default");
+    let profile = if only { "" } else { "--profile PROFILE " };
     let mut out = format!(
-        "{place} declares the secrets of this project, without their values: {all}. To give them to a command without seeing them, run secretspec run --reason \"WHY\" -- COMMAND{}. It says which one is missing. Never run secretspec get or export, and never print a secret or write one to a file. The person sets one in a terminal of their own, with secretspec set NAME.",
-        if here { "" } else { " in that folder" }
+        "{place} lists the secrets of this project, without their values: {all}. To give them to a command without seeing them, run secretspec run {profile}--reason \"WHY\" -- COMMAND. It says which one is missing. Never run secretspec get or export, and never print a secret or write one to a file. The person sets one in a terminal of their own, with secretspec set {profile}NAME."
     );
-    if profiles.len() > 1 {
-        let _ = write!(out, " Profiles, for --profile: {}.", list(&profiles));
-    }
-    if profiles.iter().any(|p| p.contains("prod")) {
-        out += " Ask the person before you use one for production.";
+    if !only || extends {
+        let mut all = list(&profiles, plain);
+        if extends {
+            all += if all.is_empty() {
+                "those"
+            } else {
+                ", and those"
+            };
+            all += " of the files under extends";
+        }
+        let _ = write!(
+            out,
+            " Profiles: {all}. Ask the person before you use one for production."
+        );
     }
     if !installed() {
         out += " The program secretspec is not on this computer, so ask the person.";

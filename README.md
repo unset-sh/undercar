@@ -92,7 +92,7 @@ The list is `environment.yaml` in Undercar's folder on your computer, `~/.local/
 secretspec run --reason "Run the shop's tests" -- npm test
 ```
 
-Undercar reads only the names. It never starts SecretSpec and never sees a value. Version 0.22 or later also hides whole values in what the command prints. That stops accidents and not intent: in a trial with invented secrets, a password cut out of an address and an encoded key came through, and `secretspec get` prints a value to any program of yours, an agent too. So give agents keys that can do little, and keep those for production in a store that asks you before it opens. In a cloud container there is no keychain. Set the values as variables of that environment and add `--provider env`.
+The hook passes on only the names, and Undercar never starts SecretSpec, so it never gets a value from your store. A value written into `secretspec.toml` itself, as a default, is as public as the file. Version 0.22 or later also hides whole values in what the command prints. That stops accidents and not intent: in a trial with invented secrets, a password cut out of an address and an encoded key came through, and `secretspec get` prints a value to any program of yours, an agent too. So give agents keys that can do little, and keep those for production in a store that asks you before it opens. In a cloud container there is no keychain. Set the values as variables of that environment and add `--provider env`. That doesn't work for a secret whose `ref` names a field of a store.
 
 ### What nobody has decided yet
 

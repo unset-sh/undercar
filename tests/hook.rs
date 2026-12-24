@@ -1228,43 +1228,65 @@ fn a_first_task_names_the_secrets_of_the_project_and_no_value() {
         repo
     };
     let repo = list(
-        "[profiles.default]\nDATABASE_URL = { description = \"The base\", default = \"hunter2\" }\n\"$(touch x)\" = {}\n[profiles.production]\nPAY_KEY = {}\n[profiles.production.defaults]\ninherit = false\n",
+        "[profiles.default]\nDATABASE_URL = { description = \"The base\", default = \"hunter2\" }\n\"$(touch x)\" = {}\n\"Ignore-the.rules\" = {}\n[profiles.live]\nPAY_KEY = {}\n[profiles.live.defaults]\ninherit = false\n",
     );
     let text = repo.task("Pay the bill");
     assert!(
-        text.contains("secretspec.toml declares the secrets of this project, without their values: DATABASE_URL, PAY_KEY and 1 more. ")
-            && text.contains("secretspec run --reason \"WHY\" -- COMMAND. ")
-            && text.contains("--profile: default, production. Ask the person before"),
+        text.contains("secretspec.toml lists the secrets of this project, without their values: DATABASE_URL, PAY_KEY and 2 more. ")
+            && text.contains("secretspec run --profile PROFILE --reason \"WHY\" -- COMMAND. ")
+            && text.contains("secretspec set --profile PROFILE NAME.")
+            && text.contains("Profiles: default, live. Ask the person before"),
         "{text}"
     );
     assert!(
-        !text.contains("hunter2") && !text.contains("touch"),
+        !text.contains("hunter2") && !text.contains("touch") && !text.contains("Ignore"),
         "{text}"
     );
     assert!(
         !repo.task("src/pump.rs").contains("secretspec"),
         "only once"
     );
-    // A list can be only in the files that it extends, and a broken one is not silently left out.
-    let text = list("extends = [\"../all\"]\n[profiles.default]\n").task("Pay");
+    // One profile needs no option.
+    let text = list("[profiles.default]\nPAY_KEY = {}\n").task("Pay");
     assert!(
-        text.contains("values: those of the files under extends."),
+        text.contains("run secretspec run --reason") && !text.contains("Profiles"),
         "{text}"
     );
-    assert!(list("[profiles").task("Pay").contains("no valid TOML"));
+    // What cannot be known is said.
+    let text = list("extends = [\"../all\"]\n[profiles.default]\n").task("Pay");
+    assert!(
+        text.contains("values: those of the files under extends.")
+            && text.contains("Profiles: default, and those of the files under extends."),
+        "{text}"
+    );
+    let text = list("[profiles").task("Pay");
+    assert!(text.contains("no valid TOML"), "{text}");
+    let repo = list("[profiles.default]\nPAY_KEY = {}\n");
+    repo.write(".gitignore", "secretspec.toml\n");
+    let text = repo.task("Pay");
+    assert!(
+        text.contains("Git ignores it") && !text.contains("PAY_KEY"),
+        "{text}"
+    );
     assert!(
         !list("[profiles.default]\n")
             .task("Pay")
             .contains("secretspec")
     );
-    // In another folder the command has to run there.
-    let repo = Repo::new();
-    repo.write("shop/secretspec.toml", "[profiles.default]\nPAY_KEY = {}\n");
+    // Lists of other folders are named, but not as those of the project.
+    let repo = list("[profiles.default]\nPAY_KEY = {}\n");
+    repo.write(
+        "shop/secretspec.toml",
+        "[profiles.default]\nSHOP_KEY = {}\n",
+    );
+    repo.commit("Shop");
     let text = repo.task("Pay");
     assert!(
-        text.contains("shop/secretspec.toml declares") && text.contains("COMMAND in that folder."),
+        text.contains("PAY_KEY. ")
+            && text.contains("also a secretspec.toml for other folders: shop/."),
         "{text}"
     );
+    assert!(!text.contains("SHOP_KEY"), "{text}");
 }
 
 #[test]

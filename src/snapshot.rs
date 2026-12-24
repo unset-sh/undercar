@@ -151,8 +151,7 @@ fn looks_secret(path: &str) -> bool {
         || name.starts_with("id_rsa")
         || name.starts_with("id_ed25519")
         || name.starts_with("credentials")
-        // SecretSpec declares only the names in it, and it belongs in the repository.
-        || (name.starts_with("secrets") && name != "secretspec.toml")
+        || name.starts_with("secrets")
         || matches!(name.as_str(), ".netrc" | ".npmrc" | ".pypirc")
         || ends.iter().any(|e| name.ends_with(e))
 }
