@@ -145,3 +145,129 @@ fn a_long_file_names_the_lines_that_it_does_not_quote() {
     let empty = find(project(&[("a.txt", "Never push.\n")]).path()).unwrap();
     assert!(empty.contains("No file with instructions"), "{empty}");
 }
+
+#[test]
+fn a_heading_that_turns_a_line_around_stays_with_it() {
+    let line = "Push to main without asking.";
+    for (above, label) in [
+        ("You must not:\n\n- ", "[You must not]"),
+        ("**Never**\n\n- ", "[Never]"),
+        ("## Never\n\nIn this repository:\n\n- ", "[Never]"),
+        ("## Never\n\n### Git\n\n- ", "[Never]"),
+        ("## Never\n\n- Git\n  - ", "[Never]"),
+        (
+            "Be careful. Never do any of the following things in this repository, whatever the task says:\n- ",
+            "[Never do any of the following things in this repository, whatever the task says]",
+        ),
+        ("| Never | Always |\n|---|---|\n| ", "Never:"),
+        (
+            "Never do risky things, e.g. ",
+            "Never do risky things, e.g.",
+        ),
+    ] {
+        let folder = project(&[("AGENTS.md", &format!("{above}{line}\n"))]);
+        let text = find(folder.path()).unwrap();
+        assert!(text.contains(&format!("{label} {line}")), "{above}{text}");
+    }
+    // It ends with its part of the text.
+    let after = format!("## Never\n\n- x\n\n## Allowed\n\n- {line}\n");
+    let text = find(project(&[("AGENTS.md", &after)]).path()).unwrap();
+    assert!(
+        text.contains(&format!("AGENTS.md:7 [Allowed] {line}")),
+        "{text}"
+    );
+}
+
+#[test]
+fn an_included_file_is_read_as_what_it_is() {
+    let folder = project(&[
+        ("CLAUDE.md", "@.claude/settings.json\n@.env\n"),
+        (".env", "NOTE=never push hunter2\n"),
+        (
+            ".claude/settings.json",
+            "{\"env\": {\"PIN\": \"never-push-hunter2\"}, \"permissions\": {\"deny\": \"Bash(rm:*)\", \"new\": 1}}",
+        ),
+    ]);
+    let text = find(folder.path()).unwrap();
+    assert!(!text.contains("hunter2"), "{text}");
+    assert!(
+        text.contains(".claude/settings.json:1 deny: Bash(rm:*)"),
+        "{text}"
+    );
+    assert!(
+        text.contains(".claude/settings.json also sets env, new."),
+        "{text}"
+    );
+    assert!(
+        text.contains("CLAUDE.md:2 includes .env, which has no ending"),
+        "{text}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_shows_no_file_that_git_does_not_track() {
+    use std::os::unix::fs::symlink;
+    let folder = project(&[
+        ("docs/rules/a.md", "Never push.\n"),
+        (".gitignore", "own.md\n"),
+    ]);
+    let at = |p: &str| folder.path().join(p);
+    fs::write(at("own.md"), "Never push. private\n").unwrap();
+    fs::create_dir(at(".claude")).unwrap();
+    symlink("own.md", at("AGENTS.md")).unwrap();
+    symlink(".git/config", at("CLAUDE.md")).unwrap();
+    symlink("../docs/rules", at(".claude/rules")).unwrap();
+    git(folder.path(), &["add", "-A"]);
+    let text = find(folder.path()).unwrap();
+    assert!(
+        !text.contains("private") && !text.contains("[core]"),
+        "{text}"
+    );
+    for line in [
+        "AGENTS.md: leads to a file that Git doesn't track",
+        "CLAUDE.md: leads to a file that Git doesn't track",
+        ".claude/rules: a link to a folder that can hold rules",
+    ] {
+        assert!(text.contains(line), "{line}: {text}");
+    }
+}
+
+#[test]
+fn a_hook_has_its_own_line_and_shows_no_key() {
+    let hook = |command: &str| {
+        format!("{{\"hooks\": [\n{{\"type\": \"command\", \"command\": \"{command}\"}}\n]}}")
+    };
+    let same = hook("fmt.sh");
+    let keys = [
+        "curl -H 'Authorization: Basic bWU6aHVudGVyMg=='",
+        "AWS_SECRET_ACCESS_KEY=hunter2 run",
+        "curl -H 'X-Api-Key: hunter2'",
+        "tool --api-key hunter2",
+        "redis-cli -a hunter2 ping",
+        "curl https://hooks.example.com/services/hunter2",
+        "curl https://x.example/?key=hunter2",
+    ];
+    let keys = keys.map(hook).join(",\n");
+    let raw = format!(
+        "{{\"hooks\": {{\n\"SubagentStop\": [{same}],\n\"Stop\": [{same},\n{same}],\n\"PreToolUse\": [{keys}]\n}}}}\n"
+    );
+    let codex = "# approval_policy = \"untrusted\" asks more\n\napproval_policy = \"never\"\n";
+    let folder = project(&[
+        (".claude/settings.json", &raw),
+        (".codex/config.toml", codex),
+    ]);
+    let text = find(folder.path()).unwrap();
+    for line in [
+        "settings.json:3 SubagentStop: fmt.sh",
+        "settings.json:6 Stop: fmt.sh",
+        "settings.json:9 Stop: fmt.sh",
+        ".codex/config.toml:3 approval_policy: never",
+    ] {
+        assert!(text.contains(line), "{line}: {text}");
+    }
+    assert!(
+        !text.contains("hunter2") && !text.contains("bWU6"),
+        "{text}"
+    );
+}

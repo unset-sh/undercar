@@ -2,7 +2,7 @@
 //! settings of the agents' clients and hooks. It names file and line, decides nothing and gives
 //! nobody a permission. Words choose the lines, so an agent has to sort them.
 use crate::{Result, environment, hooks, import, report::count, snapshot};
-use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use regex::Regex;
 use serde_json::Value;
 use std::{
@@ -19,13 +19,16 @@ const FROM_ONE: usize = 20;
 const FROM_ALL: usize = 50;
 /// Characters of a heading. What is longer is a sentence of its own.
 const TITLE: usize = 60;
+/// Settings and hooks of one kind that are shown, and numbers of lines that are named.
+const SETTINGS: usize = 100;
+/// The lists of permissions that Claude Code and Cursor know.
+const LISTS: [&str; 4] = ["deny", "ask", "allow", "additionalDirectories"];
 /// Characters of one quoted line.
 const LONG: usize = 300;
 /// Larger files are data.
 const MAX_BYTES: u64 = 1 << 20;
 /// Names of one kind that a line lists.
 const NAMED: usize = 8;
-const ALLOWS: &str = "Settings that allow more";
 /// Folders with code of others, or samples for tests.
 const FOREIGN: [&str; 7] = [
     "node_modules",
@@ -115,9 +118,10 @@ enum About {
     Computer,
 }
 
-/// What a sentence is about, and whether the heading or line that it stands under says so.
-fn about(text: &str, above: &str) -> Option<(About, bool)> {
-    static FORMS: LazyLock<Option<[Regex; 8]>> = LazyLock::new(|| {
+/// What a sentence is about. `above` holds the headings and lines that it stands under, the nearest
+/// one last. The one that says so, or that turns it around, comes with the answer.
+fn about<'a>(text: &str, above: &[&'a str]) -> Option<(About, Option<&'a str>)> {
+    static FORMS: LazyLock<Option<[Regex; 9]>> = LazyLock::new(|| {
         let forms = [
             // A limit in general.
             r"\b(never|must|don['’]t|do not|always|only|requires?|avoid|not allowed|forbidden|mandatory|no more than|at most|wait)\b",
@@ -132,8 +136,10 @@ fn about(text: &str, above: &str) -> Option<(About, bool)> {
             // The moment when work is handed over.
             r"\b((before|until|every|each)\b.{0,60}\b(commit(ting)?|push(ing)?|pull requests?|prs?|finish(ing|ed)?|done|complet(e|ed|ing)|submit(ting)?|hand(ing)? (it )?(over|off)|merg(e|ed|ing))|(when|once|after)\b.{0,30}\b(finish(ed)?|done|complete)|at the end of (a|the|your|each|every) (task|change|session)|definition of done)\b",
             // The same two for a heading or the line above a list, which begins with it.
-            r"^\W*(never|ask|don['’]t|do not|not allowed|forbidden|without asking|allowed|boundaries)\b",
+            r"^\W*(never|ask|don['’]t|do not|(you |agents? |it )?(must|may|can|should) ?not|not allowed|forbidden|without asking|allowed|boundaries)\b",
             r"^\W*(done|definition of done|when (you|work|a task)|finish(ed|ing)?|before (you |a |an |any |every |each )?(commit|push|submit|open|pull|pr\b|finish)\w*|checklist)\b",
+            // What turns a line under it around, wherever it stands in the one above.
+            r"\b(never|not|don['’]t|can['’]t|cannot|won['’]t|forbidden|avoid|no|prohibited|disallowed)\b",
         ];
         let all = forms.map(|f| Regex::new(&format!("(?i){f}")).ok());
         all.into_iter().collect::<Option<Vec<_>>>()?.try_into().ok()
@@ -147,27 +153,33 @@ fn about(text: &str, above: &str) -> Option<(About, bool)> {
         ends,
         over_limit,
         over_end,
+        turns,
     ] = FORMS.as_ref()?;
     let bound = limit.is_match(text);
-    let above = if above.chars().count() <= TITLE {
-        above
-    } else {
-        ""
+    let titled = |form: &Regex| {
+        let short = |a: &&&str| a.chars().count() <= TITLE && form.is_match(a);
+        above.iter().rev().find(short).copied()
     };
     // `Never` above `Use the network` turns the line around, whatever its own words are.
-    if over_limit.is_match(above) {
-        Some((About::Limit, true))
-    } else if over_end.is_match(above) {
-        Some((About::Finished, true))
-    } else if bound && computer.is_match(text) {
-        Some((About::Computer, false))
-    } else if asks.is_match(text) && acts.is_match(text) {
-        Some((About::Limit, false))
-    } else if ends.is_match(text) {
-        Some((About::Finished, false))
-    } else {
-        (bound && hands.is_match(text)).then_some((About::Limit, false))
+    let turned = above.iter().rev().find(|a| turns.is_match(a)).copied();
+    if let Some(title) = titled(over_limit) {
+        return Some((About::Limit, Some(turned.unwrap_or(title))));
     }
+    if let Some(title) = titled(over_end) {
+        return Some((About::Finished, Some(turned.unwrap_or(title))));
+    }
+    let own = if bound && computer.is_match(text) {
+        About::Computer
+    } else if asks.is_match(text) && acts.is_match(text) {
+        About::Limit
+    } else if ends.is_match(text) {
+        About::Finished
+    } else if bound && hands.is_match(text) {
+        About::Limit
+    } else {
+        return None;
+    };
+    Some((own, turned))
 }
 
 struct Line {
@@ -198,7 +210,8 @@ impl Block {
     }
 
     fn at(&self, place: usize) -> usize {
-        let found = self.starts.iter().rev().find(|(start, _)| *start <= place);
+        let after = self.starts.partition_point(|(start, _)| *start <= place);
+        let found = after.checked_sub(1).map(|i| self.starts[i]);
         found.map_or(0, |(start, at)| at + place - start)
     }
 
@@ -210,6 +223,14 @@ impl Block {
         let mut from = 0;
         for end in END.iter().flat_map(|e| e.find_iter(&self.plain)) {
             let stop = end.start() + 1;
+            let tail = self.plain[..stop].rsplit(char::is_whitespace).next();
+            let before = tail.unwrap_or_default().to_lowercase();
+            if ["e.g.", "i.e.", "etc.", "vs.", "cf."]
+                .iter()
+                .any(|s| before.ends_with(s))
+            {
+                continue;
+            }
             all.push(from..stop);
             from = stop;
         }
@@ -221,19 +242,18 @@ impl Block {
 /// The lines of a text that look like a limit, a condition for being finished or one for the
 /// computer.
 fn lines(source: &str) -> Vec<Line> {
-    let number = |at: usize| {
-        source.as_bytes()[..at.min(source.len())]
-            .iter()
-            .filter(|b| **b == b'\n')
-            .count()
-            + 1
-    };
+    let breaks: Vec<_> = source.match_indices('\n').map(|(at, _)| at).collect();
+    let number = |at: usize| breaks.partition_point(|b| *b < at) + 1;
     let mut found = Vec::new();
     let mut block = Block::default();
-    let mut heading = String::new();
-    let mut last = String::new();
-    // What each open list stands under.
+    // The headings above a place, with their level, then what each open list stands under.
+    let mut headings: Vec<(HeadingLevel, String)> = Vec::new();
     let mut lists: Vec<String> = Vec::new();
+    let mut last = String::new();
+    // The columns of an open table, and the one that a cell is in.
+    let mut columns: Vec<String> = Vec::new();
+    let mut column = 0;
+    let mut heads = false;
     let mut code = false;
     let options = Options::ENABLE_TABLES
         | Options::ENABLE_TASKLISTS
@@ -245,7 +265,10 @@ fn lines(source: &str) -> Vec<Line> {
             Some((event, span)) => (Some(event), span.start),
             None => (None, source.len()),
         };
-        let title = matches!(event, Some(Event::End(TagEnd::Heading(_))));
+        let title = match event {
+            Some(Event::End(TagEnd::Heading(level))) => Some(*level),
+            _ => None,
+        };
         let ends = matches!(
             event,
             None | Some(
@@ -268,9 +291,10 @@ fn lines(source: &str) -> Vec<Line> {
         let leads = matches!(event, Some(Event::Start(Tag::List(_))));
         if ends && !block.text.trim().is_empty() {
             let done = std::mem::take(&mut block);
-            let above = lists.last().unwrap_or(&heading);
-            for part in done.sentences().into_iter().filter(|_| !title) {
-                let Some((about, under)) = about(&done.plain[part.clone()], above) else {
+            let above = headings.iter().map(|h| &h.1).chain(&lists);
+            let above: Vec<_> = above.map(String::as_str).collect();
+            for part in done.sentences().into_iter().filter(|_| title.is_none()) {
+                let Some((about, under)) = about(&done.plain[part.clone()], &above) else {
                     continue;
                 };
                 let text = &done.text[part.clone()];
@@ -282,29 +306,54 @@ fn lines(source: &str) -> Vec<Line> {
                     continue;
                 }
                 let text = match under {
-                    true => format!("[{}] {text}", above.trim_end_matches(':')),
-                    false => text,
+                    Some(above) => format!("[{}] {text}", above.trim_end_matches(':')),
+                    None => text,
                 };
                 found.push(Line { at, about, text });
             }
-            last = done.text.split_whitespace().collect::<Vec<_>>().join(" ");
-            if title {
-                heading = last.clone();
+            // Only the end of a paragraph leads to the list after it.
+            let end = match title {
+                Some(_) => 0..done.text.len(),
+                None => done.sentences().pop().unwrap_or_default(),
+            };
+            last = done.text[end]
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            if let Some(level) = title {
+                headings.retain(|(l, _)| *l < level);
+                headings.push((level, std::mem::take(&mut last)));
             }
         }
         let Some(event) = event else { break };
         match event {
             Event::Start(Tag::CodeBlock(_) | Tag::MetadataBlock(_)) => code = true,
             Event::End(TagEnd::CodeBlock | TagEnd::MetadataBlock(_)) => code = false,
-            Event::Start(Tag::List(_)) => {
-                let leads = last.ends_with(':') || !lists.is_empty();
-                lists.push(if leads { last.clone() } else { heading.clone() });
-            }
+            Event::Start(Tag::List(_)) => lists.push(std::mem::take(&mut last)),
             Event::End(TagEnd::List(_)) => drop(lists.pop()),
             Event::Text(text) if !code => block.add(text, span, false),
             // The place of the text is behind the mark.
             Event::Code(text) => block.add(text, span + 1, true),
             Event::SoftBreak | Event::HardBreak => block.add(" ", span, false),
+            Event::Start(Tag::TableHead) => {
+                columns.clear();
+                heads = true;
+            }
+            Event::Start(Tag::TableRow) => {
+                column = 0;
+                heads = false;
+            }
+            // `Never` above a column says as much as `Never` above a list.
+            Event::Start(Tag::TableCell) if !heads => {
+                if let Some(name) = columns.get(column).filter(|c| !c.is_empty()) {
+                    block.add(&format!("{name}: "), span, false);
+                }
+                column += 1;
+            }
+            Event::End(TagEnd::TableCell) if heads => {
+                columns.push(block.text.trim().to_owned());
+                block = Block::default();
+            }
             Event::End(TagEnd::TableCell) => block.add(" | ", span, false),
             _ => {}
         }
@@ -312,13 +361,57 @@ fn lines(source: &str) -> Vec<Line> {
     found
 }
 
-/// Where a text stands in a file of settings, from a line on. Two entries can be the same.
-fn stands(raw: &str, value: &str, from: usize) -> Option<usize> {
-    let json = serde_json::to_string(value).unwrap_or_default();
-    let mut all = raw.lines().enumerate().skip(from);
-    let quoted = [json, format!("'{value}'")];
-    all.find(|(_, l)| quoted.iter().any(|q| l.contains(q)))
-        .map(|(at, _)| at + 1)
+/// Finds the lines of a file of settings that hold a value. Two entries can be the same.
+struct Places<'a> {
+    path: &'a str,
+    lines: Vec<&'a str>,
+    /// Lines and values that were given already.
+    used: BTreeSet<(usize, String)>,
+}
+
+impl<'a> Places<'a> {
+    fn new(path: &'a str, raw: &'a str) -> Self {
+        // A comment holds no setting.
+        let lines = raw.lines();
+        let lines = lines.map(|l| {
+            if l.trim_start().starts_with('#') {
+                ""
+            } else {
+                l
+            }
+        });
+        Self {
+            path,
+            lines: lines.collect(),
+            used: BTreeSet::new(),
+        }
+    }
+
+    /// The line that a name begins on, such as `"allow": [` or `[[hooks.Stop]]`.
+    fn name(&self, name: &str) -> Option<usize> {
+        let form = format!(r#"(^|[\s{{,.\["]){}("?\s*[:=]|\])"#, regex::escape(name));
+        let form = Regex::new(&form).ok()?;
+        self.lines.iter().position(|l| form.is_match(l))
+    }
+
+    /// `PATH:LINE` of a value at or after a line, which moves on to it.
+    fn value(&mut self, value: &str, from: &mut usize) -> String {
+        let quoted = [
+            serde_json::to_string(value).unwrap_or_default(),
+            format!("'{value}'"),
+        ];
+        let rest = self.lines.iter().enumerate().skip(*from);
+        let mut there = rest.filter(|(_, l)| quoted.iter().any(|q| l.contains(q)));
+        let at = there.find(|(at, _)| !self.used.contains(&(*at, value.to_owned())));
+        match at {
+            Some((at, _)) => {
+                *from = at;
+                self.used.insert((at, value.to_owned()));
+                format!("{}:{}", self.path, at + 1)
+            }
+            None => self.path.to_owned(),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -332,9 +425,25 @@ struct Found {
     left: Vec<String>,
 }
 
+/// Whether a text of a stranger's project may hold a key in a form that is rare in one's own list
+/// of machines. A line too many costs a look at the file.
+fn key(text: &str) -> bool {
+    const FORMS: [&str; 6] = [
+        r"\b(authorization|cookie|[\w-]*api[-_]?key)\s*:\s*\S",
+        r"\w*(key|secret|token|passw\w*|credentials?)\w*\s*=\s*\S",
+        r"--[\w-]*(key|secret|token|passw\w*)[ =]\S",
+        r"\bredis-cli\b.*\s-a\s",
+        r"https?://\S*(hooks?\.|/(web)?hooks?/)\S",
+        r"[?&](sig|signature|code|auth)=",
+    ];
+    static ALL: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(&format!("(?i){}", FORMS.join("|"))).ok());
+    ALL.as_ref().is_none_or(|all| all.is_match(text))
+}
+
 /// A text of a project as one line that is safe to show.
 fn show(text: &str) -> String {
-    if environment::password(text) {
+    if environment::password(text) || key(text) {
         return "(left out, because it looks as if it holds a password or key)".into();
     }
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -356,26 +465,24 @@ impl Found {
                 return;
             }
         };
-        let place = |value: &str, from: usize| match stands(raw, value, from) {
-            Some(at) => (format!("{path}:{at}"), at),
-            None => (path.to_owned(), from),
-        };
+        let mut places = Places::new(path, raw);
         let rules = &all["permissions"];
-        for list in ["deny", "ask", "allow", "additionalDirectories"] {
-            let start = raw.lines().position(|l| l.contains(&format!("\"{list}\"")));
-            let mut from = start.unwrap_or_default();
-            for value in rules[list].as_array().into_iter().flatten() {
-                let Some(value) = value.as_str() else {
-                    continue;
+        for list in LISTS {
+            let mut from = places.name(list).unwrap_or_default();
+            let one = std::slice::from_ref(&rules[list]);
+            let values = rules[list].as_array().map_or(one, Vec::as_slice);
+            for value in values.iter().filter_map(Value::as_str) {
+                let strict = ["deny", "ask"].contains(&list);
+                let all = if strict {
+                    &mut self.stricter
+                } else {
+                    &mut self.allows
                 };
-                let (at, line) = place(value, from);
-                // Several can stand on one line.
-                from = line.saturating_sub(1).max(from);
-                let text = format!("{at} {list}: {}", show(value));
-                match list {
-                    "deny" | "ask" => self.stricter.push(text),
-                    _ => self.allows.push(text),
-                }
+                // The rest is only counted.
+                all.push(match all.len() < SETTINGS {
+                    true => format!("{} {list}: {}", places.value(value, &mut from), show(value)),
+                    false => String::new(),
+                });
             }
         }
         // A setting with one value, and those of its values that hold an agent back.
@@ -404,7 +511,7 @@ impl Found {
                 Value::String(s) => s.clone(),
                 other => other.to_string(),
             };
-            let at = raw.lines().position(|l| l.contains(name));
+            let at = places.name(name);
             let at = at.map_or(String::new(), |at| format!(":{}", at + 1));
             let text = format!("{path}{at} {name}: {}", show(&value));
             match strict.contains(&value.as_str()) {
@@ -412,24 +519,54 @@ impl Found {
                 false => self.allows.push(text),
             }
         }
+        self.others(path, &all);
         let events = all["hooks"].as_object();
         for (event, groups) in events.into_iter().flatten() {
-            let start = raw.lines().position(|l| l.contains(event.as_str()));
-            let mut from = start.unwrap_or_default();
+            let mut from = places.name(event).unwrap_or_default();
             for group in groups.as_array().into_iter().flatten() {
                 for hook in group["hooks"].as_array().into_iter().flatten() {
                     let what = ["command", "prompt", "url"]
                         .iter()
                         .find_map(|k| hook[k].as_str());
                     let what = what.unwrap_or("(a hook of another kind)");
-                    let (at, line) = place(what, from);
-                    from = line.saturating_sub(1).max(from);
+                    let at = places.value(what, &mut from);
                     let only = group["matcher"].as_str().filter(|m| !m.is_empty());
                     let only = only.map_or(String::new(), |m| format!(" for {}", show(m)));
                     self.runs
                         .push(format!("{at} {}{only}: {}", show(event), show(what)));
                 }
             }
+        }
+    }
+
+    /// The names of what is set and was not judged here. A value can be a secret.
+    fn others(&mut self, path: &str, all: &Value) {
+        let names = |value: &Value, known: &[&str]| -> Vec<String> {
+            let names = value.as_object().into_iter().flatten().map(|(k, _)| k);
+            names
+                .filter(|k| !known.contains(&k.as_str()))
+                .map(|k| show(k))
+                .collect()
+        };
+        let known = [
+            "$schema",
+            "permissions",
+            "hooks",
+            "version",
+            "enableAllProjectMcpServers",
+            "approval_policy",
+            "sandbox_mode",
+        ];
+        let mut rest = names(all, &known);
+        rest.extend(names(
+            &all["permissions"],
+            &[&LISTS[..], &["defaultMode"]].concat(),
+        ));
+        if !rest.is_empty() {
+            self.left.push(format!(
+                "{path} also sets {}. Look there whether it allows or refuses something",
+                rest.join(", ")
+            ));
         }
     }
 
@@ -479,6 +616,9 @@ impl Project {
         let real = fs::canonicalize(self.root.join(path)).map_err(|_| "not on disk")?;
         if !real.starts_with(&self.root) {
             return Err("leads out of the project");
+        }
+        if self.target(path).is_none() && real.is_file() {
+            return Err("leads to a file that Git doesn't track");
         }
         let about = fs::metadata(&real).map_err(|_| "cannot be read")?;
         if !about.is_file() {
@@ -549,7 +689,19 @@ pub fn find(folder: &Path) -> Result<String> {
     let mut foreign = Vec::new();
     let mut queue: Vec<(String, Kind, String)> = Vec::new();
     for path in project.files.keys() {
-        let Some(kind) = kind(path) else { continue };
+        let Some(kind) = kind(path) else {
+            // A folder of rules can be a link to another folder.
+            let inside = ["a.md", "rules/a.md", "settings.json", "config.toml"];
+            let holds = |f: &&str| self::kind(&format!("{path}/{f}")).is_some();
+            let link = project.files[path] && project.root.join(path).is_dir();
+            if link && path.starts_with('.') && inside.iter().any(holds) {
+                let link = show(path);
+                found
+                    .left
+                    .push(format!("{link}: a link to a folder that can hold rules"));
+            }
+            continue;
+        };
         match path.split('/').any(|p| FOREIGN.contains(&p)) {
             true => foreign.push(show(path)),
             false => queue.push((path.clone(), kind, String::new())),
@@ -575,7 +727,9 @@ pub fn find(folder: &Path) -> Result<String> {
             unread.push(name);
             continue;
         }
-        if project.files.get(&path) == Some(&true)
+        // The ending of the name says how settings are read.
+        if ![Kind::Settings, Kind::Checks].contains(&kind)
+            && project.files.get(&path) == Some(&true)
             && let Some(target) = project.target(&path)
         {
             links.push(name);
@@ -617,7 +771,17 @@ pub fn find(folder: &Path) -> Result<String> {
             match there {
                 Some(there) if project.files.contains_key(&there) => {
                     let why = format!(", included by {name}:{at}");
-                    queue.push((there, Kind::Agents, why));
+                    let text = [".md", ".mdc", ".txt", ".rst"]
+                        .iter()
+                        .any(|e| there.ends_with(e));
+                    match self::kind(&there) {
+                        Some(kind) => queue.push((there, kind, why)),
+                        None if text => queue.push((there, Kind::Agents, why)),
+                        None => found.left.push(format!(
+                            "{name}:{at} includes {}, which has no ending of a text",
+                            show(&there)
+                        )),
+                    }
                 }
                 _ if out || other.ends_with(".md") => found.left.push(format!(
                     "{name}:{at} includes {}, which Git doesn't track in this project",
@@ -678,14 +842,21 @@ pub fn find(folder: &Path) -> Result<String> {
             }
         }
         for (path, at) in more {
-            writeln!(out, "- {path}, not quoted, lines {}", at.join(", "))?;
+            let more = at.len().saturating_sub(SETTINGS);
+            let rest = if more > 0 {
+                format!(" and {more} more")
+            } else {
+                String::new()
+            };
+            let at = at[..at.len() - more].join(", ");
+            writeln!(out, "- {path}, not quoted, lines {at}{rest}")?;
         }
     }
     let lists = [
         (&found.stricter, "Settings that refuse or ask", ""),
         (
             &found.allows,
-            ALLOWS,
+            "Settings that allow more",
             "Only show these to the person. Don't draft them as a rule.\n\n",
         ),
         (&found.runs, "Runs by itself", ""),
@@ -694,8 +865,7 @@ pub fn find(folder: &Path) -> Result<String> {
         if !all.is_empty() {
             write!(out, "\n## {title}\n\n{first}")?;
         }
-        // What holds an agent back is never left out.
-        let shown = if title == ALLOWS { FROM_ALL } else { all.len() };
+        let shown = SETTINGS;
         for line in all.iter().take(shown) {
             writeln!(out, "- {line}")?;
         }
@@ -718,8 +888,11 @@ pub fn find(folder: &Path) -> Result<String> {
             some(&foreign)
         )?;
     }
-    for line in &found.left {
+    for line in found.left.iter().take(SETTINGS) {
         writeln!(out, "- {line}")?;
+    }
+    if found.left.len() > SETTINGS {
+        writeln!(out, "- {} more files", found.left.len() - SETTINGS)?;
     }
     out.push_str("- Files that Git doesn't track, such as CLAUDE.local.md, and the person's own settings outside the project\n- Rules on the server, such as protected branches, the workflows there, and submodules\n");
     Ok(out)
