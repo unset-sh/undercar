@@ -497,6 +497,64 @@ fn a_command_names_only_tests_that_its_program_can_run() {
 }
 
 #[test]
+fn bun_runs_each_test_with_the_program_it_is_written_for() {
+    let repo = Repo::new();
+    let vitest = r#"{"devDependencies": {"vitest": "5"}}"#;
+    let test = |program: &str| format!("import {{ test }} from \"{program}\"\n");
+    for (path, text) in [
+        ("bun.lock", "{}".to_owned()),
+        ("package.json", r#"{"scripts": {"test": "x"}}"#.to_owned()),
+        ("web/package.json", vitest.to_owned()),
+        ("api/a.ts", "export const a = 1\n".to_owned()),
+        ("api/a.test.ts", test("bun:test")),
+        ("api/b.ts", "export const b = 1\n".to_owned()),
+        ("api/b.test.ts", test("node:test")),
+        // A folder with settings of its own.
+        ("lib/bunfig.toml", String::new()),
+        ("lib/src/c.ts", "export const c = 1\n".to_owned()),
+        ("lib/src/c.test.ts", test("bun:test")),
+        ("web/card.svelte", "<p>card</p>\n".to_owned()),
+        ("web/card.svelte.test.ts", test("vitest")),
+        ("web/page.svelte", "<p>page</p>\n".to_owned()),
+        ("web/page.server.ts", "export const load = 1\n".to_owned()),
+        ("web/page.server.test.ts", test("vitest")),
+        ("web/[id]/d.ts", "export const d = 1\n".to_owned()),
+        ("web/[id]/d.test.ts", test("vitest")),
+    ] {
+        repo.write(path, &text);
+    }
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "--quiet", "-m", "y"]);
+    let open = |file: &str| {
+        repo.hook(
+            "PreToolUse",
+            json!({ "agent_id": file, "tool_name": "Read", "tool_input": { "file_path": file } }),
+        )
+    };
+    for (file, want) in [
+        ("api/a.ts", "bun test ./api/a.test.ts"),
+        ("api/b.ts", "api/b.test.ts"),
+        ("lib/src/c.ts", "bun test --cwd lib ./src/c.test.ts"),
+        (
+            "web/card.svelte",
+            "bun run --cwd web vitest run ./card.svelte.test.ts",
+        ),
+        (
+            "web/page.server.ts",
+            "bun run --cwd web vitest run ./page.server.test.ts",
+        ),
+        // Brackets mean something in a shell.
+        ("web/[id]/d.ts", "web/[id]/d.test.ts"),
+    ] {
+        let text = open(file);
+        let want = format!("Tests closest to {file}: {want}\n");
+        assert!(text.contains(&want), "{want}{text}");
+    }
+    // That test is for another file, which has the longer name.
+    assert!(!open("web/page.svelte").contains("Tests closest"));
+}
+
+#[test]
 fn a_note_about_two_files_comes_once() {
     let repo = Repo::new();
     let note = "undercar/WA-01-01-01-220-001-slow.md";

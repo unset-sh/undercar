@@ -215,7 +215,8 @@ fn part(text: &str) -> Option<(usize, usize)> {
 }
 
 fn marked(body: &str) -> String {
-    format!("{START}{body}{END}")
+    // Formatters of Markdown put these empty lines there, and then the part would look outdated.
+    format!("{START}\n{body}\n{END}")
 }
 
 fn agents_part(config: &Config) -> String {
@@ -284,6 +285,9 @@ fn change(
     let new = tools::write(&raw, &config.tools);
     Config::parse(&new)?;
     plan.set(CONFIG, Some(raw), Some(new));
+    if !plan.changes.is_empty() {
+        plan.says.extend(tools::format(files));
+    }
     if let Some(old) = plan.read("AGENTS.md")?
         && let Some((start, end)) = part(&old)
     {
@@ -401,6 +405,7 @@ pub fn init(
         plan.says
             .push("undercar tools and undercar hooks list what else fits this repository.".into());
     }
+    plan.says.extend(tools::format(files));
     if !tools::on_path("undercar") {
         plan.says.push(
             "The clients start a program named undercar, and none is on your PATH. Install it with cargo install --locked --path FOLDER, from Undercar's own repository.".into(),

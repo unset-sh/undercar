@@ -35,6 +35,8 @@ pub struct Reasons {
     /// How often both changed in one commit.
     pub changed: usize,
     named: bool,
+    /// It has the name of the file and lies in the same folder, such as `a.test.ts` next to `a.ts`.
+    pub beside: bool,
     /// A note about this place says that it guards it.
     guards: bool,
 }
@@ -48,8 +50,17 @@ pub fn tests(
 ) -> Vec<(String, Reasons)> {
     let mut all: BTreeMap<String, Reasons> = BTreeMap::new();
     let text = files.text(place.path).unwrap_or_default();
-    if is_test(place.path) || names(place.path, "").is_none() {
+    if is_test(place.path) {
         return Vec::new();
+    }
+    // It says nothing about one function in the file.
+    if place.lines.is_none() && place.name.is_none() {
+        for test in beside(files, place.path) {
+            all.entry(test.to_owned()).or_default().beside = true;
+        }
+    }
+    if names(place.path, "").is_none() {
+        return all.into_iter().collect();
     }
     if files.worktree {
         for (test, path, line, current) in reports::tests(files) {
@@ -125,6 +136,7 @@ pub fn tests(
         let good = rest.iter().take_while(|(_, r)| rank(r) > 0).count();
         out.extend(rest.drain(..good.min(most)));
     };
+    take(SHOWN, &|r| usize::from(r.beside));
     // Two from history and one by its name found the right test most often.
     take(SHOWN, &|r| usize::from(r.guards));
     take(SHOWN, &|r| r.close);
@@ -139,6 +151,93 @@ pub fn tests(
 /// command that it reads, and a file can have any name.
 fn argument(path: &str) -> bool {
     others::plain(path) && !path.contains(' ') && !path.starts_with('-')
+}
+
+/// The tests with the name of a file in the same folder, such as `a.test.ts` and `a.web.test.ts` for
+/// `a.ts`, or `test_a.py` for `a.py`. With an `a.web.ts` there, `a.web.test.ts` belongs to that.
+fn beside<'a>(files: &'a Snapshot, path: &str) -> Vec<&'a str> {
+    let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
+    let (stem, end) = name.rsplit_once('.').unwrap_or((name, ""));
+    let start = within(folder, "");
+    let near = files.files.range(start.clone()..);
+    let near = near.map_while(|(p, _)| Some((p.as_str(), p.strip_prefix(&start)?)));
+    let near: Vec<_> = near.filter(|(_, n)| !n.contains('/')).collect();
+    let of_other = |own: &str| {
+        let other = |n: &str| !is_test(n) && n.rsplit_once('.').is_some_and(|(s, _)| s == own);
+        own != name && own != stem && near.iter().any(|(_, n)| other(n))
+    };
+    let belongs = |n: &str| {
+        let own = [".test.", ".spec."].iter().find_map(|m| n.split_once(m));
+        match own {
+            Some((own, _)) => {
+                let rest = own.strip_prefix(stem);
+                rest.is_some_and(|r| r.is_empty() || r.starts_with('.')) && !of_other(own)
+            }
+            None => n == format!("test_{stem}.{end}") || n == format!("{stem}_test.{end}"),
+        }
+    };
+    let tests = near
+        .iter()
+        .filter(|(p, n)| belongs(n) && names(p, "").is_some());
+    tests.map(|(p, _)| *p).collect()
+}
+
+/// The closest folder above a file for which `good` holds. The root is an empty one.
+fn above(path: &str, good: impl Fn(&str) -> bool) -> Option<&str> {
+    let mut folder = path;
+    while !folder.is_empty() {
+        folder = folder.rsplit_once('/').map_or("", |(f, _)| f);
+        if good(folder) {
+            return Some(folder);
+        }
+    }
+    None
+}
+
+fn within(folder: &str, name: &str) -> String {
+    match folder {
+        "" => name.to_owned(),
+        _ => format!("{folder}/{name}"),
+    }
+}
+
+/// How Bun runs a test, as the words before its path, and the path. The test itself says which
+/// program it is for, so this holds also where a repository uses several.
+fn bun(files: &Snapshot, test: &str) -> Option<(String, String)> {
+    let text = files.text(test).filter(|_| family(test) == "javascript")?;
+    let imports =
+        |name: &str| [format!("'{name}'"), format!("\"{name}\"")].map(|n| text.contains(&n));
+    let has = |folder: &str, name: &str| files.files.contains_key(&within(folder, name));
+    let (folder, words) = if imports("bun:test").contains(&true) {
+        // Bun reads its settings only in the folder where it runs.
+        let folder = above(test, |f| has(f, "bunfig.toml")).unwrap_or("");
+        let at = if folder.is_empty() {
+            String::new()
+        } else {
+            format!(" --cwd {folder}")
+        };
+        (folder, format!("bun test{at}"))
+    } else if imports("vitest").contains(&true) {
+        let uses = |f: &str| {
+            let manifest = files.text(&within(f, "package.json"));
+            manifest.is_some_and(|m| tools::uses(m, "vitest"))
+        };
+        let folder = above(test, uses)?;
+        above(test, |f| has(f, "bun.lock") || has(f, "bun.lockb"))?;
+        // At the root, the command that the settings or manifests give covers more.
+        if folder.is_empty() {
+            return None;
+        }
+        (folder, format!("bun run --cwd {folder} vitest run"))
+    } else {
+        return None;
+    };
+    argument(folder).then(|| {
+        (
+            words,
+            format!("./{}", test[folder.len()..].trim_start_matches('/')),
+        )
+    })
 }
 
 /// The name under which Cargo runs a file with tests. A file such as `tests/common/mod.rs` only
@@ -166,6 +265,15 @@ fn command(
     units: bool,
 ) -> Option<String> {
     let tests: Vec<_> = tests.iter().copied().filter(|t| argument(t)).collect();
+    if family(place.path) == "javascript" {
+        // One command can't run tests of two programs, so those of the closest one stay.
+        let mut known = tests.iter().filter_map(|t| bun(files, t));
+        if let Some((words, first)) = known.next() {
+            let same = known.filter(|(w, _)| *w == words).map(|(_, path)| path);
+            let paths: Vec<_> = std::iter::once(first).chain(same).collect();
+            return Some(format!("{words} {}", paths.join(" ")));
+        }
+    }
     // A command in another folder needs other paths.
     checks.iter().find_map(|c| {
         if c.starts_with("(cd") {
@@ -202,10 +310,16 @@ pub(crate) fn to_run(files: &Snapshot, index: &Index, path: &str) -> (Vec<String
     };
     let checks = checks(files);
     let into: Vec<_> = index.to(path).collect();
-    let all = tests(files, index, &place, &into).into_iter();
-    let mut all: Vec<_> = all.map(|(test, _)| test).collect();
+    let all = tests(files, index, &place, &into);
+    let near = all.iter().filter(|(_, r)| r.beside);
+    let near: Vec<_> = near.map(|(test, _)| test.clone()).collect();
+    let mut all: Vec<_> = all.into_iter().map(|(test, _)| test).collect();
     // A helper of tests, or a test in another language, takes no place from one that can run.
     let runs = |t: &String| command(files, &checks, &place, &[t], false).is_some();
+    // Without a command for the file's own test, one for others would only lead away from it.
+    if family(path) == "javascript" && !near.is_empty() && !near.iter().any(runs) {
+        return (near, None);
+    }
     let good: Vec<_> = all
         .iter()
         .filter(|t| runs(t))
@@ -275,6 +389,9 @@ pub fn section(files: &Snapshot, index: &Index, place: &Place, into: &[&Link]) -
     };
     for (path, r) in &shown {
         let mut why = Vec::new();
+        if r.beside {
+            why.push("next to it, with its name".to_owned());
+        }
         if !r.ran.is_empty() {
             let old = if r.outdated {
                 ", before the last edit"

@@ -27,7 +27,7 @@ pub const TOOLS: [Tool; 2] = [
     Tool {
         name: "checks",
         what: "Compiler errors, lints and tests, once before an agent finishes",
-        fits: checks,
+        fits: whole,
         line: |all| {
             let all: Vec<_> = all.iter().map(|c| format!("`{c}`")).collect();
             let capitals = all
@@ -181,6 +181,48 @@ fn mainly_javascript(files: &Snapshot) -> bool {
     own >= other
 }
 
+/// Whether a manifest of npm names a package.
+pub(crate) fn uses(manifest: &str, name: &str) -> bool {
+    let manifest: serde_json::Value = serde_json::from_str(manifest).unwrap_or_default();
+    let lists = ["dependencies", "devDependencies"];
+    lists.iter().any(|list| manifest[list].get(name).is_some())
+}
+
+/// The command for one of the scripts in the manifest at the root, and what the script does.
+fn script(files: &Snapshot, name: &str) -> Option<(String, String)> {
+    let manifest: serde_json::Value = serde_json::from_str(files.text("package.json")?).ok()?;
+    let does = manifest["scripts"][name].as_str()?;
+    let has = |name: &str| files.files.contains_key(name);
+    let program = match () {
+        () if has("pnpm-lock.yaml") => "pnpm",
+        () if has("yarn.lock") => "yarn",
+        () if has("bun.lock") || has("bun.lockb") => "bun",
+        () => "npm",
+    };
+    Some((format!("{program} run {name}"), does.to_owned()))
+}
+
+/// What a person runs once after Undercar wrote files, so that the repository's own check of the
+/// format accepts them.
+pub fn format(files: &Snapshot) -> Option<String> {
+    let (command, _) = script(files, "format").or_else(|| script(files, "fmt"))?;
+    Some(format!(
+        "Run {command} once, because a check of the format may cover these files too."
+    ))
+}
+
+/// The commands for a complete change. A repository that has one for everything knows best.
+fn whole(files: &Snapshot) -> Vec<String> {
+    let tests = |does: &str| {
+        let mut words = does.split(|c: char| !c.is_alphanumeric());
+        words.any(|w| matches!(w, "test" | "tests" | "vitest" | "jest"))
+    };
+    match script(files, "check") {
+        Some((command, does)) if tests(&does) && mainly_javascript(files) => vec![command],
+        _ => checks(files),
+    }
+}
+
 /// The commands that check a change, as far as the manifests give them away.
 pub(crate) fn checks(files: &Snapshot) -> Vec<String> {
     let mut all = Vec::new();
@@ -214,14 +256,11 @@ pub(crate) fn checks(files: &Snapshot) -> Vec<String> {
         let run = match () {
             () if has("pnpm-lock.yaml") => "pnpm exec",
             () if has("yarn.lock") => "yarn",
-            () if has("bun.lock") => "bunx --no-install",
+            () if has("bun.lock") || has("bun.lockb") => "bunx --no-install",
             () => "npx --no-install",
         };
+        let uses = |name: &str| uses(manifest, name);
         let manifest: serde_json::Value = serde_json::from_str(manifest).unwrap_or_default();
-        let uses = |name: &str| {
-            let lists = ["dependencies", "devDependencies"];
-            lists.iter().any(|list| manifest[list].get(name).is_some())
-        };
         if has("tsconfig.json") && uses("typescript") {
             add(folder, format!("{run} tsc --noEmit"));
         }
@@ -234,7 +273,9 @@ pub(crate) fn checks(files: &Snapshot) -> Vec<String> {
             && !test.contains("no test specified")
             && mainly_javascript(files)
         {
-            add(folder, "npm test".into());
+            // `bun test` would start Bun's own tests instead of the script.
+            let bun = has("bun.lock") || has("bun.lockb");
+            add(folder, if bun { "bun run test" } else { "npm test" }.into());
         }
     }
     if let Some((folder, _)) = nearest(files, PYTHON) {
