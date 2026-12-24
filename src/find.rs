@@ -474,7 +474,7 @@ fn rank(files: &Snapshot, question: &str, filter: &Filter) -> Result<Found> {
     let path = |at: &usize| found.hits[*at].passage.path.as_str();
     let paths: Vec<_> = order.iter().map(path).collect();
     let tests = found.terms.iter().any(|w| w.starts_with("test"));
-    let places = weigh::spread(&paths, tests);
+    let places = weigh::spread(&paths, tests, weigh::asks_for_a_note(question));
     let mut hits: Vec<_> = found.hits.into_iter().map(Some).collect();
     let places = places.into_iter().filter_map(|at| hits[order[at]].take());
     found.hits = places.collect();
