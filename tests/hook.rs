@@ -180,6 +180,110 @@ fn every_way_to_name_a_file_works_and_the_rest_is_silent() {
     assert_eq!(repo.hook("SessionStart", json!({})), "");
 }
 
+/// The same path can exist in another repository, and then its notes have nothing to do with it.
+#[test]
+fn a_command_that_changes_the_folder_is_about_the_files_there() {
+    let (repo, other) = (Repo::new(), tempfile::tempdir().unwrap());
+    let spaced = other.path().join("a b");
+    for place in [other.path(), &spaced] {
+        fs::create_dir_all(place.join("src")).unwrap();
+        fs::write(place.join("src/pump.rs"), "").unwrap();
+    }
+    fs::create_dir(repo.0.path().join("docs")).unwrap();
+    let there = other.path().display();
+    let here = repo.0.path().display();
+    let mut n = 0;
+    let mut call = |command: &str| {
+        n += 1;
+        let call = json!({ "session_id": format!("c{n}"), "tool_name": "Bash", "tool_input": { "command": command } });
+        repo.hook("PreToolUse", call)
+    };
+    for command in [
+        format!("cd {there} && cat src/pump.rs"),
+        format!("cd '{there}/a b'; cat src/pump.rs"),
+        format!("cd {there} && ls | head; cat src/pump.rs"),
+        format!("X=\"{there}\"\ncd \"$X\"\ncat src/pump.rs"),
+        format!("bash -lc \"cd {there} && cat src/pump.rs\""),
+        format!("if cd {there}; then cat src/pump.rs; fi"),
+        format!("git -C {there} show HEAD:x src/pump.rs"),
+        format!("git --no-pager -C {there} diff -- src/pump.rs"),
+        format!("git --work-tree={there} diff -- src/pump.rs"),
+        format!("if ! cd {there}; then exit; fi; cat src/pump.rs"),
+        format!("cd {there}/a\\ b && cat src/pump.rs"),
+        format!("D={there}\nB=\"$D/a b\"\ncd \"${{B}}\" && cat src/pump.rs"),
+        format!(
+            "cd {there} && apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: src/pump.rs\n@@\n*** End Patch\nEOF"
+        ),
+        format!("git -C {there} commit -m \"fix(pump): stop; now\n\nmore | text\" src/pump.rs"),
+        format!("(cd {there} && echo \"a) b\" && cat src/pump.rs)"),
+        format!("git clone -q URL {there}/new && cd {there}/new && cat src/pump.rs"),
+        format!("git --work-tree {there} diff 2>&1 src/pump.rs"),
+        format!("\\cd {there}; cat src/pump.rs"),
+    ] {
+        assert_eq!(call(&command), "", "{command}");
+    }
+    // One repository can lie inside another.
+    fs::create_dir_all(repo.0.path().join("vendor/x/src")).unwrap();
+    fs::create_dir(repo.0.path().join("vendor/x/.git")).unwrap();
+    fs::write(repo.0.path().join("vendor/x/src/pump.rs"), "").unwrap();
+    assert_eq!(call("cd vendor/x && cat src/pump.rs"), "");
+    // A client can start in the folder above.
+    let above = repo.0.path().parent().unwrap();
+    let name = repo.0.path().file_name().unwrap().to_str().unwrap();
+    for start in ["ls .", &format!("cd {}", above.display())] {
+        let command = format!("{start} && cat {name}/src/pump.rs");
+        let call = json!({ "session_id": start, "cwd": above, "tool_name": "Bash", "tool_input": { "command": command } });
+        let shown = repo.hook_with(&[repo.0.path()], "PreToolUse", call);
+        assert!(shown.contains("WA-01"), "{command}: {shown}");
+    }
+    // A worktree of the same repository has the same notes.
+    let tree = other.path().join("tree");
+    repo.git(&["worktree", "add", "--quiet", tree.to_str().unwrap()]);
+    assert!(tree.join("src/pump.rs").is_file());
+    for command in [
+        format!("cd {there} && cat {here}/src/pump.rs"),
+        format!("cd {} && cat src/pump.rs", tree.display()),
+        "cd \"$(git rev-parse --show-toplevel)\" && cat src/pump.rs".into(),
+        "R=$(git rev-parse --show-toplevel)\ncd \"$R\"\ncat src/pump.rs".into(),
+        "cd docs; ls; cd - && cat src/pump.rs".into(),
+        "cd \\\n docs && cat ../src/pump.rs".into(),
+        "grep -n 'cd /tmp' src/pump.rs".into(),
+        "git commit -m 'ein Größe-Fehler; cd ist schön' src/pump.rs".into(),
+        "cd /tmp & cat src/pump.rs".into(),
+        "cd src && cat pump.rs".into(),
+        "cd docs && ls && cd .. && cat src/pump.rs".into(),
+        format!("(cd {there} && ls); cat src/pump.rs"),
+        format!("cd {there} && ls; cd {here} && cat src/pump.rs"),
+        format!("cd {there} && git pull -q && cd - && cat src/pump.rs"),
+        format!("git -C {there} log -3; git diff src/pump.rs"),
+        format!("ls {there}; rsync -a {there}/ . && cat src/pump.rs"),
+        "cat docs/no; cat src/pump.rs # isn't it".into(),
+        format!("(cd {there} && grep -n \"fn start(\" src/pump.rs) && cat src/pump.rs"),
+        format!("(cd {there} && rg 'foo\\(' src); cat src/pump.rs"),
+        format!("x=\"$(cd {there} && pwd)\"; cat src/pump.rs"),
+        format!("R=$(pwd); cd {there} && ls; cd \"$R\" && cat src/pump.rs"),
+        format!("cd {there} && ls; cd \"$OLDPWD\" && cat src/pump.rs"),
+        format!("cd {there} && ls; cd \"$SOME_PROJECT\" && cat src/pump.rs"),
+        "rg 'cd ' src/pump.rs".into(),
+        "cd nope 2>/dev/null || true; cat src/pump.rs".into(),
+        "[ -d nope ] && cd nope; cat src/pump.rs".into(),
+        "if [ -d nope ]; then cd nope; fi; cat src/pump.rs".into(),
+        "cd `git rev-parse --show-toplevel` && cat src/pump.rs".into(),
+        "cd \"`git rev-parse --show-toplevel`\" && cat src/pump.rs".into(),
+        format!("x=`cd {there} && pwd`; cat src/pump.rs"),
+        format!("cd {there} && sleep 0 & cat src/pump.rs"),
+        "sh -c 'cat \"$1\"' _ src/pump.rs".into(),
+        format!("bash -c 'cd {there} && ls'; cat src/pump.rs"),
+        format!("grep -n \"cd {there}\" src/pump.rs"),
+        format!("cd {there} & cat src/pump.rs"),
+        format!("pushd {there} && cd src && ls && popd && cat src/pump.rs"),
+        "python3 -c \"print(open('src/pump.rs').read())\"".into(),
+        "mkdir -p out && cd out && cat ../src/pump.rs".into(),
+    ] {
+        assert!(call(&command).contains("WA-01"), "{command}");
+    }
+}
+
 #[test]
 fn only_rules_decisions_and_planned_work_are_shown() {
     let repo = Repo::new();
@@ -498,6 +602,89 @@ fn a_command_names_only_tests_that_its_program_can_run() {
 }
 
 #[test]
+fn a_package_of_a_workspace_gets_a_command_that_runs() {
+    let repo = Repo::new();
+    repo.write(
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"crates/*\"]\nresolver = \"2\"\n",
+    );
+    let package = |name: &str, more: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"1.0.0\"\nedition = \"2021\"\n{more}")
+    };
+    repo.write(
+        "crates/tank/Cargo.toml",
+        &package(
+            "tank",
+            "[features]\nslow = []\nhot = []\n[[test]]\nname = \"level\"\nrequired-features = [\"slow\", \"hot\"]\n[[test]]\nname = \"other-name\"\npath = \"tests/named.rs\"\n",
+        ),
+    );
+    repo.write(
+        "crates/tank/src/lib.rs",
+        "pub fn fill() {}\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn a() {}\n}\n",
+    );
+    let uses = "mod common;\n#[test]\nfn a() {\n    tank::fill();\n}\n";
+    repo.write(
+        "crates/tank/tests/common/mod.rs",
+        "pub fn help() { tank::fill(); tank::fill() }\n",
+    );
+    repo.write("crates/tank/tests/level.rs", uses);
+    repo.write("crates/tank/tests/named.rs", uses);
+    repo.write(
+        "crates/pipe/Cargo.toml",
+        &package(
+            "pipe",
+            "[dev-dependencies]\ntank = { path = \"../tank\" }\n",
+        ),
+    );
+    repo.write("crates/pipe/src/lib.rs", "");
+    repo.write(
+        "crates/pipe/tests/both.rs",
+        "#[test]\nfn a() {\n    tank::fill();\n}\n",
+    );
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "--quiet", "-m", "y"]);
+    let text = repo.tool(json!({ "file_path": "crates/tank/src/lib.rs" }));
+    let line = text
+        .lines()
+        .find(|l| l.starts_with("Tests closest"))
+        .expect(&text);
+    let command = line.split(": ").nth(1).unwrap();
+    let command = command.split(" (").next().unwrap();
+    for part in [
+        "cargo test --manifest-path crates/tank/Cargo.toml --lib --bins",
+        "--test level",
+        "--test other-name",
+        "--features hot --features slow",
+    ] {
+        assert!(command.contains(part), "{line}");
+    }
+    assert!(
+        line.ends_with("(and in another package: crates/pipe/tests/both.rs)"),
+        "{line}"
+    );
+    assert!(!line.contains("common"), "{line}");
+    let words: Vec<_> = command.split(' ').skip(1).collect();
+    let out = Command::new("cargo")
+        .args(words)
+        .arg("--offline")
+        .current_dir(repo.0.path())
+        .env_remove("CARGO_TARGET_DIR")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        said.matches("test result: ok. 1 passed").count(),
+        3,
+        "{said}"
+    );
+}
+
+#[test]
 fn bun_runs_each_test_with_the_program_it_is_written_for() {
     let repo = Repo::new();
     let vitest = r#"{"devDependencies": {"vitest": "5"}}"#;
@@ -708,6 +895,48 @@ fn bun_runs_each_test_with_the_program_it_is_written_for() {
         text.contains("closest to api/a.ts: just test api/a.ts\n"),
         "{text}"
     );
+}
+
+#[test]
+fn every_way_to_lay_out_tests_gives_its_command_and_helpers_give_none() {
+    let head = "[package]\nname = \"water\"\nversion = \"1.0.0\"\nedition = \"2021\"\n";
+    let pump = "pub fn start() { run(7) }\npub fn run(_: u8) {}\n";
+    let own = format!("{pump}#[cfg(test)]\nmod tests {{\n    #[test]\n    fn a() {{}}\n}}\n");
+    let uses = "#[test]\nfn a() { water::pump::start(); }\n";
+    let helper = "pub fn help() { water::pump::start(); }\n";
+    #[rustfmt::skip]
+    #[allow(clippy::type_complexity)]
+    let cases: [(&str, &str, &[(&str, &str)], Option<&str>); 15] = [
+        ("[[test]]\nname = \"zz\"\npath = \"./tests/a.rs\"\n", pump, &[("tests/a.rs", uses)], Some("cargo test --test zz")),
+        ("[lib]\npath = \"src/tank.rs\"\n", &own, &[("src/tank.rs", "")], Some("cargo test --lib --bins")),
+        ("", pump, &[("tests/it/main.rs", "mod one;\nmod two;\n"), ("tests/it/one.rs", uses), ("tests/it/two.rs", uses)], Some("cargo test --test it")),
+        ("autotests = false\n[[test]]\nname = \"all\"\npath = \"tests/all.rs\"\n", pump, &[("tests/all.rs", "mod one;\n"), ("tests/one.rs", uses)], Some("cargo test --test all")),
+        ("", pump, &[("tests/it/main.rs", "mod a;\n"), ("tests/it/a/mod.rs", "mod b;\n"), ("tests/it/a/b.rs", uses)], Some("cargo test --test it")),
+        ("", pump, &[("tests/smoke.sh", "water\n")], Some("tests/smoke.sh")),
+        ("", pump, &[("tests/common/mod.rs", "pub fn setup_test() { water::pump::start(); }\n")], None),
+        ("", pump, &[("tests/common/mod.rs", "#[allow(dead_code)] // for a test\npub fn help() { water::pump::start();\n    println!(\"a test!\"); }\n")], None),
+        ("", pump, &[("tests/it/main.rs", "mod p;\n"), ("tests/it/p.rs", "#[quickcheck]\nfn a() { water::pump::start(); }\n")], Some("cargo test --test it")),
+        ("", pump, &[("tests/it/main.rs", "mod p;\n"), ("tests/it/p.rs", "use water::pump;\ncases!(a, pump::start());\n")], Some("cargo test --test it")),
+        ("", pump, &[("tests/it/main.rs", "mod p;\n"), ("tests/it/p.rs", "#[cfg_attr(all(), test)]\nfn a() { water::pump::start(); }\n")], Some("cargo test --test it")),
+        ("", pump, &[("tests/suite.rs", "mod api;\n"), ("tests/api/mod.rs", "mod users;\n"), ("tests/api/users.rs", uses)], Some("cargo test --test suite")),
+        ("", pump, &[("tests/a.rs", uses), ("tests/b.rs", uses), ("tests/c.rs", uses), ("tests/common/mod.rs", "#[odd]\npub fn help() { water::pump::start(); water::pump::start(); }\n")], Some("cargo test --test a --test b --test c")),
+        ("", pump, &[("tests/pump_test.sql", "water\n")], Some("tests/pump_test.sql")),
+        ("", pump, &[("tests/data/x.rs", helper), ("tests/WORDS", "water::pump")], None),
+    ];
+    for (more, pump, files, want) in cases {
+        let repo = Repo::new();
+        repo.write("Cargo.toml", &format!("{head}{more}"));
+        repo.write("src/pump.rs", pump);
+        for (path, text) in files {
+            repo.write(path, text);
+        }
+        repo.git(&["add", "."]);
+        repo.git(&["commit", "--quiet", "-m", "y"]);
+        let text = repo.tool(json!({ "file_path": "src/pump.rs" }));
+        let line = text.lines().find(|l| l.starts_with("Tests closest"));
+        let line = line.map(|l| l.rsplit(": ").next().unwrap());
+        assert_eq!(line, want, "{more}{files:?}");
+    }
 }
 
 #[test]
