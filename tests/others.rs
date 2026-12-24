@@ -303,11 +303,16 @@ fn a_quiet_branch_is_named_once_per_session() {
         text.starts_with("pump.rs also changed on the branch paused, 20 hours ago"),
         "{text}"
     );
-    assert!(text.contains("may be paused or dropped"), "{text}");
+    assert!(
+        text.contains("quiet, maybe dropped, and named only once"),
+        "{text}"
+    );
     // The command for the rest of its files works as it is shown.
-    let command = text.trim().split("All of them: git ").nth(1).unwrap();
+    let command = text.trim().split("All its files: git ").nth(1).unwrap();
     let words: Vec<_> = command.split(' ').collect();
     assert!(git(&world.at("me"), &words).contains("valve.rs"));
+    // Little text, because it rarely matters.
+    assert_eq!(text.lines().count(), 1, "{text}");
     assert_eq!(world.open("a", "valve.rs"), "");
     // Another session has not heard of it.
     let text = world.open("b", "valve.rs");
@@ -389,7 +394,7 @@ fn a_branch_that_rests_for_a_night_or_goes_on_is_named_at_every_file() {
         let text = world.open("a", path);
         assert!(text.contains("the branch short, "), "{path}: {text}");
         assert!(text.contains("the branch awake, "), "{path}: {text}");
-        assert!(!text.contains("paused"), "{path}: {text}");
+        assert!(!text.contains("quiet"), "{path}: {text}");
     }
 }
 
