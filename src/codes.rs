@@ -569,13 +569,16 @@ impl Config {
             } else {
                 &self.name
             };
-            out += &format!("\n## {title}\n\n");
-            for (code, c) in &self.components {
-                if code.starts_with("00-") == common {
-                    let status = c.status.as_ref().map(|s| format!(" ({s})"));
-                    let status = status.unwrap_or_default();
-                    out += &format!("- {code} {}{status}: {}\n", c.name, c.holds);
+            out += &format!("\n## {title}\n");
+            let own = self.components.iter();
+            let own = own.filter(|(code, _)| code.starts_with("00-") == common);
+            for (at, (code, c)) in own.enumerate() {
+                if at == 0 {
+                    out.push('\n');
                 }
+                let status = c.status.as_ref().map(|s| format!(" ({s})"));
+                let status = status.unwrap_or_default();
+                out += &format!("- {code} {}{status}: {}\n", c.name, c.holds);
             }
         }
         out += "\n## Types\n\n";

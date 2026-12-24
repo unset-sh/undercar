@@ -27,7 +27,7 @@ pub const TOOLS: [Tool; 2] = [
     Tool {
         name: "checks",
         what: "Compiler errors, lints and tests, once before an agent finishes",
-        fits: checks,
+        fits: whole,
         line: |all| {
             let all: Vec<_> = all.iter().map(|c| format!("`{c}`")).collect();
             let capitals = all
@@ -181,8 +181,150 @@ fn mainly_javascript(files: &Snapshot) -> bool {
     own >= other
 }
 
+/// Whether a manifest of npm names a package.
+pub(crate) fn uses(manifest: &str, name: &str) -> bool {
+    let manifest: serde_json::Value = serde_json::from_str(manifest).unwrap_or_default();
+    let lists = ["dependencies", "devDependencies"];
+    lists.iter().any(|list| manifest[list].get(name).is_some())
+}
+
+/// What a script in a manifest of npm does.
+pub(crate) fn script_in(manifest: &str, name: &str) -> Option<String> {
+    let manifest: serde_json::Value = serde_json::from_str(manifest).ok()?;
+    Some(manifest["scripts"][name].as_str()?.to_owned())
+}
+
+/// Whether a script only says that there is nothing to run here, as the one that `npm init` writes.
+fn always_fails(does: &str) -> bool {
+    let ends = does.trim_end().ends_with("exit 1");
+    does.contains("no test specified") || does.trim_start().starts_with("echo ") && ends
+}
+
+/// The part of a script that runs a program in the folder of its manifest, with the words after
+/// the program's name.
+pub(crate) struct Run<'a> {
+    pub words: Vec<&'a str>,
+    /// Nothing runs before or after it, so more words at the end of the script reach it.
+    pub alone: bool,
+    /// The script sets variables for it.
+    pub sets: bool,
+}
+
+pub(crate) fn run<'a>(does: &'a str, program: &[&str]) -> Option<Run<'a>> {
+    let parts: Vec<_> = does.split(['&', '|', ';']).map(str::trim).collect();
+    for part in &parts {
+        let mut words: Vec<_> = part.split_whitespace().collect();
+        if words.first() == Some(&"cd") {
+            return None;
+        }
+        let before = |w: &&&str| w.contains('=') || ["cross-env", "npx", "bunx"].contains(*w);
+        let count = words.iter().take_while(before).count();
+        let sets = words[..count].iter().any(|w| w.contains('='));
+        words.drain(..count);
+        // Bun also takes options before the word `test`.
+        if words.first() == program.first() {
+            let end = words.iter().skip(1).position(|w| !w.starts_with('-'));
+            if let (Some(end), Some(name)) = (end, program.get(1))
+                && words[end + 1] == *name
+            {
+                words.remove(end + 1);
+            } else if program.len() > 1 {
+                continue;
+            }
+            words.remove(0);
+            let here = !words.iter().any(|w| w.split('=').next() == Some("--cwd"));
+            let alone = parts.len() == 1;
+            return here.then_some(Run { words, alone, sets });
+        }
+    }
+    None
+}
+
+/// Whether a script starts something with a program in its own folder, such as a file that then
+/// runs the tests.
+pub(crate) fn starts_here(does: &str, program: &str) -> bool {
+    let mut words = does.split([' ', '&', '|', ';']);
+    let leaves = |w: &str| w == "cd" || w.starts_with("--cwd") || w == "vitest";
+    does.split([' ', '&', '|', ';']).any(|w| w == program) && !words.any(leaves)
+}
+
+/// The command for one of the scripts in the manifest at the root, and what the script does.
+fn script(files: &Snapshot, name: &str) -> Option<(String, String)> {
+    let does = script_in(files.text("package.json")?, name)?;
+    let has = |name: &str| files.files.contains_key(name);
+    let program = match () {
+        () if has("pnpm-lock.yaml") => "pnpm",
+        () if has("yarn.lock") => "yarn",
+        () if has("bun.lock") || has("bun.lockb") => "bun",
+        () => "npm",
+    };
+    Some((format!("{program} run {name}"), does))
+}
+
+/// What a person runs once after Undercar wrote files, so that the repository's own check of the
+/// format accepts them.
+pub fn format(files: &Snapshot) -> Option<String> {
+    let (command, _) = script(files, "format").or_else(|| script(files, "fmt"))?;
+    Some(format!(
+        "Run {command} once, because a check of the format may cover these files too."
+    ))
+}
+
+/// Whether a script starts a program that runs tests. A folder can be called `tests` too, and a
+/// script such as `test:types` may only check types, so `script` gives what another one does.
+fn runs_tests(does: &str, script: &dyn Fn(&str) -> Option<String>, deep: usize) -> bool {
+    does.split(['&', '|', ';']).any(|part| {
+        // Variables can stand before a program.
+        let mut words = part
+            .split_whitespace()
+            .skip_while(|w| w.contains('=') || *w == "cross-env");
+        let mut first = words.next();
+        if matches!(first, Some("npx" | "bunx")) {
+            first = words.find(|w| !w.starts_with('-'));
+        }
+        let first = first.unwrap_or_default();
+        match first {
+            "vitest" | "jest" => return true,
+            "node" => return words.any(|w| w == "--test"),
+            "turbo" | "nx" => return words.any(|w| w == "test"),
+            "bun" | "npm" | "pnpm" | "yarn" | "deno" => {}
+            _ => return false,
+        }
+        // The name of the script comes after options, some of which have a value.
+        while let Some(word) = words.next() {
+            match word {
+                "--filter" | "-F" | "--cwd" | "-C" | "--dir" | "--workspace" => {
+                    words.next();
+                }
+                "run" | "exec" => {}
+                _ if word.starts_with('-') => {}
+                "test" | "vitest" | "jest" => return true,
+                _ => {
+                    let other = script(word).filter(|_| deep > 0);
+                    return other.is_some_and(|does| runs_tests(&does, script, deep - 1));
+                }
+            }
+        }
+        false
+    })
+}
+
+/// The commands for a complete change. If JavaScript has a script for all of that here, it
+/// replaces the guesses about JavaScript.
+fn whole(files: &Snapshot) -> Vec<String> {
+    let other = |name: &str| script_in(files.text("package.json")?, name);
+    match script(files, "check") {
+        Some((command, does)) if runs_tests(&does, &other, 5) => guesses(files, Some(command)),
+        _ => checks(files),
+    }
+}
+
 /// The commands that check a change, as far as the manifests give them away.
 pub(crate) fn checks(files: &Snapshot) -> Vec<String> {
+    guesses(files, None)
+}
+
+fn guesses(files: &Snapshot, javascript: Option<String>) -> Vec<String> {
     let mut all = Vec::new();
     let mut add = |folder: &str, command: String| {
         all.push(match folder {
@@ -209,19 +351,18 @@ pub(crate) fn checks(files: &Snapshot) -> Vec<String> {
         add(folder, format!("cargo {lint}{all} {targets}"));
         add(folder, format!("cargo test{test}"));
     }
-    if let Some((folder, manifest)) = nearest(files, &["package.json"]) {
+    if let Some(command) = javascript {
+        add("", command);
+    } else if let Some((folder, manifest)) = nearest(files, &["package.json"]) {
         let has = |name: &str| there(folder, name);
         let run = match () {
             () if has("pnpm-lock.yaml") => "pnpm exec",
             () if has("yarn.lock") => "yarn",
-            () if has("bun.lock") => "bunx --no-install",
+            () if has("bun.lock") || has("bun.lockb") => "bunx --no-install",
             () => "npx --no-install",
         };
+        let uses = |name: &str| uses(manifest, name);
         let manifest: serde_json::Value = serde_json::from_str(manifest).unwrap_or_default();
-        let uses = |name: &str| {
-            let lists = ["dependencies", "devDependencies"];
-            lists.iter().any(|list| manifest[list].get(name).is_some())
-        };
         if has("tsconfig.json") && uses("typescript") {
             add(folder, format!("{run} tsc --noEmit"));
         }
@@ -230,11 +371,12 @@ pub(crate) fn checks(files: &Snapshot) -> Vec<String> {
         } else if uses("jest") {
             add(folder, format!("{run} jest --findRelatedTests FILES"));
         } else if let Some(test) = manifest["scripts"]["test"].as_str()
-            // What `npm init` writes always fails.
-            && !test.contains("no test specified")
+            && !always_fails(test)
             && mainly_javascript(files)
         {
-            add(folder, "npm test".into());
+            // `bun test` would start Bun's own tests instead of the script.
+            let bun = has("bun.lock") || has("bun.lockb");
+            add(folder, if bun { "bun run test" } else { "npm test" }.into());
         }
     }
     if let Some((folder, _)) = nearest(files, PYTHON) {
