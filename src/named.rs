@@ -901,7 +901,7 @@ fn stop(child: &mut std::process::Child, signal: &str) {
 }
 
 /// Text without the codes that color a terminal.
-fn plain(text: &str) -> String {
+pub(crate) fn plain(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
     while let Some((before, after)) = rest.split_once("\u{1b}[") {

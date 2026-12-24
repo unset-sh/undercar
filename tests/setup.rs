@@ -386,7 +386,7 @@ fn upgrade_adds_a_hook_that_is_new() {
         serde_json::from_str::<serde_json::Value>(&repo.read(path)).unwrap(),
         new
     );
-    assert_eq!(new["hooks"].as_object().unwrap().len(), 4);
+    assert_eq!(new["hooks"].as_object().unwrap().len(), 5);
     // Who took the hooks out keeps them out.
     repo.write(path, "{}\n");
     repo.good(&["upgrade", "--yes"]);
