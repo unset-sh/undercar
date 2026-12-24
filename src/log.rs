@@ -64,6 +64,8 @@ pub enum Event {
     /// The agent saved the note `target`. `detail` stands for its words, so that it is no news to
     /// this agent later.
     Saved,
+    /// The agent wrote the file `target`, which did not exist. It has not seen any note about it.
+    New,
     /// The agent was asked to save what broke its change, after a helper had looked at it.
     Asked,
     /// The agent heard that a command ran no test. `detail` stands for the command.

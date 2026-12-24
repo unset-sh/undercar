@@ -1741,26 +1741,45 @@ fn a_lesson_is_asked_for_once_at_the_commit_after_a_review_led_to_repairs() {
         assert_eq!(text.contains("then undercar save"), asks, "{name}: {text}");
     }
 
-    // A new file leaves no line in the log when it is written.
+    // Who writes a new file, and whether a helper's look at it counts as a review.
+    let fresh = "src/fresh.rs";
+    for (writer, asks) in [("", true), ("a", false)] {
+        let repo = new("");
+        act(&repo, writer, "Write", fresh);
+        repo.write(fresh, "fn a() {}\n");
+        act(&repo, "a", "Read", fresh);
+        act(&repo, "", "Edit", fresh);
+        assert_eq!(commit(&repo).contains(ASK), asks, "{writer}");
+    }
+
+    // A pull or another branch brought the file, and nobody here changed it before the helper.
     let repo = new("");
     act(&repo, "", "Read", valve);
-    let fresh = "src/fresh.rs";
-    act(&repo, "", "Write", fresh);
     repo.write(fresh, "fn a() {}\n");
     act(&repo, "a", "Read", fresh);
     act(&repo, "", "Edit", fresh);
-    assert!(commit(&repo).contains(ASK));
+    assert!(!commit(&repo).contains(ASK));
 
-    // A sync brought another version of a finding, and the agent wrote none.
-    let repo = new("");
-    act(&repo, "", "Read", finding);
-    std::thread::sleep(std::time::Duration::from_millis(20));
-    let text = fs::read_to_string(repo.0.path().join(finding)).unwrap();
-    repo.write(finding, &format!("{text}\nMore.\n"));
-    act(&repo, "", "Edit", pump);
-    act(&repo, "a", "Read", pump);
-    act(&repo, "", "Edit", pump);
-    assert!(commit(&repo).contains(ASK));
+    // The agent wrote a finding with its tool, or with a script.
+    for script in [false, true] {
+        let repo = new("");
+        act(&repo, "", "Edit", pump);
+        act(&repo, "a", "Read", pump);
+        act(&repo, "", "Edit", pump);
+        let more = "undercar/WA-01-01-01-410-005-more.md";
+        act(
+            &repo,
+            "",
+            if script { "Read" } else { "Write" },
+            if script { finding } else { more },
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        if script {
+            let text = fs::read_to_string(repo.0.path().join(finding)).unwrap();
+            repo.write(finding, &format!("{text}\nMore.\n"));
+        }
+        assert!(!commit(&repo).contains(ASK), "{script}");
+    }
 
     // A script changed the file, and the commit is the first call after it.
     let repo = new("");

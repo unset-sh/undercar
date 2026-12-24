@@ -1516,6 +1516,7 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
     // A file beyond the first few does not count as seen, so it can still bring up its notes.
     let counts = |p: &&String| seen.contains(p.as_str()) || new.contains(p);
     rows.extend(paths.iter().filter(counts).map(|p| row(event, p)));
+    rows.extend(fresh.iter().map(|p| row(Event::New, p)));
     if new.is_empty() && fresh.is_empty() && guided.is_empty() && !first {
         return Ok((None, rows));
     }
@@ -1791,16 +1792,16 @@ fn stop(input: &Value, log: &Log) -> Result<(Option<String>, Vec<Row>)> {
 }
 
 /// The code that a helper opened after it had changed, and that changed again after the helper.
-/// Writing a new file leaves no line in the log, so `is_new` says which came with this session.
-fn repaired<'a>(rows: &[&'a Row], is_new: impl Fn(&str) -> bool) -> BTreeSet<&'a str> {
-    let code = |r: &Row| r.event == Event::Change && guides::is_code(&r.target);
+fn repaired<'a>(rows: &[&'a Row]) -> BTreeSet<&'a str> {
+    let code =
+        |r: &Row| matches!(r.event, Event::Change | Event::New) && guides::is_code(&r.target);
     // A file seen to change on disk is logged for whoever opened it last, so that says nothing
     // about who did it.
     let writes = |r: &&&Row| code(r) && r.detail.is_empty();
     let writers: HashSet<_> = rows.iter().filter(writes).map(|r| &r.agent).collect();
     let mut changed = HashSet::new();
-    // By helper: where it was last at work, and which files it opened, after a change or not.
-    let mut helpers: BTreeMap<&str, (usize, BTreeMap<&str, bool>)> = BTreeMap::new();
+    // By helper: where it was last at work, and which changed files it opened.
+    let mut helpers: BTreeMap<&str, (usize, BTreeSet<&str>)> = BTreeMap::new();
     for (at, row) in rows.iter().enumerate() {
         if code(row) {
             changed.insert(row.target.as_str());
@@ -1809,16 +1810,13 @@ fn repaired<'a>(rows: &[&'a Row], is_new: impl Fn(&str) -> bool) -> BTreeSet<&'a
         if works && !row.agent.is_empty() && !writers.contains(&row.agent) {
             let (last, opened) = helpers.entry(&row.agent).or_default();
             *last = at;
-            let target = row.target.as_str();
-            *opened.entry(target).or_default() |= changed.contains(target);
+            opened.extend(changed.get(row.target.as_str()));
         }
     }
-    let after = |(last, opened): (usize, BTreeMap<&'a str, bool>)| {
+    let after = |(last, opened): (usize, BTreeSet<&'a str>)| {
         let later = rows[last..].iter().filter(|r| code(r));
-        let later: BTreeSet<_> = later.map(|r| r.target.as_str()).collect();
-        let is_new = &is_new;
-        let again = move |t: &&str| opened.get(t).is_some_and(|after| *after || is_new(t));
-        later.into_iter().filter(again)
+        let later = later.map(|r| r.target.as_str());
+        later.filter(move |t| opened.contains(t))
     };
     helpers.into_values().flat_map(after).collect()
 }
@@ -1840,18 +1838,13 @@ fn lesson(input: &Value, log: &Log, new: &[Row]) -> Result<Option<(String, Row)>
     let rows: Vec<_> = log.rows.iter().chain(new).collect();
     // The agent knows how, also where notes are part of the code and need no `save`.
     let finding = |r: &&&Row| {
-        // Others can change one too, and a sync brings that.
-        (r.event == Event::Saved || r.event == Event::Change && r.detail.is_empty())
+        matches!(r.event, Event::Saved | Event::Change | Event::New)
             && Code::of_file(&r.target).is_some_and(|c| c.kind == "410")
     };
     if rows.iter().any(|r| finding(&r)) {
         return Ok(None);
     }
-    let start = log.rows.iter().find(|r| r.event == Event::Start);
-    let before = std::cell::LazyCell::new(|| {
-        Snapshot::at_in(&log.here.root, start.map_or("HEAD", |r| &r.commit)).ok()
-    });
-    let files = repaired(&rows, |f| before.as_ref().is_some_and(|b| !b.exists(f)));
+    let files = repaired(&rows);
     let Some(config) = settings(&log.here.root).filter(|c| c.finish && !files.is_empty()) else {
         return Ok(None);
     };

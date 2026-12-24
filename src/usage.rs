@@ -552,6 +552,7 @@ fn line(row: &Row) -> String {
         Event::Skill => ("loads", row.target.clone()),
         Event::Saved => ("saves", row.target.clone()),
         Event::Seen => ("knows", "the newest of main and the notes".into()),
+        Event::New => ("creates", row.target.clone()),
         Event::Asked => ("is asked", "to save what broke its change".into()),
         Event::Untested => ("is told", "that a command ran no test".into()),
         Event::Outdated => ("is told", format!("{} is out of date", row.target)),
