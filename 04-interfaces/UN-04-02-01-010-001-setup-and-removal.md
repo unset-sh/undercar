@@ -27,6 +27,7 @@ based_on: [UN-04-01-01-010-001, UN-00-04-00-220-001]
 
 - **It refuses where Undercar is already set up.** It never changes a line that it did not write. If it cannot add an entry safely, it prints the entry instead.
 - **It does not invent topics.** The common ones in system 00 are enough to begin with. An agent proposes others after reading the code, and a person approves them.
+- **It offers one exploration at the end,** if it found no earlier notes: `undercar skill explore-repository`. Nothing starts by itself. The agent waits for a yes, because it installs and runs the project's code. It replaced the advice to propose topics, because a trial on three public repositories found most by running the tests on unchanged code. `init` doesn't look at notes on branches of their own, so after `remove` it can offer again.
 - **`remove` takes out only what `init` added**, found by markers and exact text. Everything else in those files stays.
 - **The notes stay**, with `.undercar.toml` beside them as `saved-undercar.toml`. A later `init` puts it back, so codes and topics continue.
 - **`remove --notes` deletes them too**, unless one has changes that are not committed. Other files in the folder stay.
