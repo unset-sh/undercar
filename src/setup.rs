@@ -34,10 +34,14 @@ const HOOKS: [(&str, &str); 2] = [
 ];
 /// Each event, and one line that runs `undercar hook` for it. Someone who has not installed
 /// Undercar gets no errors from it, and one message when a session starts.
-const EVENTS: [(&str, &str); 4] = [
+const EVENTS: [(&str, &str); 5] = [
     (
         "PreToolUse",
         "\n      { \"matcher\": \"^(Read|Edit|Write|NotebookEdit|Bash|apply_patch)$|^mcp__serena__\", \"hooks\": [{ \"type\": \"command\", \"command\": \"if command -v undercar >/dev/null; then undercar hook; fi\", \"timeout\": 20 }] }",
+    ),
+    (
+        "PostToolUse",
+        "\n      { \"matcher\": \"^Bash$\", \"hooks\": [{ \"type\": \"command\", \"command\": \"if command -v undercar >/dev/null; then undercar hook; fi\", \"timeout\": 20 }] }",
     ),
     (
         "UserPromptSubmit",
