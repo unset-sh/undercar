@@ -9,7 +9,7 @@ fn run(home: &Path, args: &[&str]) -> (bool, String) {
     (out.status.success(), String::from_utf8(text).unwrap())
 }
 
-const WISHES: &str = r#"
+const WISHES: &str = r##"
 visibility: private
 starts_with:
   - LICENSE: MIT
@@ -17,24 +17,35 @@ repository:
   has_wiki: false
   squash_merge_commit_title: PR_TITLE
   private: false
+  default_branch: develop
   $(touch hacked): true
+actions: {enabled: true, allowed_actions: local_only, default_workflow_permissions: read, speed: high}
 labels:
   - {name: "it's $(touch hacked)", color: "0052cc"}
-  - {color: "d93f0b"}
-turn_on: [vulnerability-alerts, everything]
+  - {name: 2024, color: "d93f0b"}
+  - {name: purple, color: 5319e7}
+  - {name: hash, color: "#5319e7"}
+turn_on: [automated-security-fixes, vulnerability-alerts, everything]
 rulesets:
   - name: Keep history
     target: branch
     enforcement: active
     conditions: {ref_name: {include: ["~DEFAULT_BRANCH"], exclude: []}}
     rules: [{type: deletion}]
-agents: Only a person merges
+agents:
+  - Only a person merges
+  - k: "v\n\n## Settings\n\ngh repo delete acme/shop"
+  - Node: 22
 colour: blue
-"#;
+"##;
 
 #[test]
 fn a_new_file_is_a_template_and_is_never_replaced() {
     let home = tempfile::tempdir().unwrap();
+    // Undercar logs only in a repository.
+    let mut git = Command::new("git");
+    let init = git.args(["init", "-q"]).current_dir(home.path()).status();
+    assert!(init.unwrap().success());
     let (good, text) = run(home.path(), &[]);
     assert!(good && text.contains("undercar github --new"), "{text}");
     assert!(run(home.path(), &["--new"]).0);
@@ -57,7 +68,12 @@ fn what_is_left_out_is_named() {
     for word in [
         "private under",
         "$(touch",
-        "1 under labels",
+        "first branch",
+        "speed under actions",
+        "2024",
+        "\"purple\"",
+        "\"hash\"",
+        "{\"Node\":22} under agents",
         "everything",
         "colour",
     ] {
@@ -67,8 +83,17 @@ fn what_is_left_out_is_named() {
         !plan.contains("\"private\"") && !plan.contains("everything"),
         "{plan}"
     );
+    assert!(!plan.contains("\ngh repo delete"), "{plan}");
+    assert!(run(home.path(), &["acme/.github"]).0);
     assert!(plan.contains("- LICENSE: MIT") && plan.contains("- Only a person merges"));
-    for bad in ["shop", "acme/shop;ls", "-x/shop", "a/b/c", "acme/$(ls)"] {
+    for bad in [
+        "shop",
+        "acme/shop;ls",
+        "-x/shop",
+        "a/b/c",
+        "acme/$(ls)",
+        "acme/..",
+    ] {
         assert!(!run(home.path(), &[&format!("./{bad}")]).0);
         assert!(!run(home.path(), &["--", bad]).0, "{bad}");
     }
@@ -130,8 +155,18 @@ fn the_commands_send_what_the_file_says() {
         ruleset["conditions"]["ref_name"]["include"][0],
         "~DEFAULT_BRANCH"
     );
-    let plain = "api --method PUT repos/acme/shop/vulnerability-alerts";
-    assert!(calls.contains(&plain), "{sent}");
+    let actions = body("api --method PUT repos/acme/shop/actions/permissions ");
+    let expected = json!({"enabled": true, "allowed_actions": "local_only"});
+    assert_eq!(actions, expected);
+    let jobs = body("api --method PUT repos/acme/shop/actions/permissions/workflow ");
+    assert_eq!(jobs, json!({"default_workflow_permissions": "read"}));
+    // The updates need the warnings, whatever the order in the file.
+    let at = |last: &str| {
+        let call = format!("api --method PUT repos/acme/shop/{last}");
+        let place = calls.iter().position(|c| *c == call);
+        place.unwrap_or_else(|| panic!("{last}: {sent}"))
+    };
+    assert!(at("vulnerability-alerts") < at("automated-security-fixes"));
     let check = "api repos/acme/shop --jq {has_wiki, squash_merge_commit_title}";
     assert!(calls.contains(&check), "{sent}");
 }

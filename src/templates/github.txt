@@ -22,6 +22,7 @@ visibility:
 
 # What is in the first commit, before anything else is built.
 starts_with:
+#  - "The first branch is called main"
 #  - "LICENSE: MIT"
 #  - "README.md: what it is and how to try it, in ten lines"
 #  - "AGENTS.md: how to build and test, and what agents may do"
@@ -41,6 +42,7 @@ repository:
 #  allow_auto_merge: true             # merges by itself once all checks pass
 
 # What automatic jobs may do unless they ask for more.
+# Also known: enabled, and with it allowed_actions and sha_pinning_required.
 # https://docs.github.com/en/rest/actions/permissions
 actions:
 #  default_workflow_permissions: read
@@ -50,9 +52,9 @@ actions:
 turn_on:
 #  - vulnerability-alerts              # warns about packages with known holes
 #  - automated-security-fixes          # opens pull requests that update them
-#  - private-vulnerability-reporting   # others can report a hole without making it public
+#  - private-vulnerability-reporting   # others can report a hole in secret, only if it is public
 
-# Labels beside those that GitHub adds itself. The color has no # in front.
+# Labels beside those that GitHub adds itself. Put the color in quotes, without a # in front.
 labels:
 #  - {name: blocked, color: "d93f0b", description: "Waits for something else"}
 
