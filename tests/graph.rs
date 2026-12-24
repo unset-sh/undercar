@@ -219,6 +219,27 @@ fn the_closest_tests_come_with_their_reason_and_a_command() {
             " (2)\n  tests/odd.py: named by XX-00-04-00-220-001 [note]\n  tests/test_money.py: imports it and uses its names 1 time [code]\n  to run them: pytest -q tests/odd.py tests/test_money.py\n"
         )
     );
+    // Only folders of tests make room for these, and no value of an option.
+    for (own, short) in [
+        ("pytest -q tests", "pytest -q"),
+        (
+            "uv run --project app pytest -v ./tests/ tests/odd.py",
+            "uv run --project app pytest -v",
+        ),
+        ("pytest --cov app -c x tests", "pytest --cov app -c x"),
+        (
+            "tests/pytest -n 2 --rootdir=app app",
+            "tests/pytest -n 2 --rootdir=app",
+        ),
+    ] {
+        let settings = format!(
+            "name = \"o/a\"\nproduct = \"XX\"\nnotes = \"notes\"\n\n[tools]\nchecks = [\"{own}\"]\n"
+        );
+        repo.write(".undercar.toml", &settings);
+        let text = repo.good(&["app/money.py"]);
+        let want = format!("to run them: {short} tests/odd.py tests/test_money.py\n");
+        assert!(text.contains(&want), "{own}: {text}");
+    }
     // A later change of both is a reason too.
     repo.write("app/tax.py", "def add(x):\n    return x + 1\n");
     repo.write(

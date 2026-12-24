@@ -793,8 +793,8 @@ fn checks_come_from_what_the_repository_runs_itself() {
         "run: go test -race ./...",
         "run: go test ./... -coverprofile=c.out",
     ]);
-    let node = r#"{"scripts": {"lint": "eslint .", "types": "tsc -b", "fix": "eslint --fix"}, "devDependencies": {"typescript": "5"}}"#;
-    let guide = "Run `cargo clippy --all-targets -- -D warnings`.\n\n```sh\n$ cargo test --all-features  # all\n```\n";
+    let node = r#"{"scripts": {"lint": "eslint .", "types": "tsc -p . --noEmit", "fix": "eslint --fix"}, "devDependencies": {"typescript": "5"}}"#;
+    let guide = "Before a change:\n\n- `cargo clippy --all-targets -- -D warnings` finds mistakes.\n\n```sh\n$ cargo test --all-features  # all\n```\n";
     let own = "<!-- undercar:start -->\n\n`cargo test --release`\n\n<!-- undercar:end -->\n";
     let gitlab = "test:\n  script:\n    - cargo test --all-features\n";
     #[rustfmt::skip]
@@ -815,7 +815,7 @@ fn checks_come_from_what_the_repository_runs_itself() {
         (&[("Cargo.toml", RUST), (".gitlab-ci.yml", gitlab)], &[
             "cargo check --tests", "cargo test --all-features   [as in .gitlab-ci.yml]",
         ]),
-        (&[("pyproject.toml", "[tool.pytest]\n"), (CI, &python)], &[
+        (&[("pyproject.toml", "[tool.pytest]\n"), ("src/a.py", ""), ("tests/test_a.py", ""), (CI, &python)], &[
             "uv run ruff format --check .   [as in .github/workflows/ci.yml]",
             "uv run mypy --strict src   [as in .github/workflows/ci.yml]",
             "uv run pytest -n auto tests   [as in .github/workflows/ci.yml]",
@@ -861,6 +861,152 @@ fn checks_come_from_what_the_repository_runs_itself() {
 }
 
 #[test]
+fn a_check_is_only_taken_over_whole_and_harmless() {
+    const CI: &str = ".github/workflows/ci.yml";
+    let node = r#"{"scripts": {"full": "npm run clean && tsc --noEmit", "clean": "rm -rf out", "types": "tsc -p .", "lint": "rm -rf dist && eslint . && npm publish", "ok": "eslint . && tsc --noEmit"}}"#;
+    let files = |more: &[(&str, &str)]| {
+        let mut all = vec![
+            ("Cargo.toml", RUST),
+            ("go.mod", "module x\n"),
+            ("package.json", node),
+            ("tsconfig.json", "{}"),
+            ("pyproject.toml", "[tool.pytest]\n"),
+            ("app/a.py", ""),
+            ("app/b.py", ""),
+            ("tests/test_a.py", ""),
+            ("web/a.ts", ""),
+        ];
+        all.extend(more);
+        Repo::new(&all)
+    };
+    let taken = |repo: &Repo| {
+        repo.good(&["init", "--yes"]);
+        let text = repo.good(&["tools"]);
+        let found = text.lines().filter(|l| l.contains("[as in"));
+        found.map(|l| l.trim().to_owned()).collect::<Vec<_>>()
+    };
+    let mut wrong = Vec::new();
+    // It changes files, covers a part, needs more than the code, or is only a piece of a command.
+    for run in [
+        "npm run full",
+        "npm run types",
+        "npm run lint",
+        "npx tsc",
+        "npx eslint --fix .",
+        "npx eslint app",
+        "npx prettier --write .",
+        "go test ./... -update",
+        "go test -tags=e2e ./...",
+        "go test ./cmd/...",
+        "GOARCH=386 go test ./...",
+        "golangci-lint run --new-from-rev main",
+        "golangci-lint run ./cmd/...",
+        "pytest --snapshot-update",
+        "pytest --collect-only",
+        "pytest -m slow",
+        "pytest --cov app",
+        "pytest ...",
+        "RUN_SLOW=1 pytest",
+        "ruff check --add-noqa",
+        "ruff check --select E9 .",
+        "ruff check tests",
+        "ruff format .",
+        "mypy --install-types app",
+        "mypy app/a.py",
+        "black .",
+        "cargo test --no-default-features",
+        "cargo test --lib",
+        "cargo test || true",
+        "cargo test | tee log",
+        "bash -c 'cd app && pyright -p x'",
+        "(cd app && pyright)",
+        "export KEY=1 && pyright",
+    ] {
+        let step = format!("on: push\njobs:\n  a:\n    steps:\n      - run: |\n          {run}\n");
+        let found = taken(&files(&[(CI, &step)]));
+        wrong.extend(found.into_iter().map(|f| format!("{run}: {f}")));
+    }
+    let job = |more: &str| {
+        format!(
+            "on: push\njobs:\n  a:\n    {more}\n    steps:\n      - run: cargo test --all-features\n"
+        )
+    };
+    for more in [
+        "if: github.ref == 'x'",
+        "services: {db: {image: postgres}}",
+        "env: {DATABASE_URL: x}",
+        "runs-on: windows-latest",
+    ] {
+        let found = taken(&files(&[(CI, &job(more))]));
+        wrong.extend(found.into_iter().map(|f| format!("{more}: {f}")));
+    }
+    let heredoc = "on: push\njobs:\n  a:\n    steps:\n      - run: |\n          cat <<E > x\n          pyright\n          E\n";
+    for (path, text) in [
+        (CI, heredoc),
+        (
+            ".gitlab-ci.yml",
+            "a:\n  only: [tags]\n  script: [pyright]\n",
+        ),
+        (
+            ".gitlab-ci.yml",
+            "a:\n  when: manual\n  script: [pyright]\n",
+        ),
+        (
+            "CONTRIBUTING.md",
+            "Do not use `pyright app tests`. Use `x` instead of `cargo test --all`.\n",
+        ),
+        (
+            "CONTRIBUTING.md",
+            "- `mypy` finds types.\n- `cargo test --all` is not for you.\n",
+        ),
+        (
+            "CONTRIBUTING.md",
+            "Never run these:\n\n- `cargo test --all`\n",
+        ),
+        (
+            "CONTRIBUTING.md",
+            "```sh\ncd web\n```\n\nThen:\n\n```sh\npyright\n```\n",
+        ),
+        (
+            "CONTRIBUTING.md",
+            "Please don't do this:\n\n```sh\npyright\n```\n",
+        ),
+    ] {
+        let found = taken(&files(&[(path, text)]));
+        wrong.extend(found.into_iter().map(|f| format!("{text}: {f}")));
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    // The same job is good without them, also when another workflow starts it.
+    let good = "cargo test --all-features   [as in .github/workflows/ci.yml]";
+    let plain = job("env: {CARGO_TERM_COLOR: always}");
+    assert_eq!(taken(&files(&[(CI, &plain)])), [good]);
+    let called = plain.replace("on: push", "on: workflow_call");
+    assert!(taken(&files(&[(CI, &called)])).is_empty());
+    let caller = "on: push\njobs:\n  a:\n    uses: ./.github/workflows/ci.yml\n";
+    let both = [
+        (CI, called.as_str()),
+        (".github/workflows/main.yml", caller),
+    ];
+    assert_eq!(taken(&files(&both)), [good]);
+    let ok = "on: push\njobs:\n  a:\n    steps:\n      - run: npm run ok\n";
+    assert_eq!(
+        taken(&files(&[(CI, ok)])),
+        ["npm run ok   [as in .github/workflows/ci.yml]"]
+    );
+    // Not every package has the feature.
+    let step =
+        "on: push\njobs:\n  a:\n    steps:\n      - run: cargo test --workspace --features x\n";
+    let many = Repo::new(&[
+        ("Cargo.toml", "[workspace]\nmembers = [\"a\"]\n"),
+        (CI, step),
+    ]);
+    assert_eq!(
+        taken(&many),
+        ["cargo test --workspace --features x   [as in .github/workflows/ci.yml]"]
+    );
+}
+
+#[test]
 fn init_shows_only_what_changes_and_where_decisions_are_already() {
     let hooks = "{\n  \"hooks\": {\n    \"PreToolUse\": [\n      { \"hooks\": [{ \"type\": \"command\", \"command\": \"a\" }] }\n    ],\n    \"SessionStart\": [\n      { \"hooks\": [{ \"type\": \"command\", \"command\": \"b\" }] }\n    ]\n  }\n}\n";
     let repo = Repo::new(&[
@@ -870,7 +1016,18 @@ fn init_shows_only_what_changes_and_where_decisions_are_already() {
         (".beads/issues/a.json", "{}"),
         ("src/decisions/mod.rs", ""),
         ("tests/adr/a.md", ""),
-        ("AGENTS.md", "# Water\n\n## Settled decisions\n\nNone.\n"),
+        ("docs/plans/a.md", ""),
+        ("docs/adr-001-tanks.md", ""),
+        ("content/decisions/a.md", ""),
+        ("testdata/adr/a.md", ""),
+        (
+            "CLAUDE.md",
+            "```sh\n# Decisions\n```\n\n# Decision making\n\nThe last line",
+        ),
+        (
+            "AGENTS.md",
+            "# Water\n\n## Settled decisions\n\nNo end of line",
+        ),
     ]);
     let text = repo.good(&["init"]);
     assert!(!text.lines().any(|l| l.starts_with("  - ")), "{text}");
@@ -885,7 +1042,7 @@ fn init_shows_only_what_changes_and_where_decisions_are_already() {
     );
     assert!(text.lines().count() < 100, "{text}");
     assert!(
-        text.contains("already keep decisions or plans: .beads/ (Beads), AGENTS.md:3 (\"Settled decisions\"), docs/ADR/. "),
+        text.contains("already keep decisions or plans: .beads/ (Beads), AGENTS.md:3 (\"Settled decisions\"), docs/, docs/ADR/, docs/plans/. "),
         "{text}"
     );
     repo.good(&["init", "--yes"]);

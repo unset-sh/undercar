@@ -642,18 +642,23 @@ fn command(
         } else if c.contains("pytest") && family(place.path) == "python" {
             let tests = tests.iter().filter(|t| family(t) == "python").copied();
             let tests: Vec<_> = tests.collect();
-            // Folders that a person's command names would bring back every test. A word after an
+            // Paths that a person's command names would bring back every test. A word after an
             // option can be its value.
             let folder = |w: &str| {
-                let folder = within(w.trim_end_matches('/'), "");
-                files.files.keys().any(|p| p.starts_with(&folder))
+                let path = w.trim_start_matches("./").trim_end_matches('/');
+                let folder = within(path, "");
+                files
+                    .files
+                    .keys()
+                    .any(|p| p == path || p.starts_with(&folder))
             };
+            let program = |w: &&str| *w == "pytest" || w.ends_with("/pytest");
             let mut command: Vec<&str> = Vec::new();
             let mut last = "";
             for word in c.split(' ') {
                 let value = last.starts_with('-') && !last.contains('=') && !PYTEST.contains(&last);
                 last = word;
-                if value || !command.contains(&"pytest") || !folder(word) {
+                if value || !command.iter().any(program) || !folder(word) {
                     command.push(word);
                 }
             }

@@ -109,7 +109,22 @@ fn scripts(files: &Snapshot, path: &str, text: &str) -> Vec<(String, String)> {
         return jobs.filter_map(script).map(at_top).collect();
     }
     if name.to_ascii_lowercase().ends_with(".md") {
-        return blocks(text).into_iter().map(at_top).collect();
+        // Who follows the text stays in the folder that an earlier block went to.
+        let moves = |block: &String| {
+            let mut to = block
+                .lines()
+                .filter_map(|l| l.trim_start_matches("$ ").strip_prefix("cd "));
+            to.any(|f| {
+                let folder = f.trim().trim_start_matches("./").trim_end_matches('/');
+                files
+                    .files
+                    .keys()
+                    .any(|p| p.starts_with(&format!("{folder}/")))
+            })
+        };
+        let all = blocks(text);
+        let end = all.iter().position(moves).map_or(all.len(), |at| at + 1);
+        return all.into_iter().take(end).map(at_top).collect();
     }
     // Make starts a shell for each line, and Just does so too.
     let lines = text.lines().filter(|l| l.starts_with([' ', '\t']));
@@ -185,9 +200,31 @@ fn workflow(files: &Snapshot, path: &str, text: &str) -> Vec<(String, String)> {
     out
 }
 
-/// The blocks of code in a text. A command in the middle of a sentence can be one to avoid, and so
-/// can a block after such a sentence. Undercar's own part is no source.
+/// The commands that a text shows on their own: blocks of code, and list items that begin with a
+/// command. One in the middle of a sentence can be one to avoid, and so can one below such a
+/// sentence. Undercar's own part is no source.
 fn blocks(text: &str) -> Vec<String> {
+    let bad = |said: &str| {
+        let no = [
+            "not",
+            "never",
+            "don't",
+            "don’t",
+            "avoid",
+            "instead",
+            "wrong",
+            "bad",
+            "no",
+            "cannot",
+            "can't",
+            "deprecated",
+            "old",
+            "without",
+        ];
+        let said = said.to_lowercase();
+        let mut words = said.split(|c: char| c.is_whitespace() || ",.:;!()*".contains(c));
+        words.any(|w| no.contains(&w))
+    };
     let (before, rest) = text
         .split_once("<!-- undercar:start -->")
         .unwrap_or((text, ""));
@@ -195,19 +232,38 @@ fn blocks(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     for text in [before, after] {
         let mut block: Option<String> = None;
+        let mut item: Option<String> = None;
+        // What stands above a list, and what was said last.
+        let mut above: Vec<String> = Vec::new();
         let mut said = String::new();
         for event in Parser::new(text) {
             match event {
                 Event::Start(Tag::CodeBlock(_)) => block = Some(String::new()),
                 Event::End(TagEnd::CodeBlock) => {
-                    let no = [
-                        "not", "never", "don't", "don’t", "avoid", "instead", "wrong", "bad",
-                    ];
-                    let said = std::mem::take(&mut said).to_lowercase();
-                    let mut words = said.split(|c: char| c.is_whitespace() || ",.:;!*".contains(c));
-                    out.extend(block.take().filter(|_| !words.any(|w| no.contains(&w))));
+                    let good = !bad(&said) && !above.iter().any(|a| bad(a));
+                    out.extend(block.take().filter(|_| good));
                 }
-                Event::Start(Tag::Paragraph | Tag::Heading { .. } | Tag::Item) => said.clear(),
+                Event::Start(Tag::List(_)) => above.push(said.clone()),
+                Event::End(TagEnd::List(_)) => {
+                    above.pop();
+                    said.clear();
+                }
+                Event::End(TagEnd::Item) => {
+                    let good = !bad(&said) && !above.iter().any(|a| bad(a));
+                    out.extend(item.take().filter(|_| good));
+                }
+                Event::Start(Tag::Item) => {
+                    item = None;
+                    said.clear();
+                }
+                Event::Start(Tag::Paragraph | Tag::Heading { .. }) => said.clear(),
+                // One word only names a program.
+                Event::Code(code) => {
+                    if said.trim().is_empty() && !above.is_empty() && code.contains(' ') {
+                        item = Some(code.to_string());
+                    }
+                    said.push('`');
+                }
                 Event::Text(part) => match &mut block {
                     Some(block) => *block += &part,
                     None => said += &part,
@@ -220,7 +276,8 @@ fn blocks(text: &str) -> Vec<String> {
     out
 }
 
-/// Reads the commands of one shell text. It stops where only a shell knows what runs.
+/// Reads the commands of one shell text. It stops where only a shell knows what runs, and passes
+/// over what has quotes or joins that can hide a failure, so it needs no reader for them.
 fn read(files: &Snapshot, path: &str, folder: &str, script: &str, out: &mut Vec<Written>) {
     let start = folder.trim_start_matches("./").trim_end_matches('/');
     let mut folder = if start == "." { "" } else { start }.to_owned();
@@ -232,9 +289,13 @@ fn read(files: &Snapshot, path: &str, folder: &str, script: &str, out: &mut Vec<
     for line in script.lines().map(str::trim) {
         let line = line.trim_start_matches("$ ");
         let line = line.split(" #").next().unwrap_or_default();
+        if line.starts_with('#') {
+            continue;
+        }
         let first = line.split_whitespace().next().unwrap_or_default();
         let opens = [
-            "if", "for", "while", "until", "case", "function", "exit", "exec",
+            "if", "for", "while", "until", "case", "function", "exit", "exec", "export", "source",
+            ".", "pushd",
         ];
         let quotes = |q: char| line.matches(q).count() % 2 == 1;
         if opens.contains(&first) || quotes('\'') || quotes('"') {
@@ -248,7 +309,10 @@ fn read(files: &Snapshot, path: &str, folder: &str, script: &str, out: &mut Vec<
             if command.contains(|c: char| "$`{}|;<>*?()[]&\\!".contains(c) || c.is_control())
                 || command.len() > 200
             {
-                // The rest of the line can depend on it.
+                // The folder can change in it, and a function or a group can go on below.
+                if command.contains("cd ") || command.contains(['(', '{']) {
+                    return;
+                }
                 break;
             }
             if let Some(to) = command.strip_prefix("cd ") {
@@ -314,6 +378,9 @@ struct Here<'a> {
 impl Here<'_> {
     /// Whether these folders hold most of the files with such a name.
     fn most(&self, folders: &[&str], file: impl Fn(&str) -> bool) -> bool {
+        if folders.is_empty() || folders.contains(&".") {
+            return true;
+        }
         let start = match self.folder {
             "" => String::new(),
             folder => format!("{folder}/"),
@@ -321,17 +388,15 @@ impl Here<'_> {
         let inside = |path: &str| {
             folders.iter().any(|f| {
                 let folder = f.trim_start_matches("./").trim_end_matches('/');
-                *f == "."
-                    || path
-                        .strip_prefix(folder)
-                        .is_some_and(|p| p.starts_with('/'))
+                path.strip_prefix(folder)
+                    .is_some_and(|p| p.starts_with('/'))
             })
         };
         let all = self.files.files.keys();
         let all = all.filter_map(|p| p.strip_prefix(&start));
         let all: Vec<_> = all.filter(|p| file(p)).collect();
         let named = all.iter().filter(|p| inside(p)).count();
-        folders.is_empty() || named * 2 > all.len()
+        named * 2 > all.len()
     }
 
     /// What a command checks, and how much it covers. `None` if it checks only a part, changes
@@ -373,6 +438,8 @@ impl Here<'_> {
         }
         let (program, words) = words.split_first()?;
         let python = |p: &str| p.ends_with(".py");
+        // Many projects check types in what they ship and not in their tests.
+        let ships = |p: &str| python(p) && !p.split('/').any(|f| f.starts_with("test"));
         let scripts = |p: &str| {
             let ends = [
                 ".js", ".jsx", ".mjs", ".ts", ".tsx", ".mts", ".vue", ".svelte",
@@ -458,13 +525,12 @@ impl Here<'_> {
                 ];
                 let folders = known(words, &alone, &["--config-file"])?;
                 let strict = i32::from(words.contains(&"--strict"));
-                self.most(&folders, python)
+                self.most(&folders, ships)
                     .then_some((Kind::PythonTypes, strict))
             }
             "pyright" | "basedpyright" => {
                 let folders = known(words, &["--warnings"], &[])?;
-                self.most(&folders, python)
-                    .then_some((Kind::PythonTypes, 0))
+                self.most(&folders, ships).then_some((Kind::PythonTypes, 0))
             }
             "pytest" => {
                 let valued = [
