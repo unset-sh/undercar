@@ -265,6 +265,8 @@ fn lines(source: &str) -> Vec<Line> {
     let mut block = Block::default();
     // The headings above a place, with their level.
     let mut headings: Vec<(HeadingLevel, String)> = Vec::new();
+    // A line in bold type that leads the next list.
+    let mut line = String::new();
     // What each open list or cell stands under, and the first text of each open entry. `None` is an
     // entry without a text so far.
     let mut open: Vec<Option<String>> = Vec::new();
@@ -306,6 +308,7 @@ fn lines(source: &str) -> Vec<Line> {
         if ends && !block.text.trim().is_empty() {
             let done = std::mem::take(&mut block);
             let above = headings.iter().map(|h| h.1.as_str());
+            let above = above.chain((!open.is_empty()).then_some(line.as_str()));
             let above = above.chain(open.iter().flatten().map(String::as_str));
             let above: Vec<_> = above.filter(|a| !a.is_empty()).collect();
             for part in done.sentences().into_iter().filter(|_| title.is_none()) {
@@ -338,17 +341,19 @@ fn lines(source: &str) -> Vec<Line> {
             if let Some(first @ None) = open.last_mut() {
                 *first = Some(std::mem::take(&mut last));
             }
-            // A line in bold type often stands for a heading.
+            // A line in bold type often stands for the heading of the next list.
             let whole = source.get(range.clone()).unwrap_or_default().trim();
             let bold = ["**", "__"].iter().any(|m| {
                 let inner = whole.strip_prefix(m).and_then(|w| w.strip_suffix(m));
                 inner.is_some_and(|i| !i.contains(m) && i.split_whitespace().count() <= 3)
             });
             if bold && open.is_empty() && !last.is_empty() {
-                headings.retain(|(l, _)| *l < HeadingLevel::H6);
-                headings.push((HeadingLevel::H6, std::mem::take(&mut last)));
+                line = std::mem::take(&mut last);
+            } else if open.is_empty() && !leads && !done.text.trim_end().ends_with(':') {
+                line.clear();
             }
             if let Some(level) = title {
+                line.clear();
                 headings.retain(|(l, _)| *l < level);
                 headings.push((level, std::mem::take(&mut last)));
             }
@@ -368,6 +373,9 @@ fn lines(source: &str) -> Vec<Line> {
             }
             Event::End(TagEnd::List(_)) => {
                 open.pop();
+                if open.is_empty() {
+                    line.clear();
+                }
                 last.clear();
             }
             Event::Text(text) if !code => block.add(text, span, false),
@@ -509,7 +517,9 @@ fn show(text: &str) -> String {
 /// any form.
 fn command(text: &str) -> String {
     const WORDS: usize = 3;
-    const BEFORE_KEY: [&str; 6] = ["login", "password", "passwd", "auth", "token", "secret"];
+    const BEFORE_KEY: [&str; 8] = [
+        "echo", "printf", "login", "password", "passwd", "auth", "token", "secret",
+    ];
     let words: Vec<_> = text.split_whitespace().collect();
     let plain = |w: &&&str| !w.starts_with('-') && !w.contains(['=', ':', '@', '?', '%']);
     let begin = words.iter().take(WORDS).take_while(plain).count();

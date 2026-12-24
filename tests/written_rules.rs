@@ -172,10 +172,10 @@ fn a_heading_that_turns_a_line_around_stays_with_it() {
             "# Never without a yes\n\n### Allowed\n\n- ",
             "[Never without a yes > Allowed]",
         ),
-        (
-            "**Never**\n\n- Force.\n\nYou may:\n\n- ",
-            "[Never > You may]",
-        ),
+        ("**Never**\n\n- Force.\n\nYou may:\n\n- ", "AGENTS.md:7"),
+        ("**Never**\n\n- Force.\n\n", "AGENTS.md:5"),
+        ("**Don't merge**\n\n", "AGENTS.md:3"),
+        ("**Never**\n\nMerge.\n\n- ", "AGENTS.md:5"),
         ("- Never:\n  - x\n\n  You may:\n  - ", "[Never > You may]"),
         ("Never do the following.\n\n- ", "[Never do the following.]"),
         // What stands on its own is no heading.
@@ -323,7 +323,7 @@ fn many_permissions_hide_neither_the_mode_nor_a_line() {
 fn an_approved_command_shows_only_its_beginning() {
     let folder = project(&[(
         ".claude/settings.json",
-        r#"{"permissions": {"allow": ["Bash(docker login -u me -p hunter2 reg)", "Bash(PIN=hunter2 ./unlock)", "Bash(mysqladmin password hunter2)", "Bash(curl -H 'X-Id: hunter2' https://x)", "Bash(gh pr view:*)", "Bash(npm run test *)", "Read(~/notes/**)"]}}"#,
+        r#"{"permissions": {"allow": ["Bash(docker login -u me -p hunter2 reg)", "Bash(PIN=hunter2 ./unlock)", "Bash(echo hunter2 | docker login --password-stdin)", "Bash(mysqladmin password hunter2)", "Bash(curl -H 'X-Id: hunter2' https://x)", "Bash(gh pr view:*)", "Bash(npm run test *)", "Read(~/notes/**)"]}}"#,
     )]);
     let text = find(folder.path()).unwrap();
     assert!(!text.contains("hunter2"), "{text}");
