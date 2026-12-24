@@ -564,21 +564,25 @@ pub(crate) fn practice(
     (!parts.is_empty()).then(|| (format!("For {path}. {}\n{doubts}", parts.join(". ")), told))
 }
 
-/// A note that was shown, the path that brought it up, and whether it is out of date.
-type Told = (String, String, bool);
+/// What an agent hears about how to test a file.
+struct Testing {
+    text: String,
+    /// The runbook, if it is new to the agent, and whether it is out of date.
+    runbook: Option<(String, bool)>,
+    /// The file, and each test whose line in the runbook in second place was shown.
+    hints: Vec<(String, String)>,
+}
 
 /// How to test a file: the command for its closest tests, and the runbook that shows how tests run
 /// here. It comes when the file is opened. Most agents change files with a script that also runs
-/// the tests, so at the change it is too late. `rows` are what this agent did and was shown. With
-/// the text come the notes in it, each with the path that brought it up.
-fn testing(
-    files: &Snapshot,
-    index: &Index,
-    path: &str,
-    rows: &[&Row],
-) -> Option<(String, Vec<Told>)> {
+/// the tests, so at the change it is too late. `rows` are what this agent did and was shown.
+fn testing(files: &Snapshot, index: &Index, path: &str, rows: &[&Row]) -> Option<Testing> {
+    let hinted = |target: &str, note: &str| {
+        let mut hints = rows.iter().filter(|r| r.event == Event::Hint);
+        hints.any(|r| r.target == target && r.detail == note)
+    };
     // A test is its own test, and an agent that opens one knows that.
-    if Code::of_file(path).is_some() || symbols::is_test(path) {
+    if Code::of_file(path).is_some() || symbols::is_test(path) || hinted(path, "") {
         return None;
     }
     let (tests, command) = related::to_run(files, index, path);
@@ -588,42 +592,47 @@ fn testing(
         return None;
     }
     let how = command.unwrap_or_else(|| tests.join(", "));
-    let mut out = format!("Tests closest to {path}: {how}\n");
+    let mut text = format!("Tests closest to {path}: {how}\n");
+    let mut hints = vec![(path.to_owned(), String::new())];
+    let mut new = None;
     let runbook = related::runbook(files, path, |_, text, h| {
         let known = Standing::of(files, text, h);
         known.doubt.is_none() && !known.idle(path)
     });
-    let mut told = Vec::new();
-    if let Some((note, text, h)) = runbook {
-        let old = stale(index, note, path);
+    if let Some((note, says, h)) = runbook {
         if !rows.iter().any(|r| r.file() == Some(note)) {
-            let known = Standing::of(files, text, &h);
+            let known = Standing::of(files, says, &h);
             let _ = writeln!(
-                out,
+                text,
                 "How tests run here: {} [{}{}] undercar read {}",
                 h.title,
                 standing(files, index, note, &h, &known),
                 citations(files, index, note, path),
                 h.code
             );
-            told.push((note.to_owned(), path.to_owned(), old));
+            new = Some((note.to_owned(), stale(index, note, path)));
         }
-        // Such as how long one of them takes. Each line comes once.
-        let said = |t: &str| {
-            let mut shown = rows.iter().filter(|r| r.event == Event::Shown);
-            shown.any(|r| r.target == note && r.detail == t)
-        };
-        let new: Vec<_> = tests.iter().filter(|t| !said(t)).collect();
-        let about = |l: &&str| new.iter().any(|t| l.contains(t.as_str()));
-        for line in text.lines().filter(about).take(2) {
-            let of = new.iter().filter(|t| line.contains(t.as_str()));
-            told.extend(of.map(|t| (note.to_owned(), t.to_string(), old)));
+        // Such as how long one of them takes. Each test brings one line, and only once.
+        let mut lines = Vec::new();
+        for test in tests.iter().filter(|t| !hinted(t, note)) {
+            if let Some(line) = says.lines().find(|l| l.contains(test.as_str())) {
+                hints.push((test.clone(), note.to_owned()));
+                if !lines.contains(&line) {
+                    lines.push(line);
+                }
+            }
+        }
+        for line in lines {
             let line = line.replace("**", "").replace('`', "");
             let line = short(line.trim_start_matches(['-', '*', ' ']), LEAD);
-            let _ = writeln!(out, "{} says: {line}", h.code);
+            let _ = writeln!(text, "{} says: {line}", h.code);
         }
     }
-    Some((out, told))
+    Some(Testing {
+        text,
+        runbook: new,
+        hints,
+    })
 }
 
 /// Everything that an agent sees about a file it did not see before: a few lines each, and the
@@ -1021,10 +1030,16 @@ fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
         }
         let mine = log.rows.iter().filter(|r| r.agent.is_empty());
         let mine: Vec<_> = mine.chain(&rows).collect();
-        if let Some((words, told)) = testing(&files, &index, path, &mine) {
-            text += &words;
-            let told = told.iter();
-            rows.extend(told.map(|(n, by, old)| shown(log, TOOL, n, by, age(*old))));
+        if let Some(found) = testing(&files, &index, path, &mine) {
+            text += &found.text;
+            let note = found.runbook.iter();
+            rows.extend(note.map(|(n, old)| shown(log, TOOL, n, path, age(*old))));
+            rows.extend(found.hints.into_iter().map(|(target, detail)| Row {
+                tool: TOOL.into(),
+                target,
+                detail,
+                ..log.row(Event::Hint)
+            }));
         }
     }
     let mine = log.rows.iter().filter(|r| r.agent.is_empty());
@@ -1200,12 +1215,16 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
             .copied()
             .chain(rows.iter().filter(own))
             .collect();
-        if let Some((words, told)) = testing(&files, &index, path, &all) {
-            text += &words;
-            rows.extend(told.into_iter().map(|(note, by, old)| Row {
+        if let Some(found) = testing(&files, &index, path, &all) {
+            text += &found.text;
+            rows.extend(found.runbook.map(|(note, old)| Row {
                 result: age(old).into(),
-                detail: by,
+                detail: (*path).clone(),
                 ..row(Event::Shown, &note)
+            }));
+            rows.extend(found.hints.into_iter().map(|(target, detail)| Row {
+                detail,
+                ..row(Event::Hint, &target)
             }));
         }
     }

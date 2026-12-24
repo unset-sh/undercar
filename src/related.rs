@@ -131,7 +131,6 @@ pub fn tests(
     take(SHOWN, &|r| if r.outdated { 0 } else { r.ran.len() });
     take(2, &|r| r.changed);
     take(1, &|r| usize::from(r.named));
-    take(SHOWN, &|r| r.notes.len());
     out.extend(rest);
     out
 }

@@ -405,6 +405,34 @@ fn an_opened_file_names_its_tests_and_how_they_run() {
         json!({ "prompt": "Look at src/pump.rs" }),
     );
     assert!(task.contains(&hint), "{task}");
+    let again = json!({ "prompt": "And src/pump.rs again" });
+    assert!(
+        !repo
+            .hook("UserPromptSubmit", again)
+            .contains("Tests closest")
+    );
+    let open = json!({ "tool_name": "Bash", "tool_input": { "command": "cat src/pump.rs" } });
+    assert!(!repo.hook("PreToolUse", open).contains("Tests closest"));
+    // Two lines about one test don't hide what is said about another.
+    repo.write("tests/tide.rs", "#[test]\nfn tides() {}\n");
+    repo.write("src/pump.rs", "// pump\nfn start() { run(7) }\n// end\n");
+    repo.git(&["add", "tests", "src"]);
+    repo.git(&["commit", "--quiet", "-m", "z"]);
+    let more = format!(
+        "{says}\n- tests/flow.rs is old.\n- tests/flow.rs is long.\n- tests/tide.rs needs a tide."
+    );
+    runbook("", &more);
+    let text = call("e", "cat src/pump.rs");
+    assert!(text.contains("says: tests/tide.rs needs a tide."), "{text}");
+    assert!(!text.contains("is old"), "{text}");
+    // A line about a test does not count as the runbook of that test.
+    let other = "WA-01-01-01-110-002";
+    repo.write(
+        &format!("undercar/{other}-flow.md"),
+        &format!("---\nid: {ID}8\ncode: {other}\ntitle: How do I read the flow?\nby: agent\nstatus: current\nfiles: [tests/flow.rs]\n---\n\n# How do I read the flow?\n\nSlowly.\n"),
+    );
+    let text = call("e", "cat tests/flow.rs");
+    assert!(text.contains(other), "{text}");
     // The line about the runbook of a file already names it.
     runbook("files: [src/pump.rs]\n", says);
     let text = call("b", "cat src/pump.rs");
