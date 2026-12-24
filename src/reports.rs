@@ -404,8 +404,8 @@ impl Case {
     }
 
     /// Whether an assertion failed, and not something else on the way to it.
-    pub fn asserted(&self) -> bool {
-        if lacks(&self.message) || lacks(&self.text) {
+    pub fn asserted(&self, family: &str) -> bool {
+        if family != "python" && (lacks(&self.message) || lacks(&self.text)) {
             return false;
         }
         let starts = ["assert", "AssertionError", "Failed: DID NOT RAISE"];

@@ -6,7 +6,7 @@ use crate::{
 use serde_json::Value;
 use std::{
     collections::BTreeMap,
-    ffi::{OsStr, OsString},
+    ffi::OsString,
     fs,
     path::{Path, PathBuf},
     process::{Command, ExitStatus, Stdio},
@@ -27,35 +27,10 @@ pub(crate) const UNSURE: &str = "it stopped before an assertion failed";
 /// Where tests run that are not run in the checkout.
 #[derive(Default)]
 pub struct Away {
-    pub env: Vec<(&'static str, OsString)>,
+    /// All that a program there gets to know. Anything else could lead it to the checkout.
+    pub env: Vec<(OsString, OsString)>,
     /// Names the process group of what runs now, so that it can be stopped if Undercar ends.
     pub group: Option<PathBuf>,
-    /// The checkout, under the names that it has here. A program must not find it.
-    pub hidden: Vec<PathBuf>,
-}
-
-impl Away {
-    /// Whether an inherited variable could lead a program out of the copy.
-    fn leads_out(&self, name: &str, value: &OsStr) -> bool {
-        // They say who a person is, or where their settings are.
-        const FINE: [&str; 6] = [
-            "GIT_AUTHOR_",
-            "GIT_COMMITTER_",
-            "GIT_CONFIG_GLOBAL",
-            "GIT_CONFIG_SYSTEM",
-            "GIT_CONFIG_NOSYSTEM",
-            "GIT_SSL_",
-        ];
-        match name {
-            // Only programs are found there.
-            "PATH" => false,
-            "OLDPWD" | "INIT_CWD" => true,
-            _ if name.starts_with("GIT_") => !FINE.iter().any(|f| name.starts_with(f)),
-            // Such as `CARGO_HOME`, which holds packages.
-            _ if name.ends_with("_HOME") => false,
-            _ => self.hidden.iter().any(|h| Path::new(value).starts_with(h)),
-        }
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -92,14 +67,31 @@ pub(crate) fn above(line: &str) -> bool {
 
 /// The first line of what belongs to the function or module in this line, both counted from 0.
 pub(crate) fn top(lines: &[&str], mut line: usize) -> usize {
-    // How many brackets a line leaves open.
+    // How many brackets a line leaves open, without those in its strings.
     let open = |l: &str| {
-        let count = |all: [char; 3]| l.matches(all).count() as isize;
-        count(['(', '[', '{']) - count([')', ']', '}'])
+        let mut depth = 0isize;
+        let mut rest = l.chars();
+        while let Some(c) = rest.next() {
+            match c {
+                '(' | '[' | '{' => depth += 1,
+                ')' | ']' | '}' => depth -= 1,
+                '"' | '\'' if rest.as_str().contains(c) => {
+                    while let Some(inner) = rest.next() {
+                        match inner {
+                            '\\' => drop(rest.next()),
+                            _ if inner == c => break,
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        depth
     };
     while line > 0 {
         let last = lines[line - 1].trim();
-        if above(last) && open(last) >= 0 {
+        if above(last) {
             line -= 1;
             continue;
         }
@@ -228,32 +220,73 @@ fn module(root: &str, path: &str) -> Option<String> {
     Some(names.into_iter().map(|n| format!("{n}::")).collect())
 }
 
-/// How often a text says that a test should not count.
-pub fn skips(text: &str) -> usize {
-    const MARKS: [&str; 12] = [
-        "#[ignore",
-        ".skip(",
-        ".skipIf(",
-        ".todo(",
-        // The others in the file do not run then.
-        ".only(",
-        "xdescribe(",
-        "fdescribe(",
-        "mark.skip",
-        "mark.xfail",
-        "pytest.skip(",
-        "unittest.skip",
-        "skipTest(",
-    ];
-    MARKS.iter().map(|m| text.matches(m).count()).sum()
+/// The words before `.skip(` that stand for tests in JavaScript. Other things have that too.
+const GROUPS: [&str; 4] = ["describe", "suite", "context", "test.describe"];
+const SINGLE: [&str; 3] = ["test", "it", "t"];
+
+/// Whether a line of JavaScript calls one of these: `it.skip(`, but not `items.skip(`.
+fn calls(line: &str, names: &[&str], ends: &[&str]) -> bool {
+    let named = |before: &str| {
+        names.iter().any(|n| {
+            let rest = before.strip_suffix(n);
+            rest.is_some_and(|r| !r.ends_with(|c: char| c.is_alphanumeric() || "_$.".contains(c)))
+        })
+    };
+    let mut places = ends.iter().flat_map(|e| line.match_indices(e));
+    places.any(|(at, _)| named(&line[..at]))
 }
 
-/// The lines outside of all tests that switch off a whole group of them, counted from 1.
+/// How often a text says that a test should not count.
+pub fn skips(path: &str, text: &str) -> usize {
+    let marks: &[&str] = match family(path) {
+        "rust" => &["#[ignore"],
+        "python" => &[
+            "mark.skip",
+            "mark.xfail",
+            "pytest.skip(",
+            "unittest.skip",
+            "skipTest(",
+        ],
+        _ => {
+            let ends = [".skip(", ".skipIf(", ".todo(", ".skip.each("];
+            let off = |l: &&str| calls(l, &SINGLE, &ends);
+            return text.lines().filter(off).count();
+        }
+    };
+    marks.iter().map(|m| text.matches(m).count()).sum()
+}
+
+/// The lines that switch off a whole group of tests, counted from 1.
 pub fn skipped_groups(path: &str, text: &str) -> Vec<usize> {
     let tests = tests(path, text);
-    let lines = text.lines().zip(1..).filter(|(l, _)| skips(l) > 0);
-    let outside = |n: &usize| !tests.iter().any(|t| t.lines.0 <= *n && *n <= t.lines.1);
-    lines.map(|(_, n)| n).filter(outside).collect()
+    if tests.is_empty() {
+        return Vec::new();
+    }
+    let outside = |n: usize| !tests.iter().any(|t| t.lines.0 <= n && n <= t.lines.1);
+    let off = |(n, line): (usize, &str)| {
+        let line = line.trim_start();
+        match family(path) {
+            "rust" => false,
+            "python" => {
+                outside(n)
+                    && (line.starts_with('@')
+                        || line.starts_with("pytestmark")
+                        || line.contains("allow_module_level"))
+                    && skips(path, line) > 0
+            }
+            // With `only`, the others in the file do not run.
+            _ => {
+                let all = [&GROUPS[..], &SINGLE[..]].concat();
+                ["xdescribe(", "fdescribe("]
+                    .iter()
+                    .any(|s| line.starts_with(s))
+                    || calls(line, &GROUPS, &[".skip(", ".skipIf("])
+                    || calls(line, &all, &[".only("])
+            }
+        }
+    };
+    let lines = text.lines().enumerate().map(|(i, l)| (i + 1, l));
+    lines.filter(|l| off(*l)).map(|(n, _)| n).collect()
 }
 
 /// The folder and the words of a command. `None` if it needs a shell for more than a folder.
@@ -296,13 +329,7 @@ impl Run<'_> {
         let mut command = Command::new(&argv[0]);
         let place = self.files.root().join(folder);
         if self.away.group.is_some() {
-            for (name, value) in std::env::vars_os() {
-                if self.away.leads_out(&name.to_string_lossy(), &value) {
-                    command.env_remove(name);
-                }
-            }
-            // The shell of the person wrote its own folder there.
-            command.env("PWD", &place);
+            command.env_clear().env("PWD", &place);
         }
         command
             .args(&argv[1..])
@@ -529,7 +556,7 @@ impl Run<'_> {
                 () if c.failed && !same(test, c) => {
                     Said::Failed(format!("{UNLOADED}: {}", c.why()))
                 }
-                () if c.failed && self.away.group.is_some() && !c.asserted() => {
+                () if c.failed && self.away.group.is_some() && !c.asserted(family(&test.path)) => {
                     Said::Failed(format!("{UNSURE}: {}", c.why()))
                 }
                 () if c.failed => Said::Failed(c.why().to_owned()),
@@ -920,7 +947,14 @@ mod unit {
             assert_eq!(found[0].text, first);
         }
         assert!(tests("a.md", "test('a', f);").is_empty());
-        assert_eq!(skips(rust) + skips(python) + skips(script), 3);
+        assert_eq!(
+            skips("a.rs", rust) + skips("a.py", python) + skips("a.js", script),
+            3
+        );
+        assert_eq!(
+            skips("a.rs", "it.skip(1)") + skips("a.js", "items.skip(1)"),
+            0
+        );
     }
 
     #[test]

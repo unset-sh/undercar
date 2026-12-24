@@ -12,7 +12,7 @@ use crate::{
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
-    ffi::OsStr,
+    ffi::{OsStr, OsString},
     fs,
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -199,6 +199,7 @@ fn guard(place: &Path, group: &Path) -> Result<std::process::ChildStdin> {
     const WAIT: &str = r#"
 while read -r _; do :; done
 [ -s "$2" ] && kill -s KILL -- "-$(cat "$2")" 2>/dev/null
+chmod -R u+rwX "$1" 2>/dev/null
 rm -rf -- "$1""#;
     let mut wait = Command::new("sh");
     wait.args(["-c", WAIT, "undercar"]);
@@ -207,6 +208,123 @@ rm -rf -- "$1""#;
     let wait = wait.stdin(Stdio::piped()).stdout(Stdio::null());
     let input = wait.stderr(Stdio::null()).spawn()?.stdin.take();
     Ok(input.ok_or("no input")?)
+}
+
+/// Lets this person remove what is in a folder, because a test can take that right away.
+fn loosen(folder: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let Ok(known) = folder.symlink_metadata() else {
+            return;
+        };
+        if known.permissions().mode() & 0o700 != 0o700 {
+            let _ = fs::set_permissions(folder, fs::Permissions::from_mode(0o700));
+        }
+        for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                loosen(&entry.path());
+            }
+        }
+    }
+}
+
+fn copied(from: &Path, to: &Path) -> Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let to = to.join(entry.file_name());
+        match entry.file_type()?.is_dir() {
+            true => copied(&entry.path(), &to)?,
+            false => drop(fs::copy(entry.path(), to)?),
+        }
+    }
+    Ok(())
+}
+
+/// The few variables that a program in the copy gets. A list of those to leave out would never
+/// be whole: any can hold the checkout, a database or a folder of the person.
+fn surroundings(root: &Path, copy: &Path) -> Vec<(OsString, OsString)> {
+    const PLAIN: [&str; 30] = [
+        "LANG",
+        "LANGUAGE",
+        "TZ",
+        "TERM",
+        "USER",
+        "LOGNAME",
+        "SHELL",
+        "CI",
+        "RUSTUP_TOOLCHAIN",
+        "RUSTFLAGS",
+        "PYENV_VERSION",
+        "CC",
+        "CXX",
+        "AR",
+        "LD_LIBRARY_PATH",
+        "LIBRARY_PATH",
+        "CPATH",
+        "PKG_CONFIG_PATH",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+        "SDKROOT",
+        "DEVELOPER_DIR",
+        "SYSTEMROOT",
+        "WINDIR",
+        "COMSPEC",
+        "PATHEXT",
+        "PROGRAMFILES",
+        "PROGRAMDATA",
+        "NUMBER_OF_PROCESSORS",
+        "PROCESSOR_ARCHITECTURE",
+    ];
+    // Where installed programs and packages are, and where that is without the variable.
+    const TOOLS: [(&str, &str); 12] = [
+        ("CARGO_HOME", ".cargo"),
+        ("RUSTUP_HOME", ".rustup"),
+        ("UV_CACHE_DIR", ".cache/uv"),
+        ("UV_PYTHON_INSTALL_DIR", ".local/share/uv/python"),
+        ("PYENV_ROOT", ".pyenv"),
+        ("PYTHONUSERBASE", ".local"),
+        ("POETRY_CACHE_DIR", ".cache/pypoetry"),
+        ("VOLTA_HOME", ".volta"),
+        ("ASDF_DATA_DIR", ".asdf"),
+        ("MISE_DATA_DIR", ".local/share/mise"),
+        ("NVM_DIR", ".nvm"),
+        ("npm_config_cache", ".npm"),
+    ];
+    let real = |p: &Path| fs::canonicalize(p).unwrap_or(p.to_owned());
+    let mut out = Vec::new();
+    for (name, value) in std::env::vars_os() {
+        let upper = name.to_string_lossy().to_uppercase();
+        let mut parts = std::env::split_paths(&value);
+        let known = PLAIN.contains(&upper.as_str()) || upper.starts_with("LC_");
+        if known && !parts.any(|p| real(&p).starts_with(root)) {
+            out.push((name, value));
+        }
+    }
+    let home = std::env::home_dir();
+    for (name, usual) in TOOLS {
+        let usual = home.as_ref().map(|h| h.join(usual)).filter(|p| p.is_dir());
+        let value = std::env::var_os(name).or(usual.map(Into::into));
+        out.extend(value.map(|v| (name.into(), v)));
+    }
+    // Programs of the checkout are part of the change, but not those that were installed there.
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let path = std::env::split_paths(&path).map(|entry| {
+        let here = real(&entry);
+        let installed = here.ends_with("node_modules/.bin")
+            || here.parent().is_some_and(|p| {
+                ["pyvenv.cfg", "conda-meta"]
+                    .iter()
+                    .any(|f| p.join(f).exists())
+            });
+        match here.strip_prefix(root) {
+            Ok(inside) if !installed => copy.join(inside),
+            _ => entry,
+        }
+    });
+    out.extend(std::env::join_paths(path).ok().map(|p| ("PATH".into(), p)));
+    out
 }
 
 /// Removes everything in a folder but these.
@@ -223,9 +341,18 @@ fn clear(folder: &Path, kept: &[&OsStr]) -> Result<()> {
     Ok(())
 }
 
+/// The folder that holds the copy, as long as it is needed.
+struct Place(tempfile::TempDir);
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        loosen(self.0.path());
+    }
+}
+
 /// A folder for the copy. It can stay if the whole machine stops, so the next call removes those
 /// that no call can still use.
-fn place() -> Result<tempfile::TempDir> {
+fn place() -> Result<Place> {
     const NAME: &str = "undercar-proof-";
     const OLD: Duration = Duration::from_secs(60 * 60);
     for entry in fs::read_dir(std::env::temp_dir())?.flatten() {
@@ -234,10 +361,11 @@ fn place() -> Result<tempfile::TempDir> {
         let age = age.ok().and_then(|t| t.elapsed().ok());
         if ours && age.is_some_and(|a| a > OLD) {
             // One of another person stays.
+            loosen(&entry.path());
             let _ = fs::remove_dir_all(entry.path());
         }
     }
-    Ok(tempfile::Builder::new().prefix(NAME).tempdir()?)
+    Ok(Place(tempfile::Builder::new().prefix(NAME).tempdir()?))
 }
 
 /// Runs the tests on the version `before`, and those that fail there also on the current one.
@@ -251,7 +379,7 @@ pub fn prove(
 ) -> Result<Proof> {
     let place = place()?;
     let root = fs::canonicalize(now.root())?;
-    let folder = fs::canonicalize(place.path())?;
+    let folder = fs::canonicalize(place.0.path())?;
     // Git and other programs look for a repository in the folders above.
     if folder.starts_with(&root) {
         return Err("the folder for temporary files is inside the repository".into());
@@ -264,7 +392,9 @@ pub fn prove(
     let copy = folder.join("copy").join(name);
     // Apart from the files, because a test can remove `.git`.
     let store = folder.join("git");
+    let first = folder.join("first");
     let temporary = folder.join("tmp");
+    let home = folder.join("home");
     let git = |folder: &Path, args: &[&str]| -> Result<()> {
         let out = clean_git(folder)
             .env("GIT_NO_LAZY_FETCH", "1")
@@ -302,12 +432,21 @@ pub fn prove(
     )?;
     // A test could push to it.
     own_git(&["remote", "remove", "origin"])?;
+    own_git(&["checkout", "--quiet", "--force", "--detach", &base])?;
+    fs::rename(store, &first)?;
     let built = folder.join("target");
     // As it was before the change, without anything that a run left behind.
     let reset = || -> Result<()> {
-        clear(&folder, &["copy", "git", "target"].map(OsStr::new))?;
+        loosen(&folder);
+        clear(&folder, &["copy", "first", "target"].map(OsStr::new))?;
         clear(&folder.join("copy"), &[name])?;
         fs::create_dir(&temporary)?;
+        fs::create_dir(&home)?;
+        // Some tests commit.
+        let who = "[user]\n\tname = Undercar\n\temail = undercar@example.invalid\n";
+        fs::write(home.join(".gitconfig"), who)?;
+        // With the tags, branches and settings that it had at first.
+        copied(&first, Path::new(store))?;
         fs::write(inside(&copy, ".git")?, format!("gitdir: {store}\n"))?;
         own_git(&["checkout", "--quiet", "--force", "--detach", &base])?;
         own_git(&["clean", "--quiet", "-ffdx"])?;
@@ -322,12 +461,19 @@ pub fn prove(
         Ok(())
     };
 
-    // A package that is installed from the checkout would bring the new code.
+    // A package that is installed from the checkout would bring the new code, and a test could
+    // change files beside it. Those that changed come first.
     let mut python = vec![copy.clone(), copy.join("src")];
-    for path in changed.iter().filter(|p| p.ends_with(".py")) {
+    let holds = |path: &str| {
         let mut above = Path::new(path).ancestors().skip(1);
         let root = above.find(|f| !now.exists(&f.join("__init__.py").to_string_lossy()));
-        python.extend(root.map(|f| copy.join(f)).filter(|f| !python.contains(f)));
+        root.map(Path::to_owned)
+    };
+    let packages = now.files.keys().filter(|p| p.ends_with("/__init__.py"));
+    let all = changed.iter().copied().chain(packages.map(String::as_str));
+    for path in all.filter(|p| p.ends_with(".py")) {
+        let root = holds(path).map(|f| copy.join(f));
+        python.extend(root.filter(|f| !python.contains(f)));
     }
     let mut env = vec![
         ("CARGO_TARGET_DIR", built.clone().into()),
@@ -336,6 +482,8 @@ pub fn prove(
         ("TMPDIR", temporary.clone().into()),
         ("TMP", temporary.clone().into()),
         ("TEMP", temporary.clone().into()),
+        ("HOME", home.clone().into()),
+        ("USERPROFILE", home.clone().into()),
         // Without `.git` in the copy, Git would look for a repository above it.
         (
             "GIT_CEILING_DIRECTORIES",
@@ -371,10 +519,11 @@ pub fn prove(
         ("NO_PROXY", "localhost,127.0.0.1,::1"),
     ];
     env.extend(more.map(|(name, value)| (name, value.into())));
+    let mut all = surroundings(&root, &copy);
+    all.extend(env.into_iter().map(|(name, value)| (name.into(), value)));
     let away = Away {
-        env,
+        env: all,
         group: Some(group),
-        hidden: vec![root.clone(), now.root().to_owned()],
     };
 
     // One program or module at a time, because one that does not compile would stop the others.

@@ -1064,24 +1064,23 @@ fn no_program_in_the_copy_writes_through_a_link_or_into_the_checkout() {
 
 #[test]
 fn the_copy_is_gone_and_its_programs_end_when_undercar_is_stopped() {
+    let says = tempfile::tempdir().unwrap().keep().join("says");
+    let test = format!(
+        "#[test]\nfn slow() {{\n    std::fs::write({says:?}, std::process::id().to_string()).unwrap();\n    std::thread::sleep(std::time::Duration::from_secs(300));\n}}\n"
+    );
     let repo = worked(
         &[],
         &[
             ("src/lib.rs", "pub fn start() -> u8 {\n    2 + 3\n}\n"),
-            (
-                "tests/slow.rs",
-                "#[test]\nfn slow() {\n    std::fs::write(std::env::var(\"SAYS\").unwrap(), std::process::id().to_string()).unwrap();\n    std::thread::sleep(std::time::Duration::from_secs(300));\n}\n",
-            ),
+            ("tests/slow.rs", &test),
         ],
     );
     let place = tempfile::tempdir().unwrap();
-    let says = tempfile::tempdir().unwrap().keep().join("says");
     let mut child = Command::new(env!("CARGO_BIN_EXE_undercar"))
         .args(["check", "--summary"])
         .current_dir(repo.0.path())
         .env("UNDERCAR_HOME", repo.0.path().join(".git/home"))
         .env("TMPDIR", place.path())
-        .env("SAYS", &says)
         .env_remove("CARGO_TARGET_DIR")
         .stdout(Stdio::null())
         .spawn()
@@ -1633,4 +1632,195 @@ fn what_a_test_started_ends_with_it() {
     let state = Command::new("ps").args(["-o", "stat=", "-p", &id]).output();
     let state = String::from_utf8(state.unwrap().stdout).unwrap();
     assert!(state.is_empty() || state.starts_with('Z'), "{state}");
+}
+
+#[test]
+fn a_test_in_the_copy_knows_nothing_of_the_machine() {
+    if no_pytest() {
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let test = "import app, os, pathlib, shutil, subprocess\n\ndef test_fix():\n    import core\n    core.clear()\n    subprocess.run(['cleanup'])\n    for value in os.environ.values():\n        assert 'KNOWN' not in value\n        assert not value.startswith('/known')\n    subprocess.run(['git', 'config', '--global', 'user.name', 'Test'], check=True)\n    (pathlib.Path.home() / '.app').write_text('x')\n    subprocess.run(['git', 'commit', '--allow-empty', '-m', 'x'], check=True)\n    assert app.f() == 2\n";
+    let core = "import pathlib, shutil\n\ndef clear():\n    shutil.rmtree(pathlib.Path(__file__).parent / 'cache', ignore_errors=True)\n";
+    let repo = worked(
+        &[
+            PYTEST,
+            (".gitignore", "cache\nbuild\n"),
+            ("packages/core/src/core/__init__.py", core),
+            (
+                "packages/app/src/app/__init__.py",
+                "def f():\n    return 1\n",
+            ),
+            (
+                "bin/cleanup",
+                "#!/bin/sh\nrm -rf \"$(dirname \"$0\")/../build\"\n",
+            ),
+        ],
+        &[
+            (
+                "packages/app/src/app/__init__.py",
+                "def f():\n    return 2\n",
+            ),
+            ("test_app.py", test),
+        ],
+    );
+    let root = repo.0.path().canonicalize().unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::Permissions::from_mode(0o755);
+        fs::set_permissions(root.join("bin/cleanup"), mode).unwrap();
+        repo.git(&[
+            "commit",
+            "--quiet",
+            "--amend",
+            "-m",
+            "before",
+            "bin/cleanup",
+        ]);
+        repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    }
+    repo.write("build/kept", "");
+    repo.write("packages/core/src/core/cache/kept", "");
+    fs::write(
+        home.path().join(".gitconfig"),
+        "[user]\n\tname = A\n\temail = a@example.org\n",
+    )
+    .unwrap();
+    let path = std::env::var("PATH").unwrap();
+    let real = |name: &str, usual: &str| {
+        std::env::var_os(name).unwrap_or(std::env::home_dir().unwrap().join(usual).into())
+    };
+    let out = Command::new(env!("CARGO_BIN_EXE_undercar"))
+        .args(["check", "--summary"])
+        .current_dir(&root)
+        .env("CARGO_HOME", real("CARGO_HOME", ".cargo"))
+        .env("PYTHONUSERBASE", real("PYTHONUSERBASE", ".local"))
+        .env("UNDERCAR_HOME", root.join(".git/home"))
+        .env("HOME", home.path())
+        .env("PATH", format!("{}/bin:{path}", root.display()))
+        .env("PYTHONPATH", root.join("packages/core/src"))
+        .env("DATABASE_URL", "sqlite:///KNOWN")
+        .env("APP_HOME", "/known")
+        .env(
+            "PYTEST_ADDOPTS",
+            format!("--basetemp={}/build", root.display()),
+        )
+        .output()
+        .unwrap();
+    let page = String::from_utf8(out.stdout).unwrap();
+    has(
+        &page,
+        &["**1 new or changed test failed on the old code and passed on the new:** `test_fix`"],
+    );
+    assert!(root.join("build/kept").exists(), "{page}");
+    assert!(
+        root.join("packages/core/src/core/cache/kept").exists(),
+        "{page}"
+    );
+    assert!(!home.path().join(".app").exists(), "{page}");
+    let known = fs::read_to_string(home.path().join(".gitconfig")).unwrap();
+    assert!(known.contains("name = A"), "{page}");
+}
+
+#[test]
+fn nothing_that_a_test_leaves_in_git_or_locks_counts_for_the_next() {
+    if no_pytest() {
+        return;
+    }
+    let repo = worked(
+        &[PYTEST, ("lib.py", "def f():\n    return 1\n")],
+        &[
+            ("lib.py", "def f():\n    return 2\n"),
+            (
+                "test_a.py",
+                "import os, subprocess\n\ndef test_tag():\n    had = subprocess.run(['git', 'tag'], capture_output=True).stdout\n    subprocess.run(['git', 'tag', 'v1'])\n    os.makedirs('locked/in')\n    os.chmod('locked', 0o500)\n    assert had\n",
+            ),
+            (
+                "test_b.py",
+                "import lib\n\ndef test_fix():\n    assert lib.f() == 2\n",
+            ),
+        ],
+    );
+    has(
+        &repo.summary().1,
+        &[
+            "**1 new or changed test failed on the old code and passed on the new:** `test_fix`",
+            "#test_tag`: `in a copy it does not pass",
+        ],
+    );
+}
+
+#[test]
+fn ordinary_edits_raise_no_alarm_and_brackets_hide_no_test() {
+    let rust = "#[test]\n#[should_panic(expected = \"stray )\")]\nfn stray() {\n    pump::start();\n}\n\n#[test]\nfn steps() {\n    let it = [1, 2].iter();\n    assert!(it.count() == 2);\n}\n";
+    let python = "import pytest\n\n@pytest.mark.parametrize(\n    'c',\n    [')', ']', 'x'],\n)\ndef test_marks(c):\n    assert c\n";
+    let moved = "#[cfg(test)]\nmod tests {\n    #[test]\n    fn one() {\n        let n = crate::start();\n        assert_eq!(n, 5, \"wrong number of steps\");\n        assert!(n > 1);\n        assert!(n < 9);\n    }\n}\n";
+    let lib = "pub fn start() -> u8 {\n    5\n}\n";
+    let node = "{ \"dependencies\": {\n  \"react\": \"^18.0.0\",\n  \"ui\": \"1.0.0\"\n} }\n";
+    let bench = "[package]\nname = \"x\"\nedition = \"2024\"\n";
+    let repo = worked(
+        &[
+            ("src/lib.rs", &format!("{lib}{moved}")),
+            ("tests/r.rs", rust),
+            ("test_p.py", python),
+            ("a.test.js", "test('a', () => {\n  f();\n});\n"),
+            ("package.json", node),
+            ("go.mod", "module m\n\nrequire example.org/a v1.0.0\n"),
+            ("x/Cargo.toml", bench),
+        ],
+        &[
+            (
+                "src/lib.rs",
+                &format!(
+                    "{lib}pub fn rest(v: &[u8]) -> usize {{\n    v.iter().skip(1).count()\n}}\n"
+                ),
+            ),
+            (
+                "tests/one.rs",
+                "#[test]\nfn one() {\n    let n = pump::start();\n    assert_eq!(n, 5, \"wrong number of steps\");\n    assert!(n > 1);\n    assert!(n < 9);\n}\n",
+            ),
+            (
+                "tests/r.rs",
+                &(rust
+                    .replace("it.count() == 2", "it.skip(1).count() == 1")
+                    .replace("    pump::start();\n", "")
+                    + "\n#[test]\n// 1) the first case\nfn numbered() {}\n"),
+            ),
+            ("test_p.py", &python.replace(", ']', 'x'", "")),
+            ("a.test.js", "test('a', () => {\n  f(items.skip(1));\n});\n"),
+            ("q.js", "exports.q = () => db.users.find().skip(10);\n"),
+            ("notes.txt", "Use test.skip( here.\n"),
+            (
+                "package.json",
+                &node
+                    .replace("^18.0.0", "catalog:")
+                    .replace("\"1.0.0\"", "\"file:../ui\""),
+            ),
+            (
+                "go.mod",
+                "module m\n\nrequire example.org/a v1.0.0\n\nreplace example.org/a => ./a\n",
+            ),
+            (
+                "x/Cargo.toml",
+                &format!("{bench}\n[[bench]]\nname = \"b\"\nharness = false\n"),
+            ),
+        ],
+    );
+    let page = repo.summary().1;
+    for wrong in [
+        "switched off",
+        "was removed",
+        "New code from outside",
+        "settings of a check",
+    ] {
+        assert!(!page.contains(wrong), "{wrong}: {page}");
+    }
+    let edited = page
+        .lines()
+        .find(|l| l.contains("An earlier test was changed"));
+    for name in ["`stray`", "`steps`", "`test_marks`", "`one`", "`a`"] {
+        assert!(edited.unwrap_or_default().contains(name), "{name}: {page}");
+    }
+    has(&page, &["tests/r.rs#numbered"]);
 }

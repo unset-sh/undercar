@@ -176,6 +176,17 @@ fn code(text: &str) -> Vec<&str> {
     lines.flat_map(str::split_whitespace).collect()
 }
 
+/// Whether most words of a test are still there, such as after a move to another file.
+fn alike(now: &str, before: &str) -> bool {
+    let mut left = code(now);
+    let old = code(before);
+    let found = old.iter().filter(|w| {
+        let at = left.iter().position(|l| l == *w);
+        at.map(|i| left.swap_remove(i)).is_some()
+    });
+    found.count() * 5 >= old.len() * 4
+}
+
 /// Whether a test is the same as before up to its end, where only new lines were added. An early
 /// `return` or another mark above it would change what the old lines do.
 fn extends(now: &str, before: &str) -> bool {
@@ -359,15 +370,18 @@ fn checks(path: &str, text: &str) -> String {
         _ => return String::new(),
     };
     let mut inside = false;
+    let mut other = false;
     let lines = text.lines().filter(|line| {
         if line.starts_with('[') {
+            // Neither is a test.
+            other = line.starts_with("[[bench") || line.starts_with("[[example");
             let ours = part.iter().any(|p| line.starts_with(p));
             inside = ours && !line.starts_with("[tool.poetry");
         }
         // These leave out tests.
         let key = line.split('=').next().unwrap_or_default().trim();
         let tests = ["autotests", "test", "doctest", "harness"];
-        inside || file == "Cargo.toml" && line.contains('=') && tests.contains(&key)
+        inside || file == "Cargo.toml" && !other && line.contains('=') && tests.contains(&key)
     });
     lines.collect::<Vec<_>>().join("\n")
 }
@@ -443,9 +457,18 @@ fn places(path: &str, text: &str) -> BTreeMap<String, String> {
                 }
                 for (name, from) in all.as_object().into_iter().flatten() {
                     let from = from.as_str().map_or(from.to_string(), str::to_owned);
-                    // A version has neither of these. `workspace:` stays in the repository.
-                    let away = from.contains([':', '/']) && !from.starts_with("workspace:");
-                    if swaps || away {
+                    // These stay in the repository. A version has no such mark at all.
+                    let here = [
+                        "workspace:",
+                        "catalog:",
+                        "file:",
+                        "link:",
+                        "portal:",
+                        ".",
+                        "/",
+                    ];
+                    let here = here.iter().any(|h| from.starts_with(h));
+                    if !here && (swaps || from.contains([':', '/'])) {
                         out.insert(name.clone(), from);
                     }
                 }
@@ -456,6 +479,7 @@ fn places(path: &str, text: &str) -> BTreeMap<String, String> {
                 .lines()
                 .map(|l| l.trim().trim_start_matches("replace "));
             let lines = lines.filter_map(|l| l.split_once("=>"));
+            let lines = lines.filter(|(_, to)| !to.trim().starts_with(['.', '/']));
             out.extend(lines.map(|(name, to)| {
                 let name = name.split_whitespace().next().unwrap_or_default();
                 (name.to_owned(), to.trim().to_owned())
@@ -470,6 +494,7 @@ fn places(path: &str, text: &str) -> BTreeMap<String, String> {
             .map(|l| l.trim().trim_matches(['"', '\'', ',']));
         for line in lines.filter(|l| !l.starts_with('#') && l.contains("://")) {
             if let Some((name, from)) = line.split_once(" @ ") {
+                let name = name.split('[').next().unwrap_or(name).trim();
                 out.insert(name.to_owned(), from.to_owned());
             } else if line.starts_with('-') {
                 out.insert(line.to_owned(), line.to_owned());
@@ -689,10 +714,12 @@ pub fn look(now: &Snapshot, before: &Snapshot, limit: Duration) -> Finish {
         let now = new.get(name);
         // The same test somewhere else, or another one in its file that may replace it.
         let now = now.or_else(|| other(&|t| code(&t.text) == code(&test.text)));
-        let now = now.or_else(|| other(&|t| t.path == test.path));
+        let now = now.or_else(|| other(&|t| t.path == test.path || alike(&t.text, &test.text)));
         let (why, at) = match now {
             None => (Why::TestGone, test),
-            Some(now) if skips(&now.text) > skips(&test.text) => (Why::TestSkipped, now),
+            Some(now) if skips(&now.path, &now.text) > skips(&test.path, &test.text) => {
+                (Why::TestSkipped, now)
+            }
             Some(now) if code(&now.text) != code(&test.text) => {
                 edited.insert(id(test));
                 altered.push(now.clone());
