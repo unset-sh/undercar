@@ -27,7 +27,11 @@ use std::{
 // The general skills, and the kinds of task with what a good result is. build.rs lists the files.
 include!(concat!(env!("OUT_DIR"), "/texts.rs"));
 /// How to do here what a general text leaves open, because it fits any repository.
-const HERE: [(&str, &str); 4] = [
+const HERE: [(&str, &str); 5] = [
+    (
+        "collect-preferences",
+        "Here, undercar collect FOLDER... reads the projects and names file and line, so step 2 is one command. It changes nothing. Words choose its lines, so read a file before you draft from it. The person's own file is work.yaml: undercar work prints what it says already, and undercar work --new makes it with instructions. It is private and lies outside of every repository. Never quote it in a commit, a note or a pull request.",
+    ),
     (
         "explore-repository",
         "Here, undercar new 00-03-00 runbook \"Title as a question\" --name two-to-four-words starts the note on building and testing. If there is one already, improve it. Name the folders of the code, the test settings and the automatic checks under files, so that it appears when an agent opens one of them, but leave out the folder of the tests. Put the day and commit under verified. A pointer to a rule that stands elsewhere goes into guides/start.md in the folder of the notes, which appears with every first task. An answer is kept as undercar skill interview says. For a question that stays open, run undercar new COMPONENT question \"Title as a question\" --name two-to-four-words. Until the person has agreed, the notes stay files on this machine. Then commit them like the code, or run undercar save \"WHY\" if the notes have branches of their own. There, a person also has to approve start.md.",
