@@ -1256,6 +1256,7 @@ fn a_first_task_names_the_secrets_of_the_project_and_no_value() {
     let text = list("extends = [\"../all\"]\n[profiles.default]\n").task("Pay");
     assert!(
         text.contains("values: those of the files under extends.")
+            && text.contains("secretspec set --profile PROFILE NAME.")
             && text.contains("Profiles: default, and those of the files under extends."),
         "{text}"
     );
@@ -1287,6 +1288,23 @@ fn a_first_task_names_the_secrets_of_the_project_and_no_value() {
         "{text}"
     );
     assert!(!text.contains("SHOP_KEY"), "{text}");
+    let there = json!({ "prompt": "Pay", "cwd": repo.0.path().join("shop"), "session_id": "t" });
+    let text = repo.hook("UserPromptSubmit", there);
+    assert!(
+        text.contains("SHOP_KEY. ") && text.contains("for other folders: the top folder."),
+        "{text}"
+    );
+    // Also a new one, whose text is kept back, and with all that an agent has to know.
+    let repo = Repo::new();
+    repo.write("shop/secretspec.toml", "[profiles.live]\nSHOP_KEY = {}\n");
+    let text = repo.task("Pay");
+    assert!(
+        text.contains("There is a secretspec.toml for other folders: shop/.")
+            && text.contains("run there secretspec run --profile PROFILE")
+            && text.contains("Never run secretspec get")
+            && !text.contains("SHOP_KEY"),
+        "{text}"
+    );
 }
 
 #[test]

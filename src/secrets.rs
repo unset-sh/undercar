@@ -85,30 +85,37 @@ pub(crate) fn brief(files: &Snapshot, folder: &str) -> Option<String> {
         let up = folder.rsplit_once('/').map_or("", |f| f.0);
         above = (!folder.is_empty()).then_some(up);
     }
-    let all = files.files.keys().filter_map(|p| p.strip_suffix(FILE));
+    let all = files.files.keys().chain(&files.withheld);
+    let all = all.filter_map(|p| p.strip_suffix(FILE));
     let all = all.filter(|p| p.is_empty() || p.ends_with('/'));
     let here = found.as_deref().and_then(|p| p.strip_suffix(FILE));
-    let others: BTreeSet<_> = all
+    let mut others: BTreeSet<_> = all
         .filter(|p| Some(*p) != here)
         .map(str::to_owned)
         .collect();
     let mut out = found.and_then(|path| one(files, &path)).unwrap_or_default();
     if !others.is_empty() {
+        let top = others.remove("").then_some("the top folder".to_owned());
         let good = |p: &str| p.split_terminator('/').all(plain);
-        let (also, more) = match out.is_empty() {
-            true => (
-                "",
-                " It lists the secrets of that part without values, and there a command gets them with secretspec run --reason \"WHY\" -- COMMAND.",
+        let folders = (!others.is_empty()).then(|| list(&others, good));
+        let all: Vec<_> = top.into_iter().chain(folders).collect();
+        let all = all.join(", ");
+        out += &match out.is_empty() {
+            true => format!(
+                "There is a {FILE} for other folders: {all}. It lists the secrets of that part, without their values. {} The file says which profiles there are. Ask the person before you use one for production.\n",
+                how("--profile PROFILE ").replacen("run secretspec", "run there secretspec", 1)
             ),
-            false => ("also ", ""),
+            false => format!("There is also a {FILE} for other folders: {all}.\n"),
         };
-        let _ = writeln!(
-            out,
-            "There is {also}a {FILE} for other folders: {}.{more}",
-            list(&others, good)
-        );
     }
     (!out.is_empty()).then_some(out)
+}
+
+/// How a command gets the secrets, and what nobody may do with them.
+fn how(profile: &str) -> String {
+    format!(
+        "To give them to a command without seeing them, run secretspec run {profile}--reason \"WHY\" -- COMMAND. It says which one is missing. Never run secretspec get or export, and never print a secret or write one to a file. The person sets one in a terminal of their own, with secretspec set {profile}NAME."
+    )
 }
 
 /// The text about the file that counts where the agent works.
@@ -148,13 +155,14 @@ fn one(files: &Snapshot, path: &str) -> Option<String> {
             false => ", and those of the files under extends",
         };
     }
-    // Without the option it takes the profile `default`, which may not be there.
-    let only = profiles.len() == 1 && profiles.contains("default");
+    // Without the option it takes the profile `default`, which may not be there or not hold all.
+    let only = profiles.len() == 1 && profiles.contains("default") && !extends;
     let profile = if only { "" } else { "--profile PROFILE " };
     let mut out = format!(
-        "{place} lists the secrets of this project, without their values: {all}. To give them to a command without seeing them, run secretspec run {profile}--reason \"WHY\" -- COMMAND. It says which one is missing. Never run secretspec get or export, and never print a secret or write one to a file. The person sets one in a terminal of their own, with secretspec set {profile}NAME."
+        "{place} lists the secrets of this project, without their values: {all}. {}",
+        how(profile)
     );
-    if !only || extends {
+    if !only {
         let mut all = list(&profiles, plain);
         if extends {
             all += if all.is_empty() {
