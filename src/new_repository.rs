@@ -5,9 +5,9 @@ use crate::{Result, personal};
 use serde_json::{Map, Value};
 use std::fmt::Write as _;
 
-const FILE: &str = "github.yaml";
+pub(crate) const FILE: &str = "github.yaml";
 const TEMPLATE: &str = include_str!("templates/github.txt");
-const SECTIONS: [&str; 9] = [
+const SECTIONS: [&str; 10] = [
     "visibility",
     "starts_with",
     "repository",
@@ -17,9 +17,10 @@ const SECTIONS: [&str; 9] = [
     "rulesets",
     "agents",
     "ask",
+    "kinds",
 ];
 /// The settings under `actions:`. GitHub keeps them at two addresses.
-const ACTIONS: [(&str, &[&str]); 2] = [
+pub(crate) const ACTIONS: [(&str, &[&str]); 2] = [
     (
         "actions/permissions",
         &["enabled", "allowed_actions", "sha_pinning_required"],
@@ -34,7 +35,7 @@ const ACTIONS: [(&str, &[&str]); 2] = [
 ];
 /// What a repository can have that GitHub turns on by an address of its own, without a body. The
 /// second needs the first.
-const SWITCHES: [&str; 3] = [
+pub(crate) const SWITCHES: [&str; 3] = [
     "vulnerability-alerts",
     "automated-security-fixes",
     "private-vulnerability-reporting",
@@ -53,28 +54,76 @@ const NEVER: [(&str, &str); 5] = [
 ];
 
 #[derive(Default)]
-struct Wishes {
-    visibility: Option<String>,
+pub(crate) struct Wishes {
+    pub visibility: Option<String>,
     starts_with: Vec<String>,
-    repository: Map<String, Value>,
-    actions: Map<String, Value>,
-    turn_on: Vec<String>,
-    labels: Vec<Value>,
-    rulesets: Vec<Value>,
+    pub repository: Map<String, Value>,
+    pub actions: Map<String, Value>,
+    pub turn_on: Vec<String>,
+    pub labels: Vec<Value>,
+    pub rulesets: Vec<Value>,
     agents: Vec<String>,
     ask: Vec<String>,
+    /// Kinds of repositories that differ, and when each is meant.
+    pub kinds: Vec<(String, String)>,
     /// What was left out, and why.
     faults: Vec<String>,
 }
 
 impl Wishes {
-    fn parse(raw: &str) -> Result<Self> {
-        let all = match personal::yaml(raw)? {
+    /// With a kind, what is written under it is added to the rest.
+    pub fn parse(raw: &str, kind: Option<&str>) -> Result<Self> {
+        let mut all = match personal::yaml(raw)? {
             Value::Object(all) => all,
             Value::Null => Map::new(),
             _ => return Err("it has to hold sections, such as repository:".into()),
         };
         let mut wishes = Self::default();
+        let kinds = all.remove("kinds").unwrap_or_default();
+        let mut kinds = match kinds {
+            Value::Object(kinds) => kinds,
+            Value::Null => Map::new(),
+            _ => return Err("kinds: has to hold a name for each, with sections under it".into()),
+        };
+        for (name, own) in &mut kinds {
+            if own.is_null() {
+                *own = Value::Object(Map::new());
+            }
+            let Value::Object(own) = own else {
+                return Err(format!("the kind {name:?} has to hold sections").into());
+            };
+            let when = match own.remove("when") {
+                Some(Value::String(when)) => line(&when),
+                _ => {
+                    wishes.faults.push(format!(
+                        "the kind {name:?} doesn't say when: it is meant, as a text"
+                    ));
+                    "the file doesn't say when".into()
+                }
+            };
+            wishes.kinds.push((line(name), when));
+        }
+        if let Some(kind) = kind {
+            let Some(Value::Object(own)) = kinds.remove(kind) else {
+                let known: Vec<_> = wishes.kinds.iter().map(|(name, _)| name.as_str()).collect();
+                let known = match known.is_empty() {
+                    true => "none".into(),
+                    false => known.join(", "),
+                };
+                return Err(format!("it has no kind {kind:?}. There are: {known}").into());
+            };
+            if own.contains_key("kinds") {
+                return Err(format!("the kind {kind:?} can hold no kinds of its own").into());
+            }
+            for (section, more) in own {
+                let common = all.entry(section.as_str()).or_insert(Value::Null);
+                if !add(&section, common, more) {
+                    wishes.faults.push(format!(
+                        "{section}: of the kind {kind:?} has another form than the common one, so only the common one counts"
+                    ));
+                }
+            }
+        }
         for key in all.keys().filter(|k| !SECTIONS.contains(&k.as_str())) {
             wishes.faults.push(format!(
                 "{key:?} is no known section. They are {}",
@@ -243,8 +292,42 @@ impl Wishes {
     }
 }
 
+/// Lists grow, settings of the same name are replaced, and what is left empty changes nothing.
+/// Whether the two fit together. If they don't, the common one stays.
+fn add(section: &str, to: &mut Value, more: Value) -> bool {
+    // Also a value that is refused later. Then the repository begins private.
+    if section == "visibility" {
+        if !more.is_null() {
+            *to = more;
+        }
+        return true;
+    }
+    // A single text is a list of one, also `LICENSE: MIT` without quotes.
+    let texts = ["starts_with", "turn_on", "agents", "ask"].contains(&section);
+    let list = |v: Value| match v {
+        Value::String(_) | Value::Object(_) if texts => Value::Array(vec![v]),
+        v => v,
+    };
+    let common = list(to.take());
+    let (all, good) = match (common, list(more)) {
+        (common, Value::Null) => (common, true),
+        (Value::Null, more) => (more, true),
+        (Value::Array(mut all), Value::Array(more)) => {
+            all.extend(more);
+            (Value::Array(all), true)
+        }
+        (Value::Object(mut all), Value::Object(more)) => {
+            all.extend(more);
+            (Value::Object(all), true)
+        }
+        (common, _) => (common, false),
+    };
+    *to = all;
+    good
+}
+
 /// A text on one line, so that none can pass for a heading or a command of this answer.
-fn line(text: &str) -> String {
+pub(crate) fn line(text: &str) -> String {
     let plain = text.replace(char::is_control, " ");
     plain.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -270,15 +353,30 @@ fn name(repository: &str) -> Result<&str> {
 }
 
 /// The answer to `undercar github`.
-pub fn plan(repository: Option<&str>) -> Result<String> {
+pub fn plan(repository: Option<&str>, kind: Option<&str>) -> Result<String> {
     let to = repository.map_or(Ok("OWNER/NAME"), name)?;
     let path = personal::path(FILE)?;
-    let Some(wishes) = personal::read(FILE, Wishes::parse)? else {
+    let Some(wishes) = personal::read(FILE, |raw| Wishes::parse(raw, kind))? else {
         return Ok(format!(
             "Nobody has written down on this computer how a new repository should be.\nThe file would be {}, and undercar github --new makes it from a template with instructions.\nA cloud container doesn't have the person's file. Ask them for it, and save it there.\n",
             path.display()
         ));
     };
+    if kind.is_none() && !wishes.kinds.is_empty() {
+        let mut out = format!(
+            "{} describes more than one kind of repository. Nothing has been changed.\nChoose the one that fits and tell the person which, or ask if you can't tell. Then run undercar github {to} --kind NAME\n\n",
+            path.display()
+        );
+        for (name, when) in &wishes.kinds {
+            writeln!(out, "- {name}: {when}")?;
+        }
+        if !wishes.faults.is_empty() {
+            writeln!(out, "\n## To put right in the file\n")?;
+            let mut all = wishes.faults.iter();
+            all.try_for_each(|f| writeln!(out, "- {f}"))?;
+        }
+        return Ok(out);
+    }
     print(&wishes, to, &path.display().to_string())
 }
 
@@ -400,16 +498,53 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_kind_adds_to_lists_and_replaces_settings() {
+        let raw = "repository: {has_wiki: false, allow_merge_commit: false}\nagents: [a]\nask:\n\
+            kinds: {live: {when: Used, repository: {allow_merge_commit: true}, agents: [b], ask: c, actions:}}";
+        let live = Wishes::parse(raw, Some("live")).unwrap();
+        assert_eq!(live.repository["allow_merge_commit"], true);
+        assert_eq!(live.repository["has_wiki"], false);
+        assert_eq!(
+            (live.agents, live.ask),
+            (vec!["a".into(), "b".into()], vec!["c".into()])
+        );
+        assert_eq!(live.faults, [""; 0]);
+        let common = Wishes::parse(raw, None).unwrap();
+        assert_eq!(common.repository["allow_merge_commit"], false);
+        assert_eq!(common.kinds, [("live".into(), "Used".into())]);
+        let mixed = "agents: Never push\nvisibility: private\nrulesets: [{name: a}]\nagnets: x\n\
+            kinds: {small: , live: {agents: [b], visibility: public, rulesets: {name: b}}}";
+        let live = Wishes::parse(mixed, Some("live")).unwrap();
+        assert_eq!(live.agents, ["Never push", "b"]);
+        assert_eq!(live.visibility.as_deref(), Some("public"));
+        assert_eq!(live.rulesets.len(), 1);
+        // Both kinds without when:, the rulesets of another form, and the unknown section.
+        assert_eq!(live.faults.len(), 4, "{:?}", live.faults);
+        let odd = "visibility: public\nstarts_with: {LICENSE: MIT}\n\
+            kinds: {live: {when: x, visibility: [private], starts_with: {README: hi}}}";
+        let live = Wishes::parse(odd, Some("live")).unwrap();
+        assert_eq!(live.visibility, None);
+        assert_eq!(live.starts_with, ["LICENSE: MIT", "README: hi"]);
+        for (raw, kind) in [
+            (raw, "small"),
+            ("kinds: [live]", "live"),
+            ("kinds: {live: yes}", "live"),
+        ] {
+            assert!(Wishes::parse(raw, Some(kind)).is_err(), "{raw}");
+        }
+    }
+
+    #[test]
     fn a_choice_of_actions_without_its_list_is_left_out() {
         let raw = "actions: {enabled: true, allowed_actions: selected}";
-        let wishes = Wishes::parse(raw).unwrap();
+        let wishes = Wishes::parse(raw, None).unwrap();
         assert!(!wishes.actions.contains_key("allowed_actions"));
         assert!(wishes.faults[0].contains("needs a list"));
     }
 
     #[test]
     fn the_examples_of_the_template_are_right_and_not_taken_for_real() {
-        let empty = Wishes::parse(TEMPLATE).unwrap();
+        let empty = Wishes::parse(TEMPLATE, None).unwrap();
         assert_eq!(empty.faults, [""; 0]);
         let plan = print(&empty, "acme/shop", "x").unwrap();
         assert!(!plan.contains("gh api"), "{plan}");
@@ -422,8 +557,15 @@ mod tests {
                 false => format!("{l}\n"),
             })
             .collect();
-        let full = Wishes::parse(&filled).unwrap();
+        let full = Wishes::parse(&filled, None).unwrap();
         assert_eq!(full.faults, [""; 0]);
+        assert_eq!(full.kinds.len(), 2);
+        for (kind, when) in &full.kinds {
+            let one = Wishes::parse(&filled, Some(kind)).unwrap();
+            assert!(one.faults.is_empty() && !when.is_empty(), "{kind}");
+        }
+        let live = Wishes::parse(&filled, Some("live")).unwrap();
+        assert!(live.rulesets.len() > full.rulesets.len());
         for section in SECTIONS.iter().filter(|s| **s != "visibility") {
             assert!(filled.contains(&format!("\n{section}:\n  ")), "{section}");
         }

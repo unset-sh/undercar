@@ -3,6 +3,7 @@ mod built;
 pub mod checkout;
 mod client;
 pub mod codes;
+pub mod collect;
 pub mod computer;
 pub mod connect;
 pub mod environment;
@@ -53,6 +54,7 @@ pub mod usage;
 mod weigh;
 pub mod work;
 mod written;
+pub mod written_rules;
 
 use std::{
     process::{Command as Git, Output},

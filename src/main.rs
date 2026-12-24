@@ -7,7 +7,7 @@ use std::{
 use undercar::{
     Result, branch,
     checkout::{Checkout, New},
-    codes, computer, connect, environment, find,
+    codes, collect, computer, connect, environment, find,
     finish::Verdict,
     graph, guides, hook, hooks, import, install, interview, log, marks, new_repository, page,
     report, review, setup, skills,
@@ -395,7 +395,13 @@ fn checkout_command() -> Command {
             Command::new("github")
                 .about("Print the commands that set up a new GitHub repository as you wrote down once: settings, branches, rules and what agents do there. Runs none of them")
                 .arg(arg!([REPOSITORY] "The new one, as OWNER/NAME"))
-                .arg(arg!(--new "Make the file for it, a template with instructions").conflicts_with("REPOSITORY")),
+                .arg(arg!(--kind <NAME> "Which kind of repository, if the file tells several apart"))
+                .arg(arg!(--new "Make the file for it, a template with instructions").conflicts_with_all(["REPOSITORY", "kind"])),
+        )
+        .subcommand(
+            Command::new("collect")
+                .about("Read how projects are set up now, to reuse it: the rules in their files, and settings, labels and branch rules on GitHub. Changes nothing")
+                .arg(arg!([PROJECT] ... "Folders or github.com/OWNER/NAME. Without one, this folder")),
         )
         .subcommand(
             Command::new("work")
@@ -521,7 +527,7 @@ fn logged(args: &clap::ArgMatches) -> Result<Verdict> {
     if !own
         && !matches!(
             name,
-            "hook" | "log" | "watch" | "computer" | "environment" | "github" | "work"
+            "hook" | "log" | "watch" | "computer" | "environment" | "github" | "collect" | "work"
         )
     {
         let target = words.try_get_one::<String>("TARGET").ok().flatten();
@@ -593,11 +599,24 @@ fn command(args: &clap::ArgMatches) -> Result<bool> {
         let text = match args.get_flag("new") {
             true => new_repository::new()?,
             false => {
-                new_repository::plan(args.get_one::<String>("REPOSITORY").map(String::as_str))?
+                let word = |key: &str| args.get_one::<String>(key).map(String::as_str);
+                new_repository::plan(word("REPOSITORY"), word("kind"))?
             }
         };
         print!("{text}");
         return Ok(true);
+    }
+    if name == "collect" {
+        let all: Vec<_> = args
+            .get_many::<String>("PROJECT")
+            .into_iter()
+            .flatten()
+            .collect();
+        let all: Vec<_> = all.into_iter().map(String::as_str).collect();
+        let all = if all.is_empty() { vec!["."] } else { all };
+        let (text, good) = collect::collect(&all)?;
+        print!("{text}");
+        return Ok(good);
     }
     if name == "work" {
         let text = match args.get_flag("new") {

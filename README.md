@@ -101,11 +101,20 @@ Write down once how a new repository on GitHub should be: its settings, the rule
 ```sh
 undercar github --new                 # makes the file from a template with instructions
 undercar github acme/shop             # prints the commands for a new repository, and runs none
+undercar github acme/shop --kind live # the same for one kind, if yours differ, such as those with a live system
 ```
 
 [The template](src/templates/github.txt) explains each part. The settings and rules have GitHub's own names, so a rule exported from a repository you like fits in. The agent shows you what it will do, runs the commands with `gh` after your yes, and reads every setting back, because GitHub accepts some without applying them. Visibility is only used to create a repository, and Undercar leaves it out of the settings, so that the commands can't publish one that exists already.
 
 The file is `github.yaml`, in the same folder as the list of machines. An agent in the cloud doesn't have it, so give it a copy.
+
+For projects that you use already, let an agent read how they are set up now, and tell it what you want to keep:
+
+```sh
+undercar collect ~/shop github.com/acme/site      # settings, labels and rules for branches, as GitHub has them
+```
+
+It prints them in the form of your file, with what differs from it, and says what your sign-in could not see. It only reads, with `gh`, and nothing starts it by itself. For a folder it also lists [the rules in its files](#how-you-want-agents-to-work).
 
 ### How you want agents to work
 
@@ -117,6 +126,8 @@ undercar work                         # what holds in this project
 ```
 
 [The template](src/templates/work.txt) explains each field. The file is `work.yaml`, beside the list of machines, and nothing about it goes into the log. In a repository that uses Undercar, the hook shows each part at its moment: what an agent may do alone once in each project, and again after you changed the file or the client shortened its history, what finished means at the first commit, push or pull request, and what to do on a busy computer together with the warning about it. The numbers for helpers and heavy runs come at the first task and with that warning. A helper hears only the limits, and nothing if all it does is read files. If a line can't be read or the text gets too long, what you allow is left out first, and the agent is told.
+
+Your projects already hold rules? `undercar skill collect-preferences` tells an agent how to turn them into a draft of this file. `undercar collect ~/code/shop` does the reading: for each folder it lists lines from `AGENTS.md`, `CLAUDE.md`, guides for contributors, permission settings and hooks, each with file and line. It reads only files that Git tracks, cuts commands before their options because a password can follow, changes nothing and names what it left out. English words choose the lines, so the agent has to sort them, and it shows you contradictions and permissions instead of deciding on them.
 
 This is guidance. It stops no agent, and it tells each one that it gives no permission: if the client or a rule of the repository is stricter, that holds. For a real limit, use the permission settings of Claude Code or Codex, or protect the branch on the server. Undercar changes neither. A project is known by the `origin` address of its clone, so a repository can't claim in its own files to be another. Write the host too, as in `github.com/acme/shop`, if a project of the same name on another host should not count. An agent in the cloud can't see the file.
 
