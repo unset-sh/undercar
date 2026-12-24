@@ -2,8 +2,9 @@
 # No repository says these things, so an agent has to find them here.
 #
 # This file is private. It stays on this computer, outside every repository, and all of your
-# projects use the same one. Undercar shows it only when asked, never puts it into its log, and
-# refuses to share a note that holds the address of one of your machines.
+# projects use the same one. If you name a place in a task, the agent hears that this list knows
+# it, and has to ask for everything else. Undercar never puts the list into its log, and refuses
+# to share a note that holds the address of one of your machines.
 #
 # HOW TO FILL IT IN
 # - Begin with what agents ask you about most. Three places are a good start.
@@ -25,7 +26,8 @@
 #   care        What an agent must know before it touches it. Say "production" where it is.
 #   where       The place, provider, region or project. Not a street address.
 #   address     Host name or IP address of your own machine. Several: [192.0.2.10, nas.example.net]
-#               Undercar shares no note that holds one of these, so leave out public sites.
+#               Undercar shares no note that holds one of these, so leave out public sites. A
+#               name without a dot, such as nas, can be any word and isn't kept back.
 #   reach       The exact command or page that gets in, such as: ssh pve
 #   needs       What has to be on first, such as a VPN.
 #   key_in      WHERE the key or password is kept, such as: 1Password, entry "Proxmox".
@@ -34,7 +36,7 @@
 #   note        Anything else that would surprise someone.
 #   checked     The day on which someone last saw that this is true, such as 2026-12-24. Agents see
 #               how long ago that is. Change it only after a look at the real thing.
-#   inside      The machines or services in it, written the same way, as deep as needed.
+#   inside      The machines or services in it, written the same way, up to 8 levels deep.
 
 places:
 
