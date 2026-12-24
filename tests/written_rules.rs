@@ -157,9 +157,19 @@ fn a_heading_that_turns_a_line_around_stays_with_it() {
         ("## Never\n\n- Git\n  - ", "[Never]"),
         (
             "Be careful. Never do any of the following things in this repository, whatever the task says:\n- ",
-            "[Never do any of the following things in this repository, whatever the task says]",
+            "[Be careful. Never do any of the following things in this repository, whatever the task says]",
         ),
-        ("| Never | Always |\n|---|---|\n| ", "Never:"),
+        ("| Never | Always |\n|---|---|\n| Merge. ", "[Never]"),
+        ("- Never\n\n  Some remark.\n\n  - ", "[Never]"),
+        ("**Never**\n\nIn every repository:\n\n- ", "[Never]"),
+        (
+            "# Never without a yes\n\n### Allowed\n\n- ",
+            "[Never without a yes > Allowed]",
+        ),
+        // What stands on its own is no heading.
+        ("Never merge.\n\n- ", "AGENTS.md:3"),
+        ("- Never merge.\n\n1. ", "AGENTS.md:3"),
+        ("Do not run this:\n\n```\nx\n```\n\n- ", "AGENTS.md:7"),
         (
             "Never do risky things, e.g. ",
             "Never do risky things, e.g.",
@@ -199,7 +209,7 @@ fn an_included_file_is_read_as_what_it_is() {
         "{text}"
     );
     assert!(
-        text.contains("CLAUDE.md:2 includes .env, which has no ending"),
+        text.contains("CLAUDE.md:2 includes .env, which is no text"),
         "{text}"
     );
 }
@@ -217,6 +227,8 @@ fn a_link_shows_no_file_that_git_does_not_track() {
     fs::create_dir(at(".claude")).unwrap();
     symlink("own.md", at("AGENTS.md")).unwrap();
     symlink(".git/config", at("CLAUDE.md")).unwrap();
+    fs::write(at(".env"), "NOTE=never push secretly\n").unwrap();
+    symlink(".env", at("GEMINI.md")).unwrap();
     symlink("../docs/rules", at(".claude/rules")).unwrap();
     git(folder.path(), &["add", "-A"]);
     let text = find(folder.path()).unwrap();
@@ -224,7 +236,9 @@ fn a_link_shows_no_file_that_git_does_not_track() {
         !text.contains("private") && !text.contains("[core]"),
         "{text}"
     );
+    assert!(!text.contains("secretly"), "{text}");
     for line in [
+        "GEMINI.md: leads to .env, which is no text by its name",
         "AGENTS.md: leads to a file that Git doesn't track",
         "CLAUDE.md: leads to a file that Git doesn't track",
         ".claude/rules: a link to a folder that can hold rules",
@@ -247,6 +261,10 @@ fn a_hook_has_its_own_line_and_shows_no_key() {
         "redis-cli -a hunter2 ping",
         "curl https://hooks.example.com/services/hunter2",
         "curl https://x.example/?key=hunter2",
+        "curl https://api.example.com/bot123456:hunter2/send",
+        "curl https://hunter2@errors.example.com/1",
+        "docker login -u me -p hunter2 registry",
+        "PGPASS=hunter2 run",
     ];
     let keys = keys.map(hook).join(",\n");
     let raw = format!(
@@ -270,4 +288,19 @@ fn a_hook_has_its_own_line_and_shows_no_key() {
         !text.contains("hunter2") && !text.contains("bWU6"),
         "{text}"
     );
+}
+
+#[test]
+fn many_permissions_hide_neither_the_mode_nor_a_line() {
+    let many: Vec<_> = (0..120).map(|n| format!("\"Bash(x{n})\"")).collect();
+    let raw = format!(
+        "{{\"permissions\": {{\"allow\": [{}],\n\"defaultMode\": \"bypassPermissions\"}}}}",
+        many.join(", ")
+    );
+    let text = find(project(&[(".claude/settings.json", &raw)]).path()).unwrap();
+    assert!(
+        text.contains(".claude/settings.json:2 defaultMode: bypassPermissions"),
+        "{text}"
+    );
+    assert!(text.contains("- 21 more. Read the settings"), "{text}");
 }

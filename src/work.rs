@@ -122,7 +122,8 @@ impl Work {
                 continue;
             }
             if block.is_none() {
-                let last = line.split_whitespace().last().unwrap_or_default();
+                let words = line.split_whitespace().take_while(|w| !w.starts_with('#'));
+                let last = words.last().unwrap_or_default();
                 let mark = last.trim_end_matches(|c: char| "+-".contains(c) || c.is_ascii_digit());
                 block = [">", "|"].contains(&mark).then_some(indent);
             }
@@ -294,6 +295,13 @@ fn many(n: u64, what: &str) -> String {
 /// host.
 fn address(name: &str) -> String {
     let name = name.trim();
+    // A host with a port names no project.
+    if name
+        .rsplit_once(':')
+        .is_some_and(|(_, p)| p.parse::<u16>().is_ok())
+    {
+        return String::new();
+    }
     // To Git, `git.acme.example:3000/acme/shop` is a folder that SSH reaches.
     let port = name.split_once(':').is_some_and(|(host, rest)| {
         // With one name behind it, the number is the owner, as in `gitlab.com:12345/shop`.
@@ -582,6 +590,7 @@ mod tests {
             assert!(!same(name, "github.com/acme/shop"), "{name}");
         }
         assert!(same("gitlab.com:12345/shop.git", "gitlab.com/12345/shop"));
+        assert_eq!(address("localhost:3000"), "");
         assert!(!same("acme/shop", "example.com/evil/acme/shop"));
         assert!(same("evil/acme/shop", "example.com/evil/acme/shop"));
     }
@@ -601,7 +610,7 @@ mod tests {
             faults("never:\n  - '#12 must stay open'\n  - Close #12 now"),
             1
         );
-        let text = "never:\n  - >\n    Close\n    #12 only\n  - Merge";
+        let text = "never:\n  - > # a note\n    Close\n    #12 only\n  - Merge";
         assert_eq!(faults(text), 0);
         assert_eq!(faults(&format!("{text} #12 now")), 1);
         assert_eq!(
