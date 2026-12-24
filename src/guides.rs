@@ -263,7 +263,7 @@ fn name(path: &str) -> &str {
 }
 
 /// Whether a shell command runs `want`, such as `git commit`. Options may stand between its words.
-fn runs(command: &str, want: &str) -> bool {
+pub(crate) fn runs(command: &str, want: &str) -> bool {
     /// Words that can stand before a command.
     const BEFORE: [&str; 11] = [
         "if", "then", "elif", "else", "while", "until", "do", "!", "{", "time", "env",

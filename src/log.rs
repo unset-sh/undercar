@@ -64,6 +64,8 @@ pub enum Event {
     /// The agent saved the note `target`. `detail` stands for its words, so that it is no news to
     /// this agent later.
     Saved,
+    /// The agent was asked to save what broke its change, after a helper had looked at it.
+    Asked,
     /// Undercar could not do its work. `detail` says why.
     Failed,
     /// Written by a newer Undercar.
