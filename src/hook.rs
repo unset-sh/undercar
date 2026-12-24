@@ -1661,6 +1661,8 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
         detail: by,
         ..row(Event::Shown, &guide)
     }));
+    // A later line about such a file would hide its change.
+    rows.retain(|r| r.event != Event::Shown || !later.contains(&r.target));
     Ok(((!text.is_empty()).then_some(text), rows))
 }
 

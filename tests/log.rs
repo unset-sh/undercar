@@ -403,10 +403,20 @@ fn work_in_a_rebase_or_beside_a_merge_counts_and_what_was_only_brought_does_not(
     let lock = here.folder.join(".git/index.lock");
     fs::write(&lock, "").unwrap();
     assert!(seen("lock", "src/pump.rs").is_empty());
+    // Also not when a helper opens it, or gets a note that was edited.
+    let note = fs::read_to_string(here.folder.join(NOTE)).unwrap();
+    edit(&here, NOTE, &format!("{note}\nMore.\n"));
+    let helper = json!({
+        "hook_event_name": "PreToolUse", "session_id": "lock", "cwd": here.folder,
+        "agent_id": "a1", "tool_name": "Read", "tool_input": { "file_path": "src/pump.rs" },
+    });
+    let (_, text) = here.run(&["hook"], None, &helper.to_string());
+    assert!(text.contains("WA-01-01-01-220-001"), "{text}");
     open("lock");
     fs::remove_file(lock).unwrap();
     git(&here.folder, &["reflog", "expire", "--expire=now", "--all"]);
     assert_eq!(seen("lock", "src/pump.rs"), ["change"]);
+    assert_eq!(seen("lock", NOTE), ["change"]);
 }
 
 #[test]

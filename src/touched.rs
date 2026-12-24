@@ -166,8 +166,8 @@ fn in_code<'a>(root: &Path, log: &Log, files: &[&Written<'a>]) -> Result<BTreeSe
 
 /// The files with open changes that are as another commit has them, or as Git left them when it
 /// stopped at a conflict. Other ways to bring in changes leave no trace that can be told from an
-/// edit, such as a file that `git merge --squash` joined from both sides. Once it is committed, it counts too: a commit
-/// that main has in another form can as well be the agent's own.
+/// edit, such as a file that `git merge --squash` joined from both sides. Once it is committed, it
+/// counts too: a commit that main has in another form can as well be the agent's own.
 fn brought(repo: &gix::Repository, root: &Path, open: &BTreeSet<&str>) -> BTreeSet<String> {
     let folder = repo.git_dir();
     if folder.join("MERGE_HEAD").exists() {
