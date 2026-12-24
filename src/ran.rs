@@ -279,6 +279,15 @@ fn add(tests: &mut Tests, words: &[String], one_crate: bool) {
     }
     let manage = rest.first().is_some_and(|w| base(w) == "manage.py");
     let first = if python && manage { "manage.py" } else { first };
+    // What follows a script is for the script.
+    let script = |w: &String| {
+        [".js", ".mjs", ".cjs", ".ts"]
+            .iter()
+            .any(|e| w.ends_with(e))
+    };
+    if first == "node" && rest.iter().take_while(|w| *w != "--test").any(script) {
+        return;
+    }
     let known = WITH_WORD.iter();
     // For most, another word before it makes it a name, as in `bun run test`.
     let loose = ["cargo", "node", "mvn", "mvnw", "manage.py"].contains(&first);
@@ -427,7 +436,13 @@ fn left(all: u64, skipped: u64) -> Says {
 }
 
 /// Sentences with which a program says that there was nothing to run, by their beginning.
-const NONE: [&str; 20] = [
+const NONE: [&str; 26] = [
+    "error: no test files found",
+    "error: no tests found",
+    "error: no test target named",
+    "× couldn’t find any files to test",
+    "× couldn’t find any matching tests",
+    "the following filters did not match any test files",
     "no affected test files found, exiting with code",
     "no test files found, exiting with code",
     "no tests found, exiting with code",
@@ -490,7 +505,12 @@ fn says(line: &str) -> Says {
     if low.starts_with("all examples were filtered out; ignoring") {
         return Says::Nothing;
     }
-    if NONE.iter().any(|s| low.starts_with(s)) {
+    // Bun, for a path and for a name
+    let bun = low.starts_with("test filter \"") && low.contains("\" had no matches")
+        || low.starts_with("error: regex \"") && low.contains("\" matched 0 tests");
+    // Further in, it is the error of a test.
+    let error = low.starts_with("error:") && line.starts_with(char::is_whitespace);
+    if !error && (bun || NONE.iter().any(|s| low.starts_with(s))) {
         return Says::None;
     }
     // Rust, by its own harness
@@ -848,6 +868,35 @@ mod tests {
                 ". .venv/bin/activate && npm ci && pytest -k 'z`'",
                 "2 deselected in 0.00s",
             ),
+            // The first program behind a pipe can fail without anybody noticing.
+            (
+                "bun test ./src/add 2>&1 | tail -4",
+                "bun test v1.4.5 (a7733435c)\nTest filter \"./src/add\" had no matches in --cwd=\"/x\"",
+            ),
+            (
+                "bun test src/a | tail",
+                "The following filters did not match any test files in --cwd=\"/x\":\n src/a\n3 files were searched [2.00ms]",
+            ),
+            (
+                "bun test -t zzz | tail",
+                "error: regex \"zzz\" matched 0 tests. Searched 1 file (skipping 1 test) [21.00ms]",
+            ),
+            (
+                "npx mocha nope/ | tail",
+                "\u{1b}[31mError: No test files found: \"nope/\"\u{1b}[39m",
+            ),
+            (
+                "npx playwright test nope | tail",
+                "Error: No tests found.\nMake sure that arguments are regular expressions matching test files.",
+            ),
+            (
+                "npx ava nope.js | tail",
+                "\n  × Couldn’t find any files to test\n",
+            ),
+            (
+                "cargo test --test nope 2>&1 | head -3",
+                "error: no test target named `nope` in default-run packages\n\nhelp: available test targets:",
+            ),
             ("yarn test", "$ mocha\n\n  0 passing (2ms)"),
             (
                 "npx tsc --noEmit && git status -s; npx mocha",
@@ -961,6 +1010,19 @@ mod tests {
             ),
             ("go test ./... | tail -n +6", "?   \tx/b\t[no test files]"),
             ("cargo test | grep -Em1 'test result'", cargo),
+            (
+                "bun test ./a ./b",
+                "Test filter \"./b\" had no matches in --cwd=\"/x\"\n 1 pass\n 0 fail",
+            ),
+            ("node build.js --test", "# tests 0"),
+            (
+                "bun test a 2>&1 | head -5",
+                "Could not find 'en.json', using defaults\nx\ny\nz\nz",
+            ),
+            (
+                "npx playwright test pw 2>&1 | head -4",
+                "Running 2 tests\n  1) a\n    Error: No tests found\n    at x",
+            ),
             // An example that is pending did run, and had to fail.
             ("rspec", "1 example, 0 failures, 1 pending"),
             (
