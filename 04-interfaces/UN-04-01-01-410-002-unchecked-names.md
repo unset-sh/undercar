@@ -11,6 +11,8 @@ files: ["src/others.rs","src/hook.rs"]
 
 A branch name may contain `$(...)` and `;`, and an agent may run a command that it reads. Whoever can push a branch could then run code on the machine of another agent. So leave the command out if a name in it holds characters that a shell acts on, and show only the text.
 
+A harmless-looking name can still change the command: one that begins with `-` is read as an option.
+
 This holds for every name that comes from outside: branches, files, tags and the names of remotes.
 
 **Seen with:** the line about changes on other branches, before it was merged. [others.rs](../../src/others.rs) leaves the command out in that case.
