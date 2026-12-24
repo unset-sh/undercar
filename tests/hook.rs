@@ -1741,6 +1741,27 @@ fn a_lesson_is_asked_for_once_at_the_commit_after_a_review_led_to_repairs() {
         assert_eq!(text.contains("then undercar save"), asks, "{name}: {text}");
     }
 
+    // A new file leaves no line in the log when it is written.
+    let repo = new("");
+    act(&repo, "", "Read", valve);
+    let fresh = "src/fresh.rs";
+    act(&repo, "", "Write", fresh);
+    repo.write(fresh, "fn a() {}\n");
+    act(&repo, "a", "Read", fresh);
+    act(&repo, "", "Edit", fresh);
+    assert!(commit(&repo).contains(ASK));
+
+    // A sync brought another version of a finding, and the agent wrote none.
+    let repo = new("");
+    act(&repo, "", "Read", finding);
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    let text = fs::read_to_string(repo.0.path().join(finding)).unwrap();
+    repo.write(finding, &format!("{text}\nMore.\n"));
+    act(&repo, "", "Edit", pump);
+    act(&repo, "a", "Read", pump);
+    act(&repo, "", "Edit", pump);
+    assert!(commit(&repo).contains(ASK));
+
     // A script changed the file, and the commit is the first call after it.
     let repo = new("");
     act(&repo, "", "Edit", pump);
