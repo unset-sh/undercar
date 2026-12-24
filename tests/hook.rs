@@ -1670,7 +1670,7 @@ fn a_second_look_is_asked_for_once_when_a_review_led_to_more_than_a_small_repair
         let text = repo.tool(json!({ "command": "git add . && git commit -m x" }));
         repo.git(&["add", "."]);
         repo.git(&["commit", "--quiet", "--allow-empty", "-m", "x"]);
-        match text.contains("had looked at. Repairs often") {
+        match text.contains("after a helper had looked there") {
             true => text,
             false => String::new(),
         }
@@ -1698,7 +1698,7 @@ fn a_second_look_is_asked_for_once_when_a_review_led_to_more_than_a_small_repair
     edit(&repo, pump, 8);
     let text = commit(&repo);
     assert!(text.contains("Up to 20 lines"), "{text}");
-    let command = format!("undercar check --review --since {}.", seen.trim());
+    let command = format!("undercar check --review --since {}\n", seen.trim());
     assert!(text.contains(&command), "{text}");
     edit(&repo, pump, 50);
     act(&repo, "b", "Read", pump);
@@ -1738,11 +1738,61 @@ fn a_second_look_is_asked_for_once_when_a_review_led_to_more_than_a_small_repair
     edit(&repo, pump, 10);
     assert!(commit(&repo).contains("Up to 20 lines"));
 
-    // The commit that the helper saw is gone, so nothing can be compared.
+    // The commit that the helper saw is gone or goes now, so nothing can be compared.
     let repo = reviewed("");
     edit(&repo, pump, 50);
+    let amend = json!({ "command": "git commit --amend -am x" });
+    assert!(!repo.tool(amend).contains("had looked there"));
     repo.git(&["commit", "--quiet", "--amend", "-am", "x"]);
     assert_eq!(commit(&repo), "");
+
+    // What was not committed when the helper saw it cannot be told from the repair, whether Git
+    // knows the file or not.
+    for file in [pump, "src/new.rs"] {
+        let repo = reviewed("");
+        if file != pump {
+            repo.write(file, "");
+        }
+        edit(&repo, file, 50);
+        act(&repo, "b", "Read", file);
+        edit(&repo, file, 1);
+        assert_eq!(commit(&repo), "", "{file}");
+        // Once a helper has seen it committed, it counts again.
+        act(&repo, "c", "Read", file);
+        edit(&repo, file, 20);
+        assert!(commit(&repo).contains(&format!("Up to 20 lines changed in {file} after")));
+    }
+
+    // Another helper that opened only another file has not seen the repair.
+    let repo = reviewed("");
+    edit(&repo, valve, 1);
+    commit(&repo);
+    edit(&repo, pump, 50);
+    act(&repo, "b", "Read", valve);
+    assert!(commit(&repo).contains("Up to 50 lines changed in src/pump.rs after"));
+
+    // Lines that were taken back, and lines that came with the main branch.
+    let repo = reviewed("");
+    let old = fs::read_to_string(repo.0.path().join(pump)).unwrap();
+    edit(&repo, pump, 30);
+    assert_eq!(repo.git(&["commit", "--quiet", "-am", "x"]), "");
+    act(&repo, "", "Edit", pump);
+    repo.write(pump, &old);
+    assert_eq!(commit(&repo), "", "taken back");
+    let repo = reviewed("");
+    edit(&repo, pump, 60);
+    repo.git(&["commit", "--quiet", "-am", "theirs"]);
+    repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    edit(&repo, pump, 1);
+    assert_eq!(commit(&repo), "", "from the main branch");
+
+    // If Git fails, the rest of the text still comes.
+    let repo = reviewed("");
+    edit(&repo, pump, 50);
+    repo.git(&["config", "extensions.partialClone", "origin"]);
+    repo.git(&["config", "core.repositoryFormatVersion", "1"]);
+    let text = repo.tool(json!({ "command": "git commit -am x" }));
+    assert!(text.contains("a helper looked at your work"), "{text}");
 }
 
 #[test]

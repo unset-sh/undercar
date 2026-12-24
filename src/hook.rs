@@ -67,9 +67,11 @@ const REQUIREMENTS: usize = 12;
 /// Rules shown again after the client shortened its history.
 const AGAIN: usize = 5;
 /// How the log calls a file that the main branch would not take.
+const CONFLICT: &str = "conflict";
+/// How the log calls a file that a helper opened before the change to it was committed.
+const UNCOMMITTED: &str = "uncommitted";
 /// A repair with fewer changed lines needs no second look.
 const SMALL: usize = 20;
-const CONFLICT: &str = "conflict";
 /// Said once to each agent, below the first notes about a file. Whoever has to look for a way to
 /// object will not do it.
 const OBJECT: &str = "If a note turns out wrong, or useless for this file, tell the next agent: undercar mark CODE wrong \"WHY\", or useless \"WHY\". It is shared at once, so leave out anything personal or secret.\n";
@@ -1833,89 +1835,113 @@ fn stop(input: &Value, log: &Log) -> Result<(Option<String>, Vec<Row>)> {
     Ok((text, rows))
 }
 
-/// A helper's look at code that had changed before.
-struct Look<'a> {
-    /// The last line of the log in which the helper was at work.
-    last: usize,
-    /// Which changed files it opened.
-    opened: BTreeSet<&'a str>,
-}
-
-/// Every look of a helper at the code of this session, the latest last.
-fn looks<'a>(rows: &[&'a Row]) -> Vec<Look<'a>> {
+/// The code that a helper opened after it had changed, and that changed again after the helper.
+fn repaired<'a>(rows: &[&'a Row]) -> BTreeSet<&'a str> {
+    let code =
+        |r: &Row| matches!(r.event, Event::Change | Event::New) && guides::is_code(&r.target);
     // A file seen to change on disk is logged for whoever opened it last, so that says nothing
     // about who did it.
-    let writes = |r: &&&Row| writes_code(r) && r.detail.is_empty();
+    let writes = |r: &&&Row| code(r) && r.detail.is_empty();
     let writers: HashSet<_> = rows.iter().filter(writes).map(|r| &r.agent).collect();
     let mut changed = HashSet::new();
-    let mut helpers: BTreeMap<&str, Look> = BTreeMap::new();
+    // By helper: where it was last at work, and which changed files it opened.
+    let mut helpers: BTreeMap<&str, (usize, BTreeSet<&str>)> = BTreeMap::new();
     for (at, row) in rows.iter().enumerate() {
-        if writes_code(row) {
+        if code(row) {
             changed.insert(row.target.as_str());
         }
         let works = matches!(row.event, Event::Open | Event::Run);
         if works && !row.agent.is_empty() && !writers.contains(&row.agent) {
-            let look = helpers.entry(&row.agent).or_insert(Look {
-                last: at,
-                opened: BTreeSet::new(),
-            });
-            look.last = at;
-            look.opened.extend(changed.get(row.target.as_str()));
+            let (last, opened) = helpers.entry(&row.agent).or_default();
+            *last = at;
+            opened.extend(changed.get(row.target.as_str()));
         }
     }
-    let looks = helpers.into_values().filter(|l| !l.opened.is_empty());
-    let mut looks: Vec<_> = looks.collect();
-    looks.sort_by_key(|l| l.last);
-    looks
-}
-
-fn writes_code(row: &Row) -> bool {
-    matches!(row.event, Event::Change | Event::New) && guides::is_code(&row.target)
-}
-
-/// The code that a helper opened after it had changed, and that changed again after the helper.
-fn repaired<'a>(rows: &[&'a Row]) -> BTreeSet<&'a str> {
-    let after = |look: Look<'a>| {
-        let later = rows[look.last..].iter().filter(|r| writes_code(r));
+    let after = |(last, opened): (usize, BTreeSet<&'a str>)| {
+        let later = rows[last..].iter().filter(|r| code(r));
         let later = later.map(|r| r.target.as_str());
-        later.filter(move |t| look.opened.contains(t))
+        later.filter(move |t| opened.contains(t))
     };
-    looks(rows).into_iter().flat_map(after).collect()
+    helpers.into_values().flat_map(after).collect()
+}
+
+/// Notes which files a helper opens before the agent has committed its change to them. What the
+/// helper saw is then in no commit, so later nobody can tell what changed after it.
+fn mark_open_work(log: &Log, rows: &mut [Row]) {
+    let changed = |path: &str| {
+        let mut all = log.rows.iter();
+        all.any(|r| matches!(r.event, Event::Change | Event::New) && r.target == path)
+    };
+    for row in rows {
+        let look = row.event == Event::Open && !row.agent.is_empty();
+        if look && guides::is_code(&row.target) && changed(&row.target) {
+            let open = others::uncommitted(&log.here.root, &row.target);
+            row.result = if open { UNCOMMITTED } else { "" }.into();
+        }
+    }
 }
 
 /// Asks once in a session for a second look, when the agent commits more than a small repair of
 /// what a helper had looked at. Once, because each look can lead to a next repair.
 fn second_look(input: &Value, log: &Log, new: &[Row]) -> Result<Option<(String, Row)>> {
-    let command = input["tool_input"]["command"].as_str();
-    let commits = command.is_some_and(|c| guides::runs(c, "git commit"));
+    let command = input["tool_input"]["command"].as_str().unwrap_or_default();
+    // An amended commit takes the place of the one that the helper saw.
+    let commits = guides::runs(command, "git commit") && !command.contains("--amend");
     let helper = input["agent_id"].as_str().is_some_and(|a| !a.is_empty());
     let asked = log.rows.iter().any(|r| r.event == Event::Unreviewed);
     let root = &log.here.root;
     if !commits || helper || asked || !settings(root).is_some_and(|c| c.finish) {
         return Ok(None);
     }
+    let code =
+        |r: &Row| matches!(r.event, Event::Change | Event::New) && guides::is_code(&r.target);
     let rows: Vec<_> = log.rows.iter().chain(new).collect();
-    let looks = looks(&rows);
-    let Some(last) = looks.last() else {
+    let writes = |r: &&&Row| code(r) && r.detail.is_empty();
+    let writers: HashSet<_> = rows.iter().filter(writes).map(|r| &r.agent).collect();
+    // By file: the last look of a helper at it since it changed, and whether it changed again.
+    let mut looks: BTreeMap<&str, (&Row, bool)> = BTreeMap::new();
+    let mut changed = HashSet::new();
+    for row in &rows {
+        let path = row.target.as_str();
+        if code(row) {
+            changed.insert(path);
+            if let Some((_, again)) = looks.get_mut(path) {
+                *again = true;
+            }
+        } else if row.event == Event::Open
+            && !row.agent.is_empty()
+            && !writers.contains(&row.agent)
+            && changed.contains(path)
+        {
+            looks.insert(path, (row, false));
+        }
+    }
+    looks.retain(|path, (look, again)| {
+        *again && look.result != UNCOMMITTED && root.join(path).is_file()
+    });
+    let mut commits: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for (path, (look, _)) in &looks {
+        commits.entry(&look.commit).or_default().push(path);
+    }
+    let mut lines = 0;
+    for (commit, files) in &commits {
+        lines += others::edited(root, commit, files)?;
+    }
+    let first = looks.values().map(|(look, _)| look);
+    let Some(first) = first.min_by_key(|r| &r.time).filter(|_| lines >= SMALL) else {
         return Ok(None);
     };
-    // A later helper often opens only a part, so a file counts if any of them has opened it.
-    let seen: HashSet<_> = looks.iter().flat_map(|l| &l.opened).copied().collect();
-    let later = rows[last.last..].iter().filter(|r| writes_code(r));
-    let files: BTreeSet<_> = later.map(|r| r.target.as_str()).collect();
-    let files: Vec<_> = files.into_iter().filter(|f| seen.contains(f)).collect();
-    let commit = &rows[last.last].commit;
-    let lines = match files.is_empty() {
-        true => None,
-        false => others::edited(root, commit, &files)?,
-    };
-    let Some(lines) = lines.filter(|n| *n >= SMALL) else {
-        return Ok(None);
-    };
-    let short = commit.get(..10).unwrap_or(commit);
+    let short = first.commit.get(..10).unwrap_or(&first.commit);
+    let names: Vec<_> = looks.keys().copied().take(FILES).collect();
+    let mut names = names.join(", ");
+    if !others::plain(&names) {
+        names = "files".into();
+    } else if looks.len() > FILES {
+        let _ = write!(names, " and {} more", looks.len() - FILES);
+    }
     Ok(Some((
         format!(
-            "Up to {lines} lines changed in files that a helper had looked at. Repairs often bring faults of their own, so once these are committed, give a fresh helper what this prints: undercar check --review --since {short}. One more look is enough, unless it finds something serious.\n"
+            "Up to {lines} lines changed in {names} after a helper had looked there. If these are repairs, they often bring faults of their own. Once they are committed, give a fresh helper what this prints, which can include other changes since then:\nundercar check --review --since {short}\nOne more look is enough, unless it finds something serious.\n"
         ),
         Row {
             result: lines.to_string(),
@@ -2241,7 +2267,13 @@ pub fn answer(raw: &str, fallback: Option<&Path>) -> Result<Option<String>> {
         "SessionStart" => again(&log),
         _ => before(&input, cwd, &log).and_then(|(text, mut rows)| {
             let (more, row) = lesson(&input, &log, &rows)?.unzip();
-            let (look, second) = second_look(&input, &log, &rows)?.unzip();
+            mark_open_work(&log, &mut rows);
+            // Advice must not cost the agent what else there is to say.
+            let second = second_look(&input, &log, &rows).unwrap_or_else(|e| {
+                let _ = log.failed("second look", &e.to_string(), began);
+                None
+            });
+            let (look, second) = second.unzip();
             rows.extend(row);
             rows.extend(second);
             Ok((join(join(text, more), look), rows))
