@@ -241,8 +241,7 @@ fn guard_file(root: &Path) -> Option<PathBuf> {
     if paths.lines().count() > 1 {
         return None;
     }
-    let args = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
-    let file = Path::new(&git.run(&args).ok()?).join("hooks/pre-push");
+    let file = common(root).ok()?.join("hooks/pre-push");
     (fs::symlink_metadata(&file).is_err() || is_guard(&file)).then_some(file)
 }
 
@@ -252,12 +251,7 @@ fn is_guard(file: &Path) -> bool {
 
 /// Takes the hook before a push away.
 pub fn unguard(root: &Path) -> Result<()> {
-    let git = Git {
-        folder: root,
-        index: None,
-    };
-    let args = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
-    let hooks = Path::new(&git.run(&args)?).join("hooks");
+    let hooks = common(root)?.join("hooks");
     // prek and pre-commit keep an earlier hook under the second name and go on running it.
     for file in [hooks.join("pre-push"), hooks.join("pre-push.legacy")] {
         if is_guard(&file) {
@@ -277,14 +271,14 @@ fn trouble_file(root: &Path) -> Option<PathBuf> {
     beside(root, "undercar-fetch-failed")
 }
 
-/// A file of Undercar in Git's folder, which all worktrees of a clone share.
+/// Git's folder, which all worktrees of a clone share.
+fn common(root: &Path) -> Result<PathBuf> {
+    Ok(crate::snapshot::open(root)?.common_dir().to_owned())
+}
+
+/// A file of Undercar in Git's folder.
 fn beside(root: &Path, name: &str) -> Option<PathBuf> {
-    let git = Git {
-        folder: root,
-        index: None,
-    };
-    let args = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
-    Some(Path::new(&git.run(&args).ok()?).join(name))
+    Some(common(root).ok()?.join(name))
 }
 
 /// Whether the folder is a working tree of its own.
@@ -546,33 +540,58 @@ impl<'a> Notes<'a> {
 
     /// Rules in the folder whose text no person approved.
     fn proposed(&self) -> Result<Vec<String>> {
+        let here = self.rules_on_disk(&self.files()?)?;
         let accepted = self.rules()?;
-        let saved = self.git().tree("HEAD")?;
-        let (mut out, past) = (Vec::new(), self.past());
-        for (path, id) in self.rules_on_disk()? {
+        let past = self.past_of(&here, &accepted);
+        Ok(self.proposed_of(&here, &accepted, &self.git().tree("HEAD")?, &past))
+    }
+
+    /// The same, for a caller that has already read the folder, the approved rules, the commit of
+    /// the folder and the history.
+    fn proposed_of(
+        &self,
+        here: &BTreeMap<String, String>,
+        accepted: &BTreeMap<String, String>,
+        saved: &BTreeMap<String, String>,
+        past: &HashSet<String>,
+    ) -> Vec<String> {
+        let mut out = Vec::new();
+        for (path, id) in here {
             // Whoever put a rule on the branch of the free notes did not ask anyone.
-            let strange = saved.get(&path) == Some(&id) && accepted.contains_key(&path);
-            if accepted.get(&path) != Some(&id) && !strange && !self.was_approved(&past, &path, &id)
-            {
-                out.push(path);
+            let strange = saved.get(path) == Some(id) && accepted.contains_key(path);
+            if accepted.get(path) != Some(id) && !strange && !self.was_approved(past, path, id) {
+                out.push(path.clone());
+            }
+        }
+        out
+    }
+
+    /// What `past` says, or nothing if every rule in the folder is the approved one. Then nobody
+    /// needs the history, and reading it is slow.
+    fn past_of(
+        &self,
+        here: &BTreeMap<String, String>,
+        accepted: &BTreeMap<String, String>,
+    ) -> HashSet<String> {
+        match here.iter().all(|(path, id)| accepted.get(path) == Some(id)) {
+            true => HashSet::new(),
+            false => self.past(),
+        }
+    }
+
+    /// The rules among the files of the folder, with the blob that each text would be.
+    fn rules_on_disk(&self, files: &BTreeSet<String>) -> Result<BTreeMap<String, String>> {
+        let kind = crate::snapshot::open(self.root)?.object_hash();
+        let mut out = BTreeMap::new();
+        for path in files.iter().filter(|p| self.config.needs_yes(p)) {
+            let file = self.folder.join(path);
+            if file.is_file() {
+                let text = fs::read(file).map_err(|e| format!("cannot read {path}: {e}"))?;
+                let id = gix::objs::compute_hash(kind, gix::object::Kind::Blob, &text)?;
+                out.insert(path.clone(), id.to_string());
             }
         }
         Ok(out)
-    }
-
-    /// The rules in the folder, with the blob that each text would be.
-    fn rules_on_disk(&self) -> Result<BTreeMap<String, String>> {
-        let files = self.files()?.into_iter();
-        let there = |p: &String| self.config.needs_yes(p) && self.folder.join(p).is_file();
-        let paths: Vec<_> = files.filter(there).collect();
-        if paths.is_empty() {
-            return Ok(BTreeMap::new());
-        }
-        let args = ["hash-object", "--no-filters", "--"].into_iter();
-        let args: Vec<_> = args.chain(paths.iter().map(String::as_str)).collect();
-        let out = self.git().run(&args)?;
-        let ids = out.lines().map(str::to_owned);
-        Ok(paths.iter().cloned().zip(ids).collect())
     }
 
     fn blob(&self, id: &str) -> Option<Vec<u8>> {
@@ -686,9 +705,10 @@ impl<'a> Notes<'a> {
         }
         self.hold()?;
         // A rule in a commit that has to wait is an edit, and would look like a stray copy.
-        if parted.is_some() {
-            self.place_rules(&mut out)?;
-        }
+        let proposed = match parted {
+            Some(_) => self.place_rules(&mut out)?,
+            None => self.proposed()?,
+        };
         // Some sandboxes let nobody write there, and the notes work without it.
         let _ = self.guard();
         self.write("CODES.md", self.config.list().as_bytes())?;
@@ -703,7 +723,6 @@ impl<'a> Notes<'a> {
             self.config.notes,
             &head[..7]
         );
-        let proposed = self.proposed()?;
         if !proposed.is_empty() {
             let all = match proposed.len() {
                 0..=NAMED => proposed.join(", "),
@@ -870,6 +889,9 @@ impl<'a> Notes<'a> {
     /// on the branch of the free notes is not new: it must not take the place of an approved rule.
     fn left(&self, now: &[String], tree: &BTreeMap<String, String>) -> Result<BTreeSet<String>> {
         let mut out = BTreeSet::new();
+        if now.is_empty() {
+            return Ok(out);
+        }
         let saved = self.git().tree("HEAD")?;
         for path in now.iter().filter(|p| !saved.contains_key(*p)) {
             if let Some((old, _)) = self.kin(path, tree)?
@@ -889,7 +911,7 @@ impl<'a> Notes<'a> {
         }
         let there: Vec<_> = there.into_iter().map(|(p, _)| p).collect();
         let left = self.left(&there, &self.git().tree("HEAD")?)?;
-        let was = self.earlier()?;
+        let was = self.earlier(&self.files()?);
         let gone = gone.into_iter().map(|(p, _)| p).filter(|p| {
             !left.contains(p) && Code::of_file(p).is_none_or(|c| !was.contains(&c.to_string()))
         });
@@ -897,14 +919,13 @@ impl<'a> Notes<'a> {
     }
 
     /// Codes that a note in the folder had before.
-    fn earlier(&self) -> Result<BTreeSet<String>> {
-        let files = self.files()?;
+    fn earlier(&self, files: &BTreeSet<String>) -> BTreeSet<String> {
         let texts = files
             .iter()
             .filter(|p| p.ends_with(".md"))
             .filter_map(|p| self.read(p));
         let headers = texts.filter_map(|t| Header::parse(&t).ok());
-        Ok(headers.flat_map(|(h, _)| h.was).collect())
+        headers.flat_map(|(h, _)| h.was).collect()
     }
 
     /// Notes are never deleted, so a missing one was lost, such as by checking out old code.
@@ -1009,7 +1030,7 @@ impl<'a> Notes<'a> {
         }
         // From here on, a text that differs is an edit, so the old ones have to go first.
         let past = self.past();
-        for (path, id) in self.rules_on_disk()? {
+        for (path, id) in self.rules_on_disk(&self.files()?)? {
             match new.get(&path) {
                 Some(b) if *b != id && self.was_approved(&past, &path, &id) => {
                     self.write(&path, &self.blob(b).ok_or("cannot read a rule")?)?;
@@ -1025,13 +1046,17 @@ impl<'a> Notes<'a> {
     }
 
     /// Writes approved rules into the folder. A text that was never approved is someone's edit.
-    fn place_rules(&self, out: &mut String) -> Result<()> {
+    /// Returns those that are left, as `proposed` would.
+    fn place_rules(&self, out: &mut String) -> Result<Vec<String>> {
         self.join_rules(out)?;
         let accepted = self.rules()?;
         let saved = self.git().tree("HEAD")?;
-        let was = self.earlier()?;
-        let left = self.left(&self.proposed()?, &accepted)?;
-        let (here, past) = (self.rules_on_disk()?, self.past());
+        let files = self.files()?;
+        let was = self.earlier(&files);
+        let here = self.rules_on_disk(&files)?;
+        let past = self.past_of(&here, &accepted);
+        let proposed = self.proposed_of(&here, &accepted, &saved, &past);
+        let left = self.left(&proposed, &accepted)?;
         for (path, id) in &accepted {
             let write = match here.get(path) {
                 Some(old) => {
@@ -1052,14 +1077,15 @@ impl<'a> Notes<'a> {
                 fs::remove_file(self.folder.join(path))?;
             }
         }
-        Ok(())
+        // Only approved texts came or went, so the list of the others still holds.
+        Ok(proposed)
     }
 
     /// Takes approved rules out of the way of a checkout that brings files of the same name.
     fn make_room(&self, target: &str) -> Result<()> {
         let (coming, accepted) = (self.git().tree(target)?, self.rules()?);
         let saved = self.git().tree("HEAD")?;
-        let mut ours = self.rules_on_disk()?;
+        let mut ours = self.rules_on_disk(&self.files()?)?;
         ours.retain(|path, id| accepted.get(path) == Some(id));
         let mut ours: Vec<_> = ours.into_keys().collect();
         // Someone who saves with plain Git can put the generated list on the branch.
@@ -1579,7 +1605,7 @@ impl<'a> Notes<'a> {
         self.join_rules(out)?;
 
         // A text that was edited again since is not finished.
-        let here = self.rules_on_disk()?;
+        let here = self.rules_on_disk(&self.files()?)?;
         let edited: BTreeSet<_> = self.proposed()?.into_iter().collect();
         reasons.retain(|p, _| edited.contains(p) && here.get(p) == before.get(p));
         let taken = self.taken()?;
