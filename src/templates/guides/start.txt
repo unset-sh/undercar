@@ -31,5 +31,6 @@ everywhere, and never remove a function or test the task needs. Begin the pull r
 
 - **Tasks have help.** `undercar skill` names the kinds and `undercar guide` the guides.
 - **A question only a person can answer** is a note too.
-- **After a yes to save a correction,** make guidance, or add to one that fits. Without a file, use "Preferences" in AGENTS.md. No rule unless asked.
+- **After a yes to save a correction,** make guidance, or add to one that fits. Without
+  a file, use "Preferences" in AGENTS.md. No rule unless asked.
 - **Name a rule's code** in a comment above the test that checks it.
