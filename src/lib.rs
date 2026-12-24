@@ -5,6 +5,7 @@ mod client;
 pub mod codes;
 pub mod computer;
 pub mod connect;
+pub mod environment;
 pub mod fields;
 pub mod find;
 pub mod finish;

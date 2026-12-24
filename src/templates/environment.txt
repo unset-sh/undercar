@@ -1,0 +1,78 @@
+# The machines and services that agents may need, such as a homelab, a cloud account or a server.
+# No repository says these things, so an agent has to find them here.
+#
+# This file is private. It stays on this computer, outside every repository, and all of your
+# projects use the same one. Undercar shows it only when asked, never puts it into its log, and
+# refuses to share a note that holds an address from it.
+#
+# HOW TO FILL IT IN
+# - Begin with what agents ask you about most. Three places are a good start.
+# - Take an example below, remove the "# " in front of its lines, and put in your own.
+# - Leave out a field you don't know. A wrong entry is worse than a missing one.
+# - NEVER write a password, token, private key or recovery code here. Say where it is kept.
+# - See how it reads: undercar environment, then undercar environment NAME
+#
+# FOR AN AGENT THAT FILLS IT IN WITH A PERSON
+# - Ask about one place at a time, in this order: what is it, how do you get in, what runs in it,
+#   what must nobody touch? Write down only what the person said or what you saw yourself.
+# - Read the person's SSH or cloud settings, or log in to a machine, only if they agreed to it.
+# - If they tell you a password, don't write it down. Ask where it is kept.
+#
+# THE FIELDS. Only "what" is needed.
+#   the name    What you call it when you talk, such as homelab. When you write a name in a task,
+#               the agent is told that this list knows it. So avoid everyday words such as "web".
+#   what        One line: what it is and what it is for.
+#   care        What an agent must know before it touches it. Say "production" where it is.
+#   where       The place, provider, region or project. Not a street address.
+#   address     Host name or IP address. Several: [10.0.0.10, nas.example.net]
+#   reach       The exact command or page that gets in, such as: ssh pve
+#   needs       What has to be on first, such as a VPN.
+#   key_in      WHERE the key or password is kept, such as: 1Password, entry "Proxmox".
+#               Never the key itself.
+#   runs        What runs there: [caddy, postgres 16]
+#   note        Anything else that would surprise someone.
+#   checked     The day on which someone last saw that this is true, such as 2026-12-24. Agents see
+#               how long ago that is. Change it only after a look at the real thing.
+#   inside      The machines or services in it, written the same way, as deep as needed.
+
+places:
+
+# EXAMPLE: a server at home with two virtual machines
+#  homelab:
+#    what: Proxmox server at home, runs the virtual machines below
+#    care: Ask before you restart it, the whole house uses it
+#    where: at home
+#    address: 192.0.2.10
+#    reach: ssh pve
+#    needs: Tailscale is on
+#    key_in: the SSH agent of this computer
+#    checked: 2026-12-24
+#    inside:
+#      media-vm:
+#        what: Photos and films of the family
+#        reach: ssh media
+#        runs: [immich, jellyfin]
+#        checked: 2026-12-24
+#      build-vm:
+#        what: Runs the CI jobs, may be thrown away and built again
+#        reach: ssh build
+#        runs: [docker, github runner]
+#        note: The disk fills up. docker system prune is fine here
+#        checked: 2026-12-24
+
+# EXAMPLE: a cloud account
+#  acme-cloud:
+#    what: Everything that customers use
+#    care: production. Only look, and ask before any change
+#    where: Hetzner Cloud, Falkenstein, project acme
+#    reach: hcloud context use acme
+#    key_in: 1Password, entry "Hetzner acme"
+#    checked: 2026-12-24
+#    inside:
+#      acme-db:
+#        what: The database of the shop
+#        address: db.acme.example
+#        reach: ssh -J bastion.acme.example db.acme.example
+#        runs: [postgres 16]
+#        note: Backups go to the bucket acme-backups every night at 3
+#        checked: 2026-12-24

@@ -6,6 +6,7 @@ use crate::{
     checkout::rename,
     codes::{Code, Config},
     connect::clean_git,
+    environment,
     header::Header,
     hook::comes_with_files,
     links::{Source, encode},
@@ -290,7 +291,12 @@ pub(crate) fn mounted(root: &Path, config: &Config) -> bool {
     root.join(&config.notes).join(".git").is_file()
 }
 
-/// Texts that are almost certainly a secret. A note reaches the server without a review.
+/// What a text holds that must not be shared. A note reaches the server without a review.
+pub(crate) fn private(text: &str) -> Option<&'static str> {
+    secret(text).or_else(|| environment::leaks(text))
+}
+
+/// Texts that are almost certainly a secret.
 pub(crate) fn secret(text: &str) -> Option<&'static str> {
     const STARTS: [(&str, usize, &str); 9] = [
         ("AKIA", 16, "an AWS key"),
@@ -1246,7 +1252,7 @@ impl<'a> Notes<'a> {
             let text = self
                 .read(path)
                 .ok_or_else(|| format!("cannot read {path} as text"))?;
-            if let Some(what) = secret(&text) {
+            if let Some(what) = private(&text) {
                 bad.push(format!("{path}: looks as if it holds {what}"));
             }
             if text.contains('\0') {
@@ -1284,7 +1290,7 @@ impl<'a> Notes<'a> {
             if why.trim().is_empty() {
                 return Err("say why the notes changed".into());
             }
-            if let Some(what) = secret(why) {
+            if let Some(what) = private(why) {
                 return Err(
                     format!("nothing was saved. The reason looks as if it holds {what}").into(),
                 );
@@ -1658,7 +1664,7 @@ impl<'a> Notes<'a> {
         }
         let (mut good, mut first) = (true, true);
         for (why, paths) in &groups {
-            let trouble = match secret(why) {
+            let trouble = match private(why) {
                 Some(what) => Err(format!("its reason looks as if it holds {what}").into()),
                 None => self.refuse(paths),
             };
@@ -1957,7 +1963,7 @@ impl<'a> Notes<'a> {
             self.messages(head, target)?.into_bytes(),
         )]);
         for (place, text) in texts {
-            if let Some(what) = secret(&String::from_utf8_lossy(&text)) {
+            if let Some(what) = private(&String::from_utf8_lossy(&text)) {
                 return Err(format!(
                     "nothing was shared, because {place} in an earlier commit looks as if it holds {what}. Run git -C {} reset --soft {}, take it out of the text, then run undercar save",
                     self.config.notes, &base[..7]

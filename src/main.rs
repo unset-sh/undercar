@@ -7,7 +7,7 @@ use std::{
 use undercar::{
     Result, branch,
     checkout::{Checkout, New},
-    codes, computer, connect, find,
+    codes, computer, connect, environment, find,
     finish::Verdict,
     graph, guides, hook, hooks, import, install, interview, log, marks, page, report, review,
     setup, skills,
@@ -385,6 +385,12 @@ fn checkout_command() -> Command {
                 ),
         )
         .subcommand(
+            Command::new("environment")
+                .about("Show the machines and services that you wrote down for agents, such as a homelab or a cloud, and how to reach one. The list is private and stays on this computer")
+                .arg(arg!([NAME] "One of them, such as homelab or homelab/media-vm"))
+                .arg(arg!(--new "Make the file, a template with instructions").conflicts_with("NAME")),
+        )
+        .subcommand(
             Command::new("log")
                 .about("Show how agents used Undercar here, and what that says about the notes")
                 .arg(arg!(--csv "Print every event instead, as CSV"))
@@ -500,7 +506,7 @@ fn logged(args: &clap::ArgMatches) -> Result<Verdict> {
     let done = run(args);
     // The hook writes its own lines, and reading the log is not using Undercar.
     let own = name == "sync" && asks(words).parts == ["logs"];
-    if !own && !matches!(name, "hook" | "log" | "watch" | "computer") {
+    if !own && !matches!(name, "hook" | "log" | "watch" | "computer" | "environment") {
         let target = words.try_get_one::<String>("TARGET").ok().flatten();
         let target = target.map_or("", String::as_str);
         let why = done.as_ref().err().map(ToString::to_string);
@@ -556,6 +562,14 @@ fn command(args: &clap::ArgMatches) -> Result<bool> {
                 eprintln!("undercar: still busy after {waited} seconds, going on anyway")
             }
         }
+        return Ok(true);
+    }
+    if name == "environment" {
+        let text = match args.get_flag("new") {
+            true => environment::new()?,
+            false => environment::look(args.get_one::<String>("NAME").map(String::as_str))?,
+        };
+        print!("{text}");
         return Ok(true);
     }
     if name == "log" {

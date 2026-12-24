@@ -70,6 +70,20 @@ undercar computer --wait; COMMAND     # begins once there is room, or after 10 m
 
 Those that wait begin one after the other as room appears. If the computer stays busy, they go on after 10 minutes anyway. There is room when less than 75% of the processor and 95% of the memory is in use. Load and processor are always those of the whole computer, so neither notices a container that only reached its own limit. The hook stays silent on Windows, which has no such load.
 
+### Your machines and services
+
+No repository says where your homelab is, how to get into the cloud account or what runs in which virtual machine. Write it down once, and agents in all your projects on this computer can ask:
+
+```sh
+undercar environment --new            # makes the file from a template with instructions
+undercar environment                  # every place in one line, with what to be careful with
+undercar environment media-vm         # how to reach one, what runs in it, when that was last checked
+```
+
+[The template](src/templates/environment.txt) explains each field, for you or for an agent that fills it in with you. When a message of yours names a place on the list, the hook tells the agent that the list knows it, and nothing more.
+
+The list is `environment.yaml` in Undercar's folder on your computer, `~/.local/share/undercar` unless you moved it. It is not part of any repository, and nothing about it goes into the log. It says where a key is kept and never holds one: a value that looks like a password is not shown, and Undercar says so. `undercar save` and `undercar mark` refuse a text that holds an IP address from the list or anything under `address`. Undercar can't check what goes into code, commits or pull requests by other ways. It never connects to a machine. An agent in the cloud can't see the list.
+
 ### What nobody has decided yet
 
 Some things only a person can decide. An agent that had to guess writes the question down with `undercar new COMPONENT question "TITLE"`. The next agent that opens one of its files sees "not decided yet" and does not take the guess for a decision.
