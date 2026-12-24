@@ -30,7 +30,7 @@ What an earlier agent left unfinished, the rules and requirements that its task 
 | After the client shortened its history | Up to 5 rules that the agent saw, first those for files that it changed, and what its task still has to meet |
 | The agent finishes | Nothing, unless a test that names a touched rule did not pass, or its commits conflict with the main branch |
 
-- **Only what the code cannot show.** These are the types 120 (task), 210, 220 and 230 (rules), and 510 and 520 (decisions). Of a runbook (110) and a finding (410), only the title appears. `undercar links` lists the other notes about a file.
+- **Only what the code cannot show.** These are the types 120 (task), 210, 220 and 230 (rules), and 510 and 520 (decisions). Of a runbook (110), a finding (410), a concept (010) and a code note (030), only the title appears. `undercar links` lists the other notes about a file.
 - **The best notes come first:** rules, then what no agent called useless here, then what is about few files, then what nobody doubts and whose code did not change, then the newest or last checked.
 - **How to object is said once,** below the first notes that an agent sees.
 - **Each note once per session**, however many of its files are opened. Calls that run at the same time wait for each other, so only one of them shows it. A test counts as a file of the rule that names it under `checked_by`. Opening the note itself counts too. A subagent sees it again, because it did not see what its parent saw.
@@ -47,11 +47,12 @@ What an earlier agent left unfinished, the rules and requirements that its task 
 `practice` in [hook.rs](../../src/hook.rs) writes one line about a file, such as:
 
 ```text
-For src/pump.rs. Runbook: How do I try the pump? [by an agent, checked 2026-01-01] undercar read CODE. Tried before and dropped: Does a cache help? [by an agent, unchecked] undercar read CODE
+For src/pump.rs. Runbook: How do I try the pump? [by an agent, checked 2026-01-01] undercar read CODE. Tried before and dropped: Does a cache help? [by an agent, unchecked] undercar read CODE. Explained in: How does the pump start? [by an agent, unchecked] undercar read CODE
 ```
 
 - **The runbook** (110) has to name the file under `files`. If several do, the one that names the fewest files comes first, then the one that was checked last. One that agents called useless here or doubted comes later.
 - **What was dropped** is the newest finding (410) that names the file and has a reason under `**Dropped because:**`. An empty label from the template does not count. The line about findings then leaves it out, but still counts it.
+- **What explains the file** is the concept (010) or code note (030) that names it under `files`, chosen like the runbook. Of 11 logged sessions that changed the hook, 10 never opened the note about it. Whether this line changes that is open.
 - **Only titles,** with [how sure each note is](../01-notes/UN-01-02-01-010-002-marks-on-notes.md#how-sure-a-note-is). A doubt that another agent left comes below. A file gets this line once per session, also if a task named it before.
 
 ## Its closest tests
