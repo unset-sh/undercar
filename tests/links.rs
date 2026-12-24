@@ -486,3 +486,33 @@ fn results_and_old_notes_keep_their_citations() {
     assert!(ok(dir, &["repin", "result.md"]).contains("\n1 citation updated"));
     assert!(has("result.md", &new) && has("old.md", &base));
 }
+
+// UN-00-04-00-220-001
+#[test]
+fn archived_notes_are_left_out_of_links_and_counted() {
+    let repo = repo();
+    let dir = repo.path();
+    fs::create_dir(dir.join("tests")).unwrap();
+    fs::write(dir.join("a.rs"), "fn one() {}\n").unwrap();
+    fs::write(dir.join("tests/old.rs"), "\n").unwrap();
+    let old = HEADER.replace("current", "archived");
+    let twice = "---\n\n[one](a.rs)\n\n[again](a.rs#L1) [test](tests/old.rs)\n";
+    fs::write(
+        dir.join("new.md"),
+        format!("---\n{HEADER}---\n\n[one](a.rs)\n"),
+    )
+    .unwrap();
+    fs::write(dir.join("old.md"), format!("---\n{old}{twice}")).unwrap();
+    commit(dir);
+    let hint = "omitted: 1 archived note, see undercar links a.rs --tag outdated; calls,";
+    for args in [&["links", "a.rs"][..], &["links", "a.rs", "--tag", "cites"]] {
+        let out = ok(dir, args);
+        assert!(out.contains("IN (1)\n") && out.contains(hint), "{out}");
+        assert!(out.contains("new.md") && !out.contains("old."), "{out}");
+    }
+    let out = ok(dir, &["links", "a.rs", "--tag", "outdated"]);
+    assert!(
+        out.contains("old.md") && !out.contains("archived note"),
+        "{out}"
+    );
+}

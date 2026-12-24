@@ -423,9 +423,23 @@ fn past(files: &Snapshot, target: &Address) -> (Vec<String>, Vec<u64>) {
     (out, pulls)
 }
 
+/// Takes the links from archived notes out, and returns how many such notes there were.
+fn drop_archived(files: &Snapshot, links: &mut Vec<&Link>) -> usize {
+    let mut notes = BTreeSet::new();
+    links.retain(|l| {
+        let header = files.text(&l.from).and_then(|t| Header::parse(t).ok());
+        let old = header.is_some_and(|(h, _)| h.is_archived());
+        if old {
+            notes.insert(&l.from);
+        }
+        !old
+    });
+    notes.len()
+}
+
 /// Answers what points to a file, lines, function or note, and where it points itself.
-pub fn links(here: &Snapshot, raw: &str, tags: &Tags) -> Result<String> {
-    let (files, raw) = resolve(here, raw)?;
+pub fn links(here: &Snapshot, asked: &str, tags: &Tags) -> Result<String> {
+    let (files, raw) = resolve(here, asked)?;
     let index = Index::build(files);
     let target = address(files, &index, raw)?;
     let (path, lines) = (&target.path, target.lines);
@@ -439,11 +453,18 @@ pub fn links(here: &Snapshot, raw: &str, tags: &Tags) -> Result<String> {
     let tagged = |l: &&Link| tags.is_empty() || tags.admit(graph::tags(files, l));
     let hidden = index.to(path).chain(index.from(path));
     let hidden = hidden.filter(|l| !tagged(l)).count();
-    let (into, other): (Vec<_>, Vec<_>) = index.to(path).filter(tagged).partition(wanted);
+    let (mut into, other): (Vec<_>, Vec<_>) = index.to(path).filter(tagged).partition(wanted);
     let (out_of, rest): (Vec<_>, Vec<_>) = index
         .from(path)
         .filter(tagged)
         .partition(|l| lines.is_none_or(|want| overlap(want, (l.line, l.line))));
+    // Every link from an archived note has the tag `outdated`, so that tag shows them.
+    let all = tags.names("outdated");
+    let mut archived = if all {
+        0
+    } else {
+        drop_archived(files, &mut into)
+    };
     let mut out = format!("{}\nlinks for {}", here.headline(), place(path, lines));
     let away = !std::ptr::eq(here, files);
     if away {
@@ -458,7 +479,10 @@ pub fn links(here: &Snapshot, raw: &str, tags: &Tags) -> Result<String> {
         let ours = Index::build(here);
         let to = abroad(&files.name, path);
         let ours_in = ours.links.iter().filter(|l| l.to == to);
-        let ours_in: Vec<_> = ours_in.filter(wanted).collect();
+        let mut ours_in: Vec<_> = ours_in.filter(wanted).collect();
+        if !all {
+            archived += drop_archived(here, &mut ours_in);
+        }
         let _ = writeln!(out, "IN from {} ({})", here.name, ours_in.len());
         let more = list(here, &ours, &ours_in, |l| &l.from, true, &mut out);
         if more > 0 {
@@ -491,6 +515,10 @@ pub fn links(here: &Snapshot, raw: &str, tags: &Tags) -> Result<String> {
     }
     if let Some(pages) = &files.github {
         out += &pages.about(&pulls, path, target.name(), lines.is_none());
+    }
+    if archived > 0 {
+        let what = count(archived, "archived note");
+        omitted.push(format!("{what}, see undercar links {asked} --tag outdated"));
     }
     if !away && symbols(path, "").is_some() {
         omitted.push(format!("calls, see undercar links {raw} --dot"));
