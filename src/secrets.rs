@@ -100,12 +100,13 @@ pub(crate) fn brief(files: &Snapshot, folder: &str) -> Option<String> {
         let folders = (!others.is_empty()).then(|| list(&others, good));
         let all: Vec<_> = top.into_iter().chain(folders).collect();
         let all = all.join(", ");
-        out += &match out.is_empty() {
-            true => format!(
+        // The text about a nearer file has the command, unless nobody could read that file.
+        out += &match out.contains("secretspec run") {
+            false => format!(
                 "There is a {FILE} for other folders: {all}. It lists the secrets of that part, without their values. {} The file says which profiles there are. Ask the person before you use one for production.\n",
                 how("--profile PROFILE ").replacen("run secretspec", "run there secretspec", 1)
             ),
-            false => format!("There is also a {FILE} for other folders: {all}.\n"),
+            true => format!("There is also a {FILE} for other folders: {all}.\n"),
         };
     }
     (!out.is_empty()).then_some(out)
@@ -113,8 +114,12 @@ pub(crate) fn brief(files: &Snapshot, folder: &str) -> Option<String> {
 
 /// How a command gets the secrets, and what nobody may do with them.
 fn how(profile: &str) -> String {
+    let missing = match installed() {
+        true => "",
+        false => " The program secretspec is not on this computer, so ask the person.",
+    };
     format!(
-        "To give them to a command without seeing them, run secretspec run {profile}--reason \"WHY\" -- COMMAND. It says which one is missing. Never run secretspec get or export, and never print a secret or write one to a file. The person sets one in a terminal of their own, with secretspec set {profile}NAME."
+        "To give them to a command without seeing them, run secretspec run {profile}--reason \"WHY\" -- COMMAND. It says which one is missing. Never run secretspec get or export, and never print a secret or write one to a file. The person sets one in a terminal of their own, with secretspec set {profile}NAME.{missing}"
     )
 }
 
@@ -176,9 +181,6 @@ fn one(files: &Snapshot, path: &str) -> Option<String> {
             out,
             " Profiles: {all}. Ask the person before you use one for production."
         );
-    }
-    if !installed() {
-        out += " The program secretspec is not on this computer, so ask the person.";
     }
     Some(out + "\n")
 }

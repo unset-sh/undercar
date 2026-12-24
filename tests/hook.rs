@@ -1294,6 +1294,15 @@ fn a_first_task_names_the_secrets_of_the_project_and_no_value() {
         text.contains("SHOP_KEY. ") && text.contains("for other folders: the top folder."),
         "{text}"
     );
+    repo.write("secretspec.toml", "[profiles");
+    let there = json!({ "prompt": "Pay", "session_id": "u" });
+    let text = repo.hook("UserPromptSubmit", there);
+    assert!(
+        text.contains("no valid TOML")
+            && text.contains("shop/. It lists")
+            && text.contains("run there secretspec run"),
+        "{text}"
+    );
     // Also a new one, whose text is kept back, and with all that an agent has to know.
     let repo = Repo::new();
     repo.write("shop/secretspec.toml", "[profiles.live]\nSHOP_KEY = {}\n");
@@ -1302,6 +1311,7 @@ fn a_first_task_names_the_secrets_of_the_project_and_no_value() {
         text.contains("There is a secretspec.toml for other folders: shop/.")
             && text.contains("run there secretspec run --profile PROFILE")
             && text.contains("Never run secretspec get")
+            && text.contains("is not on this computer")
             && !text.contains("SHOP_KEY"),
         "{text}"
     );
