@@ -71,7 +71,7 @@ const CONFLICT: &str = "conflict";
 /// object will not do it.
 const OBJECT: &str = "If a note turns out wrong, or useless for this file, tell the next agent: undercar mark CODE wrong \"WHY\", or useless \"WHY\". It is shared at once, so leave out anything personal or secret.\n";
 /// A longer output of a command is not read as a whole, in bytes.
-const OUTPUT: u64 = 20 * 1024 * 1024;
+const OUTPUT: u64 = 4 * 1024 * 1024;
 /// How long tests may run when an agent finishes. The client gives up a little later.
 const TESTS: Duration = Duration::from_secs(120);
 

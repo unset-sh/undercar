@@ -24,7 +24,11 @@ const RUNNERS: [&str; 14] = [
 ];
 /// Programs that run tests with one of these words after them, and whether one summary at the end
 /// counts all tests.
-const WITH_WORD: [(&str, &[&str], bool); 9] = [
+const WITH_WORD: [(&str, &[&str], bool); 13] = [
+    ("mvn", &["test", "verify", "integration-test"], false),
+    ("mvnw", &["test", "verify", "integration-test"], false),
+    ("rails", &["test"], true),
+    ("manage.py", &["test"], true),
     ("cargo", &["nextest"], true),
     ("cargo", &["test", "t"], false),
     ("go", &["test"], false),
@@ -35,10 +39,19 @@ const WITH_WORD: [(&str, &[&str], bool); 9] = [
     ("swift", &["test"], false),
     ("mix", &["test"], false),
 ];
-/// Programs that start what a project names. What they print can come from several others.
-const STARTERS: [&str; 18] = [
-    "npm", "pnpm", "yarn", "bun", "deno", "make", "gmake", "just", "task", "rake", "rails", "tox",
-    "nox", "hatch", "turbo", "nx", "mvn", "mvnw",
+/// Programs that start a script of a project, and print the command in it first.
+const STARTERS: [&str; 5] = ["npm", "pnpm", "yarn", "bun", "deno"];
+/// Other commands that may stand beside the tests. Any other one could run tests too, and say so in
+/// words that are not known here.
+const BESIDE: [&str; 38] = [
+    "cd", "pushd", "popd", "export", "unset", "set", "source", ".", "echo", "printf", "cat", "tee",
+    "true", ":", "exit", "sleep", "pwd", "date", "which", "ls", "mkdir", "rm", "cp", "mv", "touch",
+    "chmod", "git", "tsc", "eslint", "prettier", "jq", "wc", "diff", "[", "ruff", "mypy", "gofmt",
+    "rustfmt",
+];
+/// Words with which these only prepare or check something.
+const PREPARE: [&str; 11] = [
+    "build", "check", "clippy", "fmt", "vet", "install", "ci", "i", "add", "clean", "lint",
 ];
 /// Words before the program that is meant, and options of these that have a value.
 const BEFORE: [&str; 22] = [
@@ -70,7 +83,16 @@ const PARTS: [&str; 11] = [
     "tail", "head", "grep", "egrep", "rg", "sed", "awk", "cut", "sort", "uniq", "less",
 ];
 /// Options with which a program lists its tests, or does something else than running them.
-const OTHER: [&str; 28] = [
+const OTHER: [&str; 36] = [
+    // The program itself found nothing that a change can affect.
+    "affected",
+    "related",
+    "--affected",
+    "--changed",
+    "--changedSince",
+    "--onlyChanged",
+    "--lastCommit",
+    "--findRelatedTests",
     "--list",
     "--listTests",
     "--list-tests",
@@ -105,6 +127,12 @@ const LINE: usize = 500;
 /// Characters of the line that is shown as the reason.
 const QUOTE: usize = 100;
 
+impl Tests {
+    fn all(&self) -> usize {
+        self.alone + self.several + self.scripts
+    }
+}
+
 /// How much of the output of a command there is to read.
 #[derive(Clone, Copy, PartialEq)]
 enum Seen {
@@ -119,8 +147,9 @@ enum Seen {
 struct Tests {
     /// The program counts all tests at its end, so a part of the output is enough.
     alone: usize,
-    /// Others that run or start tests.
     several: usize,
+    /// Scripts of a project.
+    scripts: usize,
 }
 
 /// One command in a line of shell.
@@ -197,11 +226,9 @@ fn meant(words: &[String]) -> &[String] {
     rest
 }
 
-/// Whether a script or task is for tests by its name, as `test:unit` or `run_tests.py`.
+/// Whether a script or task is for tests by its name, as `test:unit` or `test-e2e`.
 fn about(name: &str) -> bool {
-    let names = [
-        "test", "tests", "spec", "specs", "check", "verify", "e2e", "runtests",
-    ];
+    let names = ["test", "tests", "spec", "specs", "e2e"];
     let mut words = base(name).split(|c: char| !c.is_ascii_alphanumeric());
     words.any(|w| names.contains(&w))
 }
@@ -228,6 +255,8 @@ fn add(tests: &mut Tests, words: &[String], one_crate: bool) {
         tests.alone += 1;
         return;
     }
+    let manage = rest.first().is_some_and(|w| base(w) == "manage.py");
+    let first = if python && manage { "manage.py" } else { first };
     let known = WITH_WORD.iter();
     let known = known.filter(|(name, words, _)| *name == first && words.iter().any(|w| has(w)));
     if let Some((_, _, alone)) = known.into_iter().next() {
@@ -264,12 +293,8 @@ fn add(tests: &mut Tests, words: &[String], one_crate: bool) {
         }
         return;
     }
-    let script = |w: &str| base(w).ends_with(".sh") || w.starts_with("./") || w.contains("/bin/");
-    let shell = ["sh", "bash", "zsh"].contains(&first) && rest.first().is_some_and(|w| about(w));
-    let file = python || first == "ruby" || script(first);
-    let own = about(first) || !script(first) && rest.iter().any(|w| about(w));
-    if STARTERS.contains(&first) && words.any(|w| about(w)) || shell || file && own {
-        tests.several += 1;
+    if STARTERS.contains(&first) && words.any(|w| about(w)) {
+        tests.scripts += 1;
     }
 }
 
@@ -289,7 +314,10 @@ fn seen(all: &[Part], lines: usize) -> Seen {
     if !["tail", "head"].contains(&base(&words[0])) {
         // All summaries of Cargo, which is all that counts.
         let sums = |w: &String| w.trim_matches(['^', ':']) == "test result";
-        return match base(&words[0]) == "grep" && words.iter().any(sums) {
+        let first = words
+            .iter()
+            .any(|w| w.starts_with("-m") || w.starts_with("--max-count"));
+        return match base(&words[0]) == "grep" && !first && words.iter().any(sums) {
             true => Seen::Whole,
             false => Seen::Lines,
         };
@@ -493,15 +521,7 @@ fn says(line: &str) -> Says {
         "examples" | "example" | "specs" | "spec" | "runs" | "run" | "tests" | "test"
             if starts && of(rest, &["failures", "failure"]).is_some() =>
         {
-            let out = [
-                "pending",
-                "pendings",
-                "skips",
-                "skip",
-                "skipped",
-                "excluded",
-                "omissions",
-            ];
+            let out = ["skips", "skip", "skipped", "excluded", "omissions"];
             return left(*n, or(&out));
         }
         // Mocha
@@ -561,6 +581,46 @@ fn on_purpose(words: &[String]) -> bool {
     })
 }
 
+/// Whether a command surely runs no tests.
+fn beside(words: &[String]) -> bool {
+    let words = meant(words);
+    let Some((first, rest)) = words.split_first() else {
+        return true;
+    };
+    let first = base(first);
+    let tool = ["cargo", "go"].contains(&first) || STARTERS.contains(&first);
+    // An agent often changes a file with a short script before it runs the tests.
+    let short = first.starts_with("python") && rest.iter().all(|w| w == "-");
+    let word = rest.iter().find(|w| !w.starts_with('-') && *w != "run");
+    BESIDE.contains(&first)
+        || PARTS.contains(&first)
+        || short
+        || tool && word.is_some_and(|w| PREPARE.contains(&w.as_str()))
+}
+
+/// Whether the script that a package manager printed runs tests with one known program and nothing
+/// else. Several scripts can have run, and any of them could have tests of its own.
+fn one_script(output: &str) -> bool {
+    let shown = output.lines().filter_map(|l| {
+        let rest = l.strip_prefix("> ").or_else(|| l.strip_prefix("$ "))?;
+        // The name of the package and the script, as in `> x@1.0.0 test`.
+        let name = rest.split_whitespace().next()?;
+        let title = l.starts_with("> ") && name.trim_start_matches('@').contains('@');
+        (!title).then_some(rest)
+    });
+    let shown: Vec<_> = shown.collect();
+    let [script] = shown[..] else {
+        return false;
+    };
+    let mut tests = Tests::default();
+    let safe = parts(script).iter().all(|p| {
+        let before = tests.all();
+        add(&mut tests, &p.words, false);
+        !p.inside && (tests.all() > before || beside(&p.words))
+    });
+    safe && tests.all() == 1 && tests.scripts == 0
+}
+
 /// Whether a command does more with a file than to name, move or remove it.
 pub(crate) fn uses(command: &str, path: &str) -> bool {
     let others = [
@@ -583,27 +643,21 @@ pub(crate) fn nothing(command: &str, output: &str, whole: bool, one_crate: bool)
     let moves = |p: &Part| ["cd", "pushd"].contains(&p.words[0].as_str());
     let one_crate = one_crate && !all.iter().any(moves);
     for Part { words, inside } in &all {
-        let other = |w: &String| OTHER.contains(&w.as_str());
+        let other = |w: &String| {
+            let name = w.split('=').next().unwrap_or(w);
+            OTHER.contains(&w.as_str()) || OTHER.contains(&name)
+        };
         if words.iter().any(other) || on_purpose(words) {
             return None;
         }
-        let before = tests.alone + tests.several;
+        let before = tests.all();
         add(&mut tests, words, one_crate);
-        // Something else can start it several times, as `xargs` does.
-        let ran = tests.alone + tests.several > before;
-        let hidden = || {
-            let starts = [
-                "xargs", "parallel", "find", "watch", "eval", "sh", "bash", "zsh",
-            ];
-            let names = |w: &String| RUNNERS.contains(&base(w)) || about(w);
-            starts.contains(&base(&words[0])) && words.iter().any(names)
-        };
-        if ran && *inside || !ran && hidden() {
+        let ran = tests.all() > before;
+        if ran && *inside || !ran && !beside(words) {
             return None;
         }
     }
-    // Of several, one that ran tests can write this to a file or in words that are not known here.
-    if tests.alone + tests.several != 1 {
+    if tests.all() != 1 {
         return None;
     }
     let output = crate::named::plain(output);
@@ -612,15 +666,16 @@ pub(crate) fn nothing(command: &str, output: &str, whole: bool, one_crate: bool)
         (Seen::Whole, false) => Seen::End,
         (seen, _) => seen,
     };
-    if seen != Seen::Whole && tests.several > 0 {
+    if seen != Seen::Whole && tests.alone == 0 {
         return None;
     }
     // Codex hands over what a command has printed so far.
     if output.contains("Process running with session ID") {
         return None;
     }
+    let known = tests.scripts == 0 || one_script(&output);
     let (mut started, mut summed) = (0, 0);
-    let (mut none, mut skipped, mut zero) = (None, None, None);
+    let (mut none, mut skipped, mut zero, mut nowhere) = (None, None, None, None);
     // Unittest writes in the next lines how many of its tests were skipped.
     let mut waiting = 0;
     for line in output.lines().filter(|l| l.len() <= LINE) {
@@ -653,9 +708,7 @@ pub(crate) fn nothing(command: &str, output: &str, whole: bool, one_crate: bool)
             Says::None => none = Some(line),
             Says::Skipped => skipped = Some(line),
             Says::Zero => zero = Some(line),
-            Says::Nothing if NO_PROJECT.iter().any(|s| low.contains(s)) => {
-                none = Some(line);
-            }
+            Says::Nothing if NO_PROJECT.iter().any(|s| low.contains(s)) => nowhere = Some(line),
             Says::Nothing => {}
         }
     }
@@ -666,7 +719,7 @@ pub(crate) fn nothing(command: &str, output: &str, whole: bool, one_crate: bool)
     }
     // Of single lines, the one that counts failures may be missing.
     let zero = zero.filter(|_| seen != Seen::Lines);
-    let line = skipped.or(none).or(zero)?;
+    let line = skipped.or(none).or(zero).filter(|_| known).or(nowhere)?;
     let what = match skipped {
         Some(_) => "skipped every test",
         None => "ran no test",
@@ -725,6 +778,19 @@ mod tests {
             (
                 "mvn test",
                 "Tests run: 2, Failures: 0, Errors: 0, Skipped: 2",
+            ),
+            (
+                "npm test -- -g pump",
+                "\n> a@1.0.0 test\n> tsc && mocha -g pump\n\n  0 passing (2ms)",
+            ),
+            (
+                "python3 - <<'X'\nprint(1)\nX\nnpx mocha",
+                "1\n  0 passing (2ms)",
+            ),
+            ("yarn test", "$ mocha\n\n  0 passing (2ms)"),
+            (
+                "npx tsc --noEmit && git status -s; npx mocha",
+                "  0 passing (2ms)",
             ),
             ("ctest -R pump", "No tests were found!!!"),
             ("node --test", "# tests 0\n# pass 0\n# fail 0"),
@@ -796,6 +862,27 @@ mod tests {
                 "for k in a b; do pytest -q -k $k; done | tail -1",
                 "2 deselected in 0.00s",
             ),
+            // Another command could have run tests without saying so.
+            ("./run.sh && pytest -q -k zzz", "2 deselected in 0.00s"),
+            (
+                "./gradlew test && npx mocha",
+                "BUILD SUCCESSFUL in 3s\n  0 passing (2ms)",
+            ),
+            (
+                "npm test --workspaces",
+                "\n> a@1.0.0 test\n> node --test\n\n# tests 0\n\n> b@1.0.0 test\n> node check.js\n\nall good",
+            ),
+            (
+                "npm test",
+                "\n> a@1.0.0 test\n> mocha && node check.js\n\n  0 passing (2ms)\nall good",
+            ),
+            ("cargo test | grep -m1 'test result'", cargo),
+            (
+                "npx vitest run --changed=main",
+                "No test files found, exiting with code 0",
+            ),
+            // An example that is pending did run, and had to fail.
+            ("rspec", "1 example, 0 failures, 1 pending"),
             (
                 "ls tests | xargs pytest; pytest -k zzz",
                 "2 deselected in 0.00s",
