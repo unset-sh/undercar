@@ -35,14 +35,16 @@ pub struct Proof {
 }
 
 /// A failure that may only say that something is missing in the old code, such as a new function
-/// or a new file. A bug can look the same, and then a proof is lost, but none is made up. Rust
-/// finds most of it when it compiles.
-fn missing(why: &str) -> bool {
-    let signs = [
+/// or a new file. A bug can look the same, and then a proof is lost, but none is made up.
+fn missing(test: &Test, why: &str) -> bool {
+    let files = [
         "the code does not compile",
         UNLOADED,
         "No such file",
         "cannot find the file",
+    ];
+    // Rust finds these when it compiles. Where an assertion failed, they are only its words.
+    let names = [
         "is not a function",
         "is not defined",
         "is not a constructor",
@@ -52,9 +54,15 @@ fn missing(why: &str) -> bool {
         "ModuleNotFoundError",
         "ImportError",
     ];
+    let names = names
+        .iter()
+        .filter(|_| why.starts_with(UNSURE) && family(&test.path) != "rust");
     // The marks of code are left out of some answers.
     let bare = |t: &str| t.replace('`', "");
-    signs.iter().any(|s| bare(why).contains(&bare(s)))
+    files
+        .iter()
+        .chain(names)
+        .any(|s| bare(why).contains(&bare(s)))
 }
 
 /// Whether a test stands in a file of its own, apart from the code.
@@ -601,7 +609,9 @@ pub fn prove(
                     out.open.push((test, why.into()));
                 }
                 Said::Passed => out.none.push(test),
-                Said::Failed(why) | Said::DidNotRun(why) if missing(&why) => out.new.push(test),
+                Said::Failed(why) | Said::DidNotRun(why) if missing(&test, &why) => {
+                    out.new.push(test)
+                }
                 Said::Failed(why) => failed.push((test, why)),
                 Said::Skipped => out.open.push((test, "it is skipped".into())),
                 Said::DidNotRun(why) | Said::Unknown(why) => out.open.push((test, why)),

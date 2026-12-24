@@ -156,7 +156,7 @@ fn a_client_in_another_folder_gets_the_notes_of_the_named_repository() {
 fn every_way_to_name_a_file_works_and_the_rest_is_silent() {
     for input in [
         json!({ "relative_path": "src/pump.rs" }),
-        json!({ "command": "sed -n '1,9p' ./src/pump.rs | head" }),
+        json!({ "command": "cd /tmp && sed -n '1,9p' ./src/pump.rs | head" }),
         json!({ "command": "*** Begin Patch\n*** Update File: src/pump.rs\n@@\n*** End Patch" }),
     ] {
         assert!(Repo::new().tool(input.clone()).contains("WA-01"), "{input}");
@@ -204,21 +204,31 @@ fn a_command_that_changes_the_folder_is_about_the_files_there() {
         format!("bash -lc \"cd {there} && cat src/pump.rs\""),
         format!("if cd {there}; then cat src/pump.rs; fi"),
         format!("git -C {there} show HEAD:x src/pump.rs"),
-        "cd \"$SOMEWHERE\" && cat src/pump.rs".into(),
-        "cd \"$(mktemp -d)\" && cat src/pump.rs".into(),
-        "cd /nowhere/at/all; cat src/pump.rs".into(),
+        format!("git --no-pager -C {there} diff -- src/pump.rs"),
+        format!("git --work-tree={there} diff -- src/pump.rs"),
+        format!("if ! cd {there}; then exit; fi; cat src/pump.rs"),
+        format!("cd {there}/a\\ b && cat src/pump.rs"),
+        format!("D={there}\nB=\"$D/a b\"\ncd \"${{B}}\" && cat src/pump.rs"),
+        format!(
+            "cd {there} && apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: src/pump.rs\n@@\n*** End Patch\nEOF"
+        ),
     ] {
         assert_eq!(call(&command), "", "{command}");
     }
+    // A worktree of the same repository has the same notes.
+    let tree = other.path().join("tree");
+    repo.git(&["worktree", "add", "--quiet", tree.to_str().unwrap()]);
+    assert!(tree.join("src/pump.rs").is_file());
     for command in [
         format!("cd {there} && cat {here}/src/pump.rs"),
-        format!("(cd {there} && ls); cat src/pump.rs"),
-        format!("cd {there} && ls; cd {here} && cat src/pump.rs"),
-        format!("git -C {there} log; cat src/pump.rs"),
-        "cd src && cat pump.rs".into(),
-        "cd docs && cat ../src/pump.rs".into(),
-        "X=src; cd ${X} && cat pump.rs".into(),
-        "echo cd /tmp; cat src/pump.rs".into(),
+        format!("cd {} && cat src/pump.rs", tree.display()),
+        "cd \"$(git rev-parse --show-toplevel)\" && cat src/pump.rs".into(),
+        "R=$(git rev-parse --show-toplevel)\ncd \"$R\"\ncat src/pump.rs".into(),
+        "cd docs; ls; cd - && cat src/pump.rs".into(),
+        "grep -n 'cd /tmp' src/pump.rs".into(),
+        "git commit -m 'ein Größe-Fehler; cd ist schön' src/pump.rs".into(),
+        "cd /tmp & cat src/pump.rs".into(),
+        "cd nope 2>/dev/null || true; cat src/pump.rs".into(),
     ] {
         assert!(call(&command).contains("WA-01"), "{command}");
     }
@@ -622,6 +632,39 @@ fn a_package_of_a_workspace_gets_a_command_that_runs() {
         3,
         "{said}"
     );
+}
+
+#[test]
+fn every_way_to_lay_out_tests_gives_its_command_and_helpers_give_none() {
+    let head = "[package]\nname = \"water\"\nversion = \"1.0.0\"\nedition = \"2021\"\n";
+    let pump = "pub fn start() { run(7) }\npub fn run(_: u8) {}\n";
+    let own = format!("{pump}#[cfg(test)]\nmod tests {{\n    #[test]\n    fn a() {{}}\n}}\n");
+    let uses = "#[test]\nfn a() { water::pump::start(); }\n";
+    let helper = "pub fn help() { water::pump::start(); }\n";
+    #[rustfmt::skip]
+    #[allow(clippy::type_complexity)]
+    let cases: [(&str, &str, &[(&str, &str)], Option<&str>); 6] = [
+        ("[[test]]\nname = \"zz\"\npath = \"./tests/a.rs\"\n", pump, &[("tests/a.rs", uses)], Some("cargo test --test zz")),
+        ("[lib]\npath = \"src/tank.rs\"\n", &own, &[("src/tank.rs", "")], Some("cargo test --lib --bins")),
+        ("", pump, &[("tests/it/main.rs", "mod one;\nmod two;\n"), ("tests/it/one.rs", uses), ("tests/it/two.rs", uses)], Some("cargo test --test it")),
+        ("autotests = false\n[[test]]\nname = \"all\"\npath = \"tests/all.rs\"\n", pump, &[("tests/all.rs", "mod one;\n"), ("tests/one.rs", uses)], Some("cargo test --test all")),
+        ("", pump, &[("tests/common/mod.rs", helper)], None),
+        ("", pump, &[("tests/data/x.rs", helper), ("tests/WORDS", "water::pump")], None),
+    ];
+    for (more, pump, files, want) in cases {
+        let repo = Repo::new();
+        repo.write("Cargo.toml", &format!("{head}{more}"));
+        repo.write("src/pump.rs", pump);
+        for (path, text) in files {
+            repo.write(path, text);
+        }
+        repo.git(&["add", "."]);
+        repo.git(&["commit", "--quiet", "-m", "y"]);
+        let text = repo.tool(json!({ "file_path": "src/pump.rs" }));
+        let line = text.lines().find(|l| l.starts_with("Tests closest"));
+        let line = line.map(|l| l.rsplit(": ").next().unwrap());
+        assert_eq!(line, want, "{more}{files:?}");
+    }
 }
 
 #[test]

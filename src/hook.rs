@@ -27,7 +27,7 @@ use crate::{
 use serde_json::{Value, json};
 use std::{
     cmp::Reverse,
-    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     fmt::Write as _,
     fs,
     path::{Path, PathBuf},
@@ -84,11 +84,18 @@ fn named(input: &Value, cwd: &Path, root: &Path) -> Vec<String> {
         } else {
             // Text after << is data, and may name any file.
             let command = command.split("<<").next().unwrap_or_default();
-            return in_shell(command, cwd, root);
+            words.extend(command.split(GAPS).filter(|w| !w.is_empty()));
         }
     }
+    let others = input["command"].as_str();
+    let others = others.map_or(Vec::new(), |c| outside(c, cwd, root));
+    // The same path can exist in another repository, and the notes here are not about that file.
+    let theirs = |word: &str| {
+        let word = Path::new(word);
+        !word.is_absolute() && others.iter().any(|o| o.join(word).is_file())
+    };
     let mut out = Vec::new();
-    for word in words {
+    for word in words.into_iter().filter(|w| !theirs(w)) {
         if let Some(path) = inside(word, cwd, root).filter(|p| !out.contains(p)) {
             out.push(path);
         }
@@ -96,115 +103,101 @@ fn named(input: &Value, cwd: &Path, root: &Path) -> Vec<String> {
     out
 }
 
-/// The files that a shell command names, each looked up in the folder that the command is in by
-/// then. The same path can exist in another repository, whose files have nothing to do with the
-/// notes here. Where the folder can't be told, only a full path counts.
-fn in_shell(command: &str, cwd: &Path, root: &Path) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut known: HashMap<&str, &str> = HashMap::new();
-    let mut at = Some(cwd.to_owned());
-    // What a subshell changes ends with it.
-    let mut outside = Vec::new();
-    let mut moved = false;
-    for (part, end) in parts(command) {
-        let word = part.trim_start();
-        // As in `if cd x; then` or `{ cd x; }`.
-        let word = word.trim_start_matches(['{', '!', ' ']);
-        let word = ["if ", "then ", "do ", "else "]
-            .iter()
-            .find_map(|w| word.strip_prefix(w))
-            .unwrap_or(word);
-        let go = ["cd", "pushd"].iter().find_map(|w| word.strip_prefix(w));
-        let go = go.filter(|rest| rest.is_empty() || rest.starts_with([' ', '\t']));
-        if let Some(to) = go {
-            moved = true;
-            at = folder(to, at.as_deref(), &known);
-        } else if word.split_whitespace().next() == Some("popd") {
-            moved = true;
-            at = None;
-        } else {
-            let mut own = at.clone();
-            if let Some(rest) = word.strip_prefix("git -C ") {
-                own = folder(rest, at.as_deref(), &known);
+/// What stands between the words of a shell command.
+const GAPS: fn(char) -> bool = |c| c.is_whitespace() || "'\"`;|&<>()".contains(c);
+/// Folders of other repositories that one command can name. More are a listing.
+const OUTSIDE: usize = 8;
+
+/// The folders outside this repository that a shell command names, such as after `cd` or `git -C`.
+/// A path in the same command can then mean a file there. No attempt to follow the shell: a folder
+/// that only the shell knows, as in `cd "$(somewhere)"`, stays unknown.
+fn outside(command: &str, cwd: &Path, root: &Path) -> Vec<PathBuf> {
+    // Text after << is data, and so is a patch.
+    let command = command.split("<<").next().unwrap_or_default();
+    let command = command.split("*** Begin Patch").next().unwrap_or_default();
+    let command = command.replace("$HOME", "~").replace("${HOME}", "~");
+    // A space after a backslash belongs to the name.
+    let mut command = command.replace("\\ ", "\0");
+    // As in `X=/other; cd "$X/src"`.
+    for (name, value) in assigned(&command).iter().rev() {
+        command = command.replace(&format!("${{{name}}}"), value);
+        command = command.replace(&format!("${name}"), value);
+    }
+    // A name with spaces stands in quotes.
+    let quoted = command.split(['\'', '"', '\n']);
+    let words = command.split(|c: char| GAPS(c) || c == '=');
+    let mut out: Vec<PathBuf> = Vec::new();
+    for word in words.chain(quoted) {
+        let word = word.trim().replace('\0', " ");
+        let word = match word.strip_prefix('~') {
+            Some(rest) => match std::env::home_dir() {
+                Some(home) => home.join(rest.trim_start_matches('/')),
+                None => continue,
+            },
+            None => PathBuf::from(&word),
+        };
+        // One `cd` can follow another.
+        let mut new: Vec<_> = out.iter().map(|o| o.join(&word)).collect();
+        new.push(cwd.join(&word));
+        for folder in new.into_iter().filter(|f| f.is_dir()) {
+            let folder = fs::canonicalize(&folder).unwrap_or(folder);
+            let known = folder.starts_with(root) || out.contains(&folder);
+            if !known && out.len() < OUTSIDE {
+                out.push(folder);
             }
-            let set = word.strip_prefix("export ").unwrap_or(word);
-            if let Some((name, value)) = set.split_once('=') {
-                known.insert(name, first_word(value));
-            }
-            let elsewhere = moved || own != at;
-            for word in part.split(GAPS).filter(|w| !w.is_empty()) {
-                let path = match &own {
-                    // Some agents name files from the root, wherever they are.
-                    Some(own) if !elsewhere => inside(word, own, root),
-                    Some(own) => found(&own.join(word), root),
-                    None if Path::new(word).is_absolute() => found(Path::new(word), root),
-                    None => None,
-                };
-                out.extend(path.filter(|p| !out.contains(p)));
-            }
-        }
-        match end {
-            Some('(') => outside.push((at.clone(), moved)),
-            Some(')') => (at, moved) = outside.pop().unwrap_or((at, moved)),
-            _ => {}
         }
     }
+    // The notes hold in every worktree of this repository.
+    let own = store(root);
+    out.retain(|f| own.is_none() || store(f) != own);
+    out
+}
+/// What a command gives its variables, longer names last. One value can use another before it.
+fn assigned(command: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for part in command.split([';', '&', '|', '\n', '(']) {
+        let part = part.trim_start();
+        let part = part.strip_prefix("export ").unwrap_or(part);
+        let Some((name, value)) = part.split_once('=') else {
+            continue;
+        };
+        let plain = |c: char| c.is_ascii_alphanumeric() || c == '_';
+        if name.is_empty() || !name.chars().all(plain) {
+            continue;
+        }
+        let quote = value.chars().next().filter(|c| "'\"".contains(*c));
+        let value = match quote {
+            Some(quote) => value[1..].split(quote).next(),
+            None => value.split(GAPS).next(),
+        };
+        let mut value = value.unwrap_or_default().to_owned();
+        for (name, known) in &out {
+            value = value.replace(&format!("${{{name}}}"), known);
+            value = value.replace(&format!("${name}"), known);
+        }
+        // An unknown part could still hold itself.
+        if !value.contains('$') {
+            out.push((name.to_owned(), value));
+        }
+    }
+    out.sort_by_key(|(name, _)| name.len());
     out
 }
 
-/// What stands between the words of a shell command.
-const GAPS: fn(char) -> bool = |c| c.is_whitespace() || "'\"`;|&<>()".contains(c);
-
-/// The commands in a shell line, each with the mark that ends it. A command in quotes counts too,
-/// as in `bash -c "cd x; cat y"`.
-fn parts(command: &str) -> impl Iterator<Item = (&str, Option<char>)> {
-    let ends = |c: char| "|;&()\n`".contains(c);
-    command.split_inclusive(ends).flat_map(move |part| {
-        let end = part.chars().next_back().filter(|c| ends(*c));
-        let part = part.strip_suffix(ends).unwrap_or(part);
-        // The quote before a command in quotes.
-        let inner = [" \"cd ", " 'cd "].iter().find_map(|q| part.find(q));
-        let (before, inner) = part.split_at(inner.map_or(part.len(), |n| n + 2));
-        let inner = (!inner.is_empty()).then_some((inner, end));
-        let own = if inner.is_some() { None } else { end };
-        std::iter::once((before, own)).chain(inner)
-    })
-}
-
-/// The first word of a shell command, which can have spaces in quotes.
-fn first_word(text: &str) -> &str {
-    let quote = text.chars().next().filter(|c| "'\"".contains(*c));
-    let word = match quote {
-        Some(quote) => text[1..].split(quote).next(),
-        None => text.split(GAPS).next(),
-    };
-    word.unwrap_or_default()
-}
-
-/// The folder that `cd` goes to from `at`. `None` if only the shell knows it.
-fn folder(to: &str, at: Option<&Path>, known: &HashMap<&str, &str>) -> Option<PathBuf> {
-    let to = to.trim_start();
-    let to = first_word(to.strip_prefix("-- ").unwrap_or(to));
-    let full = match to.strip_prefix('$') {
-        Some(rest) => {
-            let (name, rest) = rest.split_once('/').unwrap_or((rest, ""));
-            let name = name.trim_start_matches('{').trim_end_matches('}');
-            format!("{}/{rest}", known.get(name)?)
-        }
-        None => to.to_owned(),
-    };
-    let full = match full.strip_prefix('~') {
-        Some(rest) if rest.is_empty() || rest.starts_with('/') => {
-            std::env::home_dir()?.join(rest.trim_start_matches('/'))
-        }
-        _ if full.is_empty() => std::env::home_dir()?,
-        _ => PathBuf::from(full),
-    };
-    let full = match full.is_absolute() {
-        true => full,
-        false => at?.join(full),
-    };
-    full.is_dir().then_some(full)
+/// Where Git keeps the history of the checkout around a folder. Worktrees share one.
+fn store(folder: &Path) -> Option<PathBuf> {
+    let git = folder.ancestors().map(|f| f.join(".git"));
+    let git = git.into_iter().find(|g| g.exists())?;
+    if git.is_dir() {
+        return fs::canonicalize(git).ok();
+    }
+    let text = fs::read_to_string(&git).ok()?;
+    let to = git.parent()?.join(text.strip_prefix("gitdir:")?.trim());
+    let to = fs::canonicalize(to).ok()?;
+    match to.parent().filter(|p| p.ends_with("worktrees")) {
+        Some(all) => all.parent().map(Path::to_owned),
+        None => Some(to),
+    }
 }
 
 /// The files that a tool call is about to create, as paths from the root.
@@ -214,7 +207,9 @@ fn created(input: &Value, cwd: &Path, root: &Path) -> Vec<String> {
         && command.contains("*** Begin Patch")
     {
         let file = |l| str::strip_prefix(l, "*** Add File: ");
-        words.extend(command.lines().filter_map(file).map(str::trim));
+        let files = command.lines().filter_map(file).map(str::trim);
+        let away = !outside(command, cwd, root).is_empty();
+        words.extend(files.filter(|f| !away || Path::new(f).is_absolute()));
     }
     let path = |word| {
         let path = cwd.join(word);
@@ -234,13 +229,9 @@ fn created(input: &Value, cwd: &Path, root: &Path) -> Vec<String> {
 /// The path from the root of a file that exists here.
 fn inside(word: &str, cwd: &Path, root: &Path) -> Option<String> {
     // Serena names files from the root, and a shell from its own folder.
-    let places = [cwd.join(word), root.join(word)];
-    found(places.iter().find(|p| p.is_file())?, root)
-}
-
-/// The path from the root of a file, if it is one of this repository.
-fn found(file: &Path, root: &Path) -> Option<String> {
-    let path = fs::canonicalize(file).ok().filter(|p| p.is_file())?;
+    let found = [cwd.join(word), root.join(word)];
+    let found = found.iter().find(|p| p.is_file())?;
+    let path = fs::canonicalize(found).ok()?;
     let path = path.strip_prefix(root).ok()?;
     Some(path.to_string_lossy().replace('\\', "/"))
 }

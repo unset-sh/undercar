@@ -108,6 +108,7 @@ pub fn tests(
             all.entry(path.to_owned()).or_default().uses = Some(uses);
         }
     }
+    all.retain(|path, _| !helps(files, path));
     let stem = place
         .path
         .rsplit('/')
@@ -141,6 +142,29 @@ fn argument(path: &str) -> bool {
     others::plain(path) && !path.contains(' ') && !path.starts_with('-')
 }
 
+fn within(folder: &str, name: &str) -> String {
+    match folder {
+        "" => name.to_owned(),
+        _ => format!("{folder}/{name}"),
+    }
+}
+
+/// Whether a file of Rust holds tests, such as `#[tokio::test]`, or a macro that writes them.
+fn has_tests(text: &str) -> bool {
+    let marks = ["test]", "test(", "test!", "test_case(", "should_panic"];
+    marks.iter().any(|m| text.contains(m))
+}
+
+/// Whether a file among the tests is none itself: data, or code that only helps others.
+fn helps(files: &Snapshot, path: &str) -> bool {
+    let rust = || {
+        // Without a manifest nothing says what Cargo would run.
+        let runs = Package::of(files, path).is_none_or(|p| p.target(files, path).is_some());
+        !runs && !files.text(path).is_some_and(has_tests)
+    };
+    names(path, "").is_none() || family(path) == "rust" && rust()
+}
+
 /// A package of Cargo: its folder, empty at the root, and its manifest.
 struct Package<'a> {
     folder: &'a str,
@@ -153,7 +177,7 @@ impl<'a> Package<'a> {
         let mut folder = path;
         while !folder.is_empty() {
             folder = folder.rsplit_once('/').map_or("", |(above, _)| above);
-            let manifest = files.text(format!("{folder}/Cargo.toml").trim_start_matches('/'));
+            let manifest = files.text(&within(folder, "Cargo.toml"));
             let manifest = manifest.and_then(|m| m.parse::<toml_edit::DocumentMut>().ok());
             if let Some(manifest) = manifest.filter(|m| m.contains_key("package")) {
                 return Some(Self { folder, manifest });
@@ -169,30 +193,66 @@ impl<'a> Package<'a> {
         }
     }
 
-    /// The name under which Cargo runs a file with tests, and the features that it needs. A file
-    /// such as `tests/common/mod.rs` only helps others.
-    fn target(&self, path: &str) -> Option<(String, Vec<String>)> {
+    /// What the manifest lists under `[[test]]` or `[[bin]]`: name, path and the features it needs.
+    fn listed(&self, kind: &str) -> Vec<(String, Option<String>, Vec<String>)> {
+        let Some(all) = self.manifest.get(kind) else {
+            return Vec::new();
+        };
+        let tables = all.as_array_of_tables().into_iter().flatten();
+        let tables = tables.map(|t| t as &dyn toml_edit::TableLike);
+        let inline = all.as_array().into_iter().flatten();
+        let inline = inline.filter_map(|v| Some(v.as_inline_table()? as &dyn toml_edit::TableLike));
+        let read = |t: &dyn toml_edit::TableLike| {
+            let text = |key| Some(t.get(key)?.as_str()?.to_owned());
+            let needs = t.get("required-features").and_then(|f| f.as_array());
+            let needs = needs.into_iter().flatten().filter_map(|f| f.as_str());
+            let path = text("path").map(|p| p.trim_start_matches("./").to_owned());
+            Some((text("name")?, path, needs.map(str::to_owned).collect()))
+        };
+        tables.chain(inline).filter_map(read).collect()
+    }
+
+    /// The name under which Cargo runs a file with tests, and the features that it needs. The file
+    /// can also be a module of such a program, but one without tests only helps others.
+    fn target(&self, files: &Snapshot, path: &str) -> Option<(String, Vec<String>)> {
         let path = self.inside(path)?;
+        if let Some(found) = self.program(path) {
+            return Some(found);
+        }
+        let text = |path: &str| files.text(&within(self.folder, path));
+        text(path).filter(|t| has_tests(t))?;
+        let (folder, name) = path.rsplit_once('/')?;
+        let module = format!("mod {};", name.strip_suffix(".rs")?);
+        let listed = self
+            .listed("test")
+            .into_iter()
+            .filter_map(|(_, path, _)| path);
+        let beside = listed.filter(|p| p.rsplit_once('/').is_some_and(|(f, _)| f == folder));
+        let mut programs = beside.chain([format!("{folder}/main.rs")]);
+        let holds = |p: &String| {
+            text(p).is_some_and(|t| {
+                t.lines()
+                    .any(|l| l.trim_start_matches("pub ").trim() == module)
+            })
+        };
+        self.program(&programs.find(holds)?)
+    }
+
+    fn program(&self, path: &str) -> Option<(String, Vec<String>)> {
         let usual = path.strip_prefix("tests/").and_then(|p| {
             let name = p.strip_suffix(".rs")?;
             let name = name.strip_suffix("/main").unwrap_or(name);
             (!name.contains('/')).then_some(name)
         });
-        let text = |t: &toml_edit::Table, key: &str| Some(t.get(key)?.as_str()?.to_owned());
-        let listed = self
-            .manifest
-            .get("test")
-            .and_then(|t| t.as_array_of_tables());
-        let mut listed = listed.into_iter().flat_map(|all| all.iter());
-        let own = listed.find(|t| match text(t, "path") {
-            Some(at) => at == path,
-            None => usual.is_some() && text(t, "name").as_deref() == usual,
-        });
-        if let Some(own) = own {
-            let needs = own.get("required-features").and_then(|f| f.as_array());
-            let needs = needs.into_iter().flatten();
-            let needs = needs.filter_map(|f| f.as_str().map(str::to_owned));
-            return Some((text(own, "name")?, needs.collect()));
+        let own = self
+            .listed("test")
+            .into_iter()
+            .find(|(name, at, _)| match at {
+                Some(at) => at == path,
+                None => usual == Some(name),
+            });
+        if let Some((name, _, needs)) = own {
+            return Some((name, needs));
         }
         let finds = self.manifest["package"].get("autotests");
         let finds = finds.and_then(|a| a.as_bool()) != Some(false);
@@ -201,7 +261,8 @@ impl<'a> Package<'a> {
 
     /// Whether Cargo can run this file as a test of this package, and of none inside it.
     fn runs(&self, files: &Snapshot, path: &str) -> bool {
-        self.target(path).is_some_and(|(name, _)| argument(&name))
+        self.target(files, path)
+            .is_some_and(|(name, _)| argument(&name))
             && Package::of(files, path).is_some_and(|p| p.folder == self.folder)
     }
 }
@@ -218,16 +279,29 @@ fn cargo(files: &Snapshot, place: &Place, tests: &[&str], units: bool) -> Option
         })?,
     };
     let mut out = String::new();
+    let mut features = BTreeSet::new();
     if units {
         // Cargo fails if it shall test a library that is not there.
-        let lib = format!("{}/src/lib.rs", package.folder);
-        let lib = files.files.contains_key(lib.trim_start_matches('/'));
+        let lib = package.manifest.get("lib").and_then(|l| l.get("path"));
+        let lib = files.exists(&within(package.folder, "src/lib.rs")) || lib.is_some();
         out += if lib { " --lib --bins" } else { " --bins" };
+        // Cargo skips a program without them, and says nothing.
+        let inside = package.inside(place.path);
+        for (name, path, needs) in package.listed("bin") {
+            let usual = ["src/main.rs".to_owned(), format!("src/bin/{name}.rs")];
+            let own = path.map_or(usual.to_vec(), |p| vec![p]);
+            if own.iter().any(|p| Some(p.as_str()) == inside) {
+                features.extend(needs);
+            }
+        }
     }
-    let mut features = BTreeSet::new();
+    let mut names = BTreeSet::new();
     for test in tests.iter().filter(|t| package.runs(files, t)) {
-        let (name, needs) = package.target(test)?;
-        out += &format!(" --test {name}");
+        let (name, needs) = package.target(files, test)?;
+        // Several can be modules of one program.
+        if names.insert(name.clone()) {
+            out += &format!(" --test {name}");
+        }
         features.extend(needs);
     }
     for feature in features.iter().filter(|f| argument(f)) {
