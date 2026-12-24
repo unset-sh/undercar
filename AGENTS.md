@@ -4,7 +4,7 @@ A Rust program that gives coding agents the rules, decisions, guides and skills 
 
 - **Before a pull request,** run `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets -- -D warnings` and `cargo test --locked`.
 - **One task per thread.** If a separate task comes up, offer to start it in a thread or session of its own, and finish this one first. If work here stays unfinished, write a handoff. Follow-ups and fixes that belong to this task stay here.
-- **Work on a branch and open a pull request.** Only a person merges. Commits carry no AI attribution, also if your client adds it by itself.
+- **Work on a branch and open a pull request.** If you work for the owner, merge it after a fresh helper has reviewed it and the checks are green, then tell them. Ask before a change of direction or one that is hard to undo. Everyone else leaves merging to the owner. Commits carry no AI attribution, also if your client adds it by itself.
 
 <!-- undercar:start -->
 
