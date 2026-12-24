@@ -295,9 +295,17 @@ impl Wishes {
 /// Lists grow, settings of the same name are replaced, and what is left empty changes nothing.
 /// Whether the two fit together. If they don't, the common one stays.
 fn add(section: &str, to: &mut Value, more: Value) -> bool {
-    // A single text is a list of one.
+    // Also a value that is refused later. Then the repository begins private.
+    if section == "visibility" {
+        if !more.is_null() {
+            *to = more;
+        }
+        return true;
+    }
+    // A single text is a list of one, also `LICENSE: MIT` without quotes.
+    let texts = ["starts_with", "turn_on", "agents", "ask"].contains(&section);
     let list = |v: Value| match v {
-        Value::String(_) if section != "visibility" => Value::Array(vec![v]),
+        Value::String(_) | Value::Object(_) if texts => Value::Array(vec![v]),
         v => v,
     };
     let common = list(to.take());
@@ -312,7 +320,6 @@ fn add(section: &str, to: &mut Value, more: Value) -> bool {
             all.extend(more);
             (Value::Object(all), true)
         }
-        (Value::String(_), more @ Value::String(_)) => (more, true),
         (common, _) => (common, false),
     };
     *to = all;
@@ -513,6 +520,11 @@ mod tests {
         assert_eq!(live.rulesets.len(), 1);
         // Both kinds without when:, the rulesets of another form, and the unknown section.
         assert_eq!(live.faults.len(), 4, "{:?}", live.faults);
+        let odd = "visibility: public\nstarts_with: {LICENSE: MIT}\n\
+            kinds: {live: {when: x, visibility: [private], starts_with: {README: hi}}}";
+        let live = Wishes::parse(odd, Some("live")).unwrap();
+        assert_eq!(live.visibility, None);
+        assert_eq!(live.starts_with, ["LICENSE: MIT", "README: hi"]);
         for (raw, kind) in [
             (raw, "small"),
             ("kinds: [live]", "live"),
