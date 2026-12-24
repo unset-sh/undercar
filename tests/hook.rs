@@ -287,12 +287,24 @@ fn a_command_that_changes_the_folder_is_about_the_files_there() {
 #[test]
 fn only_rules_decisions_and_planned_work_are_shown() {
     let repo = Repo::new();
-    for (n, kind) in (2..).zip(["010", "030", "040", "140", "330"]) {
+    for (n, kind) in (2..).zip(["040", "140", "330"]) {
         repo.cite(n, "current", kind);
     }
     fs::remove_file(repo.0.path().join("undercar/WA-01-01-01-220-001-slow.md")).unwrap();
     let open = json!({ "relative_path": "src/pump.rs" });
     assert_eq!(repo.tool(open.clone()), "");
+    // What describes code can be out of date, so only its title appears.
+    for kind in ["010", "030"] {
+        let repo = Repo::new();
+        fs::remove_file(repo.0.path().join("undercar/WA-01-01-01-220-001-slow.md")).unwrap();
+        repo.cite(1, "current", kind);
+        let text = repo.tool(open.clone());
+        assert!(
+            text.starts_with("For src/pump.rs. Explained in: "),
+            "{text}"
+        );
+        assert!(!text.contains("Undercar note about"), "{text}");
+    }
     for kind in ["120", "220", "230", "520"] {
         let repo = Repo::new();
         fs::remove_file(repo.0.path().join("undercar/WA-01-01-01-220-001-slow.md")).unwrap();
@@ -443,6 +455,20 @@ fn a_file_names_its_runbook_and_what_was_dropped_in_one_line() {
     );
     let again = repo.tool(json!({ "relative_path": "src/pump.rs" }));
     assert_eq!(again, "", "the next best does not follow");
+    // A note that explains the file joins the line, again the one about the fewest files.
+    note(5, "010", "How does the water flow?", both, "In circles.");
+    note(6, "010", "How does the pump work?", pump, "It turns.");
+    note(7, "330", "Which pump is best?", pump, "None.");
+    let text = repo.hook("PreToolUse", sub("e", "src/pump.rs"));
+    assert!(
+        first(text.clone()).ends_with(
+            ". Explained in: How does the pump work? [by an agent, unchecked] undercar read WA-01-01-01-010-006"
+        ),
+        "{text}"
+    );
+    for hidden in ["010-005", "330-007", "It turns"] {
+        assert!(!text.contains(hidden), "{hidden}: {text}");
+    }
     // What is over is not named.
     note(
         2,

@@ -7,6 +7,7 @@ use crate::{
     codes::{Code, Config},
     connect::clean_git,
     header::Header,
+    hook::comes_with_files,
     links::Source,
     report,
     report::learned,
@@ -32,6 +33,8 @@ pub use reasons::{Edit, answer, assign, table};
 /// `origin/*` and would take over a history that someone rewrote.
 pub const FREE: &str = "refs/undercar/notes";
 pub const RULES: &str = "refs/undercar/rules";
+/// Files that are suggested for the header of a note.
+const SUGGESTED: usize = 5;
 /// Edits that were not saved, kept before a command that could delete the folder.
 const UNSAVED: &str = "refs/undercar/unsaved/";
 /// The change of a rule that this working tree proposed. Git keeps these per working tree.
@@ -1427,6 +1430,12 @@ impl<'a> Notes<'a> {
         }
         self.place_rules(&mut out)?;
         self.name_left(&now, &left, &mut out)?;
+        for edit in &now {
+            let known = ours.contains_key(&edit.path) || rules.contains_key(&edit.path);
+            if !known && edit.gone.is_empty() {
+                out += &self.unseen(edit).unwrap_or_default();
+            }
+        }
         if out.is_empty() {
             out = "nothing to save\n".into();
             for open in self.open()? {
@@ -1450,6 +1459,34 @@ impl<'a> Notes<'a> {
             lessons,
             saved,
         })
+    }
+
+    /// Says that a note will not come up by itself, because it names no file, and which files its
+    /// text names. Whoever wrote it still knows what it is about.
+    fn unseen(&self, edit: &Edit) -> Option<String> {
+        let text = self.read(&edit.path)?;
+        let (header, _) = Header::parse(&text).ok()?;
+        if !header.files.is_empty() || !comes_with_files(&edit.path) {
+            return None;
+        }
+        let notes = format!("{}/", self.config.notes);
+        let mut files = BTreeSet::new();
+        for word in text.split(|c: char| c.is_whitespace() || "`'\"()[]<>,;:#*|".contains(c)) {
+            let word = word.trim_start_matches("../").trim_end_matches('.');
+            let plain = word.contains('/') && !word.starts_with('/') && !word.contains("..");
+            if plain && !word.starts_with(&notes) && self.root.join(word).is_file() {
+                files.insert(word);
+            }
+        }
+        let files: Vec<_> = files.into_iter().take(SUGGESTED).collect();
+        let which = match files.is_empty() {
+            true => String::new(),
+            false => format!(". Its text names {}", files.join(", ")),
+        };
+        Some(format!(
+            "{} names no file, so an agent only finds it by searching. If it is about files, list them under files in its header and save it again{which}\n",
+            edit.label()
+        ))
     }
 
     /// Says which edits stay, and what that means for the notes that were saved.

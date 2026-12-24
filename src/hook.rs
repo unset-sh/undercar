@@ -831,9 +831,22 @@ fn was_dropped(note: &str) -> bool {
     !text.is_empty() || !reasons.is_empty()
 }
 
-/// One line for an agent that starts to work on a file: the runbook that shows how to try it, and
-/// the newest attempt that was dropped. Only titles, because both can be out of date. Neither has
-/// to be looked for, because nobody searches for what they don't know about.
+/// The types that explain what is there: concept and code note.
+const EXPLAIN: [&str; 2] = ["010", "030"];
+
+/// Whether notes of this type come up at the files that they name. A handoff comes at the start,
+/// and a design or a piece of research only to whoever asks.
+pub(crate) fn comes_with_files(path: &str) -> bool {
+    Code::of_file(path).is_some_and(|c| {
+        let own = ["110", "120", "410"].contains(&c.kind) || c.kind.starts_with('5');
+        own || RULES.contains(&c.kind) || EXPLAIN.contains(&c.kind)
+    })
+}
+
+/// One line for an agent that starts to work on a file: the runbook that shows how to try it, the
+/// newest attempt that was dropped, and the note that explains how it works. Only titles, because
+/// all can be out of date. None has to be looked for, because nobody searches for what they don't
+/// know about.
 pub(crate) fn practice(
     files: &Snapshot,
     index: &Index,
@@ -851,30 +864,38 @@ pub(crate) fn practice(
         let text = files.text(p)?;
         Some((p, text, Header::parse(text).ok()?.0))
     });
-    let (mut runbooks, mut dropped) = (Vec::new(), Vec::new());
+    let (mut runbooks, mut dropped, mut explained) = (Vec::new(), Vec::new(), Vec::new());
     for (note, text, header) in new {
         if Code::of_file(note).is_some_and(|c| c.kind == "110") {
             runbooks.push((note, text, header));
         } else if is_finding(files, note) && was_dropped(text) {
             dropped.push((note, text, header));
+        } else if Code::of_file(note).is_some_and(|c| EXPLAIN.contains(&c.kind)) {
+            explained.push((note, text, header));
         }
     }
     // The one that is about the fewest files fits best.
-    runbooks.sort_by_cached_key(|(note, text, h)| {
-        let known = Standing::of(files, text, h);
-        let wide = index.from(note).filter(|l| l.origin == Origin::Files);
-        let checked = known.checked.map(str::to_owned);
-        let last = (wide.count(), Reverse(checked), *note);
-        (known.useless(path), known.doubt.is_some(), last)
-    });
+    for all in [&mut runbooks, &mut explained] {
+        all.sort_by_cached_key(|(note, text, h)| {
+            let known = Standing::of(files, text, h);
+            let wide = index.from(note).filter(|l| l.origin == Origin::Files);
+            let checked = known.checked.map(str::to_owned);
+            let last = (wide.count(), Reverse(checked), *note);
+            (known.useless(path), known.doubt.is_some(), last)
+        });
+    }
     // The id begins with the time at which the note was created.
     dropped.sort_by_cached_key(|(_, text, h)| {
         let known = Standing::of(files, text, h);
         (known.useless(path), Reverse(h.id))
     });
     let (mut parts, mut told, mut doubts) = (Vec::new(), Vec::new(), String::new());
-    let both = [("Runbook", runbooks), ("Tried before and dropped", dropped)];
-    for (what, notes) in both {
+    let all = [
+        ("Runbook", runbooks),
+        ("Tried before and dropped", dropped),
+        ("Explained in", explained),
+    ];
+    for (what, notes) in all {
         let Some((note, text, h)) = notes.first() else {
             continue;
         };
@@ -990,7 +1011,7 @@ fn of_file<'a>(
     mine: impl Iterator<Item = &'a Row> + Clone,
     seen: impl Fn(&str) -> bool,
 ) -> Vec<(String, Vec<(String, bool)>)> {
-    let practice = match told(mine.clone(), path, &["110", "410"]) {
+    let practice = match told(mine.clone(), path, &["110", "410", "010", "030"]) {
         true => None,
         false => practice(files, index, path, &seen),
     };

@@ -1705,6 +1705,39 @@ fn a_reason_from_an_editor_waits_for_the_server() {
 }
 
 #[test]
+fn a_new_note_without_files_hears_that_no_agent_will_see_it() {
+    let place = Place::new();
+    let at = "notes/00-common/XX-00-03-00-010-005-flow.md";
+    let body = "See `src/pump.rs` and [the plan](XX-00-03-00-010-001-plan.md), not src/none.rs.";
+    let text = note("XX-00-03-00-010-005", 40, "How does it flow?", body);
+    place.write("a", at, &text);
+    let said = place.good("a", &["save", "Flow"]);
+    let hint = "010-005 names no file";
+    assert!(said.contains(hint), "{said}");
+    assert!(said.contains("Its text names src/pump.rs\n"), "{said}");
+    // It is said once, because some notes are about no file.
+    place.swap("a", at, "not src", "but not src");
+    let said = place.good("a", &["save", "Clearer"]);
+    assert!(!said.contains("names no file"), "{said}");
+    let file = "by: agent\nfiles: [src/pump.rs]";
+    let new = |code: &str, id: u8, from: &str, to: &str| {
+        let text = note(code, id, "What else?", "Nothing.").replace(from, to);
+        place.write("a", &format!("notes/00-common/{code}-else.md"), &text);
+        place.good("a", &["save", "More"])
+    };
+    let said = new("XX-00-03-00-010-006", 41, "by: agent", file);
+    assert!(!said.contains("names no file"), "{said}");
+    // Research comes up nowhere by itself, with files or without.
+    let said = new(
+        "XX-00-03-00-330-007",
+        42,
+        "by: agent",
+        "by: agent\nverified: 2026-01-01 at 1234567",
+    );
+    assert!(!said.contains("names no file"), "{said}");
+}
+
+#[test]
 fn a_note_that_a_sync_brings_is_no_change_of_the_agent() {
     let place = Place::new();
     place.clone("b");
