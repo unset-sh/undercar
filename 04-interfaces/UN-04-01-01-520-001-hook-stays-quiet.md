@@ -4,7 +4,7 @@ code: UN-04-01-01-520-001
 title: "Why does the hook show so little, and almost nothing at the end?"
 status: current
 by: [owner, agent]
-files: [src/hook.rs, src/finish.rs]
+files: [src/hook.rs, src/finish.rs, src/computer.rs]
 checked_by: [tests/hook.rs, tests/finish.rs]
 based_on: [UN-04-01-01-010-002]
 ---
@@ -30,6 +30,8 @@ based_on: [UN-04-01-01-010-002]
 **On 24 December an agent proposed an eighth addition, which takes effect when a person merges it:** when an agent opens a file of code for the first time, the hook names its closest tests with their command, and once the runbook that shows how tests run. The owner had agreed to it the same day. One recorded agent spent 10.5 of 11.6 minutes on two runs of all tests, and in three threads about 89 of 217 minutes went into builds and tests. The runbook that says which tests to run had appeared in none of 16 sessions. This is not the guess that was rejected below, because the file is known by then: where one test could be named for a known file, it was right in 100 of 135 cases. The line can still name too many tests. It shows a duration only if the runbook states one. It comes at the opening and not at the change, because three of three watched agents changed files with a script that also ran the tests in the same command. The minutes that later agents spend on tests have to show whether it helps.
 
 **With it, what is about the file comes first,** and the guides for everyone come after it and are shorter. At four files of this repository, 380 to 530 of about 4,200 characters had been about the file.
+
+**On the same day the owner asked for a ninth addition:** [a line when the computer is overloaded](UN-04-01-01-010-002-what-agents-see.md#an-overloaded-computer), because several agents on one computer start large test runs without knowing of each other. It is a fact and not a guess, it comes at most every 15 minutes, and it costs nothing while the load is low. It only advises. Holding a large run back in the hook was rejected: many start in the background or from a script, where the hook cannot recognise them, and a client ends a hook that waits too long. One agent followed the line in a trial. No agent has used it in real work yet.
 
 [Eight sessions with agents](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/05-evaluation/UN-05-01-01-320-002-did-8-agent-sessions-hook.md) used a hook that said more. It did not help, and most of what it showed was in the way:
 
