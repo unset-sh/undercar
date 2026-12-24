@@ -60,7 +60,7 @@ pub struct Pages {
 }
 
 /// Leaves out what a person would not see, because it could be meant for an agent alone.
-fn visible(text: &str) -> String {
+pub(crate) fn visible(text: &str) -> String {
     let hidden = |c: &char| {
         (c.is_control() && !matches!(c, '\n' | '\t'))
             || matches!(*c as u32, 0x200b..=0x200f | 0x202a..=0x202e | 0x2060..=0x2069 | 0xfeff | 0xe0000..=0xe007f)
@@ -145,7 +145,19 @@ pub fn pull(subject: &str) -> Option<u64> {
     number.parse().ok()
 }
 
-fn ask(host: &str, path: &str, fields: &[String]) -> Result<Vec<Value>> {
+/// Why GitHub gave no answer. The status is 0 if none came.
+#[derive(Debug)]
+pub(crate) struct Refusal {
+    pub status: u16,
+    pub why: String,
+}
+
+/// Reads one address with the person's own sign-in. It can change nothing there.
+pub(crate) fn get(
+    host: &str,
+    path: &str,
+    fields: &[String],
+) -> std::result::Result<Vec<u8>, Refusal> {
     let mut gh = Command::new("gh");
     gh.args(["api", "--method", "GET", "--hostname", host, path]);
     for field in fields {
@@ -153,18 +165,33 @@ fn ask(host: &str, path: &str, fields: &[String]) -> Result<Vec<Value>> {
     }
     // It must fail and not wait for an answer.
     gh.env("GH_PROMPT_DISABLED", "1").stdin(Stdio::null());
-    let out = gh.output().map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => {
-            "gh is not installed. See https://cli.github.com, then run gh auth login".to_owned()
-        }
-        _ => format!("gh did not start: {e}"),
+    let none = |why| Refusal { status: 0, why };
+    let out = gh.output().map_err(|e| {
+        none(match e.kind() {
+            std::io::ErrorKind::NotFound => {
+                "gh is not installed. See https://cli.github.com, then run gh auth login".to_owned()
+            }
+            _ => format!("gh did not start: {e}"),
+        })
     })?;
-    if !out.status.success() {
-        let text = String::from_utf8_lossy(&out.stderr);
-        let line = text.lines().find(|l| !l.trim().is_empty());
-        return Err(cut(line.unwrap_or("gh failed"), LEAD).into());
+    if out.status.success() {
+        return Ok(out.stdout);
     }
-    Ok(serde_json::from_slice(&out.stdout).map_err(|_| "GitHub's answer is not a list")?)
+    let text = String::from_utf8_lossy(&out.stderr);
+    let line = text.lines().find(|l| !l.trim().is_empty());
+    let line = line.unwrap_or("gh failed");
+    let status = line
+        .rsplit_once("(HTTP ")
+        .and_then(|(_, s)| s.split(')').next()?.parse().ok());
+    Err(Refusal {
+        status: status.unwrap_or(0),
+        why: cut(line, LEAD),
+    })
+}
+
+fn ask(host: &str, path: &str, fields: &[String]) -> Result<Vec<Value>> {
+    let raw = get(host, path, fields).map_err(|r| r.why)?;
+    Ok(serde_json::from_slice(&raw).map_err(|_| "GitHub's answer is not a list")?)
 }
 
 impl Pages {

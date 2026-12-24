@@ -107,6 +107,14 @@ undercar github acme/shop             # prints the commands for a new repository
 
 The file is `github.yaml`, in the same folder as the list of machines. An agent in the cloud doesn't have it, so give it a copy.
 
+For projects that you use already, let an agent read how they are set up now, and tell it what you want to keep:
+
+```sh
+undercar collect ~/shop github.com/acme/site      # settings, labels and rules for branches, as GitHub has them
+```
+
+It prints them in the form of your file, with what differs from it, and says what your sign-in could not see. It only reads, with `gh`, and nothing starts it by itself.
+
 ### What nobody has decided yet
 
 Some things only a person can decide. An agent that had to guess writes the question down with `undercar new COMPONENT question "TITLE"`. The next agent that opens one of its files sees "not decided yet" and does not take the guess for a decision.
