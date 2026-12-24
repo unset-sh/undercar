@@ -5,7 +5,9 @@ use crate::{Result, branch, computer, interview::today, personal, snapshot};
 use jiff::civil::Date;
 use regex::Regex;
 use serde_json::{Map, Value};
-use std::{collections::BTreeSet, fmt::Write as _, fs, net::IpAddr, time::Duration};
+use std::{
+    collections::BTreeSet, fmt::Write as _, fs, net::IpAddr, sync::LazyLock, time::Duration,
+};
 
 const FILE: &str = "environment.yaml";
 const TEMPLATE: &str = include_str!("templates/environment.txt");
@@ -76,15 +78,20 @@ fn password(text: &str) -> bool {
     const FORMS: [&str; 7] = [
         r"://[^/\s:@]*:[^/\s@]+@",
         r"\bsshpass\s+-p",
-        r"\bmysql\S*\s(.*\s)?-p\S",
-        r"\s(-u|--user)[ =]?[^\s:]+:\S",
+        // `-P3306` is a port.
+        r"\bmysql\S*\s(.*\s)?(?-i:-p)\S",
+        // `-u 1000:1000` is a user and a group.
+        r"\s(-u|--user)[ =]?([^\s:]*[^\s:\d][^\s:]*:\S|\d+:\d*[^\s\d])",
         r"\bbearer\s+\S{8}",
         r"--?(password|passwd|passphrase|token|secret)[= ]\S",
         // `1Password: entry` is a place that keeps one.
         r"(^|\W)(([a-z_]\w*)?(password|passwd|passphrase|token|secret|api_?key)|pw|pass)\s*[=:]\s*\S",
     ];
-    let all = Regex::new(&format!("(?i){}", FORMS.join("|")));
-    branch::secret(text).is_some() || all.is_ok_and(|all| all.is_match(text))
+    // It is asked for every value and every name.
+    static ALL: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(&format!("(?i){}", FORMS.join("|"))).ok());
+    // Without the forms, nobody can say that there is none.
+    branch::secret(text).is_some() || ALL.as_ref().is_none_or(|all| all.is_match(text))
 }
 
 /// A name for a text: of one line, not too long, and without a key that stands in its place.
@@ -101,7 +108,8 @@ fn named_as(name: &str) -> String {
 /// has. A version of four numbers looks the same.
 fn ips(text: &str) -> BTreeSet<IpAddr> {
     const FORMS: &str = r"[0-9]+(?:\.[0-9]+)+|[0-9a-fA-F]*:[0-9a-fA-F:.]+";
-    let Ok(forms) = Regex::new(FORMS) else {
+    static ALL: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(FORMS).ok());
+    let Some(forms) = ALL.as_ref() else {
         return BTreeSet::new();
     };
     let mut all = BTreeSet::new();
@@ -115,7 +123,12 @@ fn ips(text: &str) -> BTreeSet<IpAddr> {
             Ok(ip) => drop(all.insert(ip)),
             Err(_) => all.extend(whole.split(':').filter_map(|p| p.parse::<IpAddr>().ok())),
         }
+        // In `node:fd00::1` the end of the word before it looks like a part of the address.
+        let ends = whole.match_indices(':').map(|(at, _)| &whole[at + 1..]);
+        all.extend(ends.filter_map(|end| end.parse::<IpAddr>().ok()));
     }
+    // `::ffff:10.0.0.5` is 10.0.0.5.
+    let mut all: BTreeSet<_> = all.iter().map(IpAddr::to_canonical).collect();
     all.retain(|ip| !ip.is_loopback() && !ip.is_unspecified());
     all
 }
@@ -131,9 +144,11 @@ fn own(ip: &IpAddr) -> bool {
     }
 }
 
-/// The host names in the text of an `address`, which may be a URL or have a port.
+/// The host names in the text of an `address`, which may be a URL or have a port. A name without
+/// a dot can be any word, so it is none.
 fn hosts(text: &str) -> impl Iterator<Item = String> {
-    let words = text.split(|c: char| c.is_whitespace() || matches!(c, ',' | '"' | '\''));
+    let ends = |c: char| c.is_whitespace() || ",;|\"'`()[]{}<>".contains(c);
+    let words = text.split(ends);
     words.filter_map(|word| {
         let word = word.split_once("://").map_or(word, |w| w.1);
         let word = word.split(['/', '?', '#']).next()?;
@@ -143,9 +158,22 @@ fn hosts(text: &str) -> impl Iterator<Item = String> {
             .trim_matches('.')
             .to_lowercase();
         let (_, last) = host.rsplit_once('.')?;
-        // Neither a version nor an IP address.
-        last.starts_with(char::is_alphabetic).then_some(host)
+        // Neither a version, nor an IP address, nor "i.e.".
+        (last.len() > 1 && last.starts_with(char::is_alphabetic)).then_some(host)
     })
+}
+
+/// Every text in a value, also in one of a form that is not shown.
+fn all_texts(value: &Value) -> Vec<&str> {
+    match value {
+        Value::String(text) => vec![text],
+        Value::Array(all) => all.iter().flat_map(all_texts).collect(),
+        Value::Object(all) => {
+            let inner = |(key, value)| [vec![String::as_str(key)], all_texts(value)].concat();
+            all.iter().flat_map(inner).collect()
+        }
+        _ => Vec::new(),
+    }
 }
 
 /// A value as one text. Lists are joined.
@@ -230,18 +258,20 @@ impl List {
             let Some(value) = fields.get(field).filter(|v| !v.is_null()) else {
                 continue;
             };
+            for text in all_texts(value) {
+                if matches!(field, "address" | "reach") {
+                    self.ips.extend(ips(text));
+                }
+                if field == "address" {
+                    self.hosts.extend(hosts(text));
+                }
+            }
             let Some(text) = text(value) else {
                 self.faults.push(format!(
                     "{field}: of {path} is left out, it has to be a text or a list of texts"
                 ));
                 continue;
             };
-            if matches!(field, "address" | "reach") {
-                self.ips.extend(ips(&text));
-            }
-            if field == "address" {
-                self.hosts.extend(hosts(&text));
-            }
             let bad = password(&text);
             if bad {
                 self.faults.push(format!(
@@ -453,12 +483,15 @@ pub(crate) fn named(session: &str, prompt: &str) -> Option<String> {
             found.insert(place.name.as_str());
         }
     }
-    found.retain(|name| computer::untold("named-", (session, name), AGAIN).is_some());
-    let more = match found.len().saturating_sub(MANY) {
-        0 => String::new(),
-        more => format!(" and {more} more"),
+    // Only those that are named here count as told.
+    let mut found = found.into_iter();
+    let few = found.by_ref();
+    let few = few.filter(|name| computer::untold("named-", (session, name), AGAIN).is_some());
+    let few: Vec<_> = few.take(MANY).collect();
+    let more = match found.len() {
+        0 => "",
+        _ => " and maybe more of what the message names",
     };
-    let few: Vec<_> = found.into_iter().take(MANY).collect();
     (!few.is_empty()).then(|| {
         format!(
             "The person's private list of machines and services has {}{more}. How to reach it and what to be careful with: undercar environment NAME\n",
@@ -531,6 +564,8 @@ mod tests {
             "mysql --password hunter2",
             "mysql -u root -phunter2",
             "curl -u me:hunter2 nas",
+            "curl -u me:123456 nas",
+            "curl -u 1000:hunter2 nas",
             "Authorization: Bearer hunter2hunter2",
             "password: hunter2",
             "pw: hunter2",
@@ -545,6 +580,8 @@ mod tests {
             "ssh -p 2222 me@nas",
             "https://nas:8006",
             "docker run -u 1000 -p 80:80 app",
+            "docker run -u 1000:1000 app",
+            "mysql -h nas -P3306",
         ] {
             assert!(!password(good), "{good}");
         }
@@ -579,17 +616,21 @@ mod tests {
             "ssh -L 8080:10.0.0.5:80 gate",
             "me@10.0.0.5:22",
             "10.0.0.5/24",
+            "::ffff:10.0.0.5",
         ] {
             assert_eq!(one(text), ["10.0.0.5"], "{text}");
         }
         assert_eq!(one("10.0.0.5-10.0.0.9"), ["10.0.0.5", "10.0.0.9"]);
         assert_eq!(one("[FD00:0:0:0:0:0:0:1]:80"), ["fd00::1"]);
-        assert_eq!(
-            one("1.2.3 at 12:30:45, 127.0.0.1, 1.2.3.4.5, a::b::c"),
-            [""; 0]
-        );
+        assert_eq!(one("1.2.3 at 12:30:45, 127.0.0.1, 1.2.3.4.5"), [""; 0]);
+        for text in ["IP:fd00::1", "node:fd00::1", "(fd00::1)"] {
+            assert!(one(text).contains(&"fd00::1".into()), "{text}");
+        }
         let names: Vec<_> =
             hosts("https://me@Nas.example.net:80/README.md, *.home.example.net v8.2.1").collect();
         assert_eq!(names, ["nas.example.net", "home.example.net"]);
+        let names: Vec<_> =
+            hosts("pve (nas.example.net), i.e. a.example.net;b.example.net").collect();
+        assert_eq!(names, ["nas.example.net", "a.example.net", "b.example.net"]);
     }
 }
