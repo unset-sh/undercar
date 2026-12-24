@@ -195,6 +195,7 @@ pub fn review(now: &Snapshot, since: Option<&str>, limit: Duration) -> Result<St
     {
         return Ok("No review is needed: no file changed except documents.\n".to_owned());
     }
-    let all = look(now, &before, limit);
+    let mut all = look(now, &before, limit);
+    all.own(now);
     Ok(page(now, &before, &all))
 }

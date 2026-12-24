@@ -6,8 +6,9 @@ use crate::{
 use serde_json::Value;
 use std::{
     collections::BTreeMap,
+    ffi::OsString,
     fs,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, ExitStatus, Stdio},
     time::{Duration, Instant},
 };
@@ -17,14 +18,31 @@ const TAIL: usize = 64 << 10;
 /// How long a program that was asked to stop may take to end.
 const GRACE: Duration = Duration::from_secs(5);
 
+/// What a test says if its whole file could not be loaded.
+pub(crate) const UNLOADED: &str = "its file could not be loaded";
+
+/// What a test in a copy says if it did not reach an assertion that failed.
+pub(crate) const UNSURE: &str = "it stopped before an assertion failed";
+
+/// Where tests run that are not run in the checkout.
+#[derive(Default)]
+pub struct Away {
+    /// All that a program there gets to know. Anything else could lead it to the checkout.
+    pub env: Vec<(OsString, OsString)>,
+    /// Names the process group of what runs now, so that it can be stopped if Undercar ends.
+    pub group: Option<PathBuf>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Test {
     pub path: String,
     pub name: String,
-    /// The Rust modules around it in this file, such as `tests::`.
-    inside: String,
+    /// The Rust modules or Python classes around it in this file, such as `tests::`.
+    pub inside: String,
     /// With the comments and attributes above it.
     pub text: String,
+    /// First and last line of that text, counted from 1.
+    pub lines: (usize, usize),
 }
 
 /// What a test said.
@@ -40,11 +58,58 @@ pub enum Said {
 }
 
 /// Whether a line belongs to the function below it.
-fn above(line: &str) -> bool {
+pub(crate) fn above(line: &str) -> bool {
     let line = line.trim_start();
     ["#", "//", "/*", "*", "@"]
         .iter()
         .any(|s| line.starts_with(s))
+}
+
+/// The first line of what belongs to the function or module in this line, both counted from 0.
+pub(crate) fn top(lines: &[&str], mut line: usize) -> usize {
+    // How many brackets a line leaves open, without those in its strings.
+    let open = |l: &str| {
+        let mut depth = 0isize;
+        let mut rest = l.chars();
+        while let Some(c) = rest.next() {
+            match c {
+                '(' | '[' | '{' => depth += 1,
+                ')' | ']' | '}' => depth -= 1,
+                '"' | '\'' if rest.as_str().contains(c) => {
+                    while let Some(inner) = rest.next() {
+                        match inner {
+                            '\\' => drop(rest.next()),
+                            _ if inner == c => break,
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        depth
+    };
+    while line > 0 {
+        let last = lines[line - 1].trim();
+        if above(last) {
+            line -= 1;
+            continue;
+        }
+        // The end of a mark that takes several lines.
+        if !last.ends_with([')', ']']) {
+            break;
+        }
+        let mut depth = 0;
+        let start = (0..line).rev().find(|i| {
+            depth += open(lines[*i]);
+            depth >= 0
+        });
+        match start {
+            Some(i) if lines[i].trim_start().starts_with(['@', '#']) => line = i,
+            _ => break,
+        }
+    }
+    line
 }
 
 /// The name of a test that starts here in JavaScript: `test('name', …)` or `it.skip("name", …)`.
@@ -78,15 +143,13 @@ fn called(line: &str, next: &str) -> Option<String> {
 /// The tests in a source file, in order. Tests that a macro writes are not seen.
 pub fn tests(path: &str, text: &str) -> Vec<Test> {
     let lines: Vec<_> = text.lines().collect();
-    let up = |line: usize| {
-        let before = lines[..line].iter().rev();
-        line - before.take_while(|l| above(l)).count()
-    };
+    let up = |line: usize| top(&lines, line);
     let test = |name: String, inside: String, start: usize, end: usize| Test {
         path: path.into(),
         name,
         inside,
         text: lines[up(start)..end.min(lines.len())].join("\n"),
+        lines: (up(start) + 1, end.min(lines.len())),
     };
     if !matches!(family(path), "rust" | "python") {
         // Any other ending counts as JavaScript there.
@@ -109,7 +172,11 @@ pub fn tests(path: &str, text: &str) -> Vec<Test> {
             .collect();
     }
     let found = symbols(path, text).and_then(Result::ok).unwrap_or_default();
-    let (modules, found): (Vec<_>, Vec<_>) = found.into_iter().partition(|s| s.kind == "module");
+    let holder = match family(path) {
+        "python" => "class",
+        _ => "module",
+    };
+    let (modules, found): (Vec<_>, Vec<_>) = found.into_iter().partition(|s| s.kind == holder);
     let inside = |at: usize| {
         let mut around: Vec<_> = modules
             .iter()
@@ -125,7 +192,10 @@ pub fn tests(path: &str, text: &str) -> Vec<Test> {
         test(s.name, inside, s.lines.0 - 1, s.lines.1)
     });
     let marked = |t: &Test| {
-        let mut marks = t.text.lines().map(str::trim).take_while(|l| above(l));
+        let mut marks = t.text.lines().map(str::trim);
+        let mut marks = marks
+            .by_ref()
+            .take_while(|l| above(l) || !l.contains("fn "));
         marks.any(|l| l.starts_with("#[") && (l.contains("test]") || l.contains("test(")))
     };
     all.filter(|t| match family(path) {
@@ -150,20 +220,73 @@ fn module(root: &str, path: &str) -> Option<String> {
     Some(names.into_iter().map(|n| format!("{n}::")).collect())
 }
 
+/// The words before `.skip(` that stand for tests in JavaScript. Other things have that too.
+const GROUPS: [&str; 4] = ["describe", "suite", "context", "test.describe"];
+const SINGLE: [&str; 3] = ["test", "it", "t"];
+
+/// Whether a line of JavaScript calls one of these: `it.skip(`, but not `items.skip(`.
+fn calls(line: &str, names: &[&str], ends: &[&str]) -> bool {
+    let named = |before: &str| {
+        names.iter().any(|n| {
+            let rest = before.strip_suffix(n);
+            rest.is_some_and(|r| !r.ends_with(|c: char| c.is_alphanumeric() || "_$.".contains(c)))
+        })
+    };
+    let mut places = ends.iter().flat_map(|e| line.match_indices(e));
+    places.any(|(at, _)| named(&line[..at]))
+}
+
 /// How often a text says that a test should not count.
-pub fn skips(text: &str) -> usize {
-    const MARKS: [&str; 9] = [
-        "#[ignore",
-        ".skip(",
-        ".skipIf(",
-        ".todo(",
-        "mark.skip",
-        "mark.xfail",
-        "pytest.skip(",
-        "unittest.skip",
-        "skipTest(",
-    ];
-    MARKS.iter().map(|m| text.matches(m).count()).sum()
+pub fn skips(path: &str, text: &str) -> usize {
+    let marks: &[&str] = match family(path) {
+        "rust" => &["#[ignore"],
+        "python" => &[
+            "mark.skip",
+            "mark.xfail",
+            "pytest.skip(",
+            "unittest.skip",
+            "skipTest(",
+        ],
+        _ => {
+            let ends = [".skip(", ".skipIf(", ".todo(", ".skip.each("];
+            let off = |l: &&str| calls(l, &SINGLE, &ends);
+            return text.lines().filter(off).count();
+        }
+    };
+    marks.iter().map(|m| text.matches(m).count()).sum()
+}
+
+/// The lines that switch off a whole group of tests, counted from 1.
+pub fn skipped_groups(path: &str, text: &str) -> Vec<usize> {
+    let tests = tests(path, text);
+    if tests.is_empty() {
+        return Vec::new();
+    }
+    let outside = |n: usize| !tests.iter().any(|t| t.lines.0 <= n && n <= t.lines.1);
+    let off = |(n, line): (usize, &str)| {
+        let line = line.trim_start();
+        match family(path) {
+            "rust" => false,
+            "python" => {
+                outside(n)
+                    && (line.starts_with('@')
+                        || line.starts_with("pytestmark")
+                        || line.contains("allow_module_level"))
+                    && skips(path, line) > 0
+            }
+            // With `only`, the others in the file do not run.
+            _ => {
+                let all = [&GROUPS[..], &SINGLE[..]].concat();
+                ["xdescribe(", "fdescribe("]
+                    .iter()
+                    .any(|s| line.starts_with(s))
+                    || calls(line, &GROUPS, &[".skip(", ".skipIf("])
+                    || calls(line, &all, &[".only("])
+            }
+        }
+    };
+    let lines = text.lines().enumerate().map(|(i, l)| (i + 1, l));
+    lines.filter(|l| off(*l)).map(|(n, _)| n).collect()
 }
 
 /// The folder and the words of a command. `None` if it needs a shell for more than a folder.
@@ -193,6 +316,7 @@ struct Run<'a> {
     files: &'a Snapshot,
     tests: &'a [Test],
     until: Instant,
+    away: &'a Away,
 }
 
 impl Run<'_> {
@@ -203,10 +327,15 @@ impl Run<'_> {
             return Err("there was no time left".into());
         }
         let mut command = Command::new(&argv[0]);
+        let place = self.files.root().join(folder);
+        if self.away.group.is_some() {
+            command.env_clear().env("PWD", &place);
+        }
         command
             .args(&argv[1..])
-            .current_dir(self.files.root().join(folder));
-        match watch(&mut command, Some(left)) {
+            .envs(self.away.env.iter().map(|(name, value)| (name, value)))
+            .current_dir(place);
+        match watch(&mut command, Some(left), self.away.group.as_deref()) {
             Ok((Some(status), output)) => Ok((status.success(), output)),
             Ok((None, _)) => Err("it took too long".into()),
             Err(e) => Err(e.to_string()),
@@ -322,13 +451,54 @@ impl Run<'_> {
                 said if said.starts_with("FAILED")
                     || output.contains(&format!("---- {name} stdout ----")) =>
                 {
-                    Said::Failed(panic(&output, name))
+                    let why = panic(&output, name);
+                    Said::Failed(
+                        match self.away.group.is_some() && !self.asserted(folder, &output, name) {
+                            true => format!("{UNSURE}: {why}"),
+                            false => why,
+                        },
+                    )
                 }
                 // What a test's own programs print can stand where the answer should be.
                 _ => Said::Unknown("other output hides its answer".into()),
             })
             .collect()
         }))
+    }
+
+    /// Whether a test of Rust stopped at an assertion, which the source shows: any other panic
+    /// can mean that something is missing.
+    fn asserted(&self, folder: &str, output: &str, name: &str) -> bool {
+        let Some(text) = printed(output, name) else {
+            return false;
+        };
+        let expected = [
+            "did not panic as expected",
+            "did not contain expected string",
+        ];
+        if expected.iter().any(|e| text.contains(e)) {
+            return true;
+        }
+        let place = text.split_once("panicked at ").and_then(|(_, rest)| {
+            let mut parts = rest.lines().next()?.trim_end_matches(':').rsplitn(3, ':');
+            let column: usize = parts.next()?.parse().ok()?;
+            let line: usize = parts.next()?.parse().ok()?;
+            Some((parts.next()?, line, column))
+        });
+        let macro_there = place.and_then(|(path, line, column)| {
+            // Cargo names it from the workspace, which can lie above or below this folder.
+            let inside = Path::new(folder).join(path);
+            let source = self.files.text(&inside.to_string_lossy());
+            let line = source.or(self.files.text(path))?.lines().nth(line - 1)?;
+            let at = line.char_indices().nth(column - 1)?.0;
+            let (name, _) = line[at..].split_once('!')?;
+            let plain = |c: char| c.is_alphanumeric() || "_:".contains(c);
+            name.chars()
+                .all(plain)
+                .then(|| name.rsplit(':').next().unwrap_or(name))
+        });
+        let known = ["assert", "debug_assert", "prop", "panic", "unreachable"];
+        macro_there.is_some_and(|m| known.iter().any(|k| m.starts_with(k)))
     }
 
     /// The worst answer for each test, because one name can stand for several runs.
@@ -355,7 +525,11 @@ impl Run<'_> {
         folder: &str,
         argv: impl FnOnce(&str) -> Vec<String>,
     ) -> std::result::Result<String, String> {
-        let place = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let place = match self.away.group.as_deref().and_then(Path::parent) {
+            Some(copy) => tempfile::tempdir_in(copy),
+            None => tempfile::tempdir(),
+        };
+        let place = place.map_err(|e| e.to_string())?;
         let report = place.path().join("report");
         let (_, output) = self.start(folder, &argv(&report.to_string_lossy()))?;
         fs::read_to_string(&report).map_err(|_| {
@@ -367,16 +541,24 @@ impl Run<'_> {
         })
     }
 
+    /// `whole` says whether a case stands for the file of a test, which could not be loaded.
     fn cases(
         &self,
         which: &[usize],
         report: &str,
         same: impl Fn(&Test, &reports::Case) -> bool,
+        whole: impl Fn(&Test, &reports::Case) -> bool,
     ) -> std::result::Result<Answers, String> {
         let cases = reports::cases(report).map_err(|e| e.to_string())?;
         Ok(self.answers(which, |test| {
-            let mine = cases.iter().filter(|c| same(test, c));
+            let mine = cases.iter().filter(|c| same(test, c) || whole(test, c));
             mine.map(|c| match () {
+                () if c.failed && !same(test, c) => {
+                    Said::Failed(format!("{UNLOADED}: {}", c.why()))
+                }
+                () if c.failed && self.away.group.is_some() && !c.asserted(family(&test.path)) => {
+                    Said::Failed(format!("{UNSURE}: {}", c.why()))
+                }
                 () if c.failed => Said::Failed(c.why().to_owned()),
                 () if c.skipped => Said::Skipped,
                 () => Said::Passed,
@@ -402,15 +584,32 @@ impl Run<'_> {
             argv.extend(paths);
             argv
         })?;
-        self.cases(which, &report, |test, case| {
+        let stem = |test: &Test| {
             let stem = Path::new(&test.path).file_stem().unwrap_or_default();
-            let stem = stem.to_string_lossy();
-            // A file that cannot be loaded is one failed case with the module as its name.
-            case.name.split('[').next() == Some(&test.name)
-                && case.class.split('.').any(|part| part == stem)
-                || case.failed
-                    && case.class.is_empty()
-                    && case.name.rsplit('.').next() == Some(&stem)
+            stem.to_string_lossy().into_owned()
+        };
+        let same = |test: &Test, case: &reports::Case| {
+            if case.name.split('[').next() != Some(&test.name) {
+                return false;
+            }
+            // `tests.test_a.TestA.TestB`, from the folder that pytest takes as its root.
+            let full = |text: &str| {
+                let parts = text.split(['.', '/']).filter(|p| !p.is_empty());
+                parts.map(str::to_owned).collect::<Vec<_>>()
+            };
+            let mut case = full(&case.class);
+            for class in test.inside.rsplit("::").filter(|c| !c.is_empty()) {
+                if case.pop().as_deref() != Some(class) {
+                    return false;
+                }
+            }
+            let file = full(test.path.trim_end_matches(".py"));
+            !case.is_empty() && (file.ends_with(&case) || case.ends_with(&file))
+        };
+        self.cases(which, &report, same, |test, case| {
+            // It is one failed case with the module as its name.
+            let name = case.name.rsplit('.').next();
+            case.failed && case.class.is_empty() && name == Some(&stem(test))
         })
     }
 
@@ -468,7 +667,8 @@ impl Run<'_> {
                 argv.push(format!("--outputFile={report}"));
                 argv
             })?;
-            return self.cases(which, &report, |t, c| file(t, &c.class) && same(t, &c.name));
+            let same = |t: &Test, c: &reports::Case| file(t, &c.class) && same(t, &c.name);
+            return self.cases(which, &report, same, |_, _| false);
         }
         if let Some((folder, mut argv)) = runner("jest") {
             let paths = self.paths(folder, which)?;
@@ -492,13 +692,24 @@ impl Run<'_> {
                 for suite in mine {
                     let cases = suite["assertionResults"].as_array();
                     if cases.is_none_or(Vec::is_empty) && suite["status"] == "failed" {
-                        out.push(Said::Failed(first(&suite["message"])));
+                        let why = first(&suite["message"]);
+                        out.push(Said::Failed(format!("{UNLOADED}: {why}")));
                     }
                     for case in cases.into_iter().flatten() {
                         if same(test, case["title"].as_str().unwrap_or_default()) {
                             out.push(match case["status"].as_str() {
                                 Some("passed") => Said::Passed,
-                                Some("failed") => Said::Failed(first(&case["failureMessages"][0])),
+                                Some("failed") => {
+                                    let why = first(&case["failureMessages"][0]);
+                                    let all = case["failureMessages"].to_string();
+                                    let asserted = (why.contains("expect(")
+                                        || why.contains("Assertion"))
+                                        && !reports::lacks(&all);
+                                    Said::Failed(match self.away.group.is_some() && !asserted {
+                                        true => format!("{UNSURE}: {why}"),
+                                        false => why,
+                                    })
+                                }
                                 _ => Said::Skipped,
                             });
                         }
@@ -537,11 +748,10 @@ impl Run<'_> {
             argv.extend(paths);
             argv
         })?;
-        self.cases(which, &report, |t, c| {
-            // A file that cannot be loaded fails as a test with the name of the file.
-            // Node 22 writes a quotation mark with two levels of escapes.
-            same(t, &c.name.replace("&quot;", "\"")) || c.failed && file(t, &c.name)
-        })
+        // Node 22 writes a quotation mark with two levels of escapes.
+        let same = |t: &Test, c: &reports::Case| same(t, &c.name.replace("&quot;", "\""));
+        // A file that cannot be loaded fails as a test with the name of the file.
+        self.cases(which, &report, same, |t, c| c.failed && file(t, &c.name))
     }
 }
 
@@ -566,20 +776,27 @@ fn pattern(name: &str) -> String {
     out
 }
 
-/// What a failed test of Rust printed first.
+/// What a failed test of Rust printed, up to where the next one begins.
+fn printed<'o>(output: &'o str, name: &str) -> Option<&'o str> {
+    let (_, rest) = output.split_once(&format!("---- {name} stdout ----"))?;
+    Some(rest.split("\n---- ").next().unwrap_or(rest))
+}
+
+/// The first line that says why it failed.
 fn panic(output: &str, name: &str) -> String {
-    let own = output.split_once(&format!("---- {name} stdout ----"));
-    let text = own.and_then(|(_, rest)| rest.split_once("panicked at "));
+    let text = printed(output, name).and_then(|own| own.split_once("panicked at "));
     let text = text.map(|(_, rest)| rest.lines().skip(1).find(|l| !l.trim().is_empty()));
     text.flatten().unwrap_or("it failed").trim().to_owned()
 }
 
-/// Runs these tests and no others, as far as their runner allows.
-pub fn run(files: &Snapshot, tests: &[Test], limit: Duration) -> Vec<Said> {
+/// Runs these tests and no others, as far as their runner allows. `away` is for
+/// those that run in a copy.
+pub fn run(files: &Snapshot, tests: &[Test], until: Instant, away: &Away) -> Vec<Said> {
     let run = Run {
         files,
         tests,
-        until: Instant::now() + limit,
+        until,
+        away,
     };
     let mut groups: BTreeMap<(&str, &str), Vec<usize>> = BTreeMap::new();
     for (i, test) in tests.iter().enumerate() {
@@ -615,8 +832,15 @@ pub fn run(files: &Snapshot, tests: &[Test], limit: Duration) -> Vec<Said> {
 }
 
 /// Everything a program printed, and how it ended. `None` if it had to be stopped.
-fn watch(command: &mut Command, limit: Option<Duration>) -> Result<(Option<ExitStatus>, String)> {
-    let file = tempfile::NamedTempFile::new()?;
+fn watch(
+    command: &mut Command,
+    limit: Option<Duration>,
+    group: Option<&Path>,
+) -> Result<(Option<ExitStatus>, String)> {
+    let file = match group.and_then(Path::parent) {
+        Some(copy) => tempfile::NamedTempFile::new_in(copy)?,
+        None => tempfile::NamedTempFile::new()?,
+    };
     // One file for both keeps their order, and a full pipe cannot block the program.
     command
         .stdin(Stdio::null())
@@ -628,6 +852,9 @@ fn watch(command: &mut Command, limit: Option<Duration>) -> Result<(Option<ExitS
     let mut child = command
         .spawn()
         .map_err(|e| format!("cannot start {name}: {e}"))?;
+    if let Some(group) = group {
+        fs::write(group, child.id().to_string())?;
+    }
     let start = Instant::now();
     let mut asked = false;
     let status = loop {
@@ -651,6 +878,11 @@ fn watch(command: &mut Command, limit: Option<Duration>) -> Result<(Option<ExitS
     if asked {
         // Programs that the test started can outlive it.
         stop(&mut child, "KILL");
+    }
+    if let Some(group) = group {
+        // Programs that the test started can outlive it, and would change the copy.
+        stop(&mut child, "KILL");
+        fs::remove_file(group)?;
     }
     let all = fs::read(file.path())?;
     let text = String::from_utf8_lossy(&all[all.len().saturating_sub(TAIL)..]);
@@ -715,7 +947,14 @@ mod unit {
             assert_eq!(found[0].text, first);
         }
         assert!(tests("a.md", "test('a', f);").is_empty());
-        assert_eq!(skips(rust) + skips(python) + skips(script), 3);
+        assert_eq!(
+            skips("a.rs", rust) + skips("a.py", python) + skips("a.js", script),
+            3
+        );
+        assert_eq!(
+            skips("a.rs", "it.skip(1)") + skips("a.js", "items.skip(1)"),
+            0
+        );
     }
 
     #[test]

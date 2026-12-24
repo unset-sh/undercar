@@ -376,6 +376,18 @@ pub(crate) fn cases(xml: &str) -> Result<Vec<Case>> {
     }
 }
 
+/// Whether an answer of JavaScript says that a name does not exist. An assertion about errors can
+/// catch that and fail with it.
+pub fn lacks(text: &str) -> bool {
+    let signs = [
+        "is not a function",
+        "is not a constructor",
+        "is not defined",
+        "Cannot read properties of undefined",
+    ];
+    signs.iter().any(|s| text.contains(s))
+}
+
 impl Case {
     /// Whether the test itself is in this file, as far as the report says.
     fn is_in(&self, paths: &Paths, path: &str) -> bool {
@@ -389,6 +401,19 @@ impl Case {
         });
         // vitest writes the file itself there.
         python || paths.find(&self.class).is_some_and(|f| f == path)
+    }
+
+    /// Whether an assertion failed, and not something else on the way to it.
+    pub fn asserted(&self, family: &str) -> bool {
+        if family != "python" && (lacks(&self.message) || lacks(&self.text)) {
+            return false;
+        }
+        let starts = ["assert", "AssertionError", "Failed: DID NOT RAISE"];
+        starts
+            .iter()
+            .any(|s| self.message.trim_start().starts_with(s))
+            || self.text.contains("ERR_ASSERTION")
+            || self.text.trim_start().starts_with("AssertionError")
     }
 
     /// The first line that says what went wrong.

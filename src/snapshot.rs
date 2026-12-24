@@ -164,7 +164,22 @@ impl Snapshot {
     }
 
     pub fn worktree_in(folder: &Path) -> Result<Self> {
-        let repo = open(folder)?;
+        Self::worktree_of(open(folder)?)
+    }
+
+    /// The checkout in exactly this folder. A Git hook names its own repository in variables,
+    /// which count everywhere else.
+    pub fn worktree_at(folder: &Path) -> Result<Self> {
+        let options = gix::open::Options::isolated();
+        let options = options.config_overrides(["core.useReplaceRefs=false"]);
+        let files = Self::worktree_of(gix::open_opts(folder, options)?)?;
+        match std::fs::canonicalize(files.root())? == std::fs::canonicalize(folder)? {
+            true => Ok(files),
+            false => Err("the copy leads to another folder".into()),
+        }
+    }
+
+    fn worktree_of(repo: gix::Repository) -> Result<Self> {
         let root = repo
             .workdir()
             .ok_or("expected a checkout, not a bare repository")?;
@@ -384,6 +399,22 @@ impl Snapshot {
         Some(of("upstream").or_else(|| of("origin"))?.to_string())
     }
 
+    /// The page of this repository on GitHub, if its clone came from there.
+    pub fn page(&self) -> Option<String> {
+        let url = self
+            .repo
+            .config_snapshot()
+            .string("remote.origin.url")?
+            .to_string();
+        let (before, rest) = url.split_once("github.com")?;
+        // Not `mygithub.com`, and not a folder that is called so.
+        let here = before.is_empty() || before.ends_with("//") || before.ends_with('@');
+        (here && rest.starts_with([':', '/']))
+            .then(|| remote_name(&self.repo))
+            .flatten()
+            .map(|name| format!("https://github.com/{name}"))
+    }
+
     /// The short commit of the main branch at the last fetch.
     pub fn main(&self) -> Option<String> {
         let id = self.main_id()?.to_string();
@@ -417,6 +448,65 @@ impl Snapshot {
             self.read_pinned(&self.commit.to_string(), path),
             None | Some(Pinned::NoFile)
         )
+    }
+
+    fn version(&self, commit: &gix::ObjectId, path: &str) -> Option<gix::ObjectId> {
+        let tree = self.repo.find_object(*commit).ok()?.peel_to_tree().ok()?;
+        Some(tree.lookup_entry_by_path(path).ok()??.object_id())
+    }
+
+    /// Whether a file whose content was not read is the same in another version.
+    pub fn same(&self, other: &Self, path: &str) -> bool {
+        let loose = |files: &Self| files.files.get(path).is_some_and(|f| f.uncommitted);
+        let config = self.config.as_ref();
+        // Notes on their own branches are in none of these commits.
+        config.and_then(|c| c.on_branch(path)).is_some()
+            || !loose(self)
+                && !loose(other)
+                && self.version(&self.commit, path) == self.version(&other.commit, path)
+    }
+
+    /// Whether the work at `seen` had changed this file since it left the history of `base`.
+    pub fn had_changed(&self, path: &str, seen: &Self, base: &Self) -> bool {
+        let start = self.repo.merge_base(seen.commit, base.commit);
+        let start = start.ok().flatten().map(|id| id.detach());
+        start.is_some_and(|id| self.version(&id, path) != self.version(&seen.commit, path))
+    }
+
+    /// Parts these files: those that a commit after `seen` changed, or that no commit holds yet,
+    /// and those that are different only because a merge combined two versions. The history of
+    /// `base` does not count.
+    pub fn edited_since(
+        &self,
+        paths: Vec<String>,
+        seen: &Self,
+        base: &Self,
+    ) -> (Vec<String>, Vec<String>) {
+        let walk = self.repo.rev_walk([self.commit]);
+        let Ok(walk) = walk.with_hidden([seen.commit, base.commit]).all() else {
+            return (paths, Vec::new());
+        };
+        let mut commits = Vec::new();
+        for commit in walk {
+            // Without the whole history every file counts.
+            let Ok(commit) = commit else {
+                return (paths, Vec::new());
+            };
+            let parents: Vec<_> = commit.parent_ids().map(|p| p.detach()).collect();
+            if parents.len() < 2 {
+                commits.push((commit.id, parents));
+            }
+        }
+        paths.into_iter().partition(|path| {
+            let loose = self.files.get(path).is_some_and(|f| f.uncommitted);
+            let gone = !self.files.contains_key(path) && self.committed(path);
+            loose
+                || gone
+                || commits.iter().any(|(commit, parents)| {
+                    let here = self.version(commit, path);
+                    parents.iter().all(|p| self.version(p, path) != here)
+                })
+        })
     }
 
     fn read_pinned(&self, commit: &str, path: &str) -> Option<Pinned> {
@@ -610,7 +700,13 @@ fn on_disk(
                 let uncommitted = true;
                 files.insert(path.clone(), File { text, uncommitted });
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            // A folder above it can be a file now.
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                ) =>
+            {
                 files.remove(&path);
             }
             Err(e) => return Err(format!("cannot read {path}: {e}").into()),

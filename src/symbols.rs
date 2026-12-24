@@ -143,6 +143,17 @@ pub(crate) fn is_test(path: &str) -> bool {
         || name.contains(".spec.")
 }
 
+/// Whether a file surely belongs to tests. A folder such as `test-runner` can hold the program.
+pub(crate) fn surely_test(path: &str) -> bool {
+    let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
+    let folders = folder
+        .split('/')
+        .filter(|f| !f.contains(['-', '_']) || *f == "__tests__");
+    let mut path: String = folders.map(|f| format!("{f}/")).collect();
+    path += name;
+    is_test(&path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
