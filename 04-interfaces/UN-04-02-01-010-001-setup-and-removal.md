@@ -5,6 +5,7 @@ was: [UN-04-02-01-040-001]
 title: "How is Undercar set up in a repository, and taken out?"
 status: current
 by: agent
+files: [src/setup.rs, plugin/hooks/hook.sh, scripts/cloud-start.sh]
 based_on: [UN-04-01-01-010-001, UN-00-04-00-220-001]
 ---
 

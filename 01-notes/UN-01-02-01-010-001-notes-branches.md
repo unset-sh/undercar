@@ -4,6 +4,7 @@ code: UN-01-02-01-010-001
 title: "How can notes live on a branch of their own?"
 status: current
 by: agent
+files: [src/branch.rs, src/branch/reasons.rs, src/sync.rs]
 based_on: [UN-00-04-00-220-001, UN-04-01-01-010-002]
 tags: [network]
 ---

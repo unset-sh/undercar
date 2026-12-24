@@ -5,6 +5,7 @@ was: [UN-04-01-01-040-003]
 title: "What does an agent see without asking?"
 status: current
 by: agent
+files: [src/hook.rs, src/since.rs, src/others.rs, src/computer.rs, src/related.rs]
 based_on: [UN-04-01-01-010-001, UN-04-02-01-010-001, UN-01-02-01-010-002]
 ---
 

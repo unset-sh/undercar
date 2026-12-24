@@ -5,6 +5,7 @@ was: [UN-03-02-01-040-001]
 title: "How should ingestion connect notes and files?"
 status: current
 by: agent
+files: [src/links.rs]
 ---
 
 # How should ingestion connect notes and files?
