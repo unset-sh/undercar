@@ -1218,6 +1218,56 @@ fn rules_come_back_after_the_history_was_shortened() {
 }
 
 #[test]
+fn a_first_task_names_the_secrets_of_the_project_and_no_value() {
+    let list = |more: &str| {
+        let repo = Repo::new();
+        repo.write(
+            "secretspec.toml",
+            &format!("[project]\nname = \"water\"\n{more}"),
+        );
+        repo
+    };
+    let repo = list(
+        "[profiles.default]\nDATABASE_URL = { description = \"The base\", default = \"hunter2\" }\n\"$(touch x)\" = {}\n[profiles.production]\nPAY_KEY = {}\n[profiles.production.defaults]\ninherit = false\n",
+    );
+    let text = repo.task("Pay the bill");
+    assert!(
+        text.contains("secretspec.toml declares the secrets of this project, without their values: DATABASE_URL, PAY_KEY and 1 more. ")
+            && text.contains("secretspec run --reason \"WHY\" -- COMMAND. ")
+            && text.contains("--profile: default, production. Ask the person before"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("hunter2") && !text.contains("touch"),
+        "{text}"
+    );
+    assert!(
+        !repo.task("src/pump.rs").contains("secretspec"),
+        "only once"
+    );
+    // A list can be only in the files that it extends, and a broken one is not silently left out.
+    let text = list("extends = [\"../all\"]\n[profiles.default]\n").task("Pay");
+    assert!(
+        text.contains("values: those of the files under extends."),
+        "{text}"
+    );
+    assert!(list("[profiles").task("Pay").contains("no valid TOML"));
+    assert!(
+        !list("[profiles.default]\n")
+            .task("Pay")
+            .contains("secretspec")
+    );
+    // In another folder the command has to run there.
+    let repo = Repo::new();
+    repo.write("shop/secretspec.toml", "[profiles.default]\nPAY_KEY = {}\n");
+    let text = repo.task("Pay");
+    assert!(
+        text.contains("shop/secretspec.toml declares") && text.contains("COMMAND in that folder."),
+        "{text}"
+    );
+}
+
+#[test]
 fn a_task_can_be_kept_silent() {
     let repo = Repo::new();
     let head = "name = \"org/water\"\nproduct = \"WA\"\n[hooks]\n";

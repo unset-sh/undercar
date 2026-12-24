@@ -84,6 +84,16 @@ undercar environment media-vm         # how to reach one, what runs in it, when 
 
 The list is `environment.yaml` in Undercar's folder on your computer, `~/.local/share/undercar` unless you moved it. It is not part of any repository, and nothing about it goes into the log. It says where a key is kept and must never hold one. If a value looks like a password in one of the common forms, Undercar leaves it out of its answer and says so. It can't know every form. `undercar save` and `undercar mark` refuse a text that holds an address from the list: every IP address of a private network, and any IP address or host name under `address`, or IP address under `reach`. They don't notice an address that only lies in a listed range. Undercar can't check what goes into code, commits or pull requests by other ways. It never connects to a machine. An agent in the cloud can't see the list.
 
+### Secrets that agents can use
+
+[SecretSpec](https://github.com/cachix/secretspec) is a free program that works like a lockfile for secrets. `secretspec.toml` lists what a project needs and belongs in the repository. The values stay in your keychain, 1Password, Bitwarden or another safe place, and `extends` lets several projects share a list. If a project has this file, the hook tells an agent once, with its first task, which names there are and how a command gets them:
+
+```sh
+secretspec run --reason "Run the shop's tests" -- npm test
+```
+
+Undercar reads only the names. It never starts SecretSpec and never sees a value. Version 0.22 or later also hides whole values in what the command prints. That stops accidents and not intent: in a trial with invented secrets, a password cut out of an address and an encoded key came through, and `secretspec get` prints a value to any program of yours, an agent too. So give agents keys that can do little, and keep those for production in a store that asks you before it opens. In a cloud container there is no keychain. Set the values as variables of that environment and add `--provider env`.
+
 ### What nobody has decided yet
 
 Some things only a person can decide. An agent that had to guess writes the question down with `undercar new COMPONENT question "TITLE"`. The next agent that opens one of its files sees "not decided yet" and does not take the guess for a decision.
