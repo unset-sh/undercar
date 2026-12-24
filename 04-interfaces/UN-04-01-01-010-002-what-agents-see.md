@@ -5,7 +5,7 @@ was: [UN-04-01-01-040-003]
 title: "What does an agent see without asking?"
 status: current
 by: agent
-files: [src/hook.rs, src/since.rs, src/others.rs, src/computer.rs, src/related.rs]
+files: [src/hook.rs, src/since.rs, src/others.rs, src/computer.rs, src/related.rs, src/ran.rs, src/built.rs]
 based_on: [UN-04-01-01-010-001, UN-04-02-01-010-001, UN-01-02-01-010-002]
 ---
 
@@ -25,6 +25,7 @@ What an earlier agent left unfinished, the rules and requirements that its task 
 | Before a file is read or changed | Up to 3 notes that name the file under `files`, best first, each with [how sure it is](../01-notes/UN-01-02-01-010-002-marks-on-notes.md#how-sure-a-note-is), its title and first sentences, any doubt that another agent left, and the options that a decision rejected (`**Instead of:**`). Then one line with [its runbook and what was dropped there](#its-runbook-and-what-was-dropped-there). Then one line with the number of findings about the file, the title of the newest and how to open it. For code, then [its closest tests](#its-closest-tests). Then the newest change of the file that was taken back within 12 months. For code without any of these notes, one line that says so. Last, whether the file is newer on the main branch, and up to 2 other branches that changed it |
 | Before a command that a guide names, such as `git add` | [The guide](UN-04-01-01-010-004-task-guides.md) for that kind of task, once. Guides that no command or file brings up are named with the first task |
 | Before a command or a file, while the computer is overloaded | [One line](#an-overloaded-computer) with the load, and how to let a large run wait |
+| After a command | That it [ran no test, or used a built file that is out of date](#a-check-that-proves-nothing) |
 | After the client shortened its history | Up to 5 rules that the agent saw, first those for files that it changed, and what its task still has to meet |
 | The agent finishes | Nothing, unless a test that names a touched rule did not pass, or its commits conflict with the main branch |
 
@@ -129,6 +130,18 @@ Several agents on one computer don't see each other's test runs. [computer.rs](.
 - **What it brings:** six runs of the tests of date-fns took about 110 seconds in total on 4 cores, all at once or two at a time. Two at a time, a run ended after 74 seconds on average instead of 109. No test timed out in either case, so whether false time-outs become rarer is not known. One agent has been watched with it, under a pretended load, and it followed the line.
 
 `file_open = false` under `[hooks]` turns the line off too.
+
+## A check that proves nothing
+
+A command can end well and still say nothing about a change. The hook looks at each shell command after it ran, and says one of two things, once per agent. It never blocks.
+
+- **It ran no test,** or skipped every test. [ran.rs](../../src/ran.rs) knows the last lines of about 20 test programs. It speaks only if the command has exactly one test run, and everything beside it surely runs no tests. More known wordings did not make it safe: nearly all false alarms in three reviews came from a second run that said nothing, or said it in unknown words.
+- **A built JavaScript or CSS file is out of date.** [built.rs](../../src/built.rs) compares a source with its copy inside the source map. The built file must be unknown to Git, and the source known. This also appears when an agent opens such a file.
+- **Other generated files are left out,** because nothing dependable was found. A checkout gives files new times. The order of commits would have flagged 143 of 279 generated files in four public Go projects, almost surely wrongly.
+- **Missed:** commands in the background, `make test` and other scripts of a project, and commands that fail in Claude Code, which calls this hook only after success.
+- **Tried** on the output of 168 commands from about 20 public projects: 45 right warnings, 0 false, 8 missed. Whether agents act on it is not known.
+
+`file_open = false` under `[hooks]` turns both off.
 
 ## Corrections
 
