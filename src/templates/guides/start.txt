@@ -7,6 +7,9 @@ at: task
 
 # Start
 
+- **Serve the need behind a request:** its purpose and how the person will judge it. Earlier
+  messages often say. Ask once if a wrong guess costs much, else say how you read it and go on.
+  Show a small sample before long work judged by eye.
 - **You don't have to search first.** Rules and plans about a file appear when you open it.
   If the code doesn't say why, run `undercar search "WORDS"`.
 - **Rules hold, all else informs.** If guidance doesn't fit, do otherwise and say why. A note
