@@ -398,7 +398,7 @@ fn checkout_command() -> Command {
         )
         .subcommand(
             Command::new("collect")
-                .about("Read how projects are set up on GitHub: settings, labels and branch rules, to reuse them for new ones. Changes nothing")
+                .about("Read how projects are set up now, to reuse it: the rules in their files, and settings, labels and branch rules on GitHub. Changes nothing")
                 .arg(arg!([PROJECT] ... "Folders or github.com/OWNER/NAME. Without one, this folder")),
         )
         .subcommand(

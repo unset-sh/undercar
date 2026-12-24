@@ -891,7 +891,7 @@ pub fn find(folder: &Path) -> Result<String> {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned());
     let mut out = format!(
-        "# Rules that stand in {}\n\n",
+        "### Rules in the files of {}\n\n",
         show(&title.unwrap_or_default())
     );
     if !links.is_empty() {
@@ -921,7 +921,7 @@ pub fn find(folder: &Path) -> Result<String> {
         let Some(all) = found.lines.get(&about) else {
             continue;
         };
-        write!(out, "\n## {title}\n\n")?;
+        write!(out, "\n#### {title}\n\n")?;
         let mut quoted = 0;
         let mut from = BTreeMap::<&str, usize>::new();
         let mut more = BTreeMap::<&str, Vec<String>>::new();
@@ -961,7 +961,7 @@ pub fn find(folder: &Path) -> Result<String> {
     ];
     for (all, title, first) in lists {
         if !all.is_empty() {
-            write!(out, "\n## {title}\n\n{first}")?;
+            write!(out, "\n#### {title}\n\n{first}")?;
         }
         let shown = SETTINGS;
         for line in all.iter().take(shown) {
@@ -971,7 +971,7 @@ pub fn find(folder: &Path) -> Result<String> {
             writeln!(out, "- {} more. Read the settings", all.len() - shown)?;
         }
     }
-    out.push_str("\n## Not read\n\n");
+    out.push_str("\n#### Not read\n\n");
     if !unread.is_empty() {
         writeln!(
             out,

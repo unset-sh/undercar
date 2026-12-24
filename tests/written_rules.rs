@@ -21,9 +21,9 @@ fn git(folder: &Path, args: &[&str]) {
 
 /// The lines under one heading.
 fn part<'a>(text: &'a str, title: &str) -> &'a str {
-    let start = text.find(&format!("## {title}\n"));
-    let rest = start.map_or("", |at| &text[at + 3..]);
-    rest.split("\n## ").next().unwrap()
+    let start = text.find(&format!("#### {title}\n"));
+    let rest = start.map_or("", |at| &text[at + 5..]);
+    rest.split("\n#### ").next().unwrap()
 }
 
 #[test]
