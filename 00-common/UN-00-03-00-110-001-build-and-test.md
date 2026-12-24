@@ -1,23 +1,23 @@
 ---
 id: 01a29fac-8bd6-72be-a785-6ca2280dcb93
 code: UN-00-03-00-110-001
-title: "How do I build Undercar and test a change without waiting 5 minutes?"
+title: "How do I build Undercar and test a change without waiting for all tests?"
 status: current
 by: agent
 files: [src, .github/workflows/ci.yml, rust-toolchain.toml]
 based_on: [UN-00-01-00-230-001]
 ---
 
-# How do I build Undercar and test a change without waiting 5 minutes?
+# How do I build Undercar and test a change without waiting for all tests?
 
-While you work, run only the test files that `undercar links FILE` names for the code you changed. Run everything once, at the end, because it takes about 5 minutes in a cloud container.
+While you work, run only the test files that `undercar links FILE` names for the code you changed. Run everything once, at the end, because it takes about 3 minutes in a cloud container.
 
 ```sh
 cargo test --locked --test log      # tests/log.rs, seconds
 cargo test --locked --lib           # tests inside src/
 ```
 
-- **Two files take nearly all the time:** `tests/branch.rs` 3 minutes and `tests/feedback.rs` 1 minute, on 24 December 2026. They start Git very often. All others together take less than one. So leave these two for the end, unless you changed what they test.
+- **Two files take nearly all the time:** `tests/branch.rs` 90 seconds and `tests/feedback.rs` 30, on 24 December 2026. They start Git very often. All others together take about one minute. So leave these two for the end, unless you changed what they test.
 - **Run a new test alone first.** A mistake in it would otherwise cost a whole run.
 - **Let the last run work in the background** while you write the commit or the pull request.
 
