@@ -215,6 +215,20 @@ fn a_command_that_changes_the_folder_is_about_the_files_there() {
     ] {
         assert_eq!(call(&command), "", "{command}");
     }
+    // One repository can lie inside another.
+    fs::create_dir_all(repo.0.path().join("vendor/x/src")).unwrap();
+    fs::create_dir(repo.0.path().join("vendor/x/.git")).unwrap();
+    fs::write(repo.0.path().join("vendor/x/src/pump.rs"), "").unwrap();
+    assert_eq!(call("cd vendor/x && cat src/pump.rs"), "");
+    // A client can start in the folder above.
+    let above = repo.0.path().parent().unwrap();
+    let name = repo.0.path().file_name().unwrap().to_str().unwrap();
+    for start in ["ls .", &format!("cd {}", above.display())] {
+        let command = format!("{start} && cat {name}/src/pump.rs");
+        let call = json!({ "session_id": start, "cwd": above, "tool_name": "Bash", "tool_input": { "command": command } });
+        let shown = repo.hook_with(&[repo.0.path()], "PreToolUse", call);
+        assert!(shown.contains("WA-01"), "{command}: {shown}");
+    }
     // A worktree of the same repository has the same notes.
     let tree = other.path().join("tree");
     repo.git(&["worktree", "add", "--quiet", tree.to_str().unwrap()]);
@@ -225,9 +239,17 @@ fn a_command_that_changes_the_folder_is_about_the_files_there() {
         "cd \"$(git rev-parse --show-toplevel)\" && cat src/pump.rs".into(),
         "R=$(git rev-parse --show-toplevel)\ncd \"$R\"\ncat src/pump.rs".into(),
         "cd docs; ls; cd - && cat src/pump.rs".into(),
+        "cd \\\n docs && cat ../src/pump.rs".into(),
         "grep -n 'cd /tmp' src/pump.rs".into(),
         "git commit -m 'ein Größe-Fehler; cd ist schön' src/pump.rs".into(),
         "cd /tmp & cat src/pump.rs".into(),
+        "cd src && cat pump.rs".into(),
+        "cd docs && ls && cd .. && cat src/pump.rs".into(),
+        format!("(cd {there} && ls); cat src/pump.rs"),
+        format!("cd {there} && ls; cd {here} && cat src/pump.rs"),
+        format!("cd {there} && git pull -q && cd - && cat src/pump.rs"),
+        format!("git -C {there} log -3; git diff src/pump.rs"),
+        format!("ls {there}; rsync -a {there}/ . && cat src/pump.rs"),
         "cd nope 2>/dev/null || true; cat src/pump.rs".into(),
     ] {
         assert!(call(&command).contains("WA-01"), "{command}");
@@ -643,12 +665,14 @@ fn every_way_to_lay_out_tests_gives_its_command_and_helpers_give_none() {
     let helper = "pub fn help() { water::pump::start(); }\n";
     #[rustfmt::skip]
     #[allow(clippy::type_complexity)]
-    let cases: [(&str, &str, &[(&str, &str)], Option<&str>); 6] = [
+    let cases: [(&str, &str, &[(&str, &str)], Option<&str>); 8] = [
         ("[[test]]\nname = \"zz\"\npath = \"./tests/a.rs\"\n", pump, &[("tests/a.rs", uses)], Some("cargo test --test zz")),
         ("[lib]\npath = \"src/tank.rs\"\n", &own, &[("src/tank.rs", "")], Some("cargo test --lib --bins")),
         ("", pump, &[("tests/it/main.rs", "mod one;\nmod two;\n"), ("tests/it/one.rs", uses), ("tests/it/two.rs", uses)], Some("cargo test --test it")),
         ("autotests = false\n[[test]]\nname = \"all\"\npath = \"tests/all.rs\"\n", pump, &[("tests/all.rs", "mod one;\n"), ("tests/one.rs", uses)], Some("cargo test --test all")),
-        ("", pump, &[("tests/common/mod.rs", helper)], None),
+        ("", pump, &[("tests/it/main.rs", "mod a;\n"), ("tests/it/a/mod.rs", "mod b;\n"), ("tests/it/a/b.rs", uses)], Some("cargo test --test it")),
+        ("", pump, &[("tests/smoke.sh", "water\n")], Some("tests/smoke.sh")),
+        ("", pump, &[("tests/common/mod.rs", "pub fn setup_test() { water::pump::start(); }\n")], None),
         ("", pump, &[("tests/data/x.rs", helper), ("tests/WORDS", "water::pump")], None),
     ];
     for (more, pump, files, want) in cases {

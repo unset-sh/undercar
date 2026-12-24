@@ -16,6 +16,7 @@ use crate::{
 use std::{
     cmp::Reverse,
     collections::{BTreeMap, BTreeSet},
+    path::Path,
 };
 
 const SHOWN: usize = 3;
@@ -151,18 +152,29 @@ fn within(folder: &str, name: &str) -> String {
 
 /// Whether a file of Rust holds tests, such as `#[tokio::test]`, or a macro that writes them.
 fn has_tests(text: &str) -> bool {
-    let marks = ["test]", "test(", "test!", "test_case(", "should_panic"];
-    marks.iter().any(|m| text.contains(m))
+    text.lines().map(str::trim_start).any(|l| {
+        l.starts_with("#[") && !l.starts_with("#[cfg") && l.contains("test") || l.contains("test!")
+    })
 }
 
 /// Whether a file among the tests is none itself: data, or code that only helps others.
 fn helps(files: &Snapshot, path: &str) -> bool {
-    let rust = || {
+    const DATA: [&str; 24] = [
+        "bin", "cbor", "crt", "csv", "der", "golden", "hex", "html", "json", "key", "lock", "md",
+        "out", "pem", "png", "snap", "sql", "stderr", "stdout", "svg", "toml", "txt", "xml", "yml",
+    ];
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let text = files.text(path).unwrap_or_default();
+    match name.rsplit_once('.') {
         // Without a manifest nothing says what Cargo would run.
-        let runs = Package::of(files, path).is_none_or(|p| p.target(files, path).is_some());
-        !runs && !files.text(path).is_some_and(has_tests)
-    };
-    names(path, "").is_none() || family(path) == "rust" && rust()
+        Some((_, "rs")) => {
+            let runs = |p: Package| p.target(files, path).is_some();
+            Package::of(files, path).is_some_and(|p| !runs(p)) && !has_tests(text)
+        }
+        Some((start, end)) => start.is_empty() || end == "yaml" || DATA.contains(&end),
+        // A script can go without an ending.
+        None => !text.starts_with("#!"),
+    }
 }
 
 /// A package of Cargo: its folder, empty at the root, and its manifest.
@@ -221,21 +233,27 @@ impl<'a> Package<'a> {
         }
         let text = |path: &str| files.text(&within(self.folder, path));
         text(path).filter(|t| has_tests(t))?;
+        // As in `tests/it/main.rs` for `tests/it/a/b.rs`.
+        let mut above = Path::new(path).ancestors().skip(1);
+        let main = above.find_map(|f| {
+            let main = f.join("main.rs").to_string_lossy().replace('\\', "/");
+            text(&main).and_then(|_| self.program(&main))
+        });
+        if main.is_some() {
+            return main;
+        }
         let (folder, name) = path.rsplit_once('/')?;
-        let module = format!("mod {};", name.strip_suffix(".rs")?);
+        let module = format!(" mod {};", name.strip_suffix(".rs")?);
         let listed = self
             .listed("test")
             .into_iter()
             .filter_map(|(_, path, _)| path);
-        let beside = listed.filter(|p| p.rsplit_once('/').is_some_and(|(f, _)| f == folder));
-        let mut programs = beside.chain([format!("{folder}/main.rs")]);
-        let holds = |p: &String| {
-            text(p).is_some_and(|t| {
-                t.lines()
-                    .any(|l| l.trim_start_matches("pub ").trim() == module)
-            })
+        let mut beside = listed.filter(|p| p.rsplit_once('/').is_some_and(|(f, _)| f == folder));
+        let line = |l: &str| {
+            let code = l.split("//").next().unwrap_or_default();
+            format!(" {}", code.trim()).ends_with(&module)
         };
-        self.program(&programs.find(holds)?)
+        self.program(&beside.find(|p| text(p).is_some_and(|t| t.lines().any(line)))?)
     }
 
     fn program(&self, path: &str) -> Option<(String, Vec<String>)> {
@@ -288,7 +306,11 @@ fn cargo(files: &Snapshot, place: &Place, tests: &[&str], units: bool) -> Option
         // Cargo skips a program without them, and says nothing.
         let inside = package.inside(place.path);
         for (name, path, needs) in package.listed("bin") {
-            let usual = ["src/main.rs".to_owned(), format!("src/bin/{name}.rs")];
+            let usual = [
+                "src/main.rs".to_owned(),
+                format!("src/bin/{name}.rs"),
+                format!("src/bin/{name}/main.rs"),
+            ];
             let own = path.map_or(usual.to_vec(), |p| vec![p]);
             if own.iter().any(|p| Some(p.as_str()) == inside) {
                 features.extend(needs);

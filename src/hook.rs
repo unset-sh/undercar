@@ -75,83 +75,135 @@ const TESTS: Duration = Duration::from_secs(120);
 /// The files that a tool call names and that exist here, as paths from the root.
 fn named(input: &Value, cwd: &Path, root: &Path) -> Vec<String> {
     let fields = ["file_path", "relative_path", "notebook_path"];
-    let mut words: Vec<&str> = fields.iter().filter_map(|f| input[f].as_str()).collect();
+    let words = fields.iter().filter_map(|f| input[f].as_str());
+    let mut words: Vec<_> = words.map(|w| (w.to_owned(), cwd.to_owned())).collect();
     if let Some(command) = input["command"].as_str() {
+        let (all, at) = walk(command, cwd);
         if command.contains("*** Begin Patch") {
             let marks = ["*** Update File: ", "*** Delete File: "];
             let file = |l| marks.iter().find_map(|m| str::strip_prefix(l, m));
-            words.extend(command.lines().filter_map(file).map(str::trim));
+            let files = command.lines().filter_map(file);
+            words.extend(files.map(|f| (f.trim().to_owned(), at.clone())));
         } else {
-            // Text after << is data, and may name any file.
-            let command = command.split("<<").next().unwrap_or_default();
-            words.extend(command.split(GAPS).filter(|w| !w.is_empty()));
+            words.extend(all);
         }
     }
-    let others = input["command"].as_str();
-    let others = others.map_or(Vec::new(), |c| outside(c, cwd, root));
-    // The same path can exist in another repository, and the notes here are not about that file.
-    let theirs = |word: &str| {
-        let word = Path::new(word);
-        !word.is_absolute() && others.iter().any(|o| o.join(word).is_file())
-    };
+    let own = store(root);
     let mut out = Vec::new();
-    for word in words.into_iter().filter(|w| !theirs(w)) {
-        if let Some(path) = inside(word, cwd, root).filter(|p| !out.contains(p)) {
-            out.push(path);
+    for (word, at) in words {
+        let there = at.join(&word);
+        // The same path can exist in another repository, and the notes here are not about that file.
+        // Every worktree of this one has the same notes.
+        if at != cwd && there.is_file() && there.parent().and_then(store) != own {
+            continue;
         }
+        let path = inside(&word, &at, root).or_else(|| inside(&word, cwd, root));
+        out.extend(path.filter(|p| !out.contains(p)));
     }
     out
 }
 
 /// What stands between the words of a shell command.
 const GAPS: fn(char) -> bool = |c| c.is_whitespace() || "'\"`;|&<>()".contains(c);
-/// Folders of other repositories that one command can name. More are a listing.
-const OUTSIDE: usize = 8;
 
-/// The folders outside this repository that a shell command names, such as after `cd` or `git -C`.
-/// A path in the same command can then mean a file there. No attempt to follow the shell: a folder
-/// that only the shell knows, as in `cd "$(somewhere)"`, stays unknown.
-fn outside(command: &str, cwd: &Path, root: &Path) -> Vec<PathBuf> {
+/// The words of a shell command, each with the folder that the shell is in by then, and the last
+/// of these folders. This is no shell: a folder that only a shell can tell, as in
+/// `cd "$(somewhere)"`, changes nothing, so whoever asks has to see whether a file is there.
+fn walk(command: &str, cwd: &Path) -> (Vec<(String, PathBuf)>, PathBuf) {
     // Text after << is data, and so is a patch.
     let command = command.split("<<").next().unwrap_or_default();
     let command = command.split("*** Begin Patch").next().unwrap_or_default();
-    let command = command.replace("$HOME", "~").replace("${HOME}", "~");
-    // A space after a backslash belongs to the name.
-    let mut command = command.replace("\\ ", "\0");
+    // A space after a backslash belongs to the name, and a line can go on after one.
+    let command = command.replace("\\\n", " ").replace("\\ ", "\0");
+    let mut command = command.replace("$HOME", "~").replace("${HOME}", "~");
     // As in `X=/other; cd "$X/src"`.
     for (name, value) in assigned(&command).iter().rev() {
         command = command.replace(&format!("${{{name}}}"), value);
         command = command.replace(&format!("${name}"), value);
     }
-    // A name with spaces stands in quotes.
-    let quoted = command.split(['\'', '"', '\n']);
-    let words = command.split(|c: char| GAPS(c) || c == '=');
-    let mut out: Vec<PathBuf> = Vec::new();
-    for word in words.chain(quoted) {
-        let word = word.trim().replace('\0', " ");
-        let word = match word.strip_prefix('~') {
-            Some(rest) => match std::env::home_dir() {
-                Some(home) => home.join(rest.trim_start_matches('/')),
-                None => continue,
-            },
-            None => PathBuf::from(&word),
+    let folder = |at: &Path, to: &str| {
+        let to = to.replace('\0', " ");
+        let to = match to.strip_prefix('~') {
+            Some(rest) => std::env::home_dir()?.join(rest.trim_start_matches('/')),
+            None => at.join(to),
         };
-        // One `cd` can follow another.
-        let mut new: Vec<_> = out.iter().map(|o| o.join(&word)).collect();
-        new.push(cwd.join(&word));
-        for folder in new.into_iter().filter(|f| f.is_dir()) {
-            let folder = fs::canonicalize(&folder).unwrap_or(folder);
-            let known = folder.starts_with(root) || out.contains(&folder);
-            if !known && out.len() < OUTSIDE {
-                out.push(folder);
+        fs::canonicalize(to).ok().filter(|f| f.is_dir())
+    };
+    let mut out = Vec::new();
+    let (mut at, mut before) = (cwd.to_owned(), cwd.to_owned());
+    // Only for one command, as after `git -C`.
+    let mut once: Option<PathBuf> = None;
+    // What a subshell changes ends with it.
+    let mut around = Vec::new();
+    let mut last = "";
+    let mut rest = command.as_str();
+    while !rest.is_empty() {
+        let goes = matches!(last, "cd" | "pushd");
+        if goes || last == "-C" {
+            let start = rest.trim_start_matches([' ', '\t']);
+            let to = first_word(start);
+            if !to.is_empty() {
+                rest = &start[to.len()
+                    + if start.starts_with(['\'', '"']) {
+                        2.min(start.len() - to.len())
+                    } else {
+                        0
+                    }..];
+                let new = match to {
+                    "-" if goes => Some(before.clone()),
+                    _ => folder(&at, to),
+                };
+                match new {
+                    Some(new) if goes => before = std::mem::replace(&mut at, new),
+                    Some(new) => once = Some(new),
+                    None => {}
+                }
+                // As in `cd -P folder`.
+                if !(goes && to.len() > 1 && to.starts_with('-')) {
+                    last = "";
+                }
+                continue;
             }
         }
+        let end = rest.find(GAPS).unwrap_or(rest.len());
+        let word = &rest[..end];
+        if !word.is_empty() {
+            if let Some(to) = word.strip_prefix("--work-tree=") {
+                once = folder(&at, to);
+            }
+            if word == "popd" {
+                at = before.clone();
+            }
+            out.push((
+                word.replace('\0', " "),
+                once.as_ref().unwrap_or(&at).clone(),
+            ));
+            last = word;
+        }
+        let gap = rest[end..].chars().next();
+        if gap.is_some_and(|c| ";&|()\n".contains(c)) {
+            (once, last) = (None, "");
+        }
+        match gap {
+            Some('(') => around.push(at.clone()),
+            Some(')') => at = around.pop().unwrap_or(at),
+            _ => {}
+        }
+        rest = &rest[end + gap.map_or(0, char::len_utf8)..];
     }
-    // The notes hold in every worktree of this repository.
-    let own = store(root);
-    out.retain(|f| own.is_none() || store(f) != own);
-    out
+    (out, at)
 }
+
+/// The first word of a shell command, which can have spaces in quotes.
+fn first_word(text: &str) -> &str {
+    let quote = text.chars().next().filter(|c| "'\"".contains(*c));
+    let word = match quote {
+        Some(quote) => text[1..].split(quote).next(),
+        None => text.split(GAPS).next(),
+    };
+    word.unwrap_or_default()
+}
+
 /// What a command gives its variables, longer names last. One value can use another before it.
 fn assigned(command: &str) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = Vec::new();
@@ -165,12 +217,7 @@ fn assigned(command: &str) -> Vec<(String, String)> {
         if name.is_empty() || !name.chars().all(plain) {
             continue;
         }
-        let quote = value.chars().next().filter(|c| "'\"".contains(*c));
-        let value = match quote {
-            Some(quote) => value[1..].split(quote).next(),
-            None => value.split(GAPS).next(),
-        };
-        let mut value = value.unwrap_or_default().to_owned();
+        let mut value = first_word(value).to_owned();
         for (name, known) in &out {
             value = value.replace(&format!("${{{name}}}"), known);
             value = value.replace(&format!("${name}"), known);
@@ -203,16 +250,16 @@ fn store(folder: &Path) -> Option<PathBuf> {
 /// The files that a tool call is about to create, as paths from the root.
 fn created(input: &Value, cwd: &Path, root: &Path) -> Vec<String> {
     let mut words: Vec<&str> = input["file_path"].as_str().into_iter().collect();
+    let mut at = cwd.to_owned();
     if let Some(command) = input["command"].as_str()
         && command.contains("*** Begin Patch")
     {
         let file = |l| str::strip_prefix(l, "*** Add File: ");
-        let files = command.lines().filter_map(file).map(str::trim);
-        let away = !outside(command, cwd, root).is_empty();
-        words.extend(files.filter(|f| !away || Path::new(f).is_absolute()));
+        words.extend(command.lines().filter_map(file).map(str::trim));
+        at = walk(command, cwd).1;
     }
     let path = |word| {
-        let path = cwd.join(word);
+        let path = at.join(word);
         // Its folders can be new too.
         let there = path.ancestors().find(|p| p.exists())?;
         let rest = path.strip_prefix(there).ok()?;
