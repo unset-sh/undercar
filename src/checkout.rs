@@ -417,8 +417,23 @@ impl Checkout {
                 return Err("only a task can be about a branch".into());
             }
             let branch = git(&["branch", "--show-current"])?;
-            let scope = format!("{}@{}", self.config.name, branch.trim());
-            Scope::parse(&scope).map_err(|_| "no branch is checked out")?;
+            let branch = branch.trim();
+            if branch.is_empty() {
+                return Err("no branch is checked out".into());
+            }
+            let main = need::main_branch(&self.root);
+            if main.as_deref() == Some(branch) {
+                return Err(format!("{branch} is the main branch, and a record is for the work on another one. A text for the whole repository is a guide").into());
+            }
+            let scope = format!("{}@{branch}", self.config.name);
+            Scope::parse(&scope)?;
+            let notes = self.notes().0;
+            let old = notes
+                .iter()
+                .find(|n| need::names(&n.header, &self.config.name, branch));
+            if let Some(old) = old {
+                return Err(format!("{} is the record of this branch already", old.path).into());
+            }
             fields.push(("scope", serde_json::to_string(&scope)?));
             template = need::TEMPLATE;
         }

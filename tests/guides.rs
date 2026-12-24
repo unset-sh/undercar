@@ -574,7 +574,7 @@ fn a_persons_guide_with_a_scope_comes_only_in_that_organization() {
     // A repository can call itself anything, so its own name doesn't count.
     let list = repo.good(&["guide"]);
     assert!(
-        !list.contains("ours") && !list.contains("left out"),
+        list.contains("your own ours.md is not for this repository") && !list.contains("\nours:"),
         "{list}"
     );
     repo.git(&["remote", "add", "origin", "git@github.com:Acme/shop.git"]);
@@ -587,6 +587,13 @@ fn a_persons_guide_with_a_scope_comes_only_in_that_organization() {
     order(&said, &["(Suggested, not confirmed", "- Show one"]);
     repo.mine("ours", &SCOPED.replace("proposed", "current"));
     assert!(!repo.good(&["guide", "ours"]).contains("Suggested"));
+    // One that is only named says it in the list.
+    repo.mine("ours", &SCOPED.replace("\nat: task", ""));
+    let list = repo.good(&["guide"]);
+    assert!(
+        list.contains("ours: when you begin any task (suggested, not confirmed)"),
+        "{list}"
+    );
     repo.mine("ours", &SCOPED.replace("scope: acme", "scope: acme/shop"));
     assert!(repo.good(&["guide", "ours"]).contains("- Show one"));
     for (scope, want) in [
@@ -610,7 +617,11 @@ fn a_persons_guide_with_a_scope_comes_only_in_that_organization() {
         "https://github.com/other/shop",
     ]);
     repo.mine("ours", SCOPED);
-    assert!(!repo.good(&["guide"]).contains("ours"));
+    let list = repo.good(&["guide"]);
+    assert!(
+        list.contains("this one comes from github.com/other/shop") && !list.contains("\nours:"),
+        "{list}"
+    );
 }
 
 #[test]

@@ -1316,7 +1316,13 @@ fn choice(files: &Snapshot) -> (String, Vec<String>) {
         out += "Guides for a kind of task. Read the one that fits before you start, with undercar guide NAME:\n";
     }
     for guide in all.iter().take(CHOICE) {
-        let _ = writeln!(out, "- {}: when {}", guide.name, short(&guide.when, LEAD));
+        let _ = writeln!(
+            out,
+            "- {}: when {}{}",
+            guide.name,
+            short(&guide.when, LEAD),
+            guide.mark()
+        );
     }
     if all.len() > CHOICE {
         let _ = writeln!(out, "{} more: undercar guide", all.len() - CHOICE);
@@ -1391,12 +1397,15 @@ fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
         text += &words;
         rows.extend(told.iter().map(|n| shown(log, TOOL, n, "", "")));
     }
-    if first && let Some((words, told)) = need::told(&files, false) {
-        text += &words;
-        rows.extend(told.iter().map(|n| shown(log, TOOL, n, "", "")));
-    }
     let mine = log.rows.iter().filter(|r| r.agent.is_empty());
     let seen: HashSet<&str> = mine.filter_map(Row::file).collect();
+    // The agent can have gone over to another branch since the last time.
+    if let Some((words, path)) = need::told(&files).filter(|(_, p)| !seen.contains(p.as_str())) {
+        text += &words;
+        rows.push(shown(log, TOOL, &path, "", ""));
+    } else if first {
+        text += &unrecorded(&files, log, &log.rows, false, &mut rows);
+    }
     let named = mentioned(prompt, cwd, &files, &log.here.root);
     let (notes, paths): (Vec<_>, Vec<_>) = named.iter().partition(|p| Code::of_file(p).is_some());
     let mut last = String::new();
@@ -1457,6 +1466,27 @@ fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
     Ok(((!text.is_empty()).then_some(text), rows))
 }
 
+/// Asks for the record that the branch lacks, once in a session.
+fn unrecorded(
+    files: &Snapshot,
+    log: &Log,
+    said: &[Row],
+    late: bool,
+    rows: &mut Vec<Row>,
+) -> String {
+    if said.iter().any(|r| r.event == Event::Unrecorded) {
+        return String::new();
+    }
+    let Some((words, target)) = need::missing(files, late) else {
+        return String::new();
+    };
+    rows.push(Row {
+        target,
+        ..log.row(Event::Unrecorded)
+    });
+    words
+}
+
 /// What to say again after the client shortened its history: the rules that the agent was shown,
 /// first those for files that it changed, and what its task still has to meet.
 fn again(log: &Log) -> Result<(Option<String>, Vec<Row>)> {
@@ -1504,9 +1534,11 @@ fn again(log: &Log) -> Result<(Option<String>, Vec<Row>)> {
         text += &open_requirements(&files, task).unwrap_or_default();
     }
     // Work that outlasts one history is work that somebody may have to take over.
-    if let Some((words, told)) = need::told(&files, true) {
+    if let Some((words, path)) = need::told(&files) {
         text += &words;
-        rows.extend(told.iter().map(|n| shown(log, TOOL, n, "", "")));
+        rows.push(shown(log, TOOL, &path, "", ""));
+    } else {
+        text += &unrecorded(&files, log, &log.rows, true, &mut rows);
     }
     for guide in guides {
         let name = guide.trim_end_matches(".md");
@@ -1598,9 +1630,12 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
         text += &words;
         rows.extend(told.iter().map(|n| row(Event::Shown, n)));
     }
-    if first && let Some((words, told)) = need::told(&files, false) {
+    // The agent can have gone over to another branch since the last time.
+    if let Some((words, path)) = need::told(&files).filter(|(_, p)| !seen.contains(p.as_str())) {
         text += &words;
-        rows.extend(told.iter().map(|n| row(Event::Shown, n)));
+        rows.push(row(Event::Shown, &path));
+    } else if first {
+        text += &unrecorded(&files, log, &now, false, &mut rows);
     }
     for path in &new {
         // After a shell command it is looked at again, because the command can build it.
@@ -2289,6 +2324,10 @@ pub fn answer(raw: &str, fallback: Option<&Path>) -> Result<Option<String>> {
         // An agent can work in a folder without Git.
         return Ok(None);
     };
+    // Before the first commit there is nothing to compare with.
+    if here.commit.is_empty() {
+        return Ok(None);
+    }
     let log = Log::open(id, here)?;
     if event == "PostToolUse" {
         // It comes after every command, so it does nothing else.

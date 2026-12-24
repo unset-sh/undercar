@@ -556,6 +556,7 @@ fn line(row: &Row) -> String {
         Event::New => ("creates", row.target.clone()),
         Event::Asked => ("is asked", "to save what broke its change".into()),
         Event::Unreviewed => ("is asked", "for a second look at its repairs".into()),
+        Event::Unrecorded => ("is asked", format!("for the need behind {}", row.target)),
         Event::Untested => ("is told", "that a command ran no test".into()),
         Event::Outdated => ("is told", format!("{} is out of date", row.target)),
         Event::Failed => ("FAILED", format!("undercar {}: {}", row.tool, row.detail)),

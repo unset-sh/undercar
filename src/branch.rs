@@ -1473,7 +1473,11 @@ impl<'a> Notes<'a> {
         let text = self.read(&edit.path)?;
         let (header, _) = Header::parse(&text).ok()?;
         let shown = Code::of_file(&edit.path).is_some_and(|c| c.kind == "110") && runs_tests(&text);
-        if !header.files.is_empty() || !comes_with_files(&edit.path) || shown {
+        if !header.files.is_empty()
+            || header.scope.is_some()
+            || !comes_with_files(&edit.path)
+            || shown
+        {
             return None;
         }
         let notes = format!("{}/", self.config.notes);

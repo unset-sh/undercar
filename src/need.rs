@@ -7,10 +7,11 @@ use crate::{
     header::Header,
     links::Source,
     others::{Left, Others, plain},
-    snapshot::Snapshot,
+    snapshot::{self, Snapshot},
 };
 use std::{
     fmt::Write,
+    path::Path,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -75,7 +76,20 @@ impl<'a> Scope<'a> {
     /// Whether a text with this scope counts in the repository with this address, as in
     /// `github.com/acme/shop`.
     pub fn holds(&self, address: &str) -> bool {
-        self.branch.is_none() && self.repository(address) != Some(false)
+        let (place, address) = (self.place.to_lowercase(), address.to_lowercase());
+        // An address always begins with its host, also one without a dot, such as a name from the
+        // SSH settings. Some servers put a word of their own before the owner.
+        let path = address.split_once('/').map_or("", |(_, path)| path);
+        let own = ["scm/", "v3/"].iter().find_map(|w| path.strip_prefix(w));
+        let inside = |name: &str| {
+            let rest = name.strip_prefix(&*place);
+            rest.is_some_and(|r| r.is_empty() || r.starts_with('/'))
+        };
+        self.branch.is_none()
+            && [Some(&*address), Some(path), own]
+                .into_iter()
+                .flatten()
+                .any(inside)
     }
 }
 
@@ -97,13 +111,31 @@ pub(crate) fn misplaced(scope: &str, repository: &str) -> Option<String> {
     }
 }
 
-/// The branch that is checked out, unless it is the main one.
+/// The main branch, as far as this copy tells.
+pub(crate) fn main_branch(root: &Path) -> Option<String> {
+    if let Some(others) = Others::new(root) {
+        return Some(others.main_name().to_owned());
+    }
+    let repo = snapshot::open(root).ok()?;
+    let find = |name: &str| repo.try_find_reference(name).ok().flatten();
+    const CLONED: &str = "refs/remotes/origin/";
+    let head = find(&format!("{CLONED}HEAD"))
+        .and_then(|r| Some(r.target().try_name()?.as_bstr().to_string()));
+    if let Some(name) = head.as_deref().and_then(|h| h.strip_prefix(CLONED)) {
+        return Some(name.to_owned());
+    }
+    let there = |name: &&&str| {
+        ["refs/heads/", CLONED]
+            .iter()
+            .any(|p| find(&format!("{p}{name}")).is_some())
+    };
+    ["main", "master"].iter().find(there).map(|n| (*n).into())
+}
+
+/// The branch that is checked out.
 fn branch(files: &Snapshot) -> Option<String> {
     let head = files.repository().head_name().ok()??;
-    let name = head.shorten().to_string();
-    let main = Others::new(files.root()).map(|o| o.main_name().to_owned());
-    let main = main.iter().map(String::as_str).chain(["main", "master"]);
-    (!main.into_iter().any(|m| m == name)).then_some(name)
+    Some(head.shorten().to_string())
 }
 
 /// The records of branches, with their paths and headers.
@@ -115,13 +147,16 @@ fn records(files: &Snapshot) -> impl Iterator<Item = (&str, &str, Header)> {
     })
 }
 
-/// The record of a branch of this repository: its path and what it says. The newest counts, if
-/// two agents made one at the same time.
-fn record<'a>(files: &'a Snapshot, branch: &str) -> Option<(&'a str, String)> {
-    let mine = records(files).filter(|(_, _, h)| {
-        let scope = h.scope.as_deref().and_then(|s| Scope::parse(s).ok());
-        scope.is_some_and(|s| s.branch == Some(branch) && s.repository(&files.name) == Some(true))
-    });
+struct Record<'a> {
+    path: &'a str,
+    code: String,
+    text: String,
+}
+
+/// The record of a branch of this repository. The newest counts, if two agents made one at the
+/// same time.
+fn record<'a>(files: &'a Snapshot, branch: &str) -> Option<Record<'a>> {
+    let mine = records(files).filter(|(_, _, h)| names(h, &files.name, branch));
     let (path, text, h) = mine.max_by_key(|(_, _, h)| h.id)?;
     let (_, yaml) = Header::parse(text).ok()?;
     let body = below_title(text[yaml..].trim_start_matches("---"));
@@ -135,37 +170,58 @@ fn record<'a>(files: &'a Snapshot, branch: &str) -> Option<(&'a str, String)> {
     if end < body.len() {
         let _ = write!(out, "\n[The rest: undercar read {}]", h.code);
     }
-    Some((path, out))
+    Some(Record {
+        path,
+        code: h.code,
+        text: out,
+    })
+}
+
+/// Whether a header is that of the record of this branch.
+pub(crate) fn names(h: &Header, repository: &str, branch: &str) -> bool {
+    let scope = h.scope.as_deref().and_then(|s| Scope::parse(s).ok());
+    let here = |s: Scope| s.branch == Some(branch) && s.repository(repository) == Some(true);
+    !h.is_archived() && scope.is_some_and(here)
 }
 
 /// The need behind the branch that is checked out, with the path of its record.
 pub(crate) fn here(files: &Snapshot) -> Option<(&str, String)> {
-    record(files, &branch(files)?)
+    let found = record(files, &branch(files)?)?;
+    Some((found.path, found.text))
 }
 
-/// What an agent hears that goes on with the work of a branch: the record, or how to write one.
-/// `late` if this agent has worked on it for long already. Otherwise only commits show that
-/// somebody did.
-pub(crate) fn told(files: &Snapshot, late: bool) -> Option<(String, Option<String>)> {
+/// The need behind the branch that is checked out, for an agent that goes on with it, and the path
+/// of its record.
+pub(crate) fn told(files: &Snapshot) -> Option<(String, String)> {
     // Without Undercar, a repository has nowhere to keep a record.
     files.config.as_ref()?;
+    let Record { path, code, text } = record(files, &branch(files)?)?;
+    let out = format!(
+        "The need behind this branch ({path}):\n{text}\nIf the person changes the direction, correct it there and add what changed and why. Before the merge, take the need over into the pull request, then run undercar archive {code}.\n"
+    );
+    Some((out, path.to_owned()))
+}
+
+/// How to write the record that this branch lacks, and the name of the branch. `late` if this agent
+/// has worked on it for long already. Otherwise only commits show that somebody did.
+pub(crate) fn missing(files: &Snapshot, late: bool) -> Option<(String, String)> {
+    files.config.as_ref()?;
     let branch = branch(files)?;
-    if let Some((path, text)) = record(files, &branch) {
-        let out = format!(
-            "The need behind this branch ({path}):\n{text}\nIf the person changes the direction, correct it there and add what changed and why. Before the merge, take the need over into the pull request, and delete the file.\n"
-        );
-        return Some((out, Some(path.to_owned())));
-    }
-    let begun = || {
-        let others = Others::new(files.root());
-        others.is_some_and(|o| !o.has("HEAD"))
-    };
     // Without a name for the repository, no scope can name its branch.
-    if !(late || begun()) || !plain(&branch) || Scope::parse(&files.name).is_err() {
+    if !plain(&branch) || Scope::parse(&files.name).is_err() || record(files, &branch).is_some() {
+        return None;
+    }
+    // Where nothing tells the main branch, this can be it.
+    let main = main_branch(files.root())?;
+    if [&main, "main", "master"].contains(&branch.as_str()) {
+        return None;
+    }
+    let begun = || Others::new(files.root()).is_some_and(|o| !o.has("HEAD"));
+    if !(late || begun()) {
         return None;
     }
     let out = "This branch has no record of the need behind it. If the work goes on after this session, write one for the next agent: `undercar new 00-00-00 task \"Why ...?\" --branch`. Write in general words, because others can read it.\n";
-    Some((out.to_owned(), None))
+    Some((out.to_owned(), branch))
 }
 
 /// Whether a note was made today. Its id holds the time.
@@ -190,12 +246,13 @@ pub(crate) fn left(files: &Snapshot) -> Vec<String> {
         let what = match others.state(scope.branch?)? {
             // Whoever wrote it may not have pushed the branch yet.
             Left::Gone if young(&h) => return None,
-            Left::Gone => "is not known here any more",
+            Left::Gone => "is not here",
             Left::Merged => "is merged",
         };
         Some(format!(
-            "{path}: its branch {} {what}. If the work is over, keep a reason that lasts in a decision, and delete this file",
-            scope.branch?
+            "{path}: its branch {} {what}. If the work is over, keep a reason that lasts in a decision, then run undercar archive {}",
+            scope.branch?,
+            h.code
         ))
     });
     found.collect()
@@ -229,6 +286,26 @@ mod tests {
         assert_eq!(branch.branch, Some("fix/a@b"));
         // The text of a branch is a note, which a guide can't stand for.
         assert!(!branch.holds("github.com/acme/shop"));
+        for (scope, address, want) in [
+            ("acme", "github-work/acme/shop", true),
+            ("Acme/shop", "localhost:3000/acme/shop", true),
+            ("acme", "bitbucket.example.com/scm/acme/shop", true),
+            ("acme", "ssh.dev.azure.com/v3/acme/app/shop", true),
+            (
+                "example.com/gitlab/acme",
+                "example.com/gitlab/acme/shop",
+                true,
+            ),
+            ("gitlab.com/acme", "github.com/acme/shop", false),
+            ("acme", "github.com/other/acme", false),
+            ("acm", "gitea/acme/shop", false),
+        ] {
+            assert_eq!(
+                Scope::parse(scope).unwrap().holds(address),
+                want,
+                "{scope} {address}"
+            );
+        }
         for wrong in ["", "acme/", "/shop", "a b", "acme/shop@", "https://a.b/c"] {
             assert!(Scope::parse(wrong).is_err(), "{wrong}");
         }

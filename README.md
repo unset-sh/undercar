@@ -183,7 +183,7 @@ Undercar compares `scope` with the address that Git has for `origin`, not with w
 
 ### The need behind a branch
 
-Whoever goes on with the work of a branch should know why it exists. `undercar new 00-00-00 task "Why does the login wait?" --branch` makes a note with a few lines for that: the need, when the result is good, and what must stay. Its `scope` names the branch, as in `acme/shop@fix/login`. The next agent on that branch gets it with its first task, a reviewer with `undercar check --review`, and `undercar check` names those whose branch is merged or gone. Undercar asks an agent for one only when work goes on over several sessions or a long one.
+Whoever goes on with the work of a branch should know why it exists. `undercar new 00-00-00 task "Why does the login wait?" --branch` makes a note with a few lines for that: the need, when the result is good, and what must stay. Its `scope` names the branch, as in `acme/shop@fix/login`. The next agent on that branch gets it with its first task, a reviewer with `undercar check --review`, and `undercar check` names those whose branch is merged with a merge commit or is not here, so that `undercar archive` can put them away. After a squash, that shows only once the branch is deleted. Undercar asks an agent for one only when work goes on over several sessions or a long one.
 
 ### Skills for kinds of tasks
 

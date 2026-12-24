@@ -291,8 +291,9 @@ impl Others {
                 .is_ok()
     }
 
-    /// Whether the work of a branch is over, as far as its commits tell. `None` if it goes on, and
-    /// after a squash, which leaves no trace of the branch.
+    /// Whether the work of a branch is over, as far as its commits tell. `None` if it goes on or if
+    /// nobody can tell: after a squash or a fast-forward, or if it can be a new branch that stands
+    /// on a commit of another one.
     pub(crate) fn state(&self, branch: &str) -> Option<Left> {
         if self.own_branch() == branch {
             return None;
@@ -301,7 +302,10 @@ impl Others {
         let tip = |name: &String| self.git(&["rev-parse", "--verify", "--quiet", name]).ok();
         let tips: Vec<_> = names.iter().filter_map(tip).collect();
         if tips.is_empty() {
-            return Some(Left::Gone);
+            // A clone of only some branches does not know the others.
+            let asked = self.git(&["config", "--get-all", "remote.origin.fetch"]);
+            let all = asked.is_ok_and(|a| a.lines().any(|l| l.contains("refs/heads/*:")));
+            return (all || self.prefix == COPIES).then_some(Left::Gone);
         }
         let main = self.main_reference();
         let merged = |tip: &String| {
@@ -309,9 +313,40 @@ impl Others {
             // A new branch still stands on a commit of the main branch itself.
             let before = format!("^{tip}^@");
             let own = self.git(&["rev-list", "--first-parent", &main, &before]);
-            self.has(tip) && own.is_ok_and(|all| all.lines().all(|c| c != tip))
+            self.has(tip)
+                && own.is_ok_and(|all| all.lines().all(|c| c != tip))
+                && !self.stands_on_another(branch, tip)
         };
         tips.iter().all(merged).then_some(Left::Merged)
+    }
+
+    /// Whether another branch than the main one had this commit as its own newest once.
+    fn stands_on_another(&self, branch: &str, tip: &str) -> bool {
+        let format = "--format=%(refname)";
+        let all = self.git(&[
+            "for-each-ref",
+            format,
+            "--contains",
+            tip,
+            "refs/heads",
+            COPIES,
+            CLONED,
+        ]);
+        let all = all.unwrap_or_default();
+        let other = |name: &&str| {
+            let short = ["refs/heads/", COPIES, CLONED];
+            let short = short.iter().find_map(|p| name.strip_prefix(p));
+            short.is_some_and(|s| ![branch, &self.main, "HEAD"].contains(&s))
+        };
+        let others: Vec<_> = all.lines().filter(other).collect();
+        if others.is_empty() {
+            return false;
+        }
+        let before = format!("^{tip}^@");
+        let args = [&["rev-list", "--first-parent"], &others[..], &[&before]].concat();
+        // Without an answer, it could be one.
+        self.git(&args)
+            .map_or(true, |own| own.lines().any(|c| c == tip))
     }
 
     /// The branches whose newest commit is old, whatever file it changed, with `COMMIT:NAME`.

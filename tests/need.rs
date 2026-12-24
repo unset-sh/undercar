@@ -128,8 +128,9 @@ fn an_agent_is_asked_for_a_record_only_when_work_goes_on() {
         "{said}"
     );
     assert!(!repo.task("b").contains(ASKS), "once is enough");
+    assert!(!repo.shortened("b").contains(ASKS), "also later");
     repo.git("repo", &["switch", "--quiet", "main"]);
-    assert!(!repo.shortened("b").contains(ASKS));
+    assert!(!repo.shortened("c").contains(ASKS));
 }
 
 #[test]
@@ -198,10 +199,7 @@ fn a_record_that_is_wrong_or_over_is_named() {
         &old.replace(id, "id: 01a29fac-8b7e-7004-bb67-595a1caaa77d"),
     );
     let text = repo.good("repo", &["check"]);
-    assert!(
-        text.contains("its branch never is not known here"),
-        "{text}"
-    );
+    assert!(text.contains("its branch never is not here"), "{text}");
 }
 
 #[test]
@@ -217,4 +215,84 @@ fn only_a_task_on_a_branch_can_hold_it() {
     ]);
     let text = String::from_utf8(out.stderr).unwrap();
     assert!(text.contains("no branch is checked out"), "{text}");
+}
+
+#[test]
+fn a_branch_taken_over_in_the_middle_brings_its_record_once() {
+    let repo = Repo::new();
+    repo.record();
+    repo.write("a.rs", "fn a() {}\n");
+    repo.write("b.rs", "fn b() {}\n");
+    repo.write("c.rs", "fn c() {}\n");
+    repo.git("repo", &["switch", "--quiet", "main"]);
+    assert!(!repo.task("a").contains("People wait"));
+    repo.git("repo", &["switch", "--quiet", "fix/login"]);
+    let read = |file: &str| {
+        let path = repo.0.path().join("repo").join(file);
+        let input = json!({ "tool_name": "Read", "tool_input": { "file_path": path } });
+        repo.hook("a", "PreToolUse", input)
+    };
+    assert!(read("a.rs").contains("People wait"));
+    assert!(!read("b.rs").contains("People wait"));
+    // A branch without a record is no reason to ask in the middle of the work.
+    repo.git("repo", &["switch", "--quiet", "-c", "other"]);
+    repo.commit("repo");
+    assert!(!read("c.rs").contains(ASKS));
+}
+
+#[test]
+fn a_branch_has_one_record_and_the_main_branch_none() {
+    let repo = Repo::new();
+    let path = repo.record();
+    let new = [
+        "new", "00-00-00", "task", "Why?", "--branch", "--by", "agent",
+    ];
+    let error = || String::from_utf8(repo.run(&new).stderr).unwrap();
+    let text = error();
+    assert!(text.contains(&format!("{path} is the record")), "{text}");
+    let code = path.rsplit('/').next().unwrap()[..19].to_owned();
+    assert!(repo.task("a").contains(&format!("undercar archive {code}")));
+    repo.good("repo", &["archive", &code]);
+    assert!(!repo.task("b").contains("People wait"));
+    repo.good("repo", &new);
+    repo.git("repo", &["switch", "--quiet", "main"]);
+    let text = error();
+    assert!(text.contains("is the main branch"), "{text}");
+}
+
+#[test]
+fn nothing_is_said_where_git_cannot_tell() {
+    let repo = Repo::new();
+    let path = repo.record();
+    // An old record, so that a missing branch would be named.
+    let good = repo.read(&path);
+    let id = good.lines().find(|l| l.starts_with("id: ")).unwrap();
+    let old = good.replace(id, "id: 01a29fac-8b7e-7004-bb67-595a1caaa77d");
+    let quiet = || !repo.good("repo", &["check"]).contains("its branch");
+    // A new branch from one that was merged as a whole.
+    repo.git("repo", &["switch", "--quiet", "-c", "develop"]);
+    repo.commit("repo");
+    repo.git("repo", &["branch", "fix/new"]);
+    repo.git("repo", &["switch", "--quiet", "main"]);
+    repo.git(
+        "repo",
+        &["merge", "--quiet", "--no-ff", "-m", "m", "develop"],
+    );
+    repo.git("repo", &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    repo.write(&path, &old.replace("fix/login", "fix/new"));
+    assert!(quiet());
+    // A clone of one branch does not know the others.
+    repo.write(&path, &old.replace("fix/login", "never"));
+    assert!(!quiet());
+    let one = "+refs/heads/main:refs/remotes/origin/main";
+    repo.git("repo", &["config", "remote.origin.fetch", one]);
+    assert!(quiet());
+}
+
+#[test]
+fn the_hook_stays_quiet_before_the_first_commit() {
+    let repo = Repo(tempfile::tempdir().unwrap());
+    repo.git(".", &["init", "--quiet", "repo"]);
+    assert_eq!(repo.shortened("a"), "");
+    assert_eq!(repo.task("a"), "");
 }

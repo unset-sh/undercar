@@ -150,6 +150,14 @@ impl Guide {
         })
     }
 
+    /// Stands behind its line in a list if a part of it still waits for a yes.
+    pub fn mark(&self) -> &str {
+        match self.parts.iter().any(|(_, t)| t.starts_with(SUGGESTED)) {
+            true => " (suggested, not confirmed)",
+            false => "",
+        }
+    }
+
     /// What an agent gets without asking: of each layer only what stands above its first section,
     /// because a long text that nobody asked for is not read.
     pub fn brief(&self, files: &Snapshot) -> String {
@@ -394,13 +402,17 @@ fn load(files: &Snapshot) -> (Vec<Guide>, Vec<String>) {
     let origin = OnceCell::new();
     let holds = |scope: &str| {
         let origin = origin.get_or_init(|| snapshot::origin(files.root()));
-        // One that nobody can read is left out with a reason.
-        let Ok(scope) = Scope::parse(scope) else {
-            return true;
-        };
-        scope.branch.is_some() || origin.as_deref().is_some_and(|o| scope.holds(o))
+        fits(scope, origin.as_deref())
     };
     join(config, "guides", &GENERAL, here.collect(), holds)
+}
+
+/// Whether a guide with this scope counts in a checkout from this address. One that nobody can
+/// read counts here, so that it is left out with a reason.
+fn fits(scope: &str, origin: Option<&str>) -> bool {
+    Scope::parse(scope).map_or(true, |s| {
+        s.branch.is_some() || origin.is_some_and(|o| s.holds(o))
+    })
 }
 
 /// The guides that count in these files, without those that are switched off.
@@ -444,7 +456,13 @@ pub fn read(files: &Snapshot, wanted: Option<&str>) -> Result<String> {
     }
     let mut out = String::new();
     for guide in &all {
-        let _ = writeln!(out, "{}: when {}", guide.name, short(&guide.when, 240));
+        let _ = writeln!(
+            out,
+            "{}: when {}{}",
+            guide.name,
+            short(&guide.when, 240),
+            guide.mark()
+        );
         let mut comes = Vec::new();
         if guide.at_task {
             comes.push("the first task".to_owned());
@@ -470,10 +488,21 @@ pub fn read(files: &Snapshot, wanted: Option<&str>) -> Result<String> {
     for why in &bad {
         let _ = writeln!(out, "left out: {why}");
     }
+    let origin = snapshot::origin(files.root());
     let own = own_folder("guides").map(|f| in_folder(&f));
     for (name, text) in own.unwrap_or_default() {
         for field in unknown(&text) {
             let _ = writeln!(out, "your own {name}.md: a guide has no field {field:?}");
+        }
+        let scope = split(&text).ok().and_then(|(head, _)| head.scope);
+        if let Some(scope) = scope.filter(|s| !fits(s, origin.as_deref())) {
+            let from = origin
+                .as_deref()
+                .unwrap_or("nowhere that Git names as origin");
+            let _ = writeln!(
+                out,
+                "your own {name}.md is not for this repository: its scope is {scope}, and this one comes from {from}"
+            );
         }
     }
     let folder = own_folder("guides").map_or(String::new(), |f| {
