@@ -5,7 +5,7 @@ was: [UN-04-01-01-040-003]
 title: "What does an agent see without asking?"
 status: current
 by: agent
-files: [src/hook.rs, src/since.rs, src/others.rs, src/computer.rs, src/related.rs, src/ran.rs, src/built.rs]
+files: [src/hook.rs, src/since.rs, src/others.rs, src/computer.rs, src/related.rs, src/ran.rs, src/built.rs, src/work.rs]
 based_on: [UN-04-01-01-010-001, UN-04-02-01-010-001, UN-01-02-01-010-002]
 ---
 
@@ -22,6 +22,7 @@ What an earlier agent left unfinished, the rules and requirements that its task 
 | A person gives the first task | Up to 2 open handoffs from the last 30 days, each with its first sentences, what `Did not work`, and how many commits the main branch got since in files that it names. Then a line that says how many rules and decisions about files there are, and that they appear by themselves |
 | A task names a file or a note | Up to 3 rules, decisions or tasks for each of up to 3 files, and up to 3 named notes. For each file also the lines about its runbook, findings and tests, as below. Last, what a named task (type 120) still has to meet, from its list under `**Done when:**` |
 | A person writes again and something changed | [What changed since](#what-changed-since-it-last-looked) among the files and notes that the agent saw |
+| Once in each project, at the first task or before the first tool that is not `Read` | [How the person wants agents to work](#how-the-person-wants-agents-to-work), if they wrote it down |
 | Before a file is read or changed | Up to 3 notes that name the file under `files`, best first, each with [how sure it is](../01-notes/UN-01-02-01-010-002-marks-on-notes.md#how-sure-a-note-is), its title and first sentences, any doubt that another agent left, and the options that a decision rejected (`**Instead of:**`). Then one line with [its runbook and what was dropped there](#its-runbook-and-what-was-dropped-there). Then one line with the number of findings about the file, the title of the newest and how to open it. For code, then [its closest tests](#its-closest-tests). Then the newest change of the file that was taken back within 12 months. For code without any of these notes, one line that says so. Last, whether the file is newer on the main branch, and up to 2 other branches that changed it |
 | Before a command that a guide names, such as `git add` | [The guide](UN-04-01-01-010-004-task-guides.md) for that kind of task, once. Guides that no command or file brings up are named with the first task |
 | Before `git commit`, after a review led to repairs | [A text that asks for the lesson](#the-lesson-after-a-review), once |
@@ -156,6 +157,25 @@ Several agents on one computer don't see each other's test runs. [computer.rs](.
 - **What it brings:** six runs of the tests of date-fns took about 110 seconds in total on 4 cores, all at once or two at a time. Two at a time, a run ended after 74 seconds on average instead of 109. No test timed out in either case, so whether false time-outs become rarer is not known. One agent has been watched with it, under a pretended load, and it followed the line.
 
 `file_open = false` under `[hooks]` turns the line off too.
+
+## How the person wants agents to work
+
+A person can write down in one private file, for all their projects, what agents may do alone, when work is finished and what the computer can take. [work.rs](../../src/work.rs) shows each part only at its moment:
+
+| Moment | Part |
+| --- | --- |
+| Once in each project, and again after a shortened history | `never`, `ask`, `may`, and the numbers for helpers and heavy runs |
+| The first `git commit`, `git push` or `gh pr create` | `finished` |
+| With the line about an overloaded computer | `busy` and the numbers |
+
+- **It gives no permission,** and says so each time. It never changes the settings of a client.
+- **What allows goes first when something is wrong.** If a line can't be read, `may` is left out. If the text is too long, the last lists are cut, over all projects together.
+- **A helper gets no `may`,** because the person talks to another agent. One that only uses `Read` gets nothing.
+- **A project is known by its `origin` address,** never by a file in it, or a stranger's repository could claim what the person allows elsewhere.
+- **None of it goes into the log,** not even the length of the text.
+- **A cloud container has no such file,** because it stays on the person's computer.
+
+`task = false` and `file_open = false` under `[hooks]` turn these off with the other lines of those moments.
 
 ## A check that proves nothing
 
