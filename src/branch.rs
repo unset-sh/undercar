@@ -584,8 +584,17 @@ impl<'a> Notes<'a> {
         Ok(out)
     }
 
+    /// A fresh copy gets every rule this way, and a process for each took most of the first call.
     fn blob(&self, id: &str) -> Option<Vec<u8>> {
-        self.code().bytes(&["cat-file", "blob", id], None).ok()
+        let git = self.code();
+        let read = || -> Result<Vec<u8>> {
+            let repo = git.open()?;
+            let id = gix::ObjectId::from_hex(id.as_bytes())?;
+            Ok(repo.find_blob(id)?.take_data())
+        };
+        // Git may still read what this cannot.
+        let text = read().ok();
+        text.or_else(|| git.bytes(&["cat-file", "blob", id], None).ok())
     }
 
     fn files(&self) -> Result<BTreeSet<String>> {
