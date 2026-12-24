@@ -292,7 +292,7 @@ fn a_shallow_clone_and_a_switch_keep_it_silent() {
 }
 
 #[test]
-fn a_quiet_branch_is_named_once_per_session_and_not_hidden() {
+fn a_quiet_branch_is_named_once_per_session() {
     let world = World::new();
     world.write("other", "pump.rs", "1\ntwo\nthree\nfour\nfive\nsix\n");
     world.write("other", "valve.rs", "paused\n");
@@ -312,6 +312,30 @@ fn a_quiet_branch_is_named_once_per_session_and_not_hidden() {
     // Another session has not heard of it.
     let text = world.open("b", "valve.rs");
     assert!(text.contains("the branch paused, "), "{text}");
+}
+
+#[test]
+fn a_quiet_branch_that_gets_a_new_commit_is_named_again() {
+    let world = World::new();
+    world.write("other", "pump.rs", "1\ntwo\nthree\nfour\nfive\nsix\n");
+    world.write("other", "valve.rs", "paused\n");
+    world.write("other", "tank.rs", "paused\n");
+    world.push_old("paused", 20);
+    world.write("me", "tank.rs", "mine\n");
+    world.start("a");
+    assert!(world.open("a", "pump.rs").contains("the branch paused, "));
+    assert_eq!(world.open("a", "valve.rs"), "");
+    let other = world.at("other");
+    git(&other, &["fetch", "--quiet"]);
+    git(&other, &["reset", "--quiet", "--hard", "origin/paused"]);
+    world.write("other", "new.rs", "new\n");
+    world.push("other", "paused", "goes on");
+    // The hook does this itself after some minutes.
+    let copies = "+refs/heads/*:refs/undercar/heads/*";
+    git(&world.at("me"), &["fetch", "--quiet", "origin", copies]);
+    let text = world.open("a", "tank.rs");
+    assert!(text.contains("the branch paused, "), "{text}");
+    assert!(!text.contains("dropped"), "{text}");
 }
 
 #[test]
@@ -362,4 +386,24 @@ fn quiet_branches_do_not_push_work_that_goes_on_out_of_the_list() {
     );
     assert!(text.contains("the branch one, "), "{text}");
     assert!(!text.contains("the branch two, "), "{text}");
+}
+
+#[test]
+fn the_main_branch_is_found_behind_old_names_and_dead_references() {
+    let world = World::new();
+    world.write("other", "pump.rs", "ONE\ntwo\nthree\nfour\nfive\nsix\n");
+    world.push("other", "main", "Start the pump faster");
+    let me = world.at("me");
+    git(&me, &["fetch", "--quiet", "origin"]);
+    world.start("a");
+    git(&me, &["update-ref", "-d", "refs/undercar/heads/main"]);
+    for (name, to) in [
+        ("refs/undercar/heads/main", "refs/undercar/heads/gone"),
+        ("refs/remotes/origin/trunk", "refs/remotes/origin/main"),
+        ("refs/remotes/origin/HEAD", "refs/remotes/origin/trunk"),
+    ] {
+        git(&me, &["symbolic-ref", name, to]);
+    }
+    let text = world.open("a", "pump.rs");
+    assert!(text.starts_with("pump.rs is newer on main, "), "{text}");
 }

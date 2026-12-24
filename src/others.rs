@@ -6,6 +6,7 @@ use crate::{
     git, git_output,
     log::{Event, Row},
     report::short,
+    snapshot,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -22,8 +23,9 @@ const COPIES: &str = "refs/undercar/heads/";
 const CLONED: &str = "refs/remotes/origin/";
 /// Older work is more likely forgotten than going on.
 const SINCE: &str = "--since=2.days";
-/// A branch without a commit for this long may be paused or dropped. It is named once per session
-/// and not at every file. Longer than most nights, and even then nothing is hidden.
+/// A branch without a commit for this long may be paused or dropped. While it rests, it is named
+/// once per session and not at every file. Longer than most nights, so that work that goes on the
+/// next morning counts as going on.
 const QUIET: Duration = Duration::from_secs(12 * 60 * 60);
 /// Stands in the log before the name of such a branch. No branch name can hold a colon.
 const ASLEEP: &str = "quiet:";
@@ -99,13 +101,20 @@ pub struct Told {
     pub branches: String,
 }
 
-/// The quiet branches that these lines of the log name.
+/// The quiet branches that these lines of the log name, as far as the agent still knows them.
 pub fn quiet<'a>(rows: impl IntoIterator<Item = &'a Row>) -> BTreeSet<String> {
-    let told = rows.into_iter().filter(|r| r.event == Event::Elsewhere);
-    let names = told.flat_map(|r| r.detail.split(' '));
-    names
-        .filter_map(|n| Some(n.strip_prefix(ASLEEP)?.to_owned()))
-        .collect()
+    let mut told = BTreeSet::new();
+    for row in rows {
+        // The client shortened its history, and the line about the branch may be gone.
+        if row.tool == "compact" {
+            told.clear();
+        }
+        if row.event == Event::Elsewhere {
+            let names = row.detail.split(' ');
+            told.extend(names.filter_map(|n| Some(n.strip_prefix(ASLEEP)?.to_owned())));
+        }
+    }
+    told
 }
 
 struct Change {
@@ -117,29 +126,34 @@ struct Change {
 impl Others {
     /// `None` if no main branch was fetched, or if the history here is not whole.
     pub fn new(root: &Path) -> Option<Self> {
-        let root = root.to_string_lossy().into_owned();
-        let run = |args: &[&str]| git(&[&["-C", &root], args].concat()).ok();
-        if run(&["rev-parse", "--is-shallow-repository"])?.trim() != "false" {
+        // Read here, because the hook asks this often, and each start of Git takes time.
+        let repo = snapshot::open(root).ok()?;
+        if !matches!(repo.is_shallow(), Ok(false)) {
             return None;
         }
-        let head = run(&["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]);
-        let head = head.and_then(|h| Some(h.trim().strip_prefix(CLONED)?.to_owned()));
+        // Where a reference to another one leads.
+        let next = |name: &String| {
+            let found = repo.try_find_reference(name.as_str()).ok()??;
+            Some(found.target().try_name()?.as_bstr().to_string())
+        };
+        // Someone may keep an old name of the main branch that leads to the new one. Git follows
+        // five steps, so that a circle has an end.
+        let head = std::iter::successors(next(&format!("{CLONED}HEAD")), next);
+        let head = head.take(5).last();
+        let head = head.and_then(|h| Some(h.strip_prefix(CLONED)?.to_owned()));
         let names = head
             .into_iter()
             .chain(["main", "master"].map(str::to_owned));
         let names: Vec<_> = names.collect();
         let (prefix, main) = [COPIES, CLONED].iter().find_map(|prefix| {
+            // One that leads nowhere does not count.
             let there = |name: &&String| {
-                run(&[
-                    "rev-parse",
-                    "--verify",
-                    "--quiet",
-                    &format!("{prefix}{name}"),
-                ])
-                .is_some()
+                let name = format!("{prefix}{name}");
+                repo.rev_parse_single(&*name).is_ok()
             };
             Some((*prefix, names.iter().find(there)?.clone()))
         })?;
+        let root = root.to_string_lossy().into_owned();
         Some(Self { root, prefix, main })
     }
 
@@ -225,8 +239,8 @@ impl Others {
         raw.unwrap_or_default().lines().filter_map(old).collect()
     }
 
-    /// What an agent should know before it changes these files. Empty if Git cannot tell. Quiet
-    /// branches that it was already `told` about are left out, as the first line about them said.
+    /// What an agent should know before it changes these files. Empty if Git cannot tell. Branches
+    /// that it was already `told` about as quiet are left out until they get a new commit.
     pub fn about(&self, paths: &[&str], mut told: BTreeSet<String>) -> Vec<Told> {
         if paths.is_empty() {
             return Vec::new();
@@ -242,7 +256,10 @@ impl Others {
             false => vec![SINCE, &own, &all, "^HEAD", &not],
         };
         let branches = self.changes(&there, paths).unwrap_or_default();
-        let newer = self.changes(&[&main, "^HEAD"], paths).unwrap_or_default();
+        let newer = match self.within(&main, "HEAD") {
+            true => BTreeMap::new(),
+            false => self.changes(&[&main, "^HEAD"], paths).unwrap_or_default(),
+        };
         let asleep = match branches.is_empty() {
             true => BTreeSet::new(),
             false => self.asleep(),
@@ -263,7 +280,7 @@ impl Others {
             }
             let result = if text.is_empty() { "branch" } else { "main" };
             let open = branches.get(*path).into_iter().flatten();
-            let open = open.filter(|c| !told.contains(&c.branch));
+            let open = open.filter(|c| !(asleep.contains(&c.branch) && told.contains(&c.branch)));
             // Work that goes on comes first.
             let (old, new): (Vec<_>, Vec<_>) = open.partition(|c| asleep.contains(&c.branch));
             let open = new.into_iter().chain(old);
@@ -284,7 +301,7 @@ impl Others {
                     let hours = QUIET.as_secs() / 3600;
                     let _ = write!(
                         text,
-                        "\nThat branch had no commit for over {hours} hours, so it may be paused or dropped. Other files that it changed won't name it again."
+                        "\nThat branch had no commit for over {hours} hours, so it may be paused or dropped. It won't be named again for other files unless it gets a new commit."
                     );
                     let command = format!("{main}...{}", self.reference(&c.branch));
                     if plain(&command) {
@@ -322,8 +339,15 @@ impl Others {
 
     /// Whether a commit is part of another one.
     pub fn within(&self, commit: &str, of: &str) -> bool {
-        self.git(&["merge-base", "--is-ancestor", commit, of])
-            .is_ok()
+        let known = || -> Result<bool> {
+            let repo = snapshot::open(Path::new(&self.root))?;
+            let id = |name: &str| repo.rev_parse_single(&*format!("{name}^{{commit}}"));
+            let (commit, of) = (id(commit)?.detach(), id(of)?.detach());
+            Ok(repo
+                .merge_base(commit, of)?
+                .is_some_and(|base| base.detach() == commit))
+        };
+        known().unwrap_or(false)
     }
 
     /// Whether the main branch has this commit.
@@ -380,5 +404,30 @@ impl Others {
             "Your commits conflict with {} in {names}. If this work is meant to go in, merge {0} and solve it now, while you know what your side means. If not, say so in your answer. You are told this once per file.\n",
             self.main
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_quiet_branch_is_forgotten_when_the_history_was_shortened() {
+        let row = |event, tool: &str, detail: &str| Row {
+            event,
+            tool: tool.into(),
+            detail: detail.into(),
+            ..Row::default()
+        };
+        let mut rows = vec![row(
+            Event::Elsewhere,
+            "Read",
+            "awake quiet:old/one quiet:two",
+        )];
+        let names = BTreeSet::from(["old/one".to_owned(), "two".to_owned()]);
+        assert_eq!(quiet(&rows), names);
+        rows.push(row(Event::Shown, "compact", "pump.rs"));
+        rows.push(row(Event::Elsewhere, "Read", "quiet:two"));
+        assert_eq!(quiet(&rows), BTreeSet::from(["two".to_owned()]));
     }
 }

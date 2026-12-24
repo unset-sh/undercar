@@ -30,7 +30,7 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
     fmt::Write as _,
     fs,
-    path::Path,
+    path::{Path, PathBuf},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -75,39 +75,373 @@ const TESTS: Duration = Duration::from_secs(120);
 /// The files that a tool call names and that exist here, as paths from the root.
 fn named(input: &Value, cwd: &Path, root: &Path) -> Vec<String> {
     let fields = ["file_path", "relative_path", "notebook_path"];
-    let mut words: Vec<&str> = fields.iter().filter_map(|f| input[f].as_str()).collect();
+    let words = fields.iter().filter_map(|f| input[f].as_str());
+    let mut words: Vec<_> = words.map(|w| (w.to_owned(), cwd.to_owned())).collect();
     if let Some(command) = input["command"].as_str() {
+        let (all, at) = walk(command, cwd);
         if command.contains("*** Begin Patch") {
             let marks = ["*** Update File: ", "*** Delete File: "];
             let file = |l| marks.iter().find_map(|m| str::strip_prefix(l, m));
-            words.extend(command.lines().filter_map(file).map(str::trim));
+            let files = command.lines().filter_map(file);
+            words.extend(files.map(|f| (f.trim().to_owned(), at.clone())));
         } else {
-            // Text after << is data, and may name any file.
-            let command = command.split("<<").next().unwrap_or_default();
-            let gap = |c: char| c.is_whitespace() || "'\"`;|&<>()".contains(c);
-            words.extend(command.split(gap).filter(|w| !w.is_empty()));
+            words.extend(all);
         }
     }
+    let own = store(root);
     let mut out = Vec::new();
-    for word in words {
-        if let Some(path) = inside(word, cwd, root).filter(|p| !out.contains(p)) {
-            out.push(path);
+    for (word, at) in words {
+        // A folder can be new, as after `mkdir out && cd out`, and then only its name can tell.
+        let (word, there) = match at == cwd || at.exists() {
+            true => (word.clone(), at.join(&word)),
+            false => {
+                let there = simple(&at.join(&word));
+                if !there.is_file() {
+                    continue;
+                }
+                (there.to_string_lossy().into_owned(), there)
+            }
+        };
+        // The same path can exist in another repository, and the notes here are not about that file.
+        // Every worktree of this one has the same notes.
+        if at != cwd && there.is_file() && there.parent().and_then(store) != own {
+            continue;
+        }
+        let path = inside(&word, &at, root).or_else(|| inside(&word, cwd, root));
+        out.extend(path.filter(|p| !out.contains(p)));
+    }
+    out
+}
+
+/// What stands between the words of a shell command.
+const GAPS: fn(char) -> bool = |c| c.is_whitespace() || "'\"`;|&<>()".contains(c);
+
+/// A path without `..`, also where nothing exists yet.
+fn simple(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        if part == std::path::Component::ParentDir {
+            out.pop();
+        } else {
+            out.push(part);
         }
     }
     out
 }
 
+/// What a shell knows at one place in a command.
+struct Shell {
+    at: PathBuf,
+    /// Where the whole command began.
+    home: PathBuf,
+    /// Where `cd -` leads.
+    before: PathBuf,
+    /// Where `popd` leads.
+    pushed: Vec<PathBuf>,
+    /// Where a chain of commands began, for one that runs beside the shell.
+    start: PathBuf,
+    /// Whether a command before this can have made a folder.
+    makes: bool,
+    /// Whether it began with a backtick.
+    tick: bool,
+    /// Only for one command, as after `git -C`.
+    once: Option<PathBuf>,
+    quote: Option<char>,
+    word: String,
+    /// The same with a space for each quote, as a word in quotes can be a command itself.
+    parts: String,
+    words: Vec<String>,
+    found: Vec<(String, PathBuf)>,
+}
+
+impl Shell {
+    fn new(at: &Path) -> Self {
+        Self {
+            at: at.to_owned(),
+            home: at.to_owned(),
+            before: at.to_owned(),
+            pushed: Vec::new(),
+            start: at.to_owned(),
+            makes: false,
+            tick: false,
+            once: None,
+            quote: None,
+            word: String::new(),
+            parts: String::new(),
+            words: Vec::new(),
+            found: Vec::new(),
+        }
+    }
+
+    fn add(&mut self, c: char) {
+        self.word.push(c);
+        self.parts.push(c);
+    }
+
+    /// The folder that a word names. It can be a new one, and `None` is one that only a shell can
+    /// tell.
+    fn folder(&self, to: &str) -> Option<PathBuf> {
+        let to = match to.strip_prefix('~') {
+            Some(rest) => std::env::home_dir()?.join(rest.trim_start_matches('/')),
+            None if to.contains(['$', '*', '\0']) => return None,
+            None => self.once.as_ref().unwrap_or(&self.at).join(to),
+        };
+        if let Ok(to) = fs::canonicalize(&to) {
+            return Some(to);
+        }
+        Some(simple(&to))
+    }
+
+    fn end_word(&mut self) {
+        let word = std::mem::take(&mut self.word);
+        let parts = std::mem::take(&mut self.parts);
+        if parts.is_empty() {
+            return;
+        }
+        let names = matches!(
+            self.words.last().map(String::as_str),
+            Some("-C" | "--work-tree")
+        );
+        if names || word.starts_with("--work-tree=") {
+            let to = word.strip_prefix("--work-tree=").unwrap_or(&word);
+            // As in `grep -C 3`.
+            let to = self.folder(to).filter(|f| f.is_dir());
+            self.once = to.or(self.once.take());
+        }
+        let at = self.once.as_ref().unwrap_or(&self.at);
+        let more = parts.split(GAPS).filter(|p| !p.is_empty() && *p != word);
+        let all = std::iter::once(word.as_str()).chain(more);
+        self.found
+            .extend(all.map(|w| (w.to_owned(), at.to_owned())));
+        self.words.push(word);
+    }
+
+    /// Ends a command at a sign, and hands over the words in it. Before `|` it changes nothing here,
+    /// and before `&` neither does the chain that it ends.
+    fn end(&mut self, sign: &str, out: &mut Vec<(String, PathBuf)>) {
+        self.end_word();
+        let first = |w: &&String| {
+            let given = w.split_once('=').is_some_and(|(name, _)| {
+                let plain = |c: char| c.is_ascii_alphanumeric() || c == '_';
+                !name.is_empty() && name.chars().all(plain)
+            });
+            let opens = [
+                "if", "elif", "while", "until", "then", "else", "do", "{", "!", "time", "command",
+                "builtin",
+            ];
+            !given && !opens.contains(&w.as_str())
+        };
+        let words = std::mem::take(&mut self.words);
+        // As in `timeout 5 bash -lc "cd folder && ls"`.
+        let mut last = words.iter().skip_while(|w| {
+            let name = w.rsplit('/').next().unwrap_or_default();
+            !["sh", "bash", "zsh", "dash"].contains(&name)
+        });
+        let given = last.find(|w| w.starts_with('-') && w.ends_with('c'));
+        if let Some(script) = given.and_then(|_| last.next()) {
+            let at = self.once.as_ref().unwrap_or(&self.at);
+            self.found = walk(script, at).0;
+            let rest = last.map(|w| (w.to_owned(), at.to_owned()));
+            self.found.extend(rest);
+        }
+        let mut words = words.iter().skip_while(|w| !first(w));
+        let name = words.next().map(String::as_str).unwrap_or_default();
+        let mut found = std::mem::take(&mut self.found);
+        self.once = None;
+        let was = self.at.clone();
+        let making = [
+            "mkdir", "clone", "worktree", "new", "init", "create", "tar", "unzip",
+        ];
+        if name == "popd" {
+            self.before = self.at.clone();
+            self.at = self.pushed.pop().unwrap_or(self.at.clone());
+        } else if matches!(name, "cd" | "pushd") {
+            found.clear();
+            // As in `cd -P folder`.
+            let option = |w: &&String| w.len() > 1 && w.starts_with('-');
+            let to = words.find(|w| !option(w)).map_or("~", String::as_str);
+            let to = match to {
+                "-" | "$OLDPWD" | "${OLDPWD}" => Some(self.before.clone()),
+                to => self.folder(to),
+            };
+            // One that only a shell can tell is more likely here than where the command was.
+            let to = to.unwrap_or_else(|| self.home.clone());
+            // Without the folder the shell stays where it is.
+            let to = if self.makes || to.is_dir() {
+                to
+            } else {
+                self.at.clone()
+            };
+            self.before = std::mem::replace(&mut self.at, to);
+            if name == "pushd" {
+                self.pushed.push(self.before.clone());
+            }
+        }
+        self.makes |= making.contains(&name) || words.any(|w| making.contains(&w.as_str()));
+        out.append(&mut found);
+        match sign {
+            "|" => self.at = was,
+            "&" => self.at.clone_from(&self.start),
+            _ => {}
+        }
+        if matches!(sign, ";" | "&") {
+            self.start.clone_from(&self.at);
+        }
+    }
+}
+
+/// The words of a shell command, each with the folder that the shell is in by then, and the last
+/// of these folders. This is no shell: in a folder that only a shell can tell, as after
+/// `cd "$(somewhere)"`, it takes `cwd`, so whoever asks has to see whether a file is there.
+fn walk(command: &str, cwd: &Path) -> (Vec<(String, PathBuf)>, PathBuf) {
+    // Text after << is data, and so is a patch.
+    let command = command.split("<<").next().unwrap_or_default();
+    let command = command.split("*** Begin Patch").next().unwrap_or_default();
+    let mut command = command.replace("$HOME", "~").replace("${HOME}", "~");
+    // As in `X=/other; cd "$X/src"`.
+    for (name, value) in assigned(&command).iter().rev() {
+        command = command.replace(&format!("${{{name}}}"), value);
+        command = command.replace(&format!("${name}"), value);
+    }
+    let mut out = Vec::new();
+    let mut shell = Shell::new(cwd);
+    // What a subshell changes ends with it, and it can stand in double quotes.
+    let mut around = Vec::new();
+    let (mut last, mut chars) = (' ', command.chars().peekable());
+    while let Some(c) = chars.next() {
+        let before = std::mem::replace(&mut last, c);
+        match (shell.quote, c) {
+            (Some('\''), '\'') | (Some('"'), '"') => {
+                shell.quote = None;
+                shell.parts.push(' ');
+            }
+            (Some('\''), c) => shell.add(c),
+            (_, '\\') => match chars.next() {
+                Some('\n') | None => {}
+                Some(next) => {
+                    if shell.quote.is_some() && !"\"\\$`".contains(next) {
+                        shell.add('\\');
+                    }
+                    shell.add(next);
+                    // It opens and closes nothing.
+                    last = ' ';
+                }
+            },
+            (_, '`') if shell.tick => {
+                shell.end(";", &mut out);
+                shell = around.pop().unwrap_or(shell);
+            }
+            (quote, '(' | '`') if quote.is_none() || before == '$' || c == '`' => {
+                if c == '`' {
+                    shell.add('$');
+                }
+                let mut inner = Shell::new(&shell.at);
+                inner.before.clone_from(&shell.before);
+                inner.home.clone_from(&shell.home);
+                inner.makes = shell.makes;
+                inner.tick = c == '`';
+                around.push(std::mem::replace(&mut shell, inner));
+            }
+            (None, ')') => {
+                shell.end(";", &mut out);
+                shell = around.pop().unwrap_or(shell);
+            }
+            (Some(_), c) => shell.add(c),
+            (None, '\'' | '"') => {
+                shell.quote = Some(c);
+                shell.parts.push(' ');
+            }
+            // A comment.
+            (None, '#') if shell.parts.is_empty() => {
+                while chars.next_if(|c| *c != '\n').is_some() {}
+            }
+            (None, ';' | '\n') => shell.end(";", &mut out),
+            // As in `2>&1` and `&>file`.
+            (None, '&') if before == '>' || chars.peek() == Some(&'>') => shell.end_word(),
+            (None, '&' | '|') => {
+                let two = chars.next_if_eq(&c).is_some();
+                let sign = if c == '&' { "&" } else { "|" };
+                shell.end(if two { "&&" } else { sign }, &mut out);
+            }
+            (None, c) if GAPS(c) => shell.end_word(),
+            (None, c) => shell.add(c),
+        }
+    }
+    // One that is not closed, as in text that is no command.
+    while let Some(outer) = around.pop() {
+        shell.end(";", &mut out);
+        shell = outer;
+    }
+    shell.end(";", &mut out);
+    (out, shell.at)
+}
+
+/// The first word of a shell command, which can have spaces in quotes.
+fn first_word(text: &str) -> &str {
+    let quote = text.chars().next().filter(|c| "'\"".contains(*c));
+    let word = match quote {
+        Some(quote) => text[1..].split(quote).next(),
+        None => text.split(GAPS).next(),
+    };
+    word.unwrap_or_default()
+}
+
+/// What a command gives its variables, longer names last. One value can use another before it.
+fn assigned(command: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for part in command.split([';', '&', '|', '\n', '(']) {
+        let part = part.trim_start();
+        let part = part.strip_prefix("export ").unwrap_or(part);
+        let Some((name, value)) = part.split_once('=') else {
+            continue;
+        };
+        let plain = |c: char| c.is_ascii_alphanumeric() || c == '_';
+        if name.is_empty() || !name.chars().all(plain) {
+            continue;
+        }
+        let mut value = first_word(value).to_owned();
+        for (name, known) in &out {
+            value = value.replace(&format!("${{{name}}}"), known);
+            value = value.replace(&format!("${name}"), known);
+        }
+        // An unknown part could still hold itself. No folder is this long.
+        if !value.contains('$') && value.len() < 4096 && out.len() < 100 {
+            out.push((name.to_owned(), value));
+        }
+    }
+    out.sort_by_key(|(name, _)| name.len());
+    out
+}
+
+/// Where Git keeps the history of the checkout around a folder. Worktrees share one.
+fn store(folder: &Path) -> Option<PathBuf> {
+    let git = folder.ancestors().map(|f| f.join(".git"));
+    let git = git.into_iter().find(|g| g.exists())?;
+    if git.is_dir() {
+        return fs::canonicalize(git).ok();
+    }
+    let text = fs::read_to_string(&git).ok()?;
+    let to = git.parent()?.join(text.strip_prefix("gitdir:")?.trim());
+    let to = fs::canonicalize(to).ok()?;
+    match to.parent().filter(|p| p.ends_with("worktrees")) {
+        Some(all) => all.parent().map(Path::to_owned),
+        None => Some(to),
+    }
+}
+
 /// The files that a tool call is about to create, as paths from the root.
 fn created(input: &Value, cwd: &Path, root: &Path) -> Vec<String> {
     let mut words: Vec<&str> = input["file_path"].as_str().into_iter().collect();
+    let mut at = cwd.to_owned();
     if let Some(command) = input["command"].as_str()
         && command.contains("*** Begin Patch")
     {
         let file = |l| str::strip_prefix(l, "*** Add File: ");
         words.extend(command.lines().filter_map(file).map(str::trim));
+        at = walk(command, cwd).1;
     }
     let path = |word| {
-        let path = cwd.join(word);
+        let path = at.join(word);
         // Its folders can be new too.
         let there = path.ancestors().find(|p| p.exists())?;
         let rest = path.strip_prefix(there).ok()?;
@@ -591,7 +925,17 @@ fn testing(files: &Snapshot, index: &Index, path: &str, rows: &[&Row]) -> Option
     if command.is_none() && tests.is_empty() {
         return None;
     }
-    let how = command.unwrap_or_else(|| tests.join(", "));
+    let how = match command {
+        Some(command) => {
+            let names: Vec<_> = tests.iter().map(String::as_str).collect();
+            let left = related::left(files, &command, &names);
+            match left.is_empty() {
+                true => command,
+                false => format!("{command} (and in another package: {})", left.join(", ")),
+            }
+        }
+        None => tests.join(", "),
+    };
     let mut text = format!("Tests closest to {path}: {how}\n");
     let mut hints = vec![(path.to_owned(), String::new())];
     let mut new = None;
