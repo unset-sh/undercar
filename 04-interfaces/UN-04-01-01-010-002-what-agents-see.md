@@ -5,7 +5,7 @@ was: [UN-04-01-01-040-003]
 title: "What does an agent see without asking?"
 status: current
 by: agent
-files: [src/hook.rs, src/since.rs, src/others.rs, src/computer.rs, src/related.rs, src/ran.rs, src/built.rs, src/work.rs]
+files: [src/hook.rs, src/since.rs, src/others.rs, src/computer.rs, src/related.rs, src/ran.rs, src/built.rs, src/work.rs, src/need.rs]
 based_on: [UN-04-01-01-010-001, UN-04-02-01-010-001, UN-01-02-01-010-002]
 ---
 
@@ -22,6 +22,7 @@ What an earlier agent left unfinished, the rules and requirements that its task 
 | A person gives the first task | Up to 2 open handoffs from the last 30 days, each with its first sentences, what `Did not work`, and how many commits the main branch got since in files that it names. Then a line that says how many rules and decisions about files there are, and that they appear by themselves |
 | A task names a file or a note | Up to 3 rules, decisions or tasks for each of up to 3 files, and up to 3 named notes. For each file also the lines about its runbook, findings and tests, as below. Last, what a named task (type 120) still has to meet, from its list under `**Done when:**` |
 | A person writes again and something changed | [What changed since](#what-changed-since-it-last-looked) among the files and notes that the agent saw |
+| The first task or tool on a branch, also after a change of branch | [The need behind the branch](#the-need-behind-a-branch), if somebody wrote it down |
 | Once in each project, at the first task or before the first tool that is not `Read` | [How the person wants agents to work](#how-the-person-wants-agents-to-work), if they wrote it down |
 | Before a file is read or changed | Up to 3 notes that name the file under `files`, best first, each with [how sure it is](../01-notes/UN-01-02-01-010-002-marks-on-notes.md#how-sure-a-note-is), its title and first sentences, any doubt that another agent left, and the options that a decision rejected (`**Instead of:**`). Then one line with [its runbook and what was dropped there](#its-runbook-and-what-was-dropped-there). Then one line with the number of findings about the file, the title of the newest and how to open it. For code, then [its closest tests](#its-closest-tests). Then the newest change of the file that was taken back within 12 months. For code without any of these notes, one line that says so. Last, whether the file is newer on the main branch, and up to 2 other branches that changed it |
 | Before a command that a guide names, such as `git add` | [The guide](UN-04-01-01-010-004-task-guides.md) for that kind of task, once. Guides that no command or file brings up are named with the first task |
@@ -29,7 +30,7 @@ What an earlier agent left unfinished, the rules and requirements that its task 
 | Before `git commit`, after at least 20 lines of repairs | [A text that asks for a second look](#a-second-look-at-repairs), once |
 | Before a command or a file, while the computer is overloaded | [One line](#an-overloaded-computer) with the load, and how to let a large run wait |
 | After a command | That it [ran no test, or used a built file that is out of date](#a-check-that-proves-nothing) |
-| After the client shortened its history | Up to 5 rules that the agent saw, first those for files that it changed, and what its task still has to meet |
+| After the client shortened its history | Up to 5 rules that the agent saw, first those for files that it changed, what its task still has to meet, and the need behind the branch |
 | The agent finishes | Nothing, unless a test that names a touched rule did not pass, or its commits conflict with the main branch |
 
 - **Only what the code cannot show.** These are the types 120 (task), 210, 220 and 230 (rules), and 510 and 520 (decisions). Of a runbook (110), a finding (410), a concept (010) and a code note (030), only the title appears. `undercar links` lists the other notes about a file.
@@ -198,6 +199,16 @@ When a person corrects an agent, the agent offers to save it as guidance, and sa
 - **It never holds an agent back,** because the check at the end looks only at rules. The page for a second reviewer says that leaving it for a stated reason is no fault.
 - **`undercar log` lists it** with how often the same correction came. A second time means that the text did not help, and the person decides what to do with it.
 - **`undercar check --summary` shows every new rule first,** so a correction cannot become a rule without a person seeing it.
+
+## The need behind a branch
+
+A task whose `scope` names a branch, as in `acme/shop@fix/login`, says why that branch exists: the need, when the result is good, and what must stay. `undercar new 00-00-00 task "Why ...?" --branch` makes it. An agent gets what stands above its first section, at most 1,000 bytes, and a reviewer gets it with `undercar check --review`.
+
+- **Undercar asks for a missing one once in a session,** and only when work goes on: after a shortened history, or at the first task on a branch that already has commits of its own. A small change is never asked for one.
+- **Before the merge it goes away again:** its need belongs in the pull request, and `undercar archive` puts the note away. Undercar does not ask again for that branch.
+- **`undercar check` names one that was left,** if a merge commit names its branch, or if no remote has the branch. Commits alone cannot tell a merged branch from a new one, so a squash or a fast-forward is not named while the branch exists.
+
+Whether it helps is not shown. In six finished branches, a record written at the start would have prevented no detour. It can help whoever goes on with the work. After ten more branches somebody should count, and take it out if it helped nobody.
 
 ## Handoffs
 
