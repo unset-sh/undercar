@@ -1,12 +1,18 @@
 //! What others changed at the same time: on branches that are not merged yet, and on the main
 //! branch since this work began. Git knows both, as far as somebody pushed them.
-use crate::{Result, connect::clean_git, git, git_output, log::Row, report::short};
+use crate::{
+    Result,
+    connect::clean_git,
+    git, git_output,
+    log::{Event, Row},
+    report::short,
+};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write,
     path::Path,
     process::{Child, Stdio},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 /// Undercar's own copies of the branches. Moving `origin/*` in the background would change what
@@ -16,6 +22,11 @@ const COPIES: &str = "refs/undercar/heads/";
 const CLONED: &str = "refs/remotes/origin/";
 /// Older work is more likely forgotten than going on.
 const SINCE: &str = "--since=2.days";
+/// A branch without a commit for this long may be paused or dropped. It is named once per session
+/// and not at every file. Longer than most nights, and even then nothing is hidden.
+const QUIET: Duration = Duration::from_secs(12 * 60 * 60);
+/// Stands in the log before the name of such a branch. No branch name can hold a colon.
+const ASLEEP: &str = "quiet:";
 /// Branches named for one file, and files named at the end.
 const BRANCHES: usize = 2;
 const FILES: usize = 5;
@@ -76,6 +87,25 @@ pub struct Others {
     prefix: &'static str,
     /// The name of the main branch, without the prefix.
     main: String,
+}
+
+/// What an agent should know about a file before it changes it.
+pub struct Told {
+    pub path: String,
+    pub text: String,
+    /// `main` or `branch`, for the log.
+    pub result: &'static str,
+    /// The branches that the text names, for the log.
+    pub branches: String,
+}
+
+/// The quiet branches that these lines of the log name.
+pub fn quiet<'a>(rows: impl IntoIterator<Item = &'a Row>) -> BTreeSet<String> {
+    let told = rows.into_iter().filter(|r| r.event == Event::Elsewhere);
+    let names = told.flat_map(|r| r.detail.split(' '));
+    names
+        .filter_map(|n| Some(n.strip_prefix(ASLEEP)?.to_owned()))
+        .collect()
 }
 
 struct Change {
@@ -181,9 +211,23 @@ impl Others {
                 .is_ok()
     }
 
-    /// What an agent should know before it changes these files, each with its text and a word for
-    /// the log. Empty if Git cannot tell.
-    pub fn about(&self, paths: &[&str]) -> Vec<(String, String, &'static str)> {
+    /// The branches whose newest commit is old, whatever file it changed.
+    fn asleep(&self) -> BTreeSet<String> {
+        let args = ["for-each-ref", "--format=%(committerdate:unix) %(refname)"];
+        let raw = self.git(&[&args[..], &[self.prefix]].concat());
+        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+        let now = now.map(|n| n.as_secs()).unwrap_or_default();
+        let old = |line: &str| {
+            let (time, name) = line.split_once(' ')?;
+            let age = now.saturating_sub(time.parse().ok()?);
+            (age > QUIET.as_secs()).then(|| name.strip_prefix(self.prefix).map(str::to_owned))?
+        };
+        raw.unwrap_or_default().lines().filter_map(old).collect()
+    }
+
+    /// What an agent should know before it changes these files. Empty if Git cannot tell. Quiet
+    /// branches that it was already `told` about are left out, as the first line about them said.
+    pub fn about(&self, paths: &[&str], mut told: BTreeSet<String>) -> Vec<Told> {
         if paths.is_empty() {
             return Vec::new();
         }
@@ -199,9 +243,14 @@ impl Others {
         };
         let branches = self.changes(&there, paths).unwrap_or_default();
         let newer = self.changes(&[&main, "^HEAD"], paths).unwrap_or_default();
+        let asleep = match branches.is_empty() {
+            true => BTreeSet::new(),
+            false => self.asleep(),
+        };
         let mut out = Vec::new();
         for path in paths {
             let mut text = String::new();
+            let mut names = Vec::new();
             let same = || self.git(&["diff", "--quiet", "HEAD", &main, "--", path]);
             if let Some(c) = newer.get(*path).and_then(|all| all.first())
                 && same().is_err()
@@ -214,8 +263,14 @@ impl Others {
             }
             let result = if text.is_empty() { "branch" } else { "main" };
             let open = branches.get(*path).into_iter().flatten();
+            let open = open.filter(|c| !told.contains(&c.branch));
+            // Work that goes on comes first.
+            let (old, new): (Vec<_>, Vec<_>) = open.partition(|c| asleep.contains(&c.branch));
+            let open = new.into_iter().chain(old);
             let open = open.filter(|c| !self.arrived(&c.branch, path));
-            for c in open.take(BRANCHES) {
+            let open: Vec<_> = open.take(BRANCHES).collect();
+            for c in open {
+                let quiet = asleep.contains(&c.branch);
                 let _ = write!(
                     text,
                     "{path} also changed on the branch {}, {}: \"{}\".",
@@ -225,10 +280,28 @@ impl Others {
                 if plain(&command) {
                     let _ = write!(text, " See it: git diff {command}");
                 }
+                if quiet {
+                    let hours = QUIET.as_secs() / 3600;
+                    let _ = write!(
+                        text,
+                        "\nThat branch had no commit for over {hours} hours, so it may be paused or dropped. Other files that it changed won't name it again."
+                    );
+                    let command = format!("{main}...{}", self.reference(&c.branch));
+                    if plain(&command) {
+                        let _ = write!(text, " All of them: git diff --stat {command}");
+                    }
+                    told.insert(c.branch.clone());
+                }
+                names.push(format!("{}{}", if quiet { ASLEEP } else { "" }, c.branch));
                 text.push('\n');
             }
             if !text.is_empty() {
-                out.push(((*path).to_owned(), text, result));
+                out.push(Told {
+                    path: (*path).to_owned(),
+                    text,
+                    result,
+                    branches: names.join(" "),
+                });
             }
         }
         out

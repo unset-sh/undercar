@@ -454,11 +454,11 @@ fn context(files: &Snapshot, words: &[&str], named: Vec<String>) -> String {
                     .unwrap_or_default();
             }
             "others" => {
-                for (_, text, _) in Others::new(files.root())
+                for told in Others::new(files.root())
                     .iter()
-                    .flat_map(|o| o.about(paths))
+                    .flat_map(|o| o.about(paths, BTreeSet::new()))
                 {
-                    out += &text;
+                    out += &told.text;
                 }
             }
             "questions" => out += &interview::list(files, false),

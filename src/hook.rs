@@ -1239,11 +1239,12 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
     if files.config.is_some()
         && let Some(others) = Others::new(&log.here.root)
     {
-        for (path, words, result) in others.about(&code) {
-            text += &words;
+        for told in others.about(&code, others::quiet(mine.iter().copied())) {
+            text += &told.text;
             rows.push(Row {
-                result: result.into(),
-                ..row(Event::Elsewhere, &path)
+                result: told.result.into(),
+                detail: told.branches,
+                ..row(Event::Elsewhere, &told.path)
             });
         }
     }
