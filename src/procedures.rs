@@ -5,6 +5,7 @@ use crate::{
     codes::Code,
     links::Source,
     report::{Role, role},
+    shell::commands,
     snapshot::Snapshot,
 };
 use serde_json::Value;
@@ -98,61 +99,9 @@ fn called(input: &Value) -> BTreeSet<String> {
     command.map_or_else(BTreeSet::new, |c| scripts(&client::shell(c)))
 }
 
-/// The simple commands in a longer one. Quoted text stays whole, except for a command in it, as in
-/// `"$(cat x)"`. Left out are comments and the text after `<<`, which is data and can be a script.
-fn parts(command: &str) -> Vec<String> {
-    let command = command.replace("\\\n", " ");
-    let (mut out, mut quote, mut last) = (vec![String::new()], None, ' ');
-    let mut end = None;
-    let mut rest = command.as_str();
-    while let Some(c) = rest.chars().next() {
-        rest = &rest[c.len_utf8()..];
-        let splits = match quote {
-            None => "|;&\n()".contains(c),
-            Some(q) => q == '"' && "()".contains(c),
-        };
-        if quote.is_none() && c == '#' && last.is_whitespace() {
-            rest = rest.find('\n').map_or("", |at| &rest[at..]);
-        } else if splits {
-            out.push(String::new());
-        } else if let Some(part) = out.last_mut() {
-            part.push(c);
-        }
-        if quote.is_none() && c == '<' && last == '<' {
-            let word = rest.trim_start_matches(['-', ' ', '\'', '"', '\\']);
-            let word = word
-                .split(|c: char| !c.is_alphanumeric() && c != '_')
-                .next();
-            // A number is moved by bits and starts no text.
-            let word = word.filter(|w| w.starts_with(|c: char| c.is_alphabetic() || c == '_'));
-            end = word.map(str::to_owned).or(end);
-        }
-        if quote.is_none()
-            && c == '\n'
-            && let Some(end) = end.take()
-        {
-            while !rest.is_empty() {
-                let (line, below) = rest.split_once('\n').unwrap_or((rest, ""));
-                rest = below;
-                if line.trim() == end {
-                    break;
-                }
-            }
-        }
-        let plain = last == '\\' && quote != Some('\'');
-        if quote == Some(c) && !plain {
-            quote = None;
-        } else if quote.is_none() && "'\"".contains(c) && !plain {
-            quote = Some(c);
-        }
-        last = c;
-    }
-    out
-}
-
 /// The scripts that a command runs. One that it only reads or writes does not count.
 fn scripts(command: &str) -> BTreeSet<String> {
-    parts(command).iter().flat_map(|p| of_part(p)).collect()
+    commands(command).iter().flat_map(|p| of_part(p)).collect()
 }
 
 fn of_part(part: &str) -> BTreeSet<String> {
