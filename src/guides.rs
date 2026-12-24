@@ -7,6 +7,7 @@ use crate::{
     header::yaml,
     links::{Source, matching},
     report::{count, short},
+    shell::commands,
     snapshot::Snapshot,
 };
 use serde::{Deserialize, de::IgnoredAny};
@@ -259,44 +260,6 @@ pub(crate) fn layered(
 fn name(path: &str) -> &str {
     let file = path.rsplit('/').next().unwrap_or(path);
     file.strip_suffix(".md").unwrap_or(file)
-}
-
-/// The commands in a shell line, without the text of a heredoc. A separator in quotes is text.
-fn commands(shell: &str) -> Vec<String> {
-    let mut code = String::new();
-    let mut end: Option<&str> = None;
-    for line in shell.lines() {
-        if let Some(word) = end {
-            if line.trim() == word {
-                end = None;
-            }
-            continue;
-        }
-        if let Some((_, rest)) = line.split_once("<<")
-            && !rest.starts_with('<')
-        {
-            let rest = rest.trim_start_matches(['-', ' ', '\'', '"', '\\']);
-            let word = rest.split(|c: char| !c.is_alphanumeric() && c != '_');
-            end = word.into_iter().next().filter(|w| !w.is_empty());
-        }
-        code += line;
-        code.push('\n');
-    }
-    let mut out = vec![String::new()];
-    let mut quote = None;
-    for c in code.chars() {
-        match quote {
-            Some(q) if q == c => quote = None,
-            None if c == '"' || c == '\'' => quote = Some(c),
-            None if "|;&\n()".contains(c) => {
-                out.push(String::new());
-                continue;
-            }
-            _ => {}
-        }
-        out.last_mut().unwrap().push(c);
-    }
-    out
 }
 
 /// Whether a shell command runs `want`, such as `git commit`. Options may stand between its words.
