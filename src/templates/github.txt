@@ -22,7 +22,6 @@ visibility:
 
 # What is in the first commit, before anything else is built.
 starts_with:
-#  - "The first branch is called main"
 #  - "LICENSE: MIT"
 #  - "README.md: what it is and how to try it, in ten lines"
 #  - "AGENTS.md: how to build and test, and what agents may do"
@@ -89,7 +88,7 @@ rulesets:
 agents:
 #  - "Name a branch after its purpose, such as fix/login-timeout"
 #  - "One task per pull request"
-#  - "Merge main into a branch that is pushed, instead of rebasing it"
+#  - "Bring a pushed branch up to date by merging the branch it started from, not by rebasing it"
 
 # What to ask you each time, because it differs or isn't decided yet.
 ask:
@@ -103,12 +102,15 @@ ask:
 kinds:
 #  small:
 #    when: "A library or tool, without a system that people use"
+#    starts_with:
+#      - "The first branch is called main"
 #  live:
 #    when: "People use a running system that is built from it"
 #    starts_with:
-#      - "The first branch is dev, then staging and main from the same commit"
+#      - "The first branch is dev, pushed alone, so that work starts there. Then staging and main from the same commit"
 #    repository:
 #      allow_merge_commit: true       # from dev to staging to main. Squashed, they drift apart
+#      delete_branch_on_merge: false  # it could take staging too, where the rules below don't work
 #    rulesets:
 #      - name: Promotion
 #        target: branch

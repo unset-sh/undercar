@@ -86,11 +86,21 @@ impl Wishes {
             _ => return Err("kinds: has to hold a name for each, with sections under it".into()),
         };
         for (name, own) in &mut kinds {
+            if own.is_null() {
+                *own = Value::Object(Map::new());
+            }
             let Value::Object(own) = own else {
                 return Err(format!("the kind {name:?} has to hold sections").into());
             };
-            let when = own.remove("when").unwrap_or_default();
-            let when = when.as_str().map_or_else(String::new, line);
+            let when = match own.remove("when") {
+                Some(Value::String(when)) => line(&when),
+                _ => {
+                    wishes.faults.push(format!(
+                        "the kind {name:?} doesn't say when: it is meant, as a text"
+                    ));
+                    "the file doesn't say when".into()
+                }
+            };
             wishes.kinds.push((line(name), when));
         }
         if let Some(kind) = kind {
@@ -106,7 +116,12 @@ impl Wishes {
                 return Err(format!("the kind {kind:?} can hold no kinds of its own").into());
             }
             for (section, more) in own {
-                add(all.entry(section).or_insert(Value::Null), more);
+                let common = all.entry(section.as_str()).or_insert(Value::Null);
+                if !add(&section, common, more) {
+                    wishes.faults.push(format!(
+                        "{section}: of the kind {kind:?} has another form than the common one, so only the common one counts"
+                    ));
+                }
             }
         }
         for key in all.keys().filter(|k| !SECTIONS.contains(&k.as_str())) {
@@ -278,13 +293,30 @@ impl Wishes {
 }
 
 /// Lists grow, settings of the same name are replaced, and what is left empty changes nothing.
-fn add(to: &mut Value, more: Value) {
-    match (to, more) {
-        (_, Value::Null) => {}
-        (Value::Array(to), Value::Array(more)) => to.extend(more),
-        (Value::Object(to), Value::Object(more)) => to.extend(more),
-        (to, more) => *to = more,
-    }
+/// Whether the two fit together. If they don't, the common one stays.
+fn add(section: &str, to: &mut Value, more: Value) -> bool {
+    // A single text is a list of one.
+    let list = |v: Value| match v {
+        Value::String(_) if section != "visibility" => Value::Array(vec![v]),
+        v => v,
+    };
+    let common = list(to.take());
+    let (all, good) = match (common, list(more)) {
+        (common, Value::Null) => (common, true),
+        (Value::Null, more) => (more, true),
+        (Value::Array(mut all), Value::Array(more)) => {
+            all.extend(more);
+            (Value::Array(all), true)
+        }
+        (Value::Object(mut all), Value::Object(more)) => {
+            all.extend(more);
+            (Value::Object(all), true)
+        }
+        (Value::String(_), more @ Value::String(_)) => (more, true),
+        (common, _) => (common, false),
+    };
+    *to = all;
+    good
 }
 
 /// A text on one line, so that none can pass for a heading or a command of this answer.
@@ -330,6 +362,11 @@ pub fn plan(repository: Option<&str>, kind: Option<&str>) -> Result<String> {
         );
         for (name, when) in &wishes.kinds {
             writeln!(out, "- {name}: {when}")?;
+        }
+        if !wishes.faults.is_empty() {
+            writeln!(out, "\n## To put right in the file\n")?;
+            let mut all = wishes.faults.iter();
+            all.try_for_each(|f| writeln!(out, "- {f}"))?;
         }
         return Ok(out);
     }
@@ -468,6 +505,14 @@ mod tests {
         let common = Wishes::parse(raw, None).unwrap();
         assert_eq!(common.repository["allow_merge_commit"], false);
         assert_eq!(common.kinds, [("live".into(), "Used".into())]);
+        let mixed = "agents: Never push\nvisibility: private\nrulesets: [{name: a}]\nagnets: x\n\
+            kinds: {small: , live: {agents: [b], visibility: public, rulesets: {name: b}}}";
+        let live = Wishes::parse(mixed, Some("live")).unwrap();
+        assert_eq!(live.agents, ["Never push", "b"]);
+        assert_eq!(live.visibility.as_deref(), Some("public"));
+        assert_eq!(live.rulesets.len(), 1);
+        // Both kinds without when:, the rulesets of another form, and the unknown section.
+        assert_eq!(live.faults.len(), 4, "{:?}", live.faults);
         for (raw, kind) in [
             (raw, "small"),
             ("kinds: [live]", "live"),
