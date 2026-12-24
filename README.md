@@ -46,10 +46,12 @@ undercar search "why is a note left out?"          # notes, documents and code
 undercar read UN-00-04-00-220-001                  # or a path, lines, function or PATH@COMMIT
 undercar links src/find.rs                         # what is known about a file
 undercar check --since origin/main                 # what your change made out of date
-undercar check --summary                           # runs the tests of touched rules, and prints a page for the review
+undercar check --summary                           # prints how the pull request should begin, and runs the tests for it
 ```
 
 `check --summary` runs code of your repository: the tests that name a rule that your change touches. The hook does the same when an agent finishes. It ends with 0 if all of them passed, with 1 if something is wrong, and with 3 if some could not run, for example because a program is missing.
+
+It also runs new and changed tests on the code before your change, in a temporary copy. A test that fails there and passes now shows that the change works, and one that passes in both shows nothing. The page says which is which, and links to the lines that need eyes, such as a removed test or a new package. The first run builds a Rust project once more, which can take minutes and gigabytes of disk until it ends. With `--reviewed COMMIT` the page names what changed after a review.
 
 They need no setup or path list, and they include uncommitted files. [The design](https://github.com/unset-sh/undercar/blob/undercar/notes/04-interfaces/UN-04-01-01-010-001-how-agents-ask.md) explains what an answer promises.
 

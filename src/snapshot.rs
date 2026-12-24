@@ -384,6 +384,22 @@ impl Snapshot {
         Some(of("upstream").or_else(|| of("origin"))?.to_string())
     }
 
+    /// The page of this repository on GitHub, if its clone came from there.
+    pub fn page(&self) -> Option<String> {
+        let url = self
+            .repo
+            .config_snapshot()
+            .string("remote.origin.url")?
+            .to_string();
+        let (before, rest) = url.split_once("github.com")?;
+        // Not `mygithub.com`, and not a folder that is called so.
+        let here = before.is_empty() || before.ends_with("//") || before.ends_with('@');
+        (here && rest.starts_with([':', '/']))
+            .then(|| remote_name(&self.repo))
+            .flatten()
+            .map(|name| format!("https://github.com/{name}"))
+    }
+
     /// The short commit of the main branch at the last fetch.
     pub fn main(&self) -> Option<String> {
         let id = self.main_id()?.to_string();

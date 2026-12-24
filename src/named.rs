@@ -6,6 +6,7 @@ use crate::{
 use serde_json::Value;
 use std::{
     collections::BTreeMap,
+    ffi::OsString,
     fs,
     path::Path,
     process::{Command, ExitStatus, Stdio},
@@ -22,9 +23,11 @@ pub struct Test {
     pub path: String,
     pub name: String,
     /// The Rust modules around it in this file, such as `tests::`.
-    inside: String,
+    pub inside: String,
     /// With the comments and attributes above it.
     pub text: String,
+    /// First and last line of that text, counted from 1.
+    pub lines: (usize, usize),
 }
 
 /// What a test said.
@@ -40,7 +43,7 @@ pub enum Said {
 }
 
 /// Whether a line belongs to the function below it.
-fn above(line: &str) -> bool {
+pub(crate) fn above(line: &str) -> bool {
     let line = line.trim_start();
     ["#", "//", "/*", "*", "@"]
         .iter()
@@ -87,6 +90,7 @@ pub fn tests(path: &str, text: &str) -> Vec<Test> {
         name,
         inside,
         text: lines[up(start)..end.min(lines.len())].join("\n"),
+        lines: (up(start) + 1, end.min(lines.len())),
     };
     if !matches!(family(path), "rust" | "python") {
         // Any other ending counts as JavaScript there.
@@ -193,6 +197,7 @@ struct Run<'a> {
     files: &'a Snapshot,
     tests: &'a [Test],
     until: Instant,
+    env: &'a [(&'a str, OsString)],
 }
 
 impl Run<'_> {
@@ -205,6 +210,7 @@ impl Run<'_> {
         let mut command = Command::new(&argv[0]);
         command
             .args(&argv[1..])
+            .envs(self.env.iter().map(|(name, value)| (name, value)))
             .current_dir(self.files.root().join(folder));
         match watch(&mut command, Some(left)) {
             Ok((Some(status), output)) => Ok((status.success(), output)),
@@ -574,12 +580,19 @@ fn panic(output: &str, name: &str) -> String {
     text.flatten().unwrap_or("it failed").trim().to_owned()
 }
 
-/// Runs these tests and no others, as far as their runner allows.
-pub fn run(files: &Snapshot, tests: &[Test], limit: Duration) -> Vec<Said> {
+/// Runs these tests and no others, as far as their runner allows. `env` is added to what the
+/// runner gets.
+pub fn run(
+    files: &Snapshot,
+    tests: &[Test],
+    until: Instant,
+    env: &[(&str, OsString)],
+) -> Vec<Said> {
     let run = Run {
         files,
         tests,
-        until: Instant::now() + limit,
+        until,
+        env,
     };
     let mut groups: BTreeMap<(&str, &str), Vec<usize>> = BTreeMap::new();
     for (i, test) in tests.iter().enumerate() {

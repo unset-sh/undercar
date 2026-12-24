@@ -20,7 +20,8 @@ The reader has a minute to decide. Write what the code can't show.
    Keep the usual prefix, if any. Like "Keep the draft when the connection drops", not "Fix
    editor".
 3. **Use the repository's template** if it has one, otherwise these five parts in order.
-   Leave out what stays empty:
+   Leave out what stays empty. `undercar check --summary --reviewed COMMIT` fills in much of
+   the last three:
    - **Why:** the problem in one or two sentences, in the user's words, linked to the request.
    - **What changed:** a few bullets, first for the user, then for the code. Mark what nobody
      asked for.

@@ -1,12 +1,11 @@
 //! Looks at a finished change: whether the tests of the rules that it touches pass, and which
 //! rules and tests it edited, skipped or removed.
 use crate::{
-    Result,
     header::Header,
     hook::RULES,
     links::{Index, Origin, Source},
     named::{Said, Test, run, skips, tests},
-    report::{LEAD, Role, count, lead, role},
+    report::{LEAD, Role, lead, role},
     snapshot::Snapshot,
 };
 use std::{
@@ -14,7 +13,7 @@ use std::{
     fmt::Write,
     hash::{DefaultHasher, Hash, Hasher},
     path::Path,
-    time::{Duration, SystemTime},
+    time::{Duration, Instant, SystemTime},
 };
 
 #[cfg(unix)]
@@ -26,7 +25,7 @@ const SHOWN: usize = 8;
 /// A rule that the change touches, with every test that names it.
 pub struct Rule {
     pub path: String,
-    code: String,
+    pub(crate) code: String,
     /// Its first sentences.
     pub text: String,
     pub tests: Vec<(Test, Said)>,
@@ -63,13 +62,96 @@ impl Rule {
 }
 
 pub struct Finish {
-    since: String,
     pub changed: Vec<String>,
     pub rules: Vec<Rule>,
-    /// What a person should see first, one line each.
-    first: Vec<String>,
-    edited: BTreeSet<String>,
-    new: Vec<String>,
+    /// What a person should see first.
+    pub(crate) first: Vec<Point>,
+    /// Earlier tests that say something else now, by the name that `id` writes.
+    pub(crate) edited: BTreeSet<String>,
+    altered: Vec<Test>,
+    pub(crate) new: Vec<Test>,
+}
+
+/// Why something needs eyes. The order is the one on the page.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Why {
+    RuleEdited,
+    RuleGone,
+    RuleNew,
+    TestSkipped,
+    TestGone,
+    TestEdited,
+    /// It checks all that it did, and more.
+    TestExtended,
+    FileGone,
+    Data,
+    Package,
+    Automatic,
+}
+
+/// Something in the change that a person should see.
+pub(crate) struct Point {
+    pub(crate) why: Why,
+    /// The rule with its title, the test, the file or the package.
+    pub(crate) what: String,
+    pub(crate) path: String,
+    /// First and last line, in the old version if it is gone.
+    pub(crate) lines: Option<(usize, usize)>,
+}
+
+impl Why {
+    pub(crate) fn gone(self) -> bool {
+        matches!(self, Self::RuleGone | Self::TestGone | Self::FileGone)
+    }
+
+    /// What it means for the person who decides.
+    pub(crate) fn text(self) -> &'static str {
+        match self {
+            Self::RuleEdited => "**A rule was edited,** and every agent follows it",
+            Self::RuleGone => "**A rule no longer counts,** so agents stop following it",
+            Self::RuleNew => {
+                "**A new rule,** which every agent will follow. Did a person ask for it?"
+            }
+            Self::TestSkipped => "**A test is switched off,** so nothing notices if this breaks",
+            Self::TestGone => "**A test was removed,** so nothing may notice if this breaks",
+            Self::TestEdited => {
+                "**An earlier test was changed,** so it may allow what it caught before"
+            }
+            Self::TestExtended => "**An earlier test checks more**",
+            Self::FileGone => "**A file was deleted**",
+            Self::Data => "**Stored data changes,** which can be hard to undo",
+            Self::Package => "**New code from outside** comes in",
+            Self::Automatic => "**What runs by itself** was changed",
+        }
+    }
+}
+
+impl Point {
+    /// The line for a second agent.
+    fn line(&self) -> String {
+        let what = plain(&self.what);
+        let rule = |state: &str| match what.split_once(": ") {
+            Some((code, title)) => format!("The rule {code} is {state}: {title}"),
+            None => format!("The rule {what} is {state}"),
+        };
+        match self.why {
+            Why::RuleEdited => rule("edited"),
+            Why::RuleGone => rule("no longer in force"),
+            Why::RuleNew => match what.split_once(": ") {
+                Some((code, title)) => {
+                    format!("A new rule, {code}. Did a person ask for it? {title}")
+                }
+                None => format!("A new rule, {what}. Did a person ask for it?"),
+            },
+            Why::TestSkipped => format!("A test is now skipped: `{what}`"),
+            Why::TestGone => format!("A test is gone: `{what}`"),
+            Why::TestEdited | Why::TestExtended => format!("An earlier test was edited: `{what}`"),
+            Why::FileGone => format!("A file is deleted: `{what}`"),
+            Why::Data => format!("Stored data changes, which can be hard to undo: `{what}`"),
+            Why::Package => format!("A new package: `{what}` in `{}`", plain(&self.path)),
+            Why::Automatic => format!("What runs by itself was changed: `{what}`"),
+        }
+    }
 }
 
 /// How a test is written: `tests/pump.rs#starts_slowly`.
@@ -89,6 +171,13 @@ fn code(text: &str) -> Vec<&str> {
     let comment = |l: &&str| l.starts_with("//") || l.starts_with('#') && !l.starts_with("#[");
     let lines = text.lines().map(str::trim).filter(|l| !comment(l));
     lines.flat_map(str::split_whitespace).collect()
+}
+
+/// Whether a test still holds every line that it had, in the same order.
+fn extends(now: &str, before: &str) -> bool {
+    let mut now = now.lines().map(str::trim);
+    let mut before = before.lines().map(str::trim).filter(|l| !l.is_empty());
+    before.all(|line| now.any(|l| l == line))
 }
 
 /// The rules in force, by their path.
@@ -142,6 +231,87 @@ pub(crate) fn explains(path: &str) -> bool {
     kind.is_some_and(|k| ["md", "rst", "adoc"].contains(&k))
 }
 
+/// Whether a line of a file that lists packages is about this one.
+fn names(line: &str, package: &str) -> bool {
+    let line = line.trim_start().trim_start_matches(['"', '\'']);
+    let rest = line.strip_prefix(package);
+    rest.is_some_and(|r| !r.starts_with(|c: char| c.is_alphanumeric() || "-_./".contains(c)))
+}
+
+/// The packages that a file asks for by name.
+fn packages(path: &str, text: &str) -> BTreeSet<String> {
+    let file = path.rsplit('/').next().unwrap_or(path);
+    // `requests>=2.1` or `rich[all]; python_version > "3"`.
+    let name = |line: &str| {
+        let end = line.find(|c: char| !(c.is_alphanumeric() || "-_./@".contains(c)));
+        line[..end.unwrap_or(line.len())].to_owned()
+    };
+    let lists =
+        |key: &str| key.to_lowercase().ends_with("dependencies") || key == "dependency-groups";
+    let mut out = BTreeSet::new();
+    match file {
+        "Cargo.toml" | "pyproject.toml" => {
+            fn walk(
+                table: &dyn toml_edit::TableLike,
+                inside: bool,
+                lists: &dyn Fn(&str) -> bool,
+                found: &mut dyn FnMut(&str),
+            ) {
+                for (key, item) in table.iter() {
+                    let here = lists(key);
+                    if let (true, Some(all)) = (here || inside, item.as_array()) {
+                        all.iter().filter_map(|v| v.as_str()).for_each(&mut *found);
+                    } else if inside {
+                        found(key);
+                    } else if let Some(table) = item.as_table_like() {
+                        walk(table, here, lists, found);
+                    }
+                }
+            }
+            if let Ok(doc) = text.parse::<toml_edit::DocumentMut>() {
+                walk(doc.as_table(), false, &lists, &mut |n| {
+                    out.insert(name(n));
+                });
+            }
+        }
+        "package.json" => {
+            let doc: Option<serde_json::Value> = serde_json::from_str(text).ok();
+            let all = doc
+                .as_ref()
+                .and_then(|d| d.as_object())
+                .into_iter()
+                .flatten();
+            let all = all
+                .filter(|(key, _)| lists(key))
+                .filter_map(|(_, v)| v.as_object());
+            out.extend(all.flat_map(|v| v.keys().cloned()));
+        }
+        _ if file.starts_with("requirements") && file.ends_with(".txt") => {
+            let lines = text.lines().map(str::trim);
+            let lines = lines.filter(|l| !l.is_empty() && !l.starts_with(['#', '-']));
+            out.extend(lines.map(name));
+        }
+        _ => {}
+    }
+    out.retain(|n| !n.is_empty());
+    out
+}
+
+/// Whether a file decides what a server or an agent runs without being asked.
+fn by_itself(path: &str) -> bool {
+    let folders = [
+        ".github/workflows/",
+        ".github/actions/",
+        ".claude/",
+        ".codex/",
+    ];
+    folders.iter().any(|f| path.starts_with(f)) && !explains(path)
+        || matches!(
+            path,
+            ".undercar.toml" | ".pre-commit-config.yaml" | "prek.toml"
+        )
+}
+
 /// Stands for the content of all files here that Git does not ignore. A commit alone changes
 /// nothing in it. Any file counts, because a test can read any.
 pub fn state(now: &Snapshot) -> String {
@@ -172,30 +342,41 @@ pub fn look(now: &Snapshot, before: &Snapshot, limit: Duration) -> Finish {
     let mut first = Vec::new();
 
     let (rules_before, rules_now) = (rules(before), rules(now));
-    let ids: BTreeMap<_, _> = rules_now.values().map(|(h, t)| (h.id, (h, *t))).collect();
-    for (old, text) in rules_before.values() {
+    let ids: BTreeMap<_, _> = rules_now
+        .iter()
+        .map(|(p, (h, t))| (h.id, (*p, *t)))
+        .collect();
+    for (was, (old, text)) in &rules_before {
         // The body alone, because a new link in the header changes no rule.
         let said = |t: &str| t.splitn(3, "---").nth(2).map(str::to_owned);
         let what = match ids.get(&old.id) {
-            None => "no longer in force",
-            Some((_, new)) if said(new) != said(text) => "edited",
+            None => Why::RuleGone,
+            Some((_, new)) if said(new) != said(text) => Why::RuleEdited,
             Some(_) => continue,
         };
-        first.push(format!(
-            "The rule {} is {what}: {}",
-            old.code,
-            plain(&old.title)
-        ));
+        first.push(Point {
+            why: what,
+            what: format!("{}: {}", old.code, old.title),
+            path: match ids.get(&old.id) {
+                Some((path, ..)) => (*path).to_owned(),
+                None => (*was).to_owned(),
+            },
+            lines: None,
+        });
     }
 
     // An agent can turn anything into a rule, so a person should see each new one.
     let known: BTreeSet<_> = rules_before.values().map(|(h, _)| h.id).collect();
-    for (new, _) in rules_now.values().filter(|(h, _)| !known.contains(&h.id)) {
-        first.push(format!(
-            "A new rule, {}. Did a person ask for it? {}",
-            new.code,
-            plain(&new.title)
-        ));
+    for (path, (new, _)) in rules_now
+        .iter()
+        .filter(|(_, (h, _))| !known.contains(&h.id))
+    {
+        first.push(Point {
+            why: Why::RuleNew,
+            what: format!("{}: {}", new.code, new.title),
+            path: (*path).to_owned(),
+            lines: None,
+        });
     }
 
     // Tests by file and name, to compare them one by one.
@@ -211,23 +392,27 @@ pub fn look(now: &Snapshot, before: &Snapshot, limit: Duration) -> Finish {
     let moved = new.iter().filter(|(id, _)| !old.contains_key(*id));
     let moved: BTreeSet<_> = moved.map(|(_, t)| t.name.as_str()).collect();
     let mut edited = BTreeSet::new();
-    let (mut gone, mut skipped, mut other) = (Vec::new(), Vec::new(), Vec::new());
     for (name, test) in &old {
-        let quoted = plain(name);
-        match new.get(name) {
-            None if moved.contains(test.name.as_str()) => {}
-            None => gone.push(format!("A test is gone: `{quoted}`")),
-            Some(now) if skips(&now.text) > skips(&test.text) => {
-                skipped.push(format!("A test is now skipped: `{quoted}`"));
-            }
+        let (why, at) = match new.get(name) {
+            None if moved.contains(test.name.as_str()) => continue,
+            None => (Why::TestGone, test),
+            Some(now) if skips(&now.text) > skips(&test.text) => (Why::TestSkipped, now),
             Some(now) if code(&now.text) != code(&test.text) => {
-                other.push(format!("An earlier test was edited: `{quoted}`"));
                 edited.insert(name.clone());
+                match extends(&now.text, &test.text) {
+                    true => (Why::TestExtended, now),
+                    false => (Why::TestEdited, now),
+                }
             }
-            Some(_) => {}
-        }
+            Some(_) => continue,
+        };
+        first.push(Point {
+            why,
+            what: name.clone(),
+            path: test.path.clone(),
+            lines: Some(at.lines),
+        });
     }
-    first.extend(skipped.into_iter().chain(gone).chain(other));
     let kept: BTreeSet<_> = now
         .texts()
         .filter(|(p, _)| changed.contains(p))
@@ -238,7 +423,42 @@ pub fn look(now: &Snapshot, before: &Snapshot, limit: Duration) -> Finish {
         .filter(|p| before.exists(p) && !now.exists(p));
     // A file that only moved is still there.
     let deleted = deleted.filter(|p| before.text(p).is_none_or(|t| !kept.contains(t)));
-    first.extend(deleted.map(|p| format!("A file is deleted: `{}`", plain(p))));
+    first.extend(deleted.map(|p| Point {
+        why: Why::FileGone,
+        what: (*p).to_owned(),
+        path: (*p).to_owned(),
+        lines: None,
+    }));
+    for path in &changed {
+        let Some(text) = now.text(path) else { continue };
+        let had = packages(path, before.text(path).unwrap_or_default());
+        let new = packages(path, text)
+            .into_iter()
+            .filter(|p| !had.contains(p));
+        first.extend(new.map(|name| {
+            Point {
+                why: Why::Package,
+                lines: text
+                    .lines()
+                    .position(|l| names(l, &name))
+                    .map(|n| (n + 1, n + 1)),
+                what: name,
+                path: (*path).to_owned(),
+            }
+        }));
+        let why = match () {
+            () if by_itself(path) => Why::Automatic,
+            () if path.split('/').any(|f| f == "migrations") && !explains(path) => Why::Data,
+            () => continue,
+        };
+        first.push(Point {
+            why,
+            what: (*path).to_owned(),
+            path: (*path).to_owned(),
+            lines: None,
+        });
+    }
+    first.sort_by_key(|p| p.why);
 
     let index = Index::build(now);
     let mut found = Vec::new();
@@ -264,7 +484,7 @@ pub fn look(now: &Snapshot, before: &Snapshot, limit: Duration) -> Finish {
         found.push((path, header, *text, named, gone));
     }
     let all: Vec<_> = found.iter().flat_map(|f| f.3.clone()).collect();
-    let mut said = run(now, &all, limit).into_iter();
+    let mut said = run(now, &all, Instant::now() + limit, &[]).into_iter();
     let rules = found
         .into_iter()
         .map(|(path, header, text, named, gone)| Rule {
@@ -275,14 +495,15 @@ pub fn look(now: &Snapshot, before: &Snapshot, limit: Duration) -> Finish {
             gone,
         });
     Finish {
-        since: before.commit.to_string()[..7].to_owned(),
         changed: all_changed.iter().cloned().collect(),
         rules: rules.collect(),
         first,
+        altered: edited.iter().filter_map(|n| new.get(n).cloned()).collect(),
         edited,
         new: new
-            .into_keys()
-            .filter(|name| !old.contains_key(name))
+            .into_iter()
+            .filter(|(name, _)| !old.contains_key(name))
+            .map(|(_, test)| test)
             .collect(),
     }
 }
@@ -304,7 +525,19 @@ pub(crate) fn list(out: &mut String, title: &str, lines: &[String]) -> bool {
 }
 
 impl Finish {
-    fn verdict(&self) -> Verdict {
+    /// Leaves out notes that the change does not hold. If notes have branches of their own, the
+    /// copy here is often older or newer than what Undercar compares it with. One that nobody
+    /// saved yet stays.
+    pub(crate) fn own(&mut self, now: &Snapshot) {
+        let own = |path: &str| {
+            let elsewhere = now.config.as_ref().and_then(|c| c.on_branch(path));
+            elsewhere.is_none() || now.files.get(path).is_some_and(|f| f.uncommitted)
+        };
+        self.changed.retain(|p| own(p));
+        self.first.retain(|p| own(&p.path));
+    }
+
+    pub(crate) fn verdict(&self) -> Verdict {
         let mut said = self.rules.iter().flat_map(|r| &r.tests);
         if self.rules.iter().any(|r| !r.wrong().is_empty()) {
             Verdict::Bad
@@ -315,90 +548,35 @@ impl Finish {
         }
     }
 
-    /// What a reviewer should see first: tests of rules that are not in order, then rules, tests
-    /// and files that were edited, skipped or removed.
-    pub(crate) fn first(&self) -> Vec<String> {
-        let mut out = Vec::new();
-        let mut named = Vec::new();
-        for rule in &self.rules {
-            for (name, what) in rule.wrong() {
-                let name = format!("`{}`", plain(&name));
-                out.push(format!(
-                    "For the rule {}, {name} {}",
-                    rule.code,
-                    plain(&what)
-                ));
-                named.push(name);
-            }
-        }
-        // What is said about a rule's test needs no second line that says it is gone or skipped.
-        let said = |l: &&String| l.starts_with("A test ") && named.iter().any(|n| l.contains(n));
-        out.extend(self.first.iter().filter(|l| !said(l)).cloned());
-        out
+    /// The new and changed tests, which should show that the change works.
+    pub(crate) fn shown(&self) -> Vec<Test> {
+        self.new.iter().chain(&self.altered).cloned().collect()
     }
 
-    /// One page for the person who reviews the change.
-    pub fn summary(&self) -> String {
-        let mut out = format!(
-            "{} changed since {}.\n",
-            count(self.changed.len(), "file"),
-            self.since
-        );
-        let (mut good, mut open, mut without) = (Vec::new(), Vec::new(), Vec::new());
+    /// Tests of rules that are not in order, as lines and by the name that `id` writes.
+    pub(crate) fn wrong(&self) -> (Vec<String>, BTreeSet<String>) {
+        let mut names = BTreeSet::new();
+        let mut out = Vec::new();
         for rule in &self.rules {
-            let passed = rule
-                .tests
-                .iter()
-                .filter(|(_, s)| *s == Said::Passed)
-                .count();
-            for (test, said) in &rule.tests {
-                if let Said::Unknown(why) = said {
-                    open.push(format!(
-                        "{}: `{}` ({})",
-                        rule.code,
-                        plain(&id(test)),
-                        plain(why)
-                    ));
-                }
-            }
-            match rule.tests.is_empty() {
-                true if rule.wrong().is_empty() => {
-                    without.push(format!("{}: {}", rule.code, plain(&rule.text)));
-                }
-                false if passed == rule.tests.len() => good.push(format!(
-                    "{}, {}: {}",
-                    rule.code,
-                    count(passed, "test"),
-                    plain(&rule.text)
-                )),
-                _ => {}
+            for (name, what) in rule.wrong() {
+                let test = plain(&name);
+                let what = plain(&what);
+                out.push(format!("For the rule {}, `{test}` {what}", rule.code));
+                names.insert(name);
             }
         }
-        if !open.is_empty() {
-            let _ = writeln!(
-                out,
-                "\nNot complete: {} of touched rules could not run, so nothing is known about them.",
-                count(open.len(), "test")
-            );
-        }
-        let new: Vec<_> = self.new.iter().map(|n| format!("`{}`", plain(n))).collect();
-        let parts = [
-            ("Look here first", self.first()),
-            ("Touched rules whose tests pass", good),
-            ("Touched rules that no test names", without),
-            ("Tests that Undercar could not run", open),
-            ("New tests", new),
-        ];
-        let mut long = false;
-        for (title, lines) in &parts {
-            long |= list(&mut out, title, lines);
-        }
-        if parts.iter().all(|(_, lines)| lines.is_empty()) {
-            out += "No rule, earlier test or whole file was touched.\n";
-        }
-        if long {
-            out += "\nThis is more than fits on one page. Smaller changes are easier to review.\n";
-        }
+        (out, names)
+    }
+
+    /// What a second agent should see first: tests of rules that are not in order, then rules,
+    /// tests and files that were edited, skipped or removed.
+    pub(crate) fn first(&self) -> Vec<String> {
+        let (mut out, named) = self.wrong();
+        // What is said about a rule's test needs no second line that says it is gone or skipped.
+        let said = |p: &&Point| {
+            matches!(p.why, Why::TestGone | Why::TestSkipped) && named.contains(&p.what)
+        };
+        out.extend(self.first.iter().filter(|p| !said(p)).map(Point::line));
         out
     }
 
@@ -428,12 +606,4 @@ impl Finish {
         }
         out + "Fix the code or bring the test back. If the rule or the test is what is wrong, or this has another cause, leave it and say so in your report. You hear this once.\n"
     }
-}
-
-/// The summary of the checkout since it left the main branch or a named commit, and whether the
-/// tests of all touched rules are in order.
-pub fn summary(now: &Snapshot, since: Option<&str>, limit: Duration) -> Result<(String, Verdict)> {
-    let before = Snapshot::at_in(now.root(), &now.base(since)?)?;
-    let all = look(now, &before, limit);
-    Ok((all.summary(), all.verdict()))
 }
