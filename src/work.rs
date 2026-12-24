@@ -2,14 +2,20 @@
 //! computer can take. It is one private file on the computer, so nothing here goes into the log.
 //! An agent sees only the part for its moment. This is guidance: it stops nobody, and it says
 //! that it gives no permission.
-use crate::{Result, computer::untold, environment::password, guides::runs, personal, snapshot};
+use crate::{
+    Result,
+    computer::{told, untold},
+    environment::password,
+    guides::runs,
+    personal, snapshot,
+};
 use serde_json::{Map, Value};
 use std::{fmt::Write as _, path::Path, time::Duration};
 
 const FILE: &str = "work.yaml";
 const TEMPLATE: &str = include_str!("templates/work.txt");
 /// The lists, each with the words that an agent sees before a line of it. What limits comes
-/// first, so that a text that is too long loses what allows.
+/// first, and a text that is too long loses its last lists.
 const NEVER: (&str, &str) = ("never", "Never");
 const ASK: (&str, &str) = ("ask", "Ask first");
 const MAY: (&str, &str) = ("may", "Without asking");
@@ -57,6 +63,10 @@ impl Work {
                 for (name, fields) in projects {
                     let short = named(name);
                     match fields {
+                        // Its limits would never appear, and nobody would notice.
+                        _ if !address(name).contains('/') => work.faults.push(format!(
+                            "{short} is left out, a project is called OWNER/NAME, such as acme/shop"
+                        )),
                         Value::Object(fields) => {
                             let part = work.part(fields, &format!(" of {short}"));
                             work.projects.push((name.clone(), part));
@@ -72,7 +82,30 @@ impl Work {
                 "{PROJECTS}: is left out, it has to hold names such as acme/shop, each with its fields"
             )),
         }
+        work.cut(raw);
         Ok(work)
+    }
+
+    /// Finds what YAML took for a comment by mistake, as in `- Before you close #12`.
+    fn cut(&mut self, raw: &str) {
+        let parts = self.projects.iter().map(|p| &p.1).chain([&self.all]);
+        let kept: Vec<_> = parts.flat_map(|p| p.lines.iter().map(|l| &l.1)).collect();
+        for (at, line) in raw.lines().enumerate() {
+            if line.trim_start().starts_with('#') {
+                continue;
+            }
+            let mut words = line.split_whitespace();
+            // A comment is written with a space.
+            let tag = words.find(|w| w.starts_with('#'));
+            let tag = tag.filter(|w| w[1..].starts_with(char::is_alphanumeric));
+            let word = tag.map(|w| w.trim_end_matches(|c: char| !c.is_alphanumeric()));
+            if word.is_some_and(|w| !kept.iter().any(|k| k.contains(w))) {
+                self.faults.push(format!(
+                    "line {} of the file ends before its #, because YAML takes the rest for a comment. Put the sentence in quotes",
+                    at + 1
+                ));
+            }
+        }
     }
 
     /// `of` says where the fields are, for the faults.
@@ -134,10 +167,7 @@ impl Work {
 
     /// What holds in this project, the more special first, each with how to introduce it.
     fn here(&self, project: Option<&str>) -> Vec<(String, &Part)> {
-        let own = |(name, _): &&(String, Part)| {
-            let name = name.trim().trim_matches('/');
-            project.is_some_and(|p| p.eq_ignore_ascii_case(name))
-        };
+        let own = |(name, _): &&(String, Part)| project.is_some_and(|p| same(name, p));
         let own = self.projects.iter().filter(own);
         let mut all: Vec<_> = own
             .map(|(name, part)| {
@@ -154,23 +184,28 @@ impl Work {
     /// The lines of some lists and how many did not fit. No text if there is none.
     fn text(&self, project: Option<&str>, lists: &[(&str, &str)], long: usize) -> (String, usize) {
         let here = self.here(project);
-        let (mut out, mut length, mut more) = (String::new(), 0, 0);
-        for (head, part) in &here {
-            let mut begun = here.len() == 1;
-            for (list, words) in lists {
+        let mut texts = vec![String::new(); here.len()];
+        let (mut length, mut more) = (0, 0);
+        // List by list, or what one project allows could push out a limit for all of them.
+        for (list, words) in lists {
+            for ((_, part), out) in here.iter().zip(&mut texts) {
                 for (_, line) in part.lines.iter().filter(|l| l.0 == *list) {
                     // Nothing may follow a gap, or it would look complete.
                     if more > 0 || length >= long {
                         more += 1;
                         continue;
                     }
-                    if !std::mem::replace(&mut begun, true) {
-                        let _ = writeln!(out, "{head}");
-                    }
                     let _ = writeln!(out, "- {words}: {line}");
                     length += line.chars().count();
                 }
             }
+        }
+        let mut out = String::new();
+        for ((head, _), text) in here.iter().zip(&texts).filter(|(_, t)| !t.is_empty()) {
+            if here.len() > 1 {
+                let _ = writeln!(out, "{head}");
+            }
+            out += text;
         }
         (out, more)
     }
@@ -190,7 +225,10 @@ impl Work {
 
     /// The part for one moment, with what is missing in it. `None` if there is nothing to say.
     fn say(&self, project: Option<&str>, lists: &[(&str, &str)]) -> Option<String> {
-        let (mut out, more) = self.text(project, lists, LONG);
+        // A lost line can be a limit, so then nothing is said that allows.
+        let sure = |l: &&(&str, &str)| self.faults.is_empty() || **l != MAY;
+        let lists: Vec<_> = lists.iter().filter(sure).copied().collect();
+        let (mut out, more) = self.text(project, &lists, LONG);
         if more > 0 {
             let _ = writeln!(
                 out,
@@ -200,7 +238,7 @@ impl Work {
         if !self.faults.is_empty() {
             let _ = writeln!(
                 out,
-                "- Some of the file is not readable, so a limit can be missing here. undercar work says what. Tell the person"
+                "- Some of the file is not readable, so a limit can be missing here, and what they allow is left out. undercar work says what. Tell the person"
             );
         }
         (!out.is_empty()).then_some(out)
@@ -213,6 +251,45 @@ fn many(n: u64, what: &str) -> String {
         1 => format!("1 {what}"),
         n => format!("{n} {}s", what.replace(" or", "s or")),
     }
+}
+
+/// The host and path of an address in one form, as in `github.com/acme/shop`, or only the path if
+/// the person wrote no host.
+fn address(text: &str) -> String {
+    let text = text.trim();
+    let (url, rest) = match text.split_once("://") {
+        Some((_, rest)) => (true, rest),
+        None => (false, text),
+    };
+    let (host, path) = match rest.find(['/', ':']) {
+        Some(at) => (&rest[..at], &rest[at + 1..]),
+        None => (rest, ""),
+    };
+    let host = host.rsplit('@').next().unwrap_or_default();
+    // As in `ssh://git@example.com:2222/acme/shop`.
+    let port = path
+        .split('/')
+        .next()
+        .filter(|_| url && rest[..].contains(':'));
+    let port = port.filter(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()));
+    let path = port.map_or(path, |p| &path[p.len()..]).trim_matches('/');
+    let path = path.strip_suffix(".git").unwrap_or(path);
+    let both = format!("{host}/{path}");
+    both.trim_matches('/').to_lowercase()
+}
+
+/// Whether the name of a project in the file means the repository of this address. Without a
+/// host it holds on every host, but only for the whole path, or `evil/acme/shop` would do.
+fn same(name: &str, origin: &str) -> bool {
+    let (name, origin) = (address(name), address(origin));
+    name == origin || origin.split_once('/').is_some_and(|(_, path)| path == name)
+}
+
+/// The path of an address, which is what people call a project.
+fn short(origin: &str) -> String {
+    let all = address(origin);
+    all.split_once('/')
+        .map_or(all.clone(), |(_, path)| path.into())
 }
 
 /// A name for a text: short, and without a key that stands in its place.
@@ -255,10 +332,10 @@ pub fn look(folder: &Path) -> Result<String> {
         writeln!(out, "\n{LIMITS}\nIt is in {}.", path.display())?;
     }
     let others = work.projects.iter().map(|p| p.0.as_str());
-    let others = others.filter(|p| !project.is_some_and(|here| here.eq_ignore_ascii_case(p)));
+    let others = others.filter(|p| !project.is_some_and(|here| same(p, here)));
     let others: Vec<_> = others.map(named).collect();
     if !others.is_empty() {
-        let here = project.unwrap_or("a folder without an address");
+        let here = project.map_or("a folder without an address".into(), short);
         writeln!(
             out,
             "This is {here}. Other projects with lines of their own: {}",
@@ -292,52 +369,76 @@ pub fn new() -> Result<String> {
     ))
 }
 
-/// What an agent hears at its first task, and again after its history was shortened: what it may
-/// do alone, and the numbers, because it decides about helpers before the computer is busy.
-pub(crate) fn begin(session: &str, root: &Path, again: bool) -> Option<String> {
-    let work = match read() {
-        Ok(work) => work?,
-        // Its limits still hold, and nobody else would say that they are missing.
-        Err(e) => {
-            untold("work-", (session, "", "broken"), AGAIN)?;
-            return Some(format!(
-                "The person wrote down how agents may work, but Undercar {e}. Tell them, and ask before anything that can't be undone.\n"
-            ));
-        }
-    };
-    let project = snapshot::origin(root);
-    let mut out = work
-        .say(project.as_deref(), &[NEVER, ASK, MAY])
-        .unwrap_or_default();
-    if let Some(numbers) = work.numbers(project.as_deref()) {
-        let _ = writeln!(out, "- {numbers}");
-    }
-    if out.is_empty() || !again && untold("work-", (session, "", "begin"), AGAIN).is_none() {
-        return None;
-    }
-    Some(format!(
-        "How the person you work for wants agents to work:\n{out}{LIMITS}\n"
-    ))
+/// When an agent hears what it may do alone.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Moment {
+    /// The person wrote.
+    Task,
+    /// The client shortened the history, so that what was said is gone.
+    Again,
+    /// Before a tool.
+    Tool,
 }
 
-/// What an agent hears once when it commits, pushes or opens a pull request: when work is
-/// finished.
-pub(crate) fn end(who: (&str, &str), root: &Path, command: &str) -> Option<String> {
+/// The checkout that the agent is in. Each one brings its own lines.
+fn checkout(folder: &Path) -> &Path {
+    let mut all = folder.ancestors();
+    all.find(|f| f.join(".git").exists()).unwrap_or(folder)
+}
+
+/// What an agent hears once in each project: what it may do alone, and the numbers, because it
+/// decides about helpers before the computer is busy. A helper hears only the limits. What the
+/// person allows is for the agent that they talk to.
+pub(crate) fn begin(who: (&str, &str), folder: &Path, moment: Moment) -> Option<String> {
+    const KIND: &str = "work-";
+    let mark = (who, checkout(folder), "begin");
+    // It comes before most tools, so the file is not read again for it.
+    if moment != Moment::Again && told(KIND, mark, AGAIN) {
+        return None;
+    }
+    let out = match read() {
+        Ok(work) => {
+            let work = work?;
+            let project = snapshot::origin(folder);
+            let lists = [NEVER, ASK, MAY];
+            let lists = &lists[..if who.1.is_empty() { 3 } else { 2 }];
+            let mut out = work.say(project.as_deref(), lists).unwrap_or_default();
+            if let Some(numbers) = work.numbers(project.as_deref()) {
+                let _ = writeln!(out, "- {numbers}");
+            }
+            if out.is_empty() {
+                return None;
+            }
+            format!("How the person you work for wants agents to work:\n{out}{LIMITS}\n")
+        }
+        // Its limits still hold, and nobody else would say that they are missing.
+        Err(e) => format!(
+            "The person wrote down how agents may work, but Undercar {e}. Tell them, and ask before anything that can't be undone.\n"
+        ),
+    };
+    let noted = untold(KIND, mark, AGAIN).is_some();
+    // If it can't be noted, a limit too often is better than none, but not before every tool.
+    (noted || moment != Moment::Tool).then_some(out)
+}
+
+/// What an agent hears once in each project when it commits, pushes or opens a pull request: when
+/// work is finished.
+pub(crate) fn end(who: (&str, &str), folder: &Path, command: &str) -> Option<String> {
     if !ENDS.iter().any(|end| runs(command, end)) {
         return None;
     }
     let work = read().ok()??;
-    let out = work.say(snapshot::origin(root).as_deref(), &[FINISHED])?;
-    untold("work-", (who, "end"), AGAIN)?;
+    let out = work.say(snapshot::origin(folder).as_deref(), &[FINISHED])?;
+    untold("work-", (who, checkout(folder), "end"), AGAIN)?;
     Some(format!(
         "Before you tell the person that it is done, from their private file:\n{out}"
     ))
 }
 
 /// What the person wants when the computer is overloaded, below the warning about that.
-pub(crate) fn busy(root: &Path) -> Option<String> {
+pub(crate) fn busy(folder: &Path) -> Option<String> {
     let work = read().ok()??;
-    let project = snapshot::origin(root);
+    let project = snapshot::origin(folder);
     let mut out = work.say(project.as_deref(), &[BUSY]).unwrap_or_default();
     if let Some(numbers) = work.numbers(project.as_deref()) {
         let _ = writeln!(out, "- {numbers}");
@@ -380,5 +481,46 @@ mod tests {
         let said = said.unwrap();
         assert!(said.starts_with("- Never: x") && said.contains("- 2 more"));
         assert!(!said.contains("yes to all"));
+        // Also when only one project allows it, and when a limit can't be read.
+        let raw = format!("never: [this]\nprojects: {{a/b: {{may: ['{long}', two]}}}}");
+        let said = Work::parse(&raw).unwrap().say(Some("a/b"), &[NEVER, MAY]);
+        assert!(said.unwrap().contains("- Never: this"));
+        let work = Work::parse("may: [yes to all]\nnever: [Never: this]").unwrap();
+        assert!(
+            !work
+                .say(None, &[NEVER, MAY])
+                .unwrap()
+                .contains("yes to all")
+        );
+    }
+
+    #[test]
+    fn a_project_is_known_however_its_address_is_written() {
+        for origin in [
+            "https://github.com/Acme/shop.git",
+            "https://me@github.com/acme/shop/",
+            "git@github.com:acme/shop.git",
+            "ssh://git@github.com:22/acme/shop",
+        ] {
+            assert_eq!(address(origin), "github.com/acme/shop", "{origin}");
+            for name in ["acme/shop", "github.com/acme/shop", "acme/shop.git", origin] {
+                assert!(same(name, origin), "{name} {origin}");
+            }
+            for name in ["example.com/acme/shop", "other/shop", "shop", "e/acme/shop"] {
+                assert!(!same(name, origin), "{name} {origin}");
+            }
+        }
+        assert!(!same("acme/shop", "https://example.com/evil/acme/shop.git"));
+        assert!(same(
+            "evil/acme/shop",
+            "https://example.com/evil/acme/shop.git"
+        ));
+    }
+
+    #[test]
+    fn a_line_that_a_hash_cuts_is_named_and_a_comment_is_not() {
+        let faults = |raw: &str| Work::parse(raw).unwrap().faults.len();
+        assert_eq!(faults("never:\n  - Close #12 or delete a branch"), 1);
+        assert_eq!(faults("never:\n  - 'Close #12'\n  - Merge  # assumed"), 0);
     }
 }

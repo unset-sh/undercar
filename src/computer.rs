@@ -7,7 +7,7 @@ use std::{
     fmt::Write as _,
     fs::{self, File},
     hash::{DefaultHasher, Hash, Hasher},
-    path::Path,
+    path::{Path, PathBuf},
     thread,
     time::{Duration, Instant, SystemTime},
 };
@@ -67,19 +67,34 @@ fn overloaded((load, cores): (f64, usize)) -> bool {
     load >= OVERLOADED * cores
 }
 
-/// Notes that something is said now. `None` if it was said less than `again` ago, or if that
-/// cannot be noted, because then it would come every time. The names of the files tell nothing.
-pub(crate) fn untold(kind: &str, what: impl Hash, again: Duration) -> Option<()> {
+/// The file that notes when something was said. Its name tells nothing.
+fn mark(kind: &str, what: impl Hash) -> Option<PathBuf> {
     let mut hasher = DefaultHasher::new();
     what.hash(&mut hasher);
-    let folder = home().ok()?.join("computer");
-    let told = folder.join(format!("{kind}{:016x}", hasher.finish()));
-    let age = |path: &Path| fs::metadata(path).ok()?.modified().ok()?.elapsed().ok();
+    let name = format!("{kind}{:016x}", hasher.finish());
+    Some(home().ok()?.join("computer").join(name))
+}
+
+fn age(path: &Path) -> Option<Duration> {
+    fs::metadata(path).ok()?.modified().ok()?.elapsed().ok()
+}
+
+/// Whether something was said less than `again` ago.
+pub(crate) fn told(kind: &str, what: impl Hash, again: Duration) -> bool {
+    let age = mark(kind, what).and_then(|told| age(&told));
+    age.is_some_and(|age| age < again)
+}
+
+/// Notes that something is said now. `None` if it was said less than `again` ago, or if that
+/// cannot be noted, because then it would come every time.
+pub(crate) fn untold(kind: &str, what: impl Hash, again: Duration) -> Option<()> {
+    let told = mark(kind, what)?;
     if age(&told).is_some_and(|age| age < again) {
         return None;
     }
-    fs::create_dir_all(&folder).ok()?;
-    for old in fs::read_dir(&folder).ok()?.flatten() {
+    let folder = told.parent()?;
+    fs::create_dir_all(folder).ok()?;
+    for old in fs::read_dir(folder).ok()?.flatten() {
         let mine = old.file_name().to_string_lossy().starts_with(kind);
         if mine && age(&old.path()).is_some_and(|age| age >= again) {
             let _ = fs::remove_file(old.path());

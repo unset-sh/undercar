@@ -38,7 +38,7 @@ fn a_project_of_its_own_comes_first_and_only_there() {
     assert!(text.starts_with(begin), "{text}");
     assert!(text.contains("It gives no permission"), "{text}");
     // Another repository can't get at what one project allows.
-    let (_, text) = run(home.path(), "https://example.com/other/shop", &[]);
+    let (_, text) = run(home.path(), "https://example.com/more/acme/shop", &[]);
     assert!(
         text.starts_with("- Ask first") && !text.contains("Without asking"),
         "{text}"
@@ -64,6 +64,10 @@ fn a_line_that_is_lost_is_said_and_a_password_is_not() {
         (
             "projects: {acme/shop: {projects: {}}}",
             "projects: of acme/shop is no known",
+        ),
+        (
+            "projects: {shop: {never: x}}",
+            "a project is called OWNER/NAME",
         ),
         ("never: [hunter2", "no valid YAML"),
         ("hunter2", "has to hold fields"),

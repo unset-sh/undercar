@@ -1730,8 +1730,51 @@ fn how_the_person_wants_work_done_comes_at_its_moment_and_is_not_logged() {
     // The client dropped what the agent had heard.
     let again = || repo.hook("SessionStart", json!({ "source": "compact" }));
     assert!(again().contains("Never: Zebra") && again().contains("Never: Zebra"));
+    // A helper got no task from the person, and what they allow is not for it.
+    repo.write(
+        file,
+        "never: [Zebra]\nmay: [Emu]\nprojects: {org/other: {never: [Newt]}}\n",
+    );
+    let read = json!({ "tool_name": "Read", "tool_input": {}, "agent_id": "second" });
+    assert!(!repo.hook("PreToolUse", read).contains("Zebra"));
+    let text = run("ls", "0/1", "second");
+    assert!(text.contains("Zebra") && !text.contains("Emu"), "{text}");
+    assert!(!run("ls", "0/1", "second").contains("Zebra"), "only once");
+    // An agent that moves on hears what holds there.
+    let other = repo.0.path().join(".git/other");
+    fs::create_dir(&other).unwrap();
+    for args in [
+        &["init", "-q"][..],
+        &[
+            "config",
+            "remote.origin.url",
+            "https://example.com/org/other",
+        ],
+        &[
+            "-c",
+            "user.name=a",
+            "-c",
+            "user.email=a@example.com",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "x",
+        ],
+    ] {
+        let git = Command::new("git").args(args).current_dir(&other).status();
+        assert!(git.unwrap().success());
+    }
+    fs::write(
+        other.join(".undercar.toml"),
+        "name = \"org/water\"\nproduct = \"WA\"\n",
+    )
+    .unwrap();
+    let there = json!({ "tool_name": "Bash", "tool_input": { "command": "ls" }, "cwd": other });
+    assert!(repo.hook("PreToolUse", there).contains("Never: Newt"));
     // Limits that nobody can read are not the same as none.
     repo.write(file, "never: [Zebra");
+    assert!(again().contains("near line 1") && again().contains("near line 1"));
     let text = repo.hook(
         "UserPromptSubmit",
         json!({ "prompt": "Go on", "session_id": "t" }),

@@ -15,10 +15,15 @@
 # - Take an example below, remove the "# " in front of its lines, and put in your own.
 # - One short sentence for each line, with the reason if it isn't plain. With a reason, an agent
 #   can judge a case that you didn't think of.
-# - Keep it short. Agents read may, ask and never at every task, and a long list hides the line that
+# - Keep it short. Agents read may, ask and never in every session, and a long list hides the line that
 #   matters. How to test one project belongs in that project.
+# - Put a sentence with a colon or a # in it in quotes: 'Close #12 only after a yes'
 # - NEVER write a password or key here. Machines belong in: undercar environment
 # - See how it reads: undercar work, inside a project
+#
+# WHO SEES IT
+# - The agent that you talk to sees may, ask, never and the numbers once in each project. Its
+#   helpers see them without may, before they do more than read.
 #
 # FOR AN AGENT THAT FILLS IT IN WITH A PERSON
 # - Write down only what the person said, and show them each line before you save it.
@@ -36,8 +41,9 @@
 #   heavy_runs  How many full test runs or large builds run on this computer at the same time, of
 #               all agents together. A number.
 #   busy        What to do when the computer is overloaded. It sees these only then.
-#   projects    The same fields for one project, which go before those above. Its name is the end
-#               of its address, as in github.com/acme/shop. Without an address it has none.
+#   projects    The same fields for one project, which go before those above. Its name is OWNER/NAME
+#               from the address that its clone came from (git remote get-url origin). With the host,
+#               as in github.com/acme/shop, it holds only there.
 
 # EXAMPLE: everywhere
 #may:

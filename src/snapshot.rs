@@ -171,10 +171,11 @@ fn remote_name(repo: &gix::Repository) -> Option<String> {
     (!name.is_empty() && !owner.is_empty()).then(|| format!("{owner}/{name}"))
 }
 
-/// The end of the address that a checkout came from, such as `acme/shop`. The person's own Git
-/// settings say it. A repository can call itself anything in its files.
+/// The address that a checkout came from. The person's own Git settings say it. A repository can
+/// call itself anything in its files.
 pub(crate) fn origin(folder: &Path) -> Option<String> {
-    remote_name(&open(folder).ok()?)
+    let config = open(folder).ok()?.config_snapshot().clone();
+    Some(config.string("remote.origin.url")?.to_string())
 }
 
 impl Snapshot {
