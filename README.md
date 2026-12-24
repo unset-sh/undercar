@@ -101,6 +101,7 @@ Write down once how a new repository on GitHub should be: its settings, the rule
 ```sh
 undercar github --new                 # makes the file from a template with instructions
 undercar github acme/shop             # prints the commands for a new repository, and runs none
+undercar github acme/shop --kind live # the same for one kind, if yours differ, such as those with a live system
 ```
 
 [The template](src/templates/github.txt) explains each part. The settings and rules have GitHub's own names, so a rule exported from a repository you like fits in. The agent shows you what it will do, runs the commands with `gh` after your yes, and reads every setting back, because GitHub accepts some without applying them. Visibility is only used to create a repository, and Undercar leaves it out of the settings, so that the commands can't publish one that exists already.

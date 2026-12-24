@@ -394,7 +394,8 @@ fn checkout_command() -> Command {
             Command::new("github")
                 .about("Print the commands that set up a new GitHub repository as you wrote down once: settings, branches, rules and what agents do there. Runs none of them")
                 .arg(arg!([REPOSITORY] "The new one, as OWNER/NAME"))
-                .arg(arg!(--new "Make the file for it, a template with instructions").conflicts_with("REPOSITORY")),
+                .arg(arg!(--kind <NAME> "Which kind of repository, if the file tells several apart"))
+                .arg(arg!(--new "Make the file for it, a template with instructions").conflicts_with_all(["REPOSITORY", "kind"])),
         )
         .subcommand(
             Command::new("collect")
@@ -597,7 +598,8 @@ fn command(args: &clap::ArgMatches) -> Result<bool> {
         let text = match args.get_flag("new") {
             true => new_repository::new()?,
             false => {
-                new_repository::plan(args.get_one::<String>("REPOSITORY").map(String::as_str))?
+                let word = |key: &str| args.get_one::<String>(key).map(String::as_str);
+                new_repository::plan(word("REPOSITORY"), word("kind"))?
             }
         };
         print!("{text}");
