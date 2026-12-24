@@ -1,12 +1,19 @@
 //! What others changed at the same time: on branches that are not merged yet, and on the main
 //! branch since this work began. Git knows both, as far as somebody pushed them.
-use crate::{Result, connect::clean_git, git, git_output, log::Row, report::short, snapshot};
+use crate::{
+    Result,
+    connect::clean_git,
+    git, git_output,
+    log::{Event, Row},
+    report::short,
+    snapshot,
+};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write,
     path::Path,
     process::{Child, Stdio},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 /// Undercar's own copies of the branches. Moving `origin/*` in the background would change what
@@ -16,6 +23,13 @@ const COPIES: &str = "refs/undercar/heads/";
 const CLONED: &str = "refs/remotes/origin/";
 /// Older work is more likely forgotten than going on.
 const SINCE: &str = "--since=2.days";
+/// A branch without a commit for this long may be paused or dropped. While it rests, it is named
+/// once per session and not at every file. Longer than most nights, so that work that goes on the
+/// next morning counts as going on.
+const QUIET: Duration = Duration::from_secs(12 * 60 * 60);
+/// Stands in the log before the newest commit and the name of such a branch, with colons between
+/// them. No branch name can hold a colon.
+const ASLEEP: &str = "quiet:";
 /// Branches named for one file, and files named at the end.
 const BRANCHES: usize = 2;
 const FILES: usize = 5;
@@ -76,6 +90,33 @@ pub struct Others {
     prefix: &'static str,
     /// The name of the main branch, without the prefix.
     main: String,
+}
+
+/// What an agent should know about a file before it changes it.
+pub struct Told {
+    pub path: String,
+    pub text: String,
+    /// `main` or `branch`, for the log.
+    pub result: &'static str,
+    /// The branches that the text names, for the log.
+    pub branches: String,
+}
+
+/// The quiet branches that these lines of the log name, each with its newest commit, as far as the
+/// agent still knows them.
+pub fn quiet<'a>(rows: impl IntoIterator<Item = &'a Row>) -> BTreeSet<String> {
+    let mut told = BTreeSet::new();
+    for row in rows {
+        // The client shortened its history, so the line about the branch may be gone.
+        if row.event == Event::Told && row.tool == "SessionStart" {
+            told.clear();
+        }
+        if row.event == Event::Elsewhere {
+            let names = row.detail.split(' ');
+            told.extend(names.filter_map(|n| Some(n.strip_prefix(ASLEEP)?.to_owned())));
+        }
+    }
+    told
 }
 
 struct Change {
@@ -186,9 +227,25 @@ impl Others {
                 .is_ok()
     }
 
-    /// What an agent should know before it changes these files, each with its text and a word for
-    /// the log. Empty if Git cannot tell.
-    pub fn about(&self, paths: &[&str]) -> Vec<(String, String, &'static str)> {
+    /// The branches whose newest commit is old, whatever file it changed, with `COMMIT:NAME`.
+    fn asleep(&self) -> BTreeMap<String, String> {
+        let format = "--format=%(committerdate:unix) %(objectname) %(refname)";
+        let raw = self.git(&["for-each-ref", format, self.prefix]);
+        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+        let now = now.map(|n| n.as_secs()).unwrap_or_default();
+        let old = |line: &str| {
+            let mut parts = line.splitn(3, ' ');
+            let age = now.saturating_sub(parts.next()?.parse().ok()?);
+            let commit = parts.next()?.get(..12)?;
+            let name = parts.next()?.strip_prefix(self.prefix)?;
+            (age > QUIET.as_secs()).then(|| (name.to_owned(), format!("{commit}:{name}")))
+        };
+        raw.unwrap_or_default().lines().filter_map(old).collect()
+    }
+
+    /// What an agent should know before it changes these files. Empty if Git cannot tell. Branches
+    /// that it was already `told` about as quiet are left out until they get a new commit.
+    pub fn about(&self, paths: &[&str], mut told: BTreeSet<String>) -> Vec<Told> {
         if paths.is_empty() {
             return Vec::new();
         }
@@ -207,9 +264,14 @@ impl Others {
             true => BTreeMap::new(),
             false => self.changes(&[&main, "^HEAD"], paths).unwrap_or_default(),
         };
+        let asleep = match branches.is_empty() {
+            true => BTreeMap::new(),
+            false => self.asleep(),
+        };
         let mut out = Vec::new();
         for path in paths {
             let mut text = String::new();
+            let mut names = Vec::new();
             let same = || self.git(&["diff", "--quiet", "HEAD", &main, "--", path]);
             if let Some(c) = newer.get(*path).and_then(|all| all.first())
                 && same().is_err()
@@ -222,8 +284,19 @@ impl Others {
             }
             let result = if text.is_empty() { "branch" } else { "main" };
             let open = branches.get(*path).into_iter().flatten();
+            let known = |c: &&Change| {
+                asleep
+                    .get(&c.branch)
+                    .is_some_and(|mark| told.contains(mark))
+            };
+            let open = open.filter(|c| !known(c));
+            // Work that goes on comes first.
+            let (old, new): (Vec<_>, Vec<_>) = open.partition(|c| asleep.contains_key(&c.branch));
+            let open = new.into_iter().chain(old);
             let open = open.filter(|c| !self.arrived(&c.branch, path));
-            for c in open.take(BRANCHES) {
+            let open: Vec<_> = open.take(BRANCHES).collect();
+            for c in open {
+                let quiet = asleep.get(&c.branch);
                 let _ = write!(
                     text,
                     "{path} also changed on the branch {}, {}: \"{}\".",
@@ -233,10 +306,31 @@ impl Others {
                 if plain(&command) {
                     let _ = write!(text, " See it: git diff {command}");
                 }
+                if let Some(mark) = quiet {
+                    let hours = QUIET.as_secs() / 3600;
+                    let _ = write!(
+                        text,
+                        "\nThat branch had no commit for over {hours} hours, so it may be paused or dropped. It won't be named again for other files unless it gets a new commit."
+                    );
+                    let command = format!("{main}...{}", self.reference(&c.branch));
+                    if plain(&command) {
+                        let _ = write!(text, " All of them: git diff --stat {command}");
+                    }
+                    told.insert(mark.clone());
+                }
+                names.push(match quiet {
+                    Some(mark) => format!("{ASLEEP}{mark}"),
+                    None => c.branch.clone(),
+                });
                 text.push('\n');
             }
             if !text.is_empty() {
-                out.push(((*path).to_owned(), text, result));
+                out.push(Told {
+                    path: (*path).to_owned(),
+                    text,
+                    result,
+                    branches: names.join(" "),
+                });
             }
         }
         out
