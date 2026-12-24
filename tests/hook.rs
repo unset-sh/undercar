@@ -91,6 +91,7 @@ impl Repo {
             )
             // The address of its origin is made up.
             .env("GIT_ALLOW_PROTOCOL", "file")
+            .env("UNDERCAR_LOAD", input["load"].as_str().unwrap_or("0/1"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -1453,4 +1454,50 @@ fn a_named_or_repeated_note_says_that_its_code_has_changed_since() {
     repo.write("src/pump.rs", "// pump\nfn start() { run(6) }\n// end\n");
     let text = repo.hook("SessionStart", json!({ "source": "compact" }));
     assert!(text.contains("cites code that has changed since"), "{text}");
+}
+
+#[test]
+fn an_overloaded_computer_is_said_once_to_each_agent_and_not_logged() {
+    let repo = Repo::new();
+    let call = |agent: &str, load: &str| {
+        let input = json!({ "command": "echo" });
+        repo.hook(
+            "PreToolUse",
+            json!({ "tool_name": "Bash", "tool_input": input, "agent_id": agent, "load": load }),
+        )
+    };
+    repo.write(".undercar.toml", "name = \"org/water\"\nproduct = \"WA\"\n");
+    call("", "11/10");
+    assert!(!call("", "11/10").contains("overloaded"));
+    let text = call("", "28/10");
+    assert!(
+        text.contains("overloaded: load 28 on 10 cores")
+            && text.contains("undercar computer --wait"),
+        "{text}"
+    );
+    assert!(!call("", "28/10").contains("overloaded"));
+    assert!(call("helper", "28/10").contains("overloaded"));
+    let log = repo.0.path().join(".git/home/log");
+    for file in fs::read_dir(log).unwrap().flatten() {
+        let text = fs::read_to_string(file.path()).unwrap();
+        // Not even the length of the text, which would tell.
+        assert!(!text.contains("load"), "{text}");
+        assert!(text.matches(",told,").count() <= 1, "{text}");
+    }
+}
+
+#[test]
+fn the_computer_is_described() {
+    let home = tempfile::tempdir().unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_undercar"));
+    command.arg("computer").env("UNDERCAR_HOME", home.path());
+    let out = command.env("CLAUDE_CODE_SESSION_ID", "s").output();
+    let out = out.unwrap();
+    let out = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        out.starts_with("load: ") && out.contains("\nmemory: "),
+        "{out}"
+    );
+    // Not even that it was asked, because the time it took would tell how busy the computer was.
+    assert!(!home.path().join("log").exists());
 }

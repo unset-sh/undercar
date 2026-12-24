@@ -202,18 +202,25 @@ pub fn sync(root: &Path, place: &str, send: bool) -> Result<String> {
         "origin" => place.to_owned(),
         other => address(other).ok_or("share under [log] is no address")?.0,
     };
-    if !send {
-        let there =
-            fetch(root, &url).map_err(|e| format!("cannot fetch logs from {place}: {e}"))?;
-        return Ok(match there {
-            true => format!("fetched the logs of others from {place}\n"),
-            false => format!("no logs at {place} yet\n"),
-        });
-    }
     // Files as committed, because names of new files may not be meant for others yet.
-    let files = mine(&Snapshot::at_in(root, "HEAD")?, place)?;
+    let files = match send {
+        true => mine(&Snapshot::at_in(root, "HEAD")?, place)?,
+        false => BTreeMap::new(),
+    };
     if files.is_empty() {
-        return Ok("no log of an agent to share yet\n".into());
+        let there = fetch(root, &url).map_err(|e| format!("cannot fetch logs from {place}: {e}"));
+        let text = match there {
+            Ok(true) => format!("fetched the logs of others from {place}\n"),
+            Ok(false) => format!("no logs at {place} yet\n"),
+            // Setup scripts agree on a new machine before it can reach the server. Nothing was
+            // lost there, so they go on.
+            Err(e) if send => format!("{e}. The next undercar sync tries again\n"),
+            Err(e) => return Err(e.into()),
+        };
+        return Ok(match send {
+            true => format!("no log of an agent to share yet\n{text}"),
+            false => text,
+        });
     }
     // Another machine can be faster, and then its lines have to come in first.
     let mut tries = (0..3).map(|_| push(root, &url, &files));
