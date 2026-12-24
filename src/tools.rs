@@ -195,8 +195,40 @@ pub(crate) fn script_in(manifest: &str, name: &str) -> Option<String> {
 }
 
 /// Whether a script only says that there is nothing to run here, as the one that `npm init` writes.
-pub(crate) fn always_fails(does: &str) -> bool {
-    does.trim_start().starts_with("echo ") && does.trim_end().ends_with("exit 1")
+fn always_fails(does: &str) -> bool {
+    let ends = does.trim_end().ends_with("exit 1");
+    does.contains("no test specified") || does.trim_start().starts_with("echo ") && ends
+}
+
+/// The part of a script that runs a program in the folder of its manifest, with the words after
+/// the program's name.
+pub(crate) struct Run<'a> {
+    pub words: Vec<&'a str>,
+    /// Nothing runs before or after it, so more words at the end of the script reach it.
+    pub alone: bool,
+    /// The script sets variables for it.
+    pub sets: bool,
+}
+
+pub(crate) fn run<'a>(does: &'a str, program: &[&str]) -> Option<Run<'a>> {
+    let parts: Vec<_> = does.split(['&', '|', ';']).map(str::trim).collect();
+    for part in &parts {
+        let mut words: Vec<_> = part.split_whitespace().collect();
+        if words.first() == Some(&"cd") {
+            return None;
+        }
+        let before = |w: &&&str| w.contains('=') || ["cross-env", "npx", "bunx"].contains(*w);
+        let count = words.iter().take_while(before).count();
+        let sets = words[..count].iter().any(|w| w.contains('='));
+        words.drain(..count);
+        if words.starts_with(program) {
+            words.drain(..program.len());
+            let here = !words.iter().any(|w| w.split('=').next() == Some("--cwd"));
+            let alone = parts.len() == 1;
+            return here.then_some(Run { words, alone, sets });
+        }
+    }
+    None
 }
 
 /// The command for one of the scripts in the manifest at the root, and what the script does.

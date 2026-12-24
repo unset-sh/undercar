@@ -516,6 +516,48 @@ fn bun_runs_each_test_with_the_program_it_is_written_for() {
         ),
         ("own/src/i.ts", "export const i = 1\n".to_owned()),
         ("own/src/i.test.ts", test("bun:test")),
+        // The script runs at the top, or gives something that a shorter command would lose.
+        (
+            "far/package.json",
+            r#"{"scripts": {"test": "cd .. && bun test far"}}"#.to_owned(),
+        ),
+        ("far/j.ts", "export const j = 1\n".to_owned()),
+        ("far/j.test.ts", test("bun:test")),
+        (
+            "far2/package.json",
+            r#"{"scripts": {"test": "bun test --cwd .. far2"}}"#.to_owned(),
+        ),
+        ("far2/k.ts", "export const k = 1\n".to_owned()),
+        ("far2/k.test.ts", test("bun:test")),
+        (
+            "slow/package.json",
+            r#"{"scripts": {"test": "bun test --timeout 30000 --only-failures"}}"#.to_owned(),
+        ),
+        ("slow/l.ts", "export const l = 1\n".to_owned()),
+        ("slow/l.test.ts", test("bun:test")),
+        (
+            "zone/package.json",
+            r#"{"scripts": {"test": "TZ=Asia/Tokyo bun test"}}"#.to_owned(),
+        ),
+        ("zone/m.ts", "export const m = 1\n".to_owned()),
+        ("zone/m.test.ts", test("bun:test")),
+        (
+            "part/package.json",
+            r#"{"scripts": {"test": "bun test --timeout 30000 src"}}"#.to_owned(),
+        ),
+        ("part/n.ts", "export const n = 1\n".to_owned()),
+        ("part/n.test.ts", test("bun:test")),
+        (
+            "vit/package.json",
+            r#"{"scripts": {"test": "vitest run --config x.ts"}, "devDependencies": {"vitest": "5"}}"#.to_owned(),
+        ),
+        ("vit/o.ts", "export const o = 1\n".to_owned()),
+        ("vit/o.test.ts", test("vitest")),
+        // Vite only builds this package.
+        ("apps/two/vite.config.ts", "export default {}\n".to_owned()),
+        ("apps/two/package.json", vitest.to_owned()),
+        ("apps/two/p.ts", "export const p = 1\n".to_owned()),
+        ("apps/two/p.test.ts", test("vitest")),
         // A folder with settings of its own.
         ("lib/bunfig.toml", String::new()),
         ("lib/src/c.ts", "export const c = 1\n".to_owned()),
@@ -570,6 +612,16 @@ fn bun_runs_each_test_with_the_program_it_is_written_for() {
         ("api/a.ts", "bun test ./api/a.test.ts"),
         ("api/b.ts", "api/b.test.ts"),
         ("own/src/i.ts", "bun test --cwd own ./src/i.test.ts"),
+        ("far/j.ts", "bun test ./far/j.test.ts"),
+        ("far2/k.ts", "bun test ./far2/k.test.ts"),
+        ("slow/l.ts", "bun run --cwd slow test ./l.test.ts"),
+        ("zone/m.ts", "bun run --cwd zone test ./m.test.ts"),
+        ("part/n.ts", "part/n.test.ts"),
+        ("vit/o.ts", "vit/o.test.ts"),
+        (
+            "apps/two/p.ts",
+            "bun run --cwd apps vitest run ./two/p.test.ts",
+        ),
         ("lib/src/c.ts", "bun test --cwd lib ./src/c.test.ts"),
         (
             "web/card.svelte",

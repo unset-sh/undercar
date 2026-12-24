@@ -559,7 +559,7 @@ const RUST: &str = "[package]\nname = \"a\"\n";
 fn tools_fit_what_the_repository_holds() {
     const CLIPPY: &str = "run: cargo clippy\n";
     const NODE: &str = r#"{"devDependencies": {"typescript": "5", "vitest": "5"}}"#;
-    let cases: [(Files, &[&str]); 20] = [
+    let cases: [(Files, &[&str]); 21] = [
         (
             &[("Cargo.toml", RUST)],
             &["cargo check --tests", "cargo test"],
@@ -684,6 +684,13 @@ fn tools_fit_what_the_repository_holds() {
                 ),
                 ("bun.lock", "{}"),
             ],
+            &[],
+        ),
+        (
+            &[(
+                "package.json",
+                r#"{"scripts": {"test": "echo \"no test specified\" && exit 0"}}"#,
+            )],
             &[],
         ),
         // What `npm init` writes always fails.

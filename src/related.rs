@@ -218,6 +218,43 @@ fn imports_from(text: &str, name: &str) -> bool {
     })
 }
 
+/// Options of `bun test` without which a test can fail. All of them take a value.
+const BUN_NEEDS: [&str; 11] = [
+    "--preload",
+    "-r",
+    "--require",
+    "--import",
+    "--env-file",
+    "--conditions",
+    "--define",
+    "-d",
+    "--config",
+    "-c",
+    "--timeout",
+];
+const VITEST_NEEDS: [&str; 7] = [
+    "--config",
+    "-c",
+    "--root",
+    "-r",
+    "--dir",
+    "--environment",
+    "--testTimeout",
+];
+
+/// Whether a script gives a program something that a shorter command would leave out.
+fn needs(run: &tools::Run, options: &[&str]) -> bool {
+    let option = |w: &&str| w.split('=').next().is_some_and(|w| options.contains(&w));
+    run.sets || run.words.iter().any(option)
+}
+
+/// Whether a script already says which tests to run, so that one more path would add to them.
+fn names_files(words: &[&str]) -> bool {
+    let before = std::iter::once("").chain(words.iter().copied());
+    let mut pairs = before.zip(words);
+    pairs.any(|(before, word)| !word.starts_with('-') && !BUN_NEEDS.contains(&before))
+}
+
 /// How Bun runs a test, as the words before its path, and the path. The test itself says which
 /// program it is for, so this holds also where a repository uses several.
 fn bun(files: &Snapshot, test: &str) -> Option<(String, String)> {
@@ -227,48 +264,40 @@ fn bun(files: &Snapshot, test: &str) -> Option<(String, String)> {
         "" => String::new(),
         _ => format!(" --cwd {folder}"),
     };
+    let script = |folder: &str| {
+        let manifest = files.text(&within(folder, "package.json"))?;
+        tools::script_in(manifest, "test")
+    };
+    let runs = |folder: &str, program: &[&str]| {
+        script(folder).is_some_and(|s| tools::run(&s, program).is_some())
+    };
     let (folder, words) = if imports_from(text, "bun:test") {
-        // Without what these load or set, the test would fail.
-        let needs = [
-            "--preload",
-            "-r",
-            "--require",
-            "--env-file",
-            "--conditions",
-            "--define",
-        ];
-        let loads = |script: &str| {
-            let mut flags = script.split_whitespace().map(|w| w.split('=').next());
-            flags.any(|w| w.is_some_and(|w| needs.contains(&w)))
-        };
-        let script = |folder: &str| {
-            let manifest = files.text(&within(folder, "package.json"))?;
-            tools::script_in(manifest, "test")
-        };
-        // A package can leave this to a script further up, unless it runs Bun's tests itself.
-        let decides = |f: &str| script(f).is_some_and(|s| loads(&s) || s.starts_with("bun test"));
-        let package = above(test, decides).unwrap_or("");
-        let own = script(package).unwrap_or_default();
-        if loads(&own) {
-            if !own.starts_with("bun test") || own.contains(['&', '|', ';']) {
-                return None;
-            }
-            (package, format!("bun run{} test", at(package)))
+        // Bun reads its settings only in the folder where it runs, and tests can need the folder
+        // in which the script of their package runs them.
+        let good = |f: &str| has(f, "bunfig.toml") || runs(f, &["bun", "test"]);
+        let folder = above(test, good).unwrap_or("");
+        let script = script(folder).unwrap_or_default();
+        let run = tools::run(&script, &["bun", "test"]);
+        if run.as_ref().is_some_and(|r| needs(r, &BUN_NEEDS)) {
+            run.filter(|r| r.alone && !names_files(&r.words))?;
+            (folder, format!("bun run{} test", at(folder)))
         } else {
-            // Bun reads its settings only in the folder where it runs. Tests of a package can
-            // also need its folder, because its own script runs there.
-            let runs = |f: &str| script(f).is_some_and(|s| !tools::always_fails(&s));
-            let folder = above(test, |f| has(f, "bunfig.toml") || runs(f)).unwrap_or("");
             (folder, format!("bun test{}", at(folder)))
         }
     } else if imports_from(text, "vitest") {
         above(test, |f| has(f, "bun.lock") || has(f, "bun.lockb"))?;
-        // The settings can be further up than a package that names Vitest.
-        let settings = |f: &str| {
-            let names = ["vitest.config", "vitest.workspace", "vite.config"];
+        let any = |f: &str, name: &str| {
             let ends = ["ts", "js", "mts", "mjs", "cts", "cjs", "json"];
-            let mut all = names.iter().flat_map(|n| ends.map(|e| format!("{n}.{e}")));
-            all.any(|name| has(f, &name))
+            let mut all = ends.iter().map(|e| within(f, &format!("{name}.{e}")));
+            all.find_map(|path| files.text(&path))
+        };
+        // The settings can be further up than a package that names Vitest. Those of Vite may only
+        // say how to build a package.
+        let settings = |f: &str| {
+            any(f, "vitest.config").is_some()
+                || any(f, "vitest.workspace").is_some()
+                || any(f, "vite.config").is_some_and(|t| t.contains("test:"))
+                || runs(f, &["vitest"])
         };
         let uses = |f: &str| {
             let manifest = files.text(&within(f, "package.json"));
@@ -278,8 +307,10 @@ fn bun(files: &Snapshot, test: &str) -> Option<(String, String)> {
         let folder = above(test, settings).unwrap_or(named);
         // Bun finds a program in the folder where it runs or further up, never further down.
         above(&within(folder, "package.json"), uses)?;
+        let script = script(folder).unwrap_or_default();
+        let run = tools::run(&script, &["vitest"]);
         // At the root, the command that the settings or manifests give covers more.
-        if folder.is_empty() {
+        if folder.is_empty() || run.is_some_and(|r| needs(&r, &VITEST_NEEDS)) {
             return None;
         }
         (folder, format!("bun run{} vitest run", at(folder)))
