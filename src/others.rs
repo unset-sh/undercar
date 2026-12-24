@@ -65,7 +65,7 @@ pub fn after(root: &Path, row: &Row) -> bool {
 
 /// Whether a shell takes these words as they are. A branch name can hold `$(...)` or `;`, and an
 /// agent may run the command that it is shown.
-fn plain(words: &str) -> bool {
+pub(crate) fn plain(words: &str) -> bool {
     let fine = |c: char| c.is_alphanumeric() || " ./_-+@:".contains(c);
     words.chars().all(fine)
 }
