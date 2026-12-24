@@ -2214,7 +2214,7 @@ pub fn answer(raw: &str, fallback: Option<&Path>) -> Result<Option<String>> {
     // Both below the line that counts what was said, because the log can be public.
     if event == "UserPromptSubmit" && settings(&log.here.root).is_some_and(|c| c.task) {
         let prompt = input["prompt"].as_str().unwrap_or_default();
-        said = join(said, environment::named(prompt));
+        said = join(said, environment::named(id, prompt));
     }
     if event == "PreToolUse" && settings(&log.here.root).is_some_and(|c| c.file_open) {
         let agent = input["agent_id"].as_str().unwrap_or_default();

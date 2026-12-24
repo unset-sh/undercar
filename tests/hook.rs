@@ -1660,7 +1660,8 @@ fn a_place_that_the_person_names_is_known_and_not_logged() {
         !text.contains("192.0") && !text.contains("A server"),
         "{text}"
     );
-    assert!(!ask("Repair the pump").contains(KNOWS));
+    assert!(!ask("And the homelab?").contains(KNOWS), "only once");
+    assert!(ask("Look at homelab/media-vm").contains("has media-vm."));
     // Neither the line nor the command that it leads to leaves a trace, because logs can be shared.
     let command = json!({ "command": "undercar environment homelab; ssh me@192.0.2.7" });
     repo.tool(command.clone());

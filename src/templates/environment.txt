@@ -3,7 +3,7 @@
 #
 # This file is private. It stays on this computer, outside every repository, and all of your
 # projects use the same one. Undercar shows it only when asked, never puts it into its log, and
-# refuses to share a note that holds an address from it.
+# refuses to share a note that holds the address of one of your machines.
 #
 # HOW TO FILL IT IN
 # - Begin with what agents ask you about most. Three places are a good start.
@@ -20,11 +20,12 @@
 #
 # THE FIELDS. Only "what" is needed.
 #   the name    What you call it when you talk, such as homelab. When you write a name in a task,
-#               the agent is told that this list knows it. So avoid everyday words such as "web".
+#               the agent is told that this list knows it. So avoid everyday words such as "web", "cloud" or "test".
 #   what        One line: what it is and what it is for.
 #   care        What an agent must know before it touches it. Say "production" where it is.
 #   where       The place, provider, region or project. Not a street address.
-#   address     Host name or IP address. Several: [10.0.0.10, nas.example.net]
+#   address     Host name or IP address of your own machine. Several: [192.0.2.10, nas.example.net]
+#               Undercar shares no note that holds one of these, so leave out public sites.
 #   reach       The exact command or page that gets in, such as: ssh pve
 #   needs       What has to be on first, such as a VPN.
 #   key_in      WHERE the key or password is kept, such as: 1Password, entry "Proxmox".

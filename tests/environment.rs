@@ -49,7 +49,7 @@ fn a_new_list_is_a_template_that_only_its_owner_can_read() {
     }
     let (_, text) = run(home.path(), &[]);
     assert!(
-        text.contains("still empty") && !text.contains("Proxmox"),
+        text.contains("no entry yet") && !text.contains("Proxmox"),
         "{text}"
     );
     // It never replaces what someone wrote.
@@ -118,6 +118,7 @@ fn a_password_in_the_list_is_never_shown() {
         ("    what: [hunter2\n", "no valid YAML"),
         ("    inside: hunter2\n", "inside: of nas has to hold"),
         ("password: hunter2\n", "stands beside places:"),
+        ("    reach: mysql -phunter2\n", "reach: of nas looks as if"),
     ] {
         fs::write(&file, format!("places:\n  nas:\n    care: slow\n{bad}")).unwrap();
         for args in [&[][..], &["nas"]] {
@@ -128,6 +129,30 @@ fn a_password_in_the_list_is_never_shown() {
             );
         }
     }
+}
+
+#[test]
+fn what_is_left_out_is_said_also_when_a_name_is_not_found() {
+    let home = tempfile::tempdir().unwrap();
+    let file = home.path().join("environment.yaml");
+    fs::write(&file, "places:\n  nas: Files\n  cloud: {what: Shop}\n").unwrap();
+    let (good, text) = run(home.path(), &["nas"]);
+    assert!(!good && text.contains("It has cloud"), "{text}");
+    assert!(text.contains("nas has to hold fields"), "{text}");
+    // A key in the place of a name, and one that would fill the answer.
+    let key = format!("ghp_{}", "a1".repeat(18));
+    let long = "n".repeat(900);
+    fs::write(
+        &file,
+        format!("places:\n  {key}: {{{key}: 1}}\n  {long}: {{}}\n"),
+    )
+    .unwrap();
+    let (_, text) = run(home.path(), &[]);
+    assert!(
+        !text.contains("ghp_") && !text.contains(&"n".repeat(61)),
+        "{text}"
+    );
+    assert!(text.contains("looks like a key"), "{text}");
 }
 
 #[test]

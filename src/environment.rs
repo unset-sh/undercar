@@ -1,16 +1,18 @@
 //! The machines and services of a person that agents may need, in one private file on the
 //! computer. No repository can say these things, and none may ever hold them. So nothing here goes
 //! into the log, and `leaks` keeps the addresses out of notes that are shared.
-use crate::{Result, branch, connect::home, interview::today, snapshot};
+use crate::{Result, branch, computer, connect::home, interview::today, snapshot};
 use jiff::civil::Date;
 use regex::Regex;
 use serde_json::{Map, Value};
 use std::{
+    collections::BTreeSet,
     fmt::Write as _,
     fs,
     io::{ErrorKind, Write as _},
     net::IpAddr,
     path::PathBuf,
+    time::Duration,
 };
 
 const TEMPLATE: &str = include_str!("templates/environment.txt");
@@ -71,16 +73,90 @@ struct List {
     places: Vec<Place>,
     /// What is wrong with the file. Never what it says there, which could be a secret.
     faults: Vec<String>,
+    /// What no shared text may hold.
+    ips: BTreeSet<IpAddr>,
+    hosts: BTreeSet<String>,
 }
 
 fn path() -> Result<PathBuf> {
     Ok(home()?.join("environment.yaml"))
 }
 
-/// Whether a value holds a password, which some commands and addresses can.
+/// Whether a value holds a password in one of the forms that are common in commands and settings.
 fn password(text: &str) -> bool {
-    let inside = r"(?i)://[^/\s:@]+:[^/\s@]+@|\bsshpass\s+-p|--?(password|passwd|token|secret)[= ]\S|\w*(password|passwd|token|secret|api_?key)\s*[=:]\s*\S";
-    branch::secret(text).is_some() || Regex::new(inside).is_ok_and(|r| r.is_match(text))
+    const FORMS: [&str; 7] = [
+        r"://[^/\s:@]*:[^/\s@]+@",
+        r"\bsshpass\s+-p",
+        r"\bmysql\S*\s(.*\s)?-p\S",
+        r"\s(-u|--user)[ =]?[^\s:]+:\S",
+        r"\bbearer\s+\S{8}",
+        r"--?(password|passwd|passphrase|token|secret)[= ]\S",
+        // `1Password: entry` is a place that keeps one.
+        r"(^|\W)(([a-z_]\w*)?(password|passwd|passphrase|token|secret|api_?key)|pw|pass)\s*[=:]\s*\S",
+    ];
+    let all = Regex::new(&format!("(?i){}", FORMS.join("|")));
+    branch::secret(text).is_some() || all.is_ok_and(|all| all.is_match(text))
+}
+
+/// A name for a text: of one line, not too long, and without a key that stands in its place.
+fn named_as(name: &str) -> String {
+    const LONG: usize = 60;
+    if password(name) {
+        return "(a name that looks like a key)".into();
+    }
+    let short: String = name.chars().take(LONG).collect();
+    short.replace(char::is_control, " ")
+}
+
+/// The IP addresses in a text, however they are written there, without those that every computer
+/// has. A version of four numbers looks the same.
+fn ips(text: &str) -> BTreeSet<IpAddr> {
+    const FORMS: &str = r"[0-9]+(?:\.[0-9]+)+|[0-9a-fA-F]*:[0-9a-fA-F:.]+";
+    let Ok(forms) = Regex::new(FORMS) else {
+        return BTreeSet::new();
+    };
+    let mut all = BTreeSet::new();
+    for found in forms.find_iter(text) {
+        let whole = found.as_str().trim_end_matches('.');
+        // `8080:10.0.0.5:80` is an address between two ports.
+        match whole
+            .parse()
+            .or_else(|_| whole.trim_end_matches(':').parse())
+        {
+            Ok(ip) => drop(all.insert(ip)),
+            Err(_) => all.extend(whole.split(':').filter_map(|p| p.parse::<IpAddr>().ok())),
+        }
+    }
+    all.retain(|ip| !ip.is_loopback() && !ip.is_unspecified());
+    all
+}
+
+/// Whether an address means something only in somebody's own network.
+fn own(ip: &IpAddr) -> bool {
+    match ip {
+        // The last are those of Tailscale and other providers that share addresses.
+        IpAddr::V4(ip) => {
+            ip.is_private() || (ip.octets()[0] == 100 && ip.octets()[1] & 0xc0 == 0x40)
+        }
+        IpAddr::V6(ip) => ip.is_unique_local(),
+    }
+}
+
+/// The host names in the text of an `address`, which may be a URL or have a port.
+fn hosts(text: &str) -> impl Iterator<Item = String> {
+    let words = text.split(|c: char| c.is_whitespace() || matches!(c, ',' | '"' | '\''));
+    words.filter_map(|word| {
+        let word = word.split_once("://").map_or(word, |w| w.1);
+        let word = word.split(['/', '?', '#']).next()?;
+        let word = word.rsplit('@').next()?.split(':').next()?;
+        let host = word
+            .trim_start_matches("*.")
+            .trim_matches('.')
+            .to_lowercase();
+        let (_, last) = host.rsplit_once('.')?;
+        // Neither a version nor an IP address.
+        last.starts_with(char::is_alphabetic).then_some(host)
+    })
 }
 
 /// A value as one text. Lists are joined.
@@ -105,7 +181,11 @@ impl List {
             let line = e.location().map(|l| format!(" near line {}", l.line()));
             format!("it is no valid YAML{}", line.unwrap_or_default())
         })?;
-        let mut list = Self::default();
+        // Anywhere, also in a field that is left out and in a comment.
+        let mut list = Self {
+            ips: ips(raw).into_iter().filter(own).collect(),
+            ..Self::default()
+        };
         match &all {
             Value::Null => {}
             Value::Object(all) => {
@@ -147,7 +227,7 @@ impl List {
 
     fn one(&mut self, name: &str, fields: &Value, around: &[String]) {
         let mut place = Place {
-            name: name.replace(char::is_control, " "),
+            name: named_as(name),
             around: around.to_vec(),
             fields: Vec::new(),
         };
@@ -171,6 +251,12 @@ impl List {
                 ));
                 continue;
             };
+            if matches!(field, "address" | "reach") {
+                self.ips.extend(ips(&text));
+            }
+            if field == "address" {
+                self.hosts.extend(hosts(&text));
+            }
             let bad = password(&text);
             if bad {
                 self.faults.push(format!(
@@ -181,9 +267,7 @@ impl List {
         }
         let known = |k: &str| k == INSIDE || FIELDS.contains(&k);
         for key in fields.keys().filter(|k| !known(k)) {
-            // The name can be a mistake too, such as a password without a field.
-            let key: String = key.chars().filter(|c| !c.is_control()).take(20).collect();
-            let key = if password(&key) { "?".into() } else { key };
+            let key = named_as(key);
             self.faults.push(format!(
                 "{key}: of {path} is no known field, so it is left out. The fields are {} and {INSIDE}",
                 FIELDS.join(", ")
@@ -191,10 +275,7 @@ impl List {
         }
         self.places.push(place);
         if let Some(more) = fields.get(INSIDE) {
-            self.add(
-                more,
-                &[around, &[name.replace(char::is_control, " ")]].concat(),
-            );
+            self.add(more, &[around, &[named_as(name)]].concat());
         }
     }
 
@@ -252,7 +333,7 @@ pub fn look(name: Option<&str>) -> Result<String> {
     match name {
         None if list.places.is_empty() => writeln!(
             out,
-            "The list is still empty. Fill it in as its first lines explain: {}",
+            "The list has no entry yet. Fill it in as its first lines explain: {}",
             path.display()
         )?,
         None => {
@@ -270,11 +351,14 @@ pub fn look(name: Option<&str>) -> Result<String> {
             let found = list.find(name);
             if found.is_empty() {
                 let names: Vec<_> = list.places.iter().map(Place::path).collect();
-                return Err(match names.is_empty() {
-                    true => format!("the list in {} is still empty", path.display()),
+                let mut out = match names.is_empty() {
+                    true => format!("the list in {} has no entry", path.display()),
                     false => format!("the list has no {name}. It has {}", names.join(", ")),
+                };
+                for fault in &list.faults {
+                    write!(out, "\nTo put right in the file: {fault}")?;
                 }
-                .into());
+                return Err(out.into());
             }
             for place in found {
                 show(&mut out, &list, place, today)?;
@@ -364,48 +448,61 @@ pub fn new() -> Result<String> {
     Ok(out)
 }
 
-/// Whether a text holds this word, not only as a part of a longer one.
-fn holds(text: &str, word: &str) -> bool {
-    let part = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_');
+/// Whether a text holds this word where `before` and `after` can stand around it.
+fn holds(text: &str, word: &str, before: fn(char) -> bool, after: fn(char) -> bool) -> bool {
     text.match_indices(word).any(|(at, _)| {
-        let mut after = text[at + word.len()..].chars();
-        let next = after.next();
+        let mut rest = text[at + word.len()..].chars();
+        let next = rest.next();
         // A sentence can end after it, but `nas.example.net` does not name `nas`.
-        let goes_on = next == Some('.') && after.next().is_some_and(part);
-        !text[..at].ends_with(|c| part(c) || c == '.') && !next.is_some_and(part) && !goes_on
+        let goes_on = next == Some('.') && rest.next().is_some_and(part);
+        text[..at].chars().next_back().is_none_or(before)
+            && next.is_none_or(|c| !part(c) && after(c))
+            && !goes_on
     })
 }
 
-/// What an agent hears if the person's message names a place: only that the list knows it.
-pub(crate) fn named(prompt: &str) -> Option<String> {
+fn part(c: char) -> bool {
+    c.is_alphanumeric() || matches!(c, '-' | '_')
+}
+
+/// Whether a message names a place, and not a folder, a web address or a tag that is called so.
+fn names(text: &str, name: &str) -> bool {
+    let before = |c| !part(c) && !matches!(c, '.' | '/' | '<');
+    holds(text, name, before, |c| !matches!(c, '/' | '>'))
+}
+
+/// What an agent hears if the person's message names a place: only that the list knows it, and
+/// once a day in each session.
+pub(crate) fn named(session: &str, prompt: &str) -> Option<String> {
     const MANY: usize = 5;
+    const AGAIN: Duration = Duration::from_secs(24 * 60 * 60);
     // A list that cannot be read says so when someone asks for it.
     let list = read().ok()??;
     let prompt = prompt.to_lowercase();
-    let mut names = Vec::new();
+    let mut found = BTreeSet::new();
     for place in &list.places {
-        let name = &place.name;
-        if name.chars().count() > 2 && holds(&prompt, &name.to_lowercase()) && !names.contains(name)
-        {
-            names.push(name.clone());
+        let said = |name: &str| names(&prompt, &name.to_lowercase());
+        if place.name.chars().count() > 2 && (said(&place.name) || said(&place.path())) {
+            found.insert(place.name.as_str());
         }
     }
-    let more = names.len().saturating_sub(MANY);
-    names.truncate(MANY);
-    let more = match more {
+    found.retain(|name| computer::untold("named-", (session, name), AGAIN).is_some());
+    let more = match found.len().saturating_sub(MANY) {
         0 => String::new(),
         more => format!(" and {more} more"),
     };
-    (!names.is_empty()).then(|| {
+    let few: Vec<_> = found.into_iter().take(MANY).collect();
+    (!few.is_empty()).then(|| {
         format!(
             "The person's private list of machines and services has {}{more}. How to reach it and what to be careful with: undercar environment NAME\n",
-            names.join(", ")
+            few.join(", ")
         )
     })
 }
 
 /// Whether a text that is about to be shared holds an address from the list. If the list cannot
-/// be read, nobody can tell, so that is a reason too.
+/// be read, nobody can tell, so that is a reason too. The answer can reach a log, so it does not
+/// say which address.
 pub(crate) fn leaks(text: &str) -> Option<&'static str> {
     let list = match read() {
         Ok(list) => list?,
@@ -415,33 +512,15 @@ pub(crate) fn leaks(text: &str) -> Option<&'static str> {
             );
         }
     };
-    let text = text.to_lowercase();
-    let part = |c: char| !(c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | ':'));
-    let all = list.places.iter().flat_map(|place| {
-        let of = |field: &str| place.get(field).unwrap_or_default().to_lowercase();
-        // Elsewhere a name with a dot is often public, such as the page of a provider.
-        let own = of("address");
-        let own = own.split(part).filter(|w| w.contains('.') || ip(w));
-        let others = FIELDS.map(of).join(" ");
-        let others = others.split(part).filter(|w| ip(w));
-        own.chain(others).map(str::to_owned).collect::<Vec<_>>()
-    });
-    let found = all
-        .map(|word| match word.rsplit_once(':') {
-            // A port, but not a part of an IPv6 address.
-            Some((host, _)) if !host.contains(':') => host.to_owned(),
-            _ => word.trim_matches(['.', ':']).to_owned(),
-        })
-        .any(|word| word.len() > 3 && holds(&text, &word));
-    found.then_some("an address from the private list of machines, see undercar environment")
-}
-
-/// Whether a word is an address of a machine, with or without a port.
-fn ip(word: &str) -> bool {
-    let word = word.trim_matches(['.', ':']);
-    let host = word.rsplit_once(':').map_or(word, |w| w.0);
-    let address = word.parse().or_else(|_| host.parse::<IpAddr>());
-    address.is_ok_and(|a| !a.is_loopback() && !a.is_unspecified())
+    let host = || {
+        let text = text.to_lowercase();
+        // A longer name that ends in it gives it away too.
+        let mut hosts = list.hosts.iter();
+        hosts.any(|host| holds(&text, host, |c| !part(c), |_| true))
+    };
+    (!list.ips.is_disjoint(&ips(text)) || host()).then_some(
+        "an IP address or host name from the private list of machines. See undercar environment",
+    )
 }
 
 #[cfg(test)]
@@ -452,6 +531,8 @@ mod tests {
     fn the_examples_of_the_template_are_right_and_not_taken_for_real() {
         let list = List::parse(TEMPLATE).unwrap();
         assert!(list.places.is_empty() && list.faults.is_empty());
+        // Or nobody with a new list could share a note with the address of an example.
+        assert!(list.ips.is_empty() && list.hosts.is_empty());
         let (_, examples) = TEMPLATE.split_once("\nplaces:\n").unwrap();
         let filled: String = examples
             .lines()
@@ -477,29 +558,71 @@ mod tests {
     fn a_password_is_seen_and_words_about_one_are_not() {
         for bad in [
             "https://me:hunter2@nas",
+            "https://:hunter2@nas",
             "sshpass -p hunter2 ssh nas",
             "PGPASSWORD=hunter2 psql",
             "mysql --password hunter2",
+            "mysql -u root -phunter2",
+            "curl -u me:hunter2 nas",
+            "Authorization: Bearer hunter2hunter2",
             "password: hunter2",
+            "pw: hunter2",
+            "api_key=hunter2",
         ] {
             assert!(password(bad), "{bad}");
         }
         for good in [
             "1Password, entry \"Proxmox\"",
+            "1Password: entry Proxmox",
             "the password is in the safe",
             "ssh -p 2222 me@nas",
             "https://nas:8006",
+            "docker run -u 1000 -p 80:80 app",
         ] {
             assert!(!password(good), "{good}");
         }
     }
 
     #[test]
-    fn a_name_counts_only_as_a_word_of_its_own() {
-        assert!(holds("deploy it to the nas.", "nas"));
-        assert!(holds("the nas, please", "nas"));
-        assert!(!holds("nas.example.net", "nas") && !holds("a nas-tool", "nas"));
-        assert!(!holds("210.0.0.1", "10.0.0.1") && !holds("10.0.0.12", "10.0.0.1"));
-        assert!(holds("at 10.0.0.1:80", "10.0.0.1"));
+    fn a_message_names_a_place_only_as_a_word_of_its_own() {
+        for text in ["put it on the nas.", "the nas, please", "ssh me@nas", "nas"] {
+            assert!(names(text, "nas"), "{text}");
+        }
+        for text in [
+            "nas.example.net",
+            "a nas-tool",
+            "fix src/nas/main.rs",
+            "https://nas/x",
+            "<nas>",
+        ] {
+            assert!(!names(text, "nas"), "{text}");
+        }
+    }
+
+    #[test]
+    fn addresses_are_found_however_they_are_written() {
+        let one = |text: &str| {
+            ips(text)
+                .into_iter()
+                .map(|ip| ip.to_string())
+                .collect::<Vec<_>>()
+        };
+        for text in [
+            "at\\n10.0.0.5.",
+            "ssh -L 8080:10.0.0.5:80 gate",
+            "me@10.0.0.5:22",
+            "10.0.0.5/24",
+        ] {
+            assert_eq!(one(text), ["10.0.0.5"], "{text}");
+        }
+        assert_eq!(one("10.0.0.5-10.0.0.9"), ["10.0.0.5", "10.0.0.9"]);
+        assert_eq!(one("[FD00:0:0:0:0:0:0:1]:80"), ["fd00::1"]);
+        assert_eq!(
+            one("1.2.3 at 12:30:45, 127.0.0.1, 1.2.3.4.5, a::b::c"),
+            [""; 0]
+        );
+        let names: Vec<_> =
+            hosts("https://me@Nas.example.net:80/README.md, *.home.example.net v8.2.1").collect();
+        assert_eq!(names, ["nas.example.net", "home.example.net"]);
     }
 }
