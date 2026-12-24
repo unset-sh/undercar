@@ -1545,6 +1545,9 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
         // After a shell command it is looked at again, because the command can build it.
         if command.is_none()
             && let Some((build, words)) = built::outdated(&log.here.root, path)
+            && !mine
+                .iter()
+                .any(|r| said_before(r, Event::Outdated, path, &build))
         {
             text += &words;
             rows.push(Row {
@@ -1622,6 +1625,10 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
     Ok(((!text.is_empty()).then_some(text), rows))
 }
 
+fn said_before(row: &Row, event: Event, target: &str, detail: &str) -> bool {
+    row.event == event && row.target == target && row.detail == detail
+}
+
 /// What a shell command printed, and whether that is all of it. Claude Code hands over an object
 /// and Codex a text. `None` while it still runs in the background.
 fn printed(response: &Value) -> Option<(String, bool)> {
@@ -1632,14 +1639,11 @@ fn printed(response: &Value) -> Option<(String, bool)> {
         return None;
     }
     let field = |name: &str| response[name].as_str().unwrap_or_default();
-    // What is too long is in a file, and only its end comes along.
+    // What is too long is in a file.
     if let Some(path) = response["persistedOutputPath"].as_str() {
         let small = fs::metadata(path).is_ok_and(|m| m.len() <= OUTPUT);
-        let whole = small.then(|| fs::read(path).ok()).flatten();
-        if let Some(whole) = whole {
-            return Some((String::from_utf8_lossy(&whole).into_owned(), true));
-        }
-        return Some((field("stdout").to_owned(), false));
+        let whole = small.then(|| fs::read(path).ok()).flatten()?;
+        return Some((String::from_utf8_lossy(&whole).into_owned(), true));
     }
     Some((format!("{}\n{}", field("stdout"), field("stderr")), true))
 }
@@ -1650,11 +1654,15 @@ fn after(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
     let agent = input["agent_id"].as_str().unwrap_or_default();
     let command = input["tool_input"]["command"].as_str().unwrap_or_default();
     let root = &log.here.root;
+    if !settings(root).is_none_or(|c| c.file_open) {
+        return Ok((None, Vec::new()));
+    }
     let mut found = Vec::new();
-    // In a workspace, one name can stand for the tests of several packages.
+    // In a workspace, one name can stand for the tests of several packages. And a test can have a
+    // program of its own, which counts nothing.
     let one_crate = || {
         let manifest = fs::read_to_string(cwd.join("Cargo.toml"));
-        manifest.is_ok_and(|m| !m.contains("[workspace"))
+        manifest.is_ok_and(|m| !m.contains("[workspace") && !m.contains("harness"))
     };
     if let Some((output, whole)) = printed(&input["tool_response"])
         && let Some(text) = ran::nothing(command, &output, whole, one_crate())
@@ -1662,17 +1670,19 @@ fn after(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
         found.push((Event::Untested, String::new(), hash(command), text));
     }
     for path in named(&input["tool_input"], cwd, root) {
-        if let Some((build, text)) = built::outdated(root, &path) {
+        if ran::uses(command, &path)
+            && let Some((build, text)) = built::outdated(root, &path)
+        {
             found.push((Event::Outdated, path, build, text));
         }
     }
-    if found.is_empty() || !settings(root).is_none_or(|c| c.file_open) {
+    if found.is_empty() {
         return Ok((None, Vec::new()));
     }
     let known = log.turn()?;
     let new = |event: Event, target: &str, detail: &str| {
         let mut mine = known.iter().filter(|r| r.agent == agent);
-        !mine.any(|r| r.event == event && r.target == target && r.detail == detail)
+        !mine.any(|r| said_before(r, event, target, detail))
     };
     let (mut out, mut rows) = (String::new(), Vec::new());
     for (event, target, detail, text) in found {

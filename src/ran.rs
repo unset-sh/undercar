@@ -70,12 +70,16 @@ const PARTS: [&str; 11] = [
     "tail", "head", "grep", "egrep", "rg", "sed", "awk", "cut", "sort", "uniq", "less",
 ];
 /// Options with which a program lists its tests, or does something else than running them.
-const OTHER: [&str; 24] = [
+const OTHER: [&str; 28] = [
     "--list",
     "--listTests",
     "--list-tests",
     "--list-suites",
     "--collect-only",
+    "--collectonly",
+    "--setup-only",
+    "--testmon",
+    "-count=0",
     "--co",
     "--setup-plan",
     "--fixtures",
@@ -96,6 +100,8 @@ const OTHER: [&str; 24] = [
     "-Dmaven.test.skip=true",
     "-DskipTests=true",
 ];
+/// A longer line is no summary.
+const LINE: usize = 500;
 /// Characters of the line that is shown as the reason.
 const QUOTE: usize = 100;
 
@@ -117,9 +123,16 @@ struct Tests {
     several: usize,
 }
 
+/// One command in a line of shell.
+struct Part {
+    words: Vec<String>,
+    /// It can run several times, or another command reads what it prints.
+    inside: bool,
+}
+
 /// The commands in a line of shell, each as its words, without variables before it, where output
 /// goes, and data after `<<`. Agents often change a file with such data and run the tests after it.
-fn parts(command: &str) -> Vec<Vec<String>> {
+fn parts(command: &str) -> Vec<Part> {
     let mut parser = tree_sitter::Parser::new();
     if parser
         .set_language(&tree_sitter_bash::LANGUAGE.into())
@@ -131,23 +144,29 @@ fn parts(command: &str) -> Vec<Vec<String>> {
         return Vec::new();
     };
     let mut all = Vec::new();
-    let mut open = vec![tree.root_node()];
-    while let Some(node) = open.pop() {
+    let mut open = vec![(tree.root_node(), false)];
+    while let Some((node, inside)) = open.pop() {
         let mut walk = node.walk();
-        let inside: Vec<_> = node.named_children(&mut walk).collect();
+        let children: Vec<_> = node.named_children(&mut walk).collect();
         if node.kind() == "command" {
-            let words = inside.iter().filter(|n| {
+            let words = children.iter().filter(|n| {
                 let kind = n.kind();
                 kind != "variable_assignment" && !kind.contains("redirect")
             });
             let text = |n: &tree_sitter::Node| command.get(n.byte_range());
             let words = words.filter_map(text).map(|w| w.replace(['\'', '"'], ""));
-            all.push(words.collect());
+            let words: Vec<_> = words.collect();
+            if !words.is_empty() {
+                all.push(Part { words, inside });
+            }
         }
         // In the order of the text.
-        open.extend(inside.into_iter().rev());
+        let kind = node.kind();
+        let ends = ["for_statement", "while_statement", "function_definition"];
+        let inside =
+            inside || kind.ends_with("_substitution") || ends.iter().any(|e| kind.ends_with(e));
+        open.extend(children.into_iter().rev().map(|n| (n, inside)));
     }
-    all.retain(|words: &Vec<String>| !words.is_empty());
     all
 }
 
@@ -178,6 +197,15 @@ fn meant(words: &[String]) -> &[String] {
     rest
 }
 
+/// Whether a script or task is for tests by its name, as `test:unit` or `run_tests.py`.
+fn about(name: &str) -> bool {
+    let names = [
+        "test", "tests", "spec", "specs", "check", "verify", "e2e", "runtests",
+    ];
+    let mut words = base(name).split(|c: char| !c.is_ascii_alphanumeric());
+    words.any(|w| names.contains(&w))
+}
+
 /// Adds what one part of a command runs.
 fn add(tests: &mut Tests, words: &[String], one_crate: bool) {
     let words = meant(words);
@@ -186,7 +214,12 @@ fn add(tests: &mut Tests, words: &[String], one_crate: bool) {
     };
     let first = base(first);
     let has = |name: &str| rest.iter().any(|w| w == name);
-    let about = |w: &String| w.contains("test") || w.contains("spec") || w.contains("check");
+    // Neither an option nor a package, as in `--filter @acme/test-utils`.
+    let words = rest
+        .windows(2)
+        .filter(|w| !["-F", "--filter", "-C", "--dir"].contains(&w[0].as_str()));
+    let words = rest.first().into_iter().chain(words.map(|w| &w[1]));
+    let mut words = words.filter(|w| !w.starts_with('-') && !w.contains('@'));
     // Options can stand between a program and its word.
     let python = first.starts_with("python");
     let module = rest.iter().position(|w| w == "-m").map(|i| i + 1);
@@ -204,12 +237,27 @@ fn add(tests: &mut Tests, words: &[String], one_crate: bool) {
             ["--test", "--lib", "--bin", "--doc", "--example"].contains(&name)
         };
         let glob = rest.iter().any(|w| w.contains('*'));
-        let single = first == "cargo" && one_crate && !glob && rest.iter().filter(one).count() == 1;
-        let paths = rest
+        let more = ["--workspace", "--all", "-p", "--package", "--manifest-path"];
+        let more = rest
             .iter()
-            .filter(|w| w.starts_with('.') || w.contains('/'));
-        let one_package =
-            first == "go" && !rest.iter().any(|w| w.contains("...")) && paths.count() <= 1;
+            .any(|w| more.contains(&w.split('=').next().unwrap_or(w)));
+        let single =
+            first == "cargo" && one_crate && !glob && !more && rest.iter().filter(one).count() == 1;
+        let paths = rest.windows(2).filter(|w| {
+            let valued = [
+                "-run",
+                "-skip",
+                "-count",
+                "-timeout",
+                "-tags",
+                "-bench",
+                "-cpu",
+                "-parallel",
+            ];
+            !w[1].starts_with('-') && !valued.contains(&w[0].as_str())
+        });
+        let several = rest.iter().any(|w| w.contains("..."));
+        let one_package = first == "go" && !several && paths.count() <= 1;
         match *alone || single || one_package {
             true => tests.alone += 1,
             false => tests.several += 1,
@@ -217,18 +265,18 @@ fn add(tests: &mut Tests, words: &[String], one_crate: bool) {
         return;
     }
     let script = |w: &str| base(w).ends_with(".sh") || w.starts_with("./") || w.contains("/bin/");
-    let shell = ["sh", "bash", "zsh"].contains(&first) && rest.first().is_some_and(about);
+    let shell = ["sh", "bash", "zsh"].contains(&first) && rest.first().is_some_and(|w| about(w));
     let file = python || first == "ruby" || script(first);
-    let own = about(&first.to_owned()) || !script(first) && rest.iter().any(about);
-    if STARTERS.contains(&first) || shell || file && own {
+    let own = about(first) || !script(first) && rest.iter().any(|w| about(w));
+    if STARTERS.contains(&first) && words.any(|w| about(w)) || shell || file && own {
         tests.several += 1;
     }
 }
 
 /// How much `tail`, `head`, `grep` and the like leave of the output that has `lines` lines.
-fn seen(all: &[Vec<String>], lines: usize) -> Seen {
-    let parts = all.iter().filter_map(|words| {
-        let words = meant(words);
+fn seen(all: &[Part], lines: usize) -> Seen {
+    let parts = all.iter().filter_map(|part| {
+        let words = meant(&part.words);
         Some(words).filter(|w| w.first().is_some_and(|w| PARTS.contains(&base(w))))
     });
     let parts: Vec<_> = parts.collect();
@@ -280,7 +328,7 @@ fn counts(line: &str) -> Vec<(u64, String)> {
 fn of(counts: &[(u64, String)], names: &[&str]) -> Option<u64> {
     let mut all = counts.iter().filter(|(_, w)| names.contains(&w.as_str()));
     let first = all.next()?.0;
-    Some(all.fold(first, |sum, (n, _)| sum + n))
+    Some(all.fold(first, |sum: u64, (n, _)| sum.saturating_add(*n)))
 }
 
 /// The number after a label, such as `Skipped: 3`.
@@ -343,6 +391,23 @@ const NO_PROJECT: [&str; 3] = [
     "no tasks were run",
 ];
 
+/// Other ways to say that some ran.
+static RAN: LazyLock<Regex> = LazyLock::new(|| {
+    let all = [
+        r"^\s*ok [1-9]",
+        r"^\s*OK \([1-9]",
+        r"\b(passed|succeeded|successful|total tests):?\s+[1-9]",
+        r"\b[1-9]\d* ([a-z]+ )?(tests?|specs?|examples?|cases?|scenarios?|assertions?|checks?) (passed|ok|succeeded|completed|successful)\b",
+        r"\b[1-9]\d* (tests?|specs?|examples?|runs?)\b.*\b0 failures",
+        r"\b[1-9]\d*% tests passed",
+        r"\ball tests (passed|successful)",
+    ];
+    Regex::new(&format!("(?i){}", all.join("|"))).unwrap()
+});
+/// Cargo writes one before each program that it runs, with its own summary or without one.
+static STARTED: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\s*(Running .*\(.*\)|Doc-tests \S+)$").unwrap());
+
 fn says(line: &str) -> Says {
     let low = line.trim_start_matches('=').trim().to_ascii_lowercase();
     let all = counts(line);
@@ -359,6 +424,10 @@ fn says(line: &str) -> Says {
     }
     if first == "FAIL" || first == "FAILED" || line.trim_start().starts_with("--- ") {
         return Says::Ran;
+    }
+    // RSpec then runs all of them.
+    if low.starts_with("all examples were filtered out; ignoring") {
+        return Says::Nothing;
     }
     if NONE.iter().any(|s| low.starts_with(s)) {
         return Says::None;
@@ -394,6 +463,7 @@ fn says(line: &str) -> Says {
         });
         return match (ran, out) {
             (true, _) => Says::Ran,
+            (false, 0) if RAN.is_match(line) => Says::Ran,
             (false, 0) => Says::Nothing,
             _ => Says::Skipped,
         };
@@ -406,12 +476,15 @@ fn says(line: &str) -> Says {
         return match (name, n, words.next()) {
             ("tests", Some(0), None) => Says::None,
             ("pass", Some(0), None) => Says::Zero,
-            ("pass" | "fail" | "cancelled", Some(1..), None) => Says::Ran,
+            ("pass" | "fail" | "cancelled" | "todo", Some(1..), None) => Says::Ran,
             _ => Says::Nothing,
         };
     }
     let Some(((n, what), rest)) = all.split_first() else {
-        return Says::Nothing;
+        return match RAN.is_match(line) {
+            true => Says::Ran,
+            false => Says::Nothing,
+        };
     };
     let starts = low.starts_with(|c: char| c.is_ascii_digit());
     let or = |names: &[&str]| of(rest, names).unwrap_or(0);
@@ -470,7 +543,7 @@ fn says(line: &str) -> Says {
     let ran = [
         "passed", "failed", "passing", "failing", "pass", "fail", "error", "errors",
     ];
-    if all.iter().any(|(n, w)| *n > 0 && ran.contains(&w.as_str())) {
+    if all.iter().any(|(n, w)| *n > 0 && ran.contains(&w.as_str())) || RAN.is_match(line) {
         return Says::Ran;
     }
     Says::Nothing
@@ -483,7 +556,20 @@ fn on_purpose(words: &[String]) -> bool {
     let value = value.or_else(|| words.iter().find_map(|w| w.strip_prefix("-run=")));
     value.is_some_and(|v| {
         let v = v.trim_matches(['^', '$']).to_ascii_lowercase();
-        v.chars().all(|c| c == 'x') || v == "none"
+        let name = ["none", "nothing", "no", "notest", "notests", "noop"];
+        v.chars().all(|c| c == 'x' || !c.is_ascii_alphabetic()) || name.contains(&v.as_str())
+    })
+}
+
+/// Whether a command does more with a file than to name, move or remove it.
+pub(crate) fn uses(command: &str, path: &str) -> bool {
+    let others = [
+        "git", "ls", "rm", "mv", "cp", "touch", "echo", "find", "stat", "wc", "du", "test",
+    ];
+    parts(command).iter().any(|p| {
+        let first = meant(&p.words).first();
+        first.is_some_and(|w| !others.contains(&base(w)))
+            && p.words.iter().any(|w| w.contains(base(path)))
     })
 }
 
@@ -492,19 +578,32 @@ fn on_purpose(words: &[String]) -> bool {
 /// package where the command ran.
 pub(crate) fn nothing(command: &str, output: &str, whole: bool, one_crate: bool) -> Option<String> {
     let all = parts(command);
-    if all
-        .iter()
-        .any(|words| words.iter().any(|w| OTHER.contains(&w.as_str())) || on_purpose(words))
-    {
-        return None;
-    }
     let mut tests = Tests::default();
     // Another folder can be another package.
-    let one_crate = one_crate && !all.iter().any(|w| w[0] == "cd");
-    for words in &all {
+    let moves = |p: &Part| ["cd", "pushd"].contains(&p.words[0].as_str());
+    let one_crate = one_crate && !all.iter().any(moves);
+    for Part { words, inside } in &all {
+        let other = |w: &String| OTHER.contains(&w.as_str());
+        if words.iter().any(other) || on_purpose(words) {
+            return None;
+        }
+        let before = tests.alone + tests.several;
         add(&mut tests, words, one_crate);
+        // Something else can start it several times, as `xargs` does.
+        let ran = tests.alone + tests.several > before;
+        let hidden = || {
+            let starts = [
+                "xargs", "parallel", "find", "watch", "eval", "sh", "bash", "zsh",
+            ];
+            let names = |w: &String| RUNNERS.contains(&base(w)) || about(w);
+            starts.contains(&base(&words[0])) && words.iter().any(names)
+        };
+        if ran && *inside || !ran && hidden() {
+            return None;
+        }
     }
-    if tests.alone + tests.several == 0 {
+    // Of several, one that ran tests can write this to a file or in words that are not known here.
+    if tests.alone + tests.several != 1 {
         return None;
     }
     let output = crate::named::plain(output);
@@ -513,14 +612,20 @@ pub(crate) fn nothing(command: &str, output: &str, whole: bool, one_crate: bool)
         (Seen::Whole, false) => Seen::End,
         (seen, _) => seen,
     };
-    if seen != Seen::Whole && (tests.several > 0 || tests.alone > 1) {
+    if seen != Seen::Whole && tests.several > 0 {
         return None;
     }
-    let project = command.contains("test");
+    // Codex hands over what a command has printed so far.
+    if output.contains("Process running with session ID") {
+        return None;
+    }
+    let (mut started, mut summed) = (0, 0);
     let (mut none, mut skipped, mut zero) = (None, None, None);
     // Unittest writes in the next lines how many of its tests were skipped.
     let mut waiting = 0;
-    for line in output.lines() {
+    for line in output.lines().filter(|l| l.len() <= LINE) {
+        started += usize::from(STARTED.is_match(line));
+        summed += usize::from(line.trim_start().starts_with("test result:"));
         let low = line.trim().to_ascii_lowercase();
         if low.starts_with("ran ") && !low.contains(" across ") {
             let n = counts(line);
@@ -548,13 +653,15 @@ pub(crate) fn nothing(command: &str, output: &str, whole: bool, one_crate: bool)
             Says::None => none = Some(line),
             Says::Skipped => skipped = Some(line),
             Says::Zero => zero = Some(line),
-            Says::Nothing if project && NO_PROJECT.iter().any(|s| low.contains(s)) => {
+            Says::Nothing if NO_PROJECT.iter().any(|s| low.contains(s)) => {
                 none = Some(line);
             }
             Says::Nothing => {}
         }
     }
-    if waiting > 0 {
+    // A test with a program of its own writes no summary that is known here.
+    let silent = summed > 0 && started != summed && !(one_crate && started == 0);
+    if waiting > 0 || silent {
         return None;
     }
     // Of single lines, the one that counts failures may be missing.
@@ -584,7 +691,7 @@ mod tests {
         for (command, output) in [
             (
                 "cargo test pump",
-                "running 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s",
+                "     Running unittests src/lib.rs (target/debug/deps/x-1)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s",
             ),
             (
                 "go test -run Pump ./...",
@@ -641,6 +748,107 @@ mod tests {
             text,
             "This command ran no test, so it says nothing about your change: \"0 passing (2ms)\". Check its filter, its paths and the folder.\n"
         );
+    }
+
+    #[test]
+    fn a_run_that_says_so_in_other_words_or_beside_another_one_counts() {
+        let cargo = "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out";
+        let own = format!(
+            "     Running tests/ui.rs (target/debug/deps/ui-1)\n3 cases ok\n   Doc-tests x\n\n{cargo}"
+        );
+        let bats = format!("{cargo}\nok 1 - starts");
+        for (command, output) in [
+            ("cargo test", own.as_str()),
+            ("make test", bats.as_str()),
+            (
+                "mix test",
+                "There are no tests to run\n1 doctest, 5 tests, 0 failures",
+            ),
+            (
+                "composer test && vendor/bin/phpunit",
+                "OK (5 tests, 10 assertions)\nNo tests executed!",
+            ),
+            (
+                "make check",
+                "OK (5 tests, 10 assertions)\nNo tests executed!",
+            ),
+            (
+                "dotnet test",
+                "No test matches the given testcase filter `x` in a.dll\nTotal tests: 5\n     Passed: 5",
+            ),
+            (
+                "make test",
+                "No tests were found!!!\n100% tests passed, 0 tests failed out of 5",
+            ),
+            (
+                "npm test --workspaces",
+                "No test files found, exiting with code 0\n  5 tests passed",
+            ),
+            (
+                "mvn test",
+                "No tests to run.\nTests: succeeded 12, failed 0",
+            ),
+            (
+                "pytest -q > a.log; pytest -q -k zzz",
+                "2 deselected in 0.00s",
+            ),
+            (
+                "for k in a b; do pytest -q -k $k; done | tail -1",
+                "2 deselected in 0.00s",
+            ),
+            (
+                "ls tests | xargs pytest; pytest -k zzz",
+                "2 deselected in 0.00s",
+            ),
+            (
+                "rspec 2>&1 | head -20",
+                "All examples were filtered out; ignoring {:focus=>true}",
+            ),
+            ("node --test", "# tests 1\n# pass 0\n# fail 0\n# todo 1"),
+            // Only to build them.
+            ("go test -run=^# ./...", "ok  \tx\t0.002s [no tests to run]"),
+            (
+                "go test -run NoTests ./...",
+                "ok  \tx\t0.002s [no tests to run]",
+            ),
+            (
+                "go test -count=0 ./...",
+                "ok  \tx\t0.002s [no tests to run]",
+            ),
+            ("pytest --collectonly -q", "2 deselected in 0.00s"),
+            // No test was asked for.
+            ("mvn package", "[INFO] No tests to run."),
+            (
+                "pnpm --filter latest-news build",
+                "No projects matched the filters",
+            ),
+            (
+                "pnpm --filter test build",
+                "No projects matched the filters",
+            ),
+            (
+                "npx turbo run build --filter=@acme/test-utils",
+                "No tasks were executed as part of this run.",
+            ),
+            (
+                "npx jest",
+                "Tests: 18446744073709551615 skipped, 5 skipped, 1 passed",
+            ),
+        ] {
+            assert_eq!(said(command, output), None, "{command}");
+        }
+        // The last package stands for all.
+        for command in [
+            "cargo test --workspace --lib a | tail -1",
+            "go test net/http errors | tail -1",
+        ] {
+            let last = if command.starts_with("go") {
+                "ok  \terrors\t0.1s [no tests to run]"
+            } else {
+                cargo
+            };
+            assert_eq!(said(command, last), None, "{command}");
+        }
     }
 
     #[test]

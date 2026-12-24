@@ -1512,7 +1512,7 @@ fn a_built_file_is_out_of_date_only_if_its_source_differs_from_the_copy_in_its_m
         file.unwrap().set_modified(time).unwrap();
     };
     let build = |copy: &str, at: u64| {
-        repo.write("dist/a.js", "let a=1");
+        repo.write("dist/a.js", "let a=1\n//# sourceMappingURL=a.js.map\n");
         let map = json!({ "version": 3, "sources": ["../src/a.ts"], "sourcesContent": [copy], "mappings": "" });
         repo.write("dist/a.js.map", &map.to_string());
         time("dist/a.js", at);
@@ -1531,6 +1531,7 @@ fn a_built_file_is_out_of_date_only_if_its_source_differs_from_the_copy_in_its_m
         repo.hook("PreToolUse", fresh(input))
     };
     repo.write("src/a.ts", "let a = 1\n");
+    repo.git(&["add", "src/a.ts"]);
     build("let a = 1\n", 1_000);
     time("src/a.ts", 2_000);
     assert_eq!(run(), "", "a checkout only sets a new time");
@@ -1551,6 +1552,22 @@ fn a_built_file_is_out_of_date_only_if_its_source_differs_from_the_copy_in_its_m
             .contains("out of date")
     );
     assert_eq!(repo.hook("PostToolUse", same), "");
+
+    let read = json!({ "tool_name": "Read", "tool_input": { "file_path": repo.0.path().join("dist/a.js") } });
+    assert!(!repo.hook("PreToolUse", read).contains("out of date"));
+    let removed = ran("rm -f dist/a.js", empty.clone());
+    assert_eq!(repo.hook("PostToolUse", fresh(removed)), "");
+    // A checkout sets the time of one that is committed.
+    repo.git(&["add", "dist/a.js"]);
+    assert_eq!(run(), "");
+    repo.git(&["rm", "--quiet", "--cached", "dist/a.js"]);
+    // The map can be left over from an earlier build, or hold a text that the build added to.
+    repo.write("dist/a.js", "let a=1\n");
+    time("dist/a.js", 1_000);
+    assert_eq!(run(), "");
+    build("// added\nlet a = 2\n", 1_000);
+    assert_eq!(run(), "");
+    build("let a = 1\n", 1_000);
 
     // A build can change a text before it puts the copy into the map.
     time("src/a.ts", 500);

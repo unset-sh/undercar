@@ -3,7 +3,7 @@
 //! in what is built from it. But a source map can hold a copy of each source as it was at the
 //! build, so only that is compared. Without such a copy, nothing is said.
 use serde_json::Value;
-use std::{fs, path::Path, time::UNIX_EPOCH};
+use std::{fs, path::Path, process::Command, time::UNIX_EPOCH};
 
 /// A larger file is not read, because the agent waits meanwhile.
 const LARGEST: u64 = 30 * 1024 * 1024;
@@ -24,6 +24,12 @@ fn same(a: &str, b: &str) -> bool {
     a == b || lines(a) == lines(b)
 }
 
+fn within(now: &str, copy: &str) -> bool {
+    let plain = |t: &str| t.trim_start_matches('\u{feff}').replace('\r', "");
+    let now = plain(now);
+    !now.trim().is_empty() && plain(copy).contains(now.trim())
+}
+
 /// The sources of a built file that have changed since it was built, as paths from the root.
 fn changed(root: &Path, built: &str) -> Option<Vec<String>> {
     let ends = [".js", ".mjs", ".cjs", ".css"];
@@ -33,6 +39,13 @@ fn changed(root: &Path, built: &str) -> Option<Vec<String>> {
     let file = root.join(built);
     let time = |path: &Path| fs::metadata(path).ok()?.modified().ok();
     let when = time(&file)?;
+    // One that is left over from an earlier build is not about this file.
+    let name = Path::new(built).file_name()?.to_str()?;
+    let end = text(&file)?;
+    let end = end.trim_end().lines().next_back()?;
+    if !end.contains(&format!("sourceMappingURL={name}.map")) {
+        return None;
+    }
     let map: Value = serde_json::from_str(&text(&root.join(format!("{built}.map")))?).ok()?;
     let folder = map["sourceRoot"].as_str().unwrap_or_default();
     let folder = file.parent()?.join(folder);
@@ -54,11 +67,23 @@ fn changed(root: &Path, built: &str) -> Option<Vec<String>> {
         {
             continue;
         }
-        if text(&source).is_some_and(|now| !same(&now, copy)) {
+        // Some builds put more text before or after it.
+        if text(&source).is_some_and(|now| !same(&now, copy) && !within(&now, copy)) {
             out.push(path.to_string_lossy().replace('\\', "/"));
         }
     }
-    Some(out)
+    if out.is_empty() {
+        return None;
+    }
+    // A checkout sets the time of a built file that is committed, so that says nothing. And what
+    // Git doesn't know can be built itself.
+    let mut git = Command::new("git");
+    git.current_dir(root).args(["ls-files", "-z", "--", built]);
+    let known = git.args(&out).output().ok()?;
+    let known = String::from_utf8(known.stdout).ok()?;
+    let known: Vec<_> = known.split('\0').collect();
+    out.retain(|p| known.contains(&p.as_str()));
+    (!known.contains(&built)).then_some(out)
 }
 
 /// One line about a built file whose sources have changed since, after what stands for this build.
