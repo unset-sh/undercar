@@ -28,6 +28,8 @@ pub struct Reasons {
     pub outdated: bool,
     /// Notes that name both.
     pub notes: BTreeSet<String>,
+    /// How many of them name so few tests that they say which one is close.
+    close: usize,
     /// How often it uses something from there. `None` if it does not import it.
     pub uses: Option<usize>,
     /// How often both changed in one commit.
@@ -68,10 +70,14 @@ pub fn tests(
     for link in into {
         let note = files.text(&link.from).and_then(|t| Header::parse(t).ok());
         let Some((note, _)) = note else { continue };
-        for other in index.from(&link.from).filter(|l| is_test(&l.to)) {
+        let named = || index.from(&link.from).filter(|l| is_test(&l.to));
+        // A rule about the whole repository names many files and many tests.
+        let few = named().map(|l| &l.to).collect::<BTreeSet<_>>().len() <= SHOWN;
+        for other in named() {
             let reasons = all.entry(other.to.clone()).or_default();
-            reasons.notes.insert(note.code.clone());
-            reasons.guards |= link.origin == Origin::Files && other.origin == Origin::Checks;
+            let new = reasons.notes.insert(note.code.clone());
+            reasons.close += usize::from(few && new);
+            reasons.guards |= few && link.origin == Origin::Files && other.origin == Origin::Checks;
         }
     }
     let found = names(place.path, text).and_then(Result::ok);
@@ -121,10 +127,11 @@ pub fn tests(
     };
     // Two from history and one by its name found the right test most often.
     take(SHOWN, &|r| usize::from(r.guards));
-    take(SHOWN, &|r| r.notes.len());
+    take(SHOWN, &|r| r.close);
     take(SHOWN, &|r| if r.outdated { 0 } else { r.ran.len() });
     take(2, &|r| r.changed);
     take(1, &|r| usize::from(r.named));
+    take(SHOWN, &|r| r.notes.len());
     out.extend(rest);
     out
 }
@@ -187,7 +194,7 @@ fn command(
     })
 }
 
-/// The closest tests of a file and the command that runs only them. A test file is its own test.
+/// The closest tests of a file and the command that runs only them.
 pub(crate) fn to_run(files: &Snapshot, index: &Index, path: &str) -> (Vec<String>, Option<String>) {
     let place = Place {
         path,
@@ -195,16 +202,6 @@ pub(crate) fn to_run(files: &Snapshot, index: &Index, path: &str) -> (Vec<String
         name: None,
     };
     let checks = checks(files);
-    if is_test(path) {
-        // Cargo runs a file of tests in `src/` with the code around it.
-        let units = path.starts_with("src/") && family(path) == "rust";
-        let known = names(path, "").is_some();
-        let command = command(files, &checks, &place, &[path], units).filter(|_| known);
-        return (
-            Vec::from_iter(command.is_some().then(|| path.to_owned())),
-            command,
-        );
-    }
     let into: Vec<_> = index.to(path).collect();
     let all = tests(files, index, &place, &into).into_iter();
     let mut all: Vec<_> = all.map(|(test, _)| test).collect();

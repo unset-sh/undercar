@@ -361,60 +361,70 @@ fn a_file_names_its_runbook_and_what_was_dropped_in_one_line() {
 }
 
 #[test]
-fn the_first_change_of_a_file_names_its_tests_and_how_they_run() {
+fn an_opened_file_names_its_tests_and_how_they_run() {
     let repo = Repo::new();
     repo.write("Cargo.toml", "[package]\nname = \"water\"\n");
     repo.write("tests/flow.rs", "#[test]\nfn flows() {}\n");
     repo.write("src/pump.rs", "// pump\nfn start() { run(6) }\n// end\n");
+    repo.write("src/valve.rs", "fn open() { turn() }\n");
     repo.git(&["add", "Cargo.toml", "tests", "src"]);
     repo.git(&["commit", "--quiet", "-m", "y"]);
     let run = "WA-01-01-01-110-001";
-    let runbook = |says: &str| {
+    let runbook = |header: &str, says: &str| {
         repo.write(
             &format!("undercar/{run}-run.md"),
-            &format!("---\nid: {ID}7\ncode: {run}\ntitle: How do I test it?\nby: agent\nstatus: current\n---\n\n# How do I test it?\n\n{says}\n"),
+            &format!("---\nid: {ID}7\ncode: {run}\ntitle: How do I test it?\nby: agent\nstatus: current\n{header}---\n\n# How do I test it?\n\n{says}\n"),
         );
     };
-    runbook("```sh\ncargo test --locked\n```\n\n- **`tests/flow.rs` takes minutes.** Wait for it.");
-    let call = |id: &str, tool: &str, file: &str| {
+    let says =
+        "```sh\ncargo test --locked\n```\n\n- **`tests/flow.rs` takes minutes.** Wait for it.";
+    runbook("", says);
+    let call = |id: &str, command: &str| {
         repo.hook(
             "PreToolUse",
-            json!({ "agent_id": id, "tool_name": tool, "tool_input": { "file_path": file } }),
+            json!({ "agent_id": id, "tool_name": "Bash", "tool_input": { "command": command } }),
         )
     };
-    let opened = call("a", "Read", "src/pump.rs");
-    assert!(!opened.contains("closest tests"), "{opened}");
-    assert_eq!(
-        call("a", "Edit", "src/pump.rs"),
-        format!(
-            "While you work on src/pump.rs, run its closest tests: cargo test --test flow\nRun all tests only once, at the end.\nHow tests run here: How do I test it? [by an agent, unchecked] undercar read {run}\n{run} says: tests/flow.rs takes minutes. Wait for it.\n"
-        )
+    let hint = format!(
+        "Tests closest to src/pump.rs: cargo test --test flow\nHow tests run here: How do I test it? [by an agent, unchecked] undercar read {run}\n{run} says: tests/flow.rs takes minutes. Wait for it.\n"
     );
-    assert_eq!(call("a", "Edit", "src/pump.rs"), "", "once");
-    // The next file gets only what is new. A test is its own closest test.
-    let test = call("a", "Edit", "tests/flow.rs");
+    let text = call("a", "cat src/pump.rs");
+    assert!(text.contains(&hint), "{text}");
+    assert_eq!(call("a", "sed -i s/6/7/ src/pump.rs"), "", "once");
+    // The next file names the runbook no more, and a test needs no test.
+    let text = call("a", "cat src/valve.rs");
     assert!(
-        test.starts_with(
-            "While you work on tests/flow.rs, run its closest tests: cargo test --test flow\n"
-        ),
-        "{test}"
+        text.contains("closest to src/valve.rs: cargo test --test flow\n"),
+        "{text}"
     );
+    assert!(!text.contains(run), "{text}");
+    assert!(!call("a", "cat tests/flow.rs").contains("Tests closest"));
+    // A task that names the file brings it too.
+    let task = repo.hook(
+        "UserPromptSubmit",
+        json!({ "prompt": "Look at src/pump.rs" }),
+    );
+    assert!(task.contains(&hint), "{task}");
+    // The line about the runbook of a file already names it.
+    runbook("files: [src/pump.rs]\n", says);
+    let text = call("b", "cat src/pump.rs");
+    assert_eq!(text.matches("undercar read WA").count(), 1, "{text}");
     // What is about the file comes before what is said to everyone.
     let settings = "name = \"org/water\"\nproduct = \"WA\"\nnotes = \"undercar\"\n";
     repo.write(".undercar.toml", settings);
-    let both = call("b", "Edit", "src/pump.rs");
+    let text = call("c", "cat src/pump.rs");
     let at = |words: &str| {
-        both.find(words)
-            .unwrap_or_else(|| panic!("{words}: {both}"))
+        text.find(words)
+            .unwrap_or_else(|| panic!("{words}: {text}"))
     };
     assert!(
-        at("about src/pump.rs") < at("closest tests") && at("closest tests") < at("guide code")
+        at("about src/pump.rs") < at("Tests closest") && at("Tests closest") < at("guide code")
     );
-    // A runbook that says nothing about running tests is not named.
-    runbook("Turn it on. Do not run cargo test.");
-    let text = call("c", "Edit", "src/pump.rs");
+    // A runbook that only mentions the command shows nobody how to run it.
+    runbook("", "Turn it on. Do not run cargo test.");
+    let text = call("d", "cat src/pump.rs");
     assert!(
-        text.contains("closest tests") && !text.contains(run),
+        text.contains("Tests closest") && !text.contains(run),
         "{text}"
     );
 }
@@ -437,102 +447,25 @@ fn a_command_names_only_tests_that_its_program_can_run() {
         repo.hook("PreToolUse", json!({ "agent_id": file, "tool_name": "Edit", "tool_input": { "relative_path": file } }))
     };
     for (file, want) in [
-        ("src/tool.py", "closest tests: pytest -q tests/test_a.py\n"),
-        ("src/pump.rs", "closest tests: cargo test --test flow\n"),
-        (
-            "src/valve.rs",
-            "closest tests: cargo test --bins --test flow\n",
-        ),
+        ("src/tool.py", ": pytest -q tests/test_a.py\n"),
+        ("src/pump.rs", ": cargo test --test flow\n"),
+        ("src/valve.rs", ": cargo test --bins --test flow\n"),
     ] {
         let text = edit(file);
         assert!(text.contains(want), "{file}: {text}");
         assert!(!text.contains("evil"), "{text}");
     }
-    assert!(!edit("tests/common/mod.rs").contains("closest tests"));
-    // Tests of a module can have a file of their own.
-    repo.write("src/valve/tests.rs", "#[test]\nfn opens() {}\n");
-    let text = edit("src/valve/tests.rs");
+    // No command, but still the names, if one of them could do something else in a shell.
+    repo.write("src/tool.ts", "export const run = 1\n");
+    repo.write(
+        "tests/$(touch x).ts",
+        "import { run } from '../src/tool'\nrun\n",
+    );
+    let text = edit("src/tool.ts");
     assert!(
-        text.contains("closest tests: cargo test --bins\n"),
+        text.contains("closest to src/tool.ts: tests/$(touch x).ts\n"),
         "{text}"
     );
-}
-
-#[test]
-fn a_file_that_git_updated_still_brings_its_tests_at_the_own_change() {
-    let repo = Repo::new();
-    repo.write("Cargo.toml", "[package]\nname = \"water\"\n");
-    repo.write("tests/flow.rs", "");
-    let change = |text: &str| {
-        for file in ["src/pump.rs", "src/abc.rs"] {
-            repo.write(file, text);
-            let later = std::time::SystemTime::now() + std::time::Duration::from_secs(9);
-            let file = fs::File::options()
-                .write(true)
-                .open(repo.0.path().join(file));
-            file.unwrap().set_modified(later).unwrap();
-        }
-    };
-    change("fn start() { run(6) }\n");
-    repo.git(&["add", "."]);
-    repo.git(&["commit", "--quiet", "-m", "y"]);
-    let call = |id: &str, tool: &str, file: &str| {
-        repo.hook(
-            "PreToolUse",
-            json!({ "session_id": id, "tool_name": tool, "tool_input": { "relative_path": file } }),
-        )
-    };
-    call("a", "Read", "src/pump.rs");
-    call("b", "Read", "src/pump.rs");
-    call("b", "Read", "src/abc.rs");
-    change("fn start() { run(8) }\n");
-    repo.git(&["commit", "--quiet", "-am", "pulled"]);
-    let git = call("a", "Read", "src/valve.rs");
-    assert!(!git.contains("closest tests"), "{git}");
-    let text = call("a", "Edit", "src/pump.rs");
-    assert!(text.contains("closest tests"), "{text}");
-    // Two files changed on disk, and one of them is edited now. Each comes once.
-    change("fn start() { run(9) }\n");
-    let text = call("b", "Edit", "src/pump.rs");
-    assert_eq!(text.matches("work on src/pump.rs").count(), 1, "{text}");
-    assert_eq!(text.matches("work on src/abc.rs").count(), 1, "{text}");
-    assert_eq!(text.matches("Run all tests").count(), 1, "{text}");
-}
-
-#[test]
-fn a_change_by_a_shell_command_names_the_tests_too() {
-    let repo = Repo::new();
-    repo.write("tests/valve.py", "");
-    repo.write("tests/$(touch x).rs", "#[test]\nfn opens() {}\n");
-    repo.write("src/valve.rs", "fn open() { turn() }\n");
-    repo.write("Cargo.toml", "[package]\nname = \"water\"\n");
-    repo.git(&["add", "."]);
-    repo.git(&["commit", "--quiet", "-m", "y"]);
-    let valve = json!({ "relative_path": "src/valve.rs" });
-    repo.tool(valve.clone());
-    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(9);
-    let touch = || {
-        let file = fs::File::options()
-            .write(true)
-            .open(repo.0.path().join("src/valve.rs"));
-        file.unwrap().set_modified(later).unwrap();
-    };
-    // Git wrote the same text again, as it does when it takes over newer commits.
-    touch();
-    assert_eq!(repo.tool(json!({ "command": "ls" })), "");
-    let new = json!({ "session_id": "t", "tool_name": "Read", "tool_input": valve });
-    repo.hook("PreToolUse", new);
-    repo.write("src/valve.rs", "fn open() { turn(2) }\n");
-    touch();
-    let next = json!({ "session_id": "t", "tool_name": "Bash", "tool_input": { "command": "ls" } });
-    let text = repo.hook("PreToolUse", next.clone());
-    // The name is shown, but not in a command that somebody may run.
-    assert!(
-        text.contains("work on src/valve.rs, run its closest tests: tests/"),
-        "{text}"
-    );
-    assert!(!text.contains("cargo test"), "{text}");
-    assert_eq!(repo.hook("PreToolUse", next), "", "once");
 }
 
 #[test]

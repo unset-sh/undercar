@@ -64,10 +64,6 @@ const HANDOFF_DAYS: u64 = 30;
 const REQUIREMENTS: usize = 12;
 /// Rules shown again after the client shortened its history.
 const AGAIN: usize = 5;
-/// How the log calls a change that no tool named.
-const ON_DISK: &str = "seen on disk";
-/// The same if the file is as in the last commit, so that Git and not the agent wrote it.
-const BY_GIT: &str = "as committed";
 /// How the log calls a file that the main branch would not take.
 const CONFLICT: &str = "conflict";
 /// Said once to each agent, below the first notes about a file. Whoever has to look for a way to
@@ -568,40 +564,39 @@ pub(crate) fn practice(
     (!parts.is_empty()).then(|| (format!("For {path}. {}\n{doubts}", parts.join(". ")), told))
 }
 
-/// What an agent needs when it starts to change a file: the command for the closest tests, and once
-/// the runbook that shows how tests run here. Agents know that they have to test. What they lose is
-/// the time of all tests, because nothing tells them which ones are enough while they work.
+/// A note that was shown, the path that brought it up, and whether it is out of date.
+type Told = (String, String, bool);
+
+/// How to test a file: the command for its closest tests, and the runbook that shows how tests run
+/// here. It comes when the file is opened. Most agents change files with a script that also runs
+/// the tests, so at the change it is too late. `rows` are what this agent did and was shown. With
+/// the text come the notes in it, each with the path that brought it up.
 fn testing(
     files: &Snapshot,
     index: &Index,
     path: &str,
-    first: bool,
-    seen: impl Fn(&str) -> bool,
-) -> Option<(String, Option<(String, bool)>)> {
-    if Code::of_file(path).is_some() {
+    rows: &[&Row],
+) -> Option<(String, Vec<Told>)> {
+    // A test is its own test, and an agent that opens one knows that.
+    if Code::of_file(path).is_some() || symbols::is_test(path) {
         return None;
     }
     let (tests, command) = related::to_run(files, index, path);
-    let mut out = String::new();
     // An agent may run what it reads.
     let command = command.filter(|c| others::plain(c));
-    if command.is_some() || !tests.is_empty() {
-        let how = command.unwrap_or_else(|| tests.join(", "));
-        let _ = writeln!(
-            out,
-            "While you work on {path}, run its closest tests: {how}"
-        );
-        if first {
-            out += "Run all tests only once, at the end.\n";
-        }
+    if command.is_none() && tests.is_empty() {
+        return None;
     }
+    let how = command.unwrap_or_else(|| tests.join(", "));
+    let mut out = format!("Tests closest to {path}: {how}\n");
     let runbook = related::runbook(files, path, |_, text, h| {
         let known = Standing::of(files, text, h);
         known.doubt.is_none() && !known.idle(path)
     });
-    let mut told = None;
+    let mut told = Vec::new();
     if let Some((note, text, h)) = runbook {
-        if !seen(note) {
+        let old = stale(index, note, path);
+        if !rows.iter().any(|r| r.file() == Some(note)) {
             let known = Standing::of(files, text, &h);
             let _ = writeln!(
                 out,
@@ -611,17 +606,24 @@ fn testing(
                 citations(files, index, note, path),
                 h.code
             );
-            told = Some((note.to_owned(), stale(index, note, path)));
+            told.push((note.to_owned(), path.to_owned(), old));
         }
-        // Such as how long one of them takes.
-        let about = |l: &&str| tests.iter().any(|t| l.contains(t.as_str()));
+        // Such as how long one of them takes. Each line comes once.
+        let said = |t: &str| {
+            let mut shown = rows.iter().filter(|r| r.event == Event::Shown);
+            shown.any(|r| r.target == note && r.detail == t)
+        };
+        let new: Vec<_> = tests.iter().filter(|t| !said(t)).collect();
+        let about = |l: &&str| new.iter().any(|t| l.contains(t.as_str()));
         for line in text.lines().filter(about).take(2) {
+            let of = new.iter().filter(|t| line.contains(t.as_str()));
+            told.extend(of.map(|t| (note.to_owned(), t.to_string(), old)));
             let line = line.replace("**", "").replace('`', "");
             let line = short(line.trim_start_matches(['-', '*', ' ']), LEAD);
             let _ = writeln!(out, "{} says: {line}", h.code);
         }
     }
-    (!out.is_empty()).then_some((out, told))
+    Some((out, told))
 }
 
 /// Everything that an agent sees about a file it did not see before: a few lines each, and the
@@ -850,7 +852,7 @@ fn changed_on_disk(log: &Log) -> Vec<Row> {
     rows.map(|(path, row)| Row {
         agent: row.agent.clone(),
         target: path.into(),
-        detail: ON_DISK.into(),
+        detail: "seen on disk".into(),
         ..log.row(Event::Change)
     })
     .collect()
@@ -1017,6 +1019,13 @@ fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
                     .map(|(n, old)| shown(log, TOOL, n, path, age(*old))),
             );
         }
+        let mine = log.rows.iter().filter(|r| r.agent.is_empty());
+        let mine: Vec<_> = mine.chain(&rows).collect();
+        if let Some((words, told)) = testing(&files, &index, path, &mine) {
+            text += &words;
+            let told = told.iter();
+            rows.extend(told.map(|(n, by, old)| shown(log, TOOL, n, by, age(*old))));
+        }
     }
     let mine = log.rows.iter().filter(|r| r.agent.is_empty());
     if heard(&rows) && !heard(mine) {
@@ -1145,19 +1154,7 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
     // A file beyond the first few does not count as seen, so it can still bring up its notes.
     let counts = |p: &&String| seen.contains(p.as_str()) || new.contains(p);
     rows.extend(paths.iter().filter(counts).map(|p| row(event, p)));
-    // A shell command can have changed a file before this call.
-    let disk = rows.iter().filter(|r| r.event == Event::Change);
-    let disk = disk.filter(|r| r.agent == agent && r.detail == ON_DISK);
-    let disk: Vec<_> = disk.map(|r| r.target.clone()).collect();
-    let own = paths.iter().filter(|_| changes(tool));
-    let changed = |all: &[Row], path: &str| {
-        let mut mine = all.iter().filter(|r| r.agent == agent);
-        mine.any(|r| r.event == Event::Change && r.target == path && r.detail != BY_GIT)
-    };
-    let own = own.chain(disk.iter().filter(|p| !paths.contains(p) || !changes(tool)));
-    let touched: Vec<_> = own.filter(|p| !changed(&log.rows, p)).collect();
-    let quiet = new.is_empty() && fresh.is_empty() && guided.is_empty();
-    if quiet && touched.is_empty() && !first {
+    if new.is_empty() && fresh.is_empty() && guided.is_empty() && !first {
         return Ok((None, rows));
     }
     let files = Snapshot::worktree_in(&log.here.root)?;
@@ -1183,7 +1180,12 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
         rows.extend(told.iter().map(|n| row(Event::Shown, n)));
     }
     for path in &new {
-        let known = |note: &str| seen.contains(note) || rows.iter().any(|r| r.file() == Some(note));
+        // A note that another agent changed on disk is still new to this one.
+        let own = |r: &&Row| r.agent == agent;
+        let known = |note: &str| {
+            let mut own = rows.iter().filter(own);
+            seen.contains(note) || own.any(|r| r.file() == Some(note))
+        };
         let both = of_file(&files, &index, path, mine.iter().copied(), known);
         for (words, told) in both {
             text += &words;
@@ -1193,33 +1195,19 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
                 ..row(Event::Shown, &note)
             }));
         }
-    }
-    // Git can have brought a newer version of a file, and then nobody here has to test it.
-    let same = |p: &str| files.files.get(p).is_none_or(|f| !f.uncommitted);
-    for row in rows.iter_mut().filter(|r| r.detail == ON_DISK) {
-        if same(&row.target) {
-            row.detail = BY_GIT.into();
+        let all: Vec<_> = mine
+            .iter()
+            .copied()
+            .chain(rows.iter().filter(own))
+            .collect();
+        if let Some((words, told)) = testing(&files, &index, path, &all) {
+            text += &words;
+            rows.extend(told.into_iter().map(|(note, by, old)| Row {
+                result: age(old).into(),
+                detail: by,
+                ..row(Event::Shown, &note)
+            }));
         }
-    }
-    let edited = |p: &&&String| changed(&rows, p);
-    let touched = touched.iter().filter(|p| !changed(&now, p));
-    let touched: Vec<_> = touched.filter(edited).take(FILES).collect();
-    // The general advice comes once. A change of a document brought none.
-    let code = |r: &&&Row| symbols::names(&r.target, "").is_some() && r.detail != BY_GIT;
-    let mut before = mine.iter().filter(|r| r.event == Event::Change);
-    let mut general = !before.any(|r| code(&r));
-    for path in touched {
-        let known = |note: &str| seen.contains(note) || rows.iter().any(|r| r.file() == Some(note));
-        let Some((words, told)) = testing(&files, &index, path, general, known) else {
-            continue;
-        };
-        general = false;
-        text += &words;
-        rows.extend(told.map(|(note, old)| Row {
-            result: age(old).into(),
-            detail: (*path).clone(),
-            ..row(Event::Shown, &note)
-        }));
     }
     if heard(&rows) && !heard(mine.iter().copied()) {
         text += OBJECT;
