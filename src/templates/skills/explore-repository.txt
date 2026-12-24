@@ -1,0 +1,41 @@
+---
+name: explore-repository
+description: Try a repository that is new to you once, and note what the next agent would otherwise find out the hard way.
+metadata:
+  tasks: understand
+  context: rules, runbooks, questions
+  next: interview
+  sources: >-
+    https://github.com/unset-sh/undercar/blob/dbbaee91d058cfaa739130bf92f142a3697cfc7e/src/templates/skills/try-as-newcomer.txt,
+    https://github.com/honojs/hono/blob/602ee7762c7fe2e1152a64ab963fdd38f190c0a7/build/jsx-types.test.ts
+---
+
+# Explore a repository once
+
+Look for what the code doesn't show by itself.
+
+1. **Wait for a yes,** even if the person asked. This installs what the project needs and runs its
+   code. Without a container, say that the code can reach this machine.
+2. **Read what is written:** instructions for agents, the contribution guide, the automatic checks
+   and the test settings. Note a rule only if it stands where an agent wouldn't look, and
+   only where it stands.
+3. **Read the install and test scripts** before you run them. Leave out what would reach a real
+   service, cost money or change more outside the copy than the usual package caches.
+4. **Run the checks on unchanged code,** in a fresh copy of the last commit, without your keys and
+   in a container if you can. Set a time limit. Note the command, the time, what fails or is
+   skipped, and files left behind.
+5. **Explain the failures,** those with one cause together. Run one alone, then try the way out if
+   step 3 allows it. Your copy or machine may be the cause: a variable, a program, the network.
+6. **Don't take a reason from the history as a fact.** Try it, or leave it out.
+7. **Ask at most three questions** that only a person can answer, such as whether an idea taken
+   back without a reason is dropped for good.
+8. **Write one short note** on building and testing: what works, how long it takes, and for each
+   trap the exact message and the way out. Add the day, the commit and
+   the kind of machine, but no secrets, names or personal paths.
+9. **Show the person every text** before you save or share it. Delete what they don't want.
+
+Leave out overviews, lists of important files and what the instructions say. The next agent finds
+those quickly. If nothing is left, save nothing.
+
+You are done when each cause has a tried way out or is marked as untried or unexplained, the copy
+is gone, and the person has seen what you would save.

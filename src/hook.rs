@@ -836,7 +836,7 @@ const EXPLAIN: [&str; 2] = ["010", "030"];
 
 /// Whether notes of this type come up at the files that they name. A handoff comes at the start,
 /// and a design or a piece of research only to whoever asks.
-pub(crate) fn comes_with_files(path: &str) -> bool {
+pub fn comes_with_files(path: &str) -> bool {
     Code::of_file(path).is_some_and(|c| {
         let own = ["110", "120", "410"].contains(&c.kind) || c.kind.starts_with('5');
         own || RULES.contains(&c.kind) || EXPLAIN.contains(&c.kind)
@@ -1229,7 +1229,9 @@ fn changed_on_disk(log: &Log) -> Vec<Row> {
             files.push(Written { path, last, time });
         }
     }
-    let own = touched::by_agent(log, &files);
+    let Some(own) = touched::by_agent(log, &files) else {
+        return Vec::new();
+    };
     let rows = files.iter().map(|file| Row {
         agent: file.last.agent.clone(),
         target: file.path.into(),
@@ -1614,11 +1616,12 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
     if files.config.is_some()
         && let Some(others) = Others::new(&log.here.root)
     {
-        for (path, words, result) in others.about(&code) {
-            text += &words;
+        for told in others.about(&code, others::quiet(mine.iter().copied())) {
+            text += &told.text;
             rows.push(Row {
-                result: result.into(),
-                ..row(Event::Elsewhere, &path)
+                result: told.result.into(),
+                detail: told.branches,
+                ..row(Event::Elsewhere, &told.path)
             });
         }
     }
@@ -1990,10 +1993,12 @@ pub fn answer(raw: &str, fallback: Option<&Path>) -> Result<Option<String>> {
         rows.extend(branch(&log));
     }
     let mut said = join(trouble, text);
-    if let Some(said) = &said {
+    // A shortened history is logged also without a text, because the agent lost what it was told.
+    if said.is_some() || event == "SessionStart" {
+        let length = said.as_deref().unwrap_or_default().chars().count();
         rows.push(Row {
             tool: event.into(),
-            result: said.chars().count().to_string(),
+            result: length.to_string(),
             ..log.row(Event::Told)
         });
     }

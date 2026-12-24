@@ -30,6 +30,8 @@ undercar import hooks REPOSITORY   # hooks of another repository, each with your
 undercar remove                    # shows what takes it out again, and asks. The notes stay
 ```
 
+After the first setup, `undercar init` offers one exploration. `undercar skill explore-repository` tells an agent how: it installs what the project needs, runs the tests on a copy of the unchanged code, notes which fail and why, and asks you at most three questions. You see every text before it is saved.
+
 Whoever starts an agent in a repository with Undercar, but has not installed it, gets one message with the command above. `git config undercar.notice false` turns it off, and with `--global` for every repository. `undercar status` lists what is missing or broken, with the fix.
 
 At a terminal, a command that changes your setup shows the changes and asks once. In a script, add `--yes`. Without it, nothing changes. `import` always needs a person.

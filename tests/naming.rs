@@ -74,6 +74,20 @@ fn repo() -> tempfile::TempDir {
 }
 
 #[test]
+fn a_new_note_without_files_is_told_that_no_agent_will_see_it() {
+    let dir = repo();
+    let says = |kind: &str, more: &[&str]| {
+        let args = [&["new", "01-01-01", kind, "Why?"], more].concat();
+        let out = run(dir.path(), &args);
+        assert!(out.status.success());
+        String::from_utf8(out.stderr).unwrap()
+    };
+    assert!(says("concept", &[]).starts_with("It names no file yet."));
+    assert_eq!(says("concept", &["--file", "lib.rs"]), "");
+    assert_eq!(says("research", &[]), "");
+}
+
+#[test]
 fn new_fills_the_template_of_its_type() {
     let repo = repo();
     let dir = repo.path();

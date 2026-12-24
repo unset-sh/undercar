@@ -348,7 +348,9 @@ pub fn init(
             .into());
         }
     }
-    let raw = if let Some((path, saved)) = mine(files) {
+    let saved = mine(files);
+    let fresh = saved.is_none();
+    let raw = if let Some((path, saved)) = saved {
         if product.is_some() {
             return Err(format!("{path} already holds the settings of the notes here").into());
         }
@@ -411,10 +413,10 @@ pub fn init(
             "The clients start a program named undercar, and none is on your PATH. Install it with cargo install --locked --path FOLDER, from Undercar's own repository.".into(),
         );
     }
-    if config.components.keys().all(|c| c.starts_with("00-")) {
-        plan.says.push(format!(
-            "Next, ask an agent to propose topics in {CONFIG}. It has to read the code to name them, so init does not guess."
-        ));
+    if fresh {
+        plan.says.push(
+            "Next, let an agent explore this repository once: undercar skill explore-repository. The agent asks you first, installs what the project needs, runs its tests on unchanged code, which can take minutes, and shows you what it would save.".into(),
+        );
     }
     Ok(plan)
 }

@@ -1727,6 +1727,10 @@ fn a_new_note_without_files_hears_that_no_agent_will_see_it() {
     };
     let said = new("XX-00-03-00-010-006", 41, "by: agent", file);
     assert!(!said.contains("names no file"), "{said}");
+    // A runbook for the tests comes up with every file of code.
+    let tests = "Nothing.\n\n```sh\ncargo test\n```";
+    let said = new("XX-00-03-00-110-008", 43, "Nothing.", tests);
+    assert!(!said.contains("names no file"), "{said}");
     // Research comes up nowhere by itself, with files or without.
     let said = new(
         "XX-00-03-00-330-007",

@@ -285,6 +285,118 @@ fn only_what_the_agent_wrote_itself_counts_as_its_change() {
 }
 
 #[test]
+fn work_in_a_rebase_or_beside_a_merge_counts_and_what_was_only_brought_does_not() {
+    let all = origin("");
+    let (here, other) = (
+        Machine::clone(all.path(), "here"),
+        Machine::clone(all.path(), "other"),
+    );
+    let edit = |at: &Machine, path: &str, text: &str| {
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        fs::write(at.folder.join(path), text).unwrap();
+    };
+    let commit = |at: &Machine| {
+        git(&at.folder, &["add", "."]);
+        git(&at.folder, &["commit", "--quiet", "-m", "x"]);
+    };
+    let publish = |text: &str| {
+        for path in ["src/pump.rs", "src/valve.rs"] {
+            edit(&other, path, text);
+        }
+        commit(&other);
+        git(&other.folder, &["push", "--quiet", "origin", "main"]);
+        git(&here.folder, &["fetch", "--quiet"]);
+    };
+    // Each start is a session of its own.
+    let open = |session: &str| {
+        for path in ["src/pump.rs", "src/valve.rs", "new"] {
+            here.tool(session, "Read", json!({ "file_path": path }));
+        }
+    };
+    let seen = |session: &str, path: &str| {
+        here.tool(session, "Bash", json!({ "command": "true" }));
+        let csv = here.csv();
+        let own = format!(",{session},");
+        let own: Vec<_> = csv.lines().filter(|l| l.contains(&own)).collect();
+        news(&own.join("\n"), path)
+    };
+    let stops = |args: &[&str]| {
+        let mut git = Command::new("git");
+        let user = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+        let git = git.current_dir(&here.folder).args(user).args(args);
+        assert!(!git.output().unwrap().status.success(), "a conflict");
+    };
+    fs::write(here.folder.join("new"), "1").unwrap();
+    git(&here.folder, &["update-index", "--refresh"]);
+
+    // The state of the main branch, open and then committed, as after a squash.
+    publish("fn one() {}\n");
+    open("squash");
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    git(
+        &here.folder,
+        &["merge", "--quiet", "--squash", "origin/main"],
+    );
+    assert_eq!(seen("squash", "src/pump.rs"), ["renewed"]);
+    git(&here.folder, &["reset", "--quiet", "--hard"]);
+    open("commit");
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    git(
+        &here.folder,
+        &["merge", "--quiet", "--squash", "origin/main"],
+    );
+    git(&here.folder, &["commit", "--quiet", "-m", "x"]);
+    assert_eq!(seen("commit", "src/pump.rs"), ["renewed"]);
+    git(&here.folder, &["reset", "--quiet", "--hard", "origin/main"]);
+
+    // An agent resolves a conflict and goes on with the rebase, without a commit of its own.
+    edit(&here, "src/pump.rs", "fn mine() {}\n");
+    git(&here.folder, &["commit", "--quiet", "-am", "x"]);
+    publish("fn two() {}\n");
+    open("rebase");
+    stops(&["rebase", "--quiet", "origin/main"]);
+    assert_eq!(seen("rebase", "src/pump.rs"), ["renewed"], "marks");
+    edit(&here, "src/pump.rs", "fn both() {}\n");
+    git(&here.folder, &["add", "src"]);
+    git(
+        &here.folder,
+        &["-c", "core.editor=true", "rebase", "--continue"],
+    );
+    assert_eq!(seen("rebase", "src/pump.rs"), ["renewed", "change"]);
+    assert_eq!(seen("rebase", "src/valve.rs"), ["renewed"]);
+
+    // A file that Git does not know is written beside a merge that waits.
+    publish("fn three() {}\n");
+    open("merge");
+    stops(&["merge", "--quiet", "origin/main"]);
+    edit(&here, "new", "2");
+    assert_eq!(seen("merge", "new"), ["change"]);
+    assert_eq!(seen("merge", "src/valve.rs"), ["renewed"]);
+    git(&here.folder, &["merge", "--abort"]);
+
+    // A repository inside this one says nothing about the other files, and Git nothing about it.
+    git(&here.folder, &["init", "--quiet", "sub"]);
+    edit(&here, "sub/x.rs", "1");
+    here.tool("sub", "Read", json!({ "file_path": "sub/x.rs" }));
+    open("sub");
+    edit(&here, "sub/x.rs", "2");
+    git(&here.folder, &["reset", "--quiet", "--hard", "origin/main"]);
+    assert_eq!(seen("sub", "sub/x.rs"), ["change"]);
+    assert_eq!(seen("sub", "src/valve.rs"), ["renewed"]);
+
+    // Nothing is said while Git writes. Without its record, the agent gets the change.
+    open("lock");
+    edit(&here, "src/pump.rs", "fn four() {}\n");
+    git(&here.folder, &["commit", "--quiet", "-am", "x"]);
+    let lock = here.folder.join(".git/index.lock");
+    fs::write(&lock, "").unwrap();
+    assert!(seen("lock", "src/pump.rs").is_empty());
+    fs::remove_file(lock).unwrap();
+    git(&here.folder, &["reflog", "expire", "--expire=now", "--all"]);
+    assert_eq!(seen("lock", "src/pump.rs"), ["change"]);
+}
+
+#[test]
 fn only_calls_of_an_agent_are_logged_and_failures_keep_their_reason() {
     let all = origin("");
     let here = Machine::clone(all.path(), "here");
