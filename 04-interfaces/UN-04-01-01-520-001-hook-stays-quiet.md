@@ -33,6 +33,8 @@ based_on: [UN-04-01-01-010-002]
 
 **On the same day the owner asked for a ninth addition:** [a line when the computer is overloaded](UN-04-01-01-010-002-what-agents-see.md#an-overloaded-computer), because several agents on one computer start large test runs without knowing of each other. It is a fact and not a guess, it comes at most every 15 minutes, and it costs nothing while the load is low. It only advises. Holding a large run back in the hook was rejected: many start in the background or from a script, where the hook cannot recognise them, and a client ends a hook that waits too long. One agent followed the line in a trial. No agent has used it in real work yet.
 
+**On 24 December an agent proposed a tenth addition, which takes effect when a person merges it:** the line about the runbook also names the note (010 or 030) that explains how the file works, again only by its title. Of 11 logged sessions that changed the hook, one had opened the note that describes it, and later agents had to repair that note several times. One agent that worked on slow notes was not told of the note that covers them, wrote down there what it had cost, and the next one would have missed that too. If several notes explain a file, the one about the fewest files is named. The log records each time it is shown, so that the line can go again if nobody opens what it names.
+
 [Eight sessions with agents](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/05-evaluation/UN-05-01-01-320-002-did-8-agent-sessions-hook.md) used a hook that said more. It did not help, and most of what it showed was in the way:
 
 - It showed 38 notes, 10 of them repeats, and most had nothing to do with the task. Applied to the same sessions, the present rules leave 7.
@@ -55,7 +57,7 @@ No test with agents has shown yet that the text at the start helps.
 
 ## Consequences
 
-- A description of code never appears by itself, because it is wrong as soon as the code changes. `undercar links` lists it.
+- What a description of code says never appears by itself, because it is wrong as soon as the code changes. Only the title of one does. `undercar links` lists all.
 - A rule reaches an agent only through a link to the files that it governs. A rule about everything belongs in `AGENTS.md`.
 - An agent learns that it made a note untrue only from `undercar check` or from CI.
 - Whatever is not surely wrong, such as an edited test, goes to the reviewer with `undercar check --summary` and not to the agent. In 75 real changes of three repositories, an earlier test failed on the new code in 12, although the change was right.
