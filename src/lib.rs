@@ -42,6 +42,7 @@ pub mod sync;
 pub mod tools;
 pub mod usage;
 mod weigh;
+mod written;
 
 use std::{
     process::{Command as Git, Output},

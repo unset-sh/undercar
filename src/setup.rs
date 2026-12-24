@@ -24,6 +24,8 @@ const END: &str = "<!-- undercar:end -->\n";
 const INSTALL: &str = "cargo install --locked --git https://github.com/unset-sh/undercar";
 const CLAUDE: &str = "@AGENTS.md\n";
 const AGENTS: &str = include_str!("templates/agents.txt");
+/// Added when the notes are in the same branch. The start hook sends an agent without Undercar here.
+const SAME_BRANCH: &str = "- **Without Undercar,** search `{notes}/` for the path of a file before you change it, and read the notes that name it.\n";
 /// Added when the notes have branches of their own. The last line has to work without Undercar.
 const OWN_BRANCH: &str = include_str!("templates/own-branch.txt");
 
@@ -134,7 +136,28 @@ impl Plan {
     /// What would change, line by line.
     pub fn preview(&self) -> String {
         let mut out = String::new();
+        let folder = |c: &Change| c.path.rsplit_once('/').map_or("", |(f, _)| f).to_owned();
+        // New files in one folder, such as the templates, are one thing to a person.
+        let mut new: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        for c in self.changes.iter().filter(|c| c.before.is_none()) {
+            new.entry(folder(c)).or_default().push(c);
+        }
+        new.retain(|folder, all| !folder.is_empty() && all.len() > 4);
         for c in &self.changes {
+            if let Some(all) = new.get(&folder(c)).filter(|_| c.before.is_none()) {
+                if all[0].path == c.path {
+                    let names = all.iter().filter_map(|c| c.path.rsplit('/').next());
+                    let names: Vec<_> = names.collect();
+                    let _ = writeln!(
+                        out,
+                        "create {}/ with {} files: {}",
+                        folder(c),
+                        names.len(),
+                        names.join(", ")
+                    );
+                }
+                continue;
+            }
             let word = match (&c.before, &c.after) {
                 (None, _) => "create",
                 (_, None) => "delete",
@@ -144,23 +167,17 @@ impl Plan {
             if c.after.is_none() {
                 continue;
             }
-            let lines = |t: &Option<String>| -> Vec<String> {
-                let text = t.as_deref().unwrap_or_default();
-                text.lines().map(str::to_owned).collect()
-            };
-            let (old, new) = (lines(&c.before), lines(&c.after));
-            let same = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
-            let (old, new) = (&old[same..], &new[same..]);
-            let tail = old.iter().rev().zip(new.iter().rev());
-            let tail = tail.take_while(|(a, b)| a == b).count();
-            let gone = old[..old.len() - tail].iter().map(|l| format!("  - {l}"));
-            let added = new[..new.len() - tail].iter().map(|l| format!("  + {l}"));
-            let all: Vec<_> = gone.chain(added).collect();
-            for line in all.iter().take(30) {
+            let all = differ(
+                c.before.as_deref().unwrap_or_default(),
+                c.after.as_deref().unwrap_or_default(),
+            );
+            // Of a new file, the start says what it is.
+            let most = if c.before.is_none() { 15 } else { 30 };
+            for line in all.iter().take(most) {
                 let _ = writeln!(out, "{}", line.trim_end());
             }
-            if all.len() > 30 {
-                let _ = writeln!(out, "  and {}", count(all.len() - 30, "more line"));
+            if all.len() > most {
+                let _ = writeln!(out, "  and {}", count(all.len() - most, "more line"));
             }
         }
         self.end(out)
@@ -207,6 +224,25 @@ impl Plan {
     }
 }
 
+/// The lines that go and come, each with its sign. Between two places stands an empty line.
+fn differ(old: &str, new: &str) -> Vec<String> {
+    use gix::diff::blob::{Algorithm, InternedInput, diff_with_slider_heuristics};
+    let input = InternedInput::new(old, new);
+    let diff = diff_with_slider_heuristics(Algorithm::Histogram, &input);
+    let mut out = Vec::new();
+    for hunk in diff.hunks() {
+        if !out.is_empty() {
+            out.push(String::new());
+        }
+        let line = |sign, token| format!("  {sign} {}", input.interner[token]);
+        let gone = &input.before[hunk.before.start as usize..hunk.before.end as usize];
+        let come = &input.after[hunk.after.start as usize..hunk.after.end as usize];
+        out.extend(gone.iter().map(|t| line('-', *t)));
+        out.extend(come.iter().map(|t| line('+', *t)));
+    }
+    out
+}
+
 /// Where Undercar's part of a file starts and ends.
 fn part(text: &str) -> Option<(usize, usize)> {
     let start = text.find(START)?;
@@ -222,7 +258,7 @@ fn marked(body: &str) -> String {
 fn agents_part(config: &Config) -> String {
     let own = match &config.branch {
         Some(prefix) => OWN_BRANCH.replace("{prefix}", prefix),
-        None => String::new(),
+        None => SAME_BRANCH.to_owned(),
     };
     let text = AGENTS.replace("{branch}", &own);
     let text = text.replace("{notes}", &config.notes);
@@ -324,6 +360,67 @@ fn letters(name: &str) -> Option<String> {
     Some(two.to_uppercase())
 }
 
+/// Where a repository already keeps its decisions or plans: folders and files with a usual name,
+/// those of tools for it, and headings in the instructions for agents.
+fn kept(files: &Snapshot) -> Vec<String> {
+    const FOLDERS: [&str; 6] = [
+        "adr",
+        "adrs",
+        "decisions",
+        "decision-records",
+        "architecture-decisions",
+        "rfcs",
+    ];
+    const FILES: [&str; 3] = ["decisions.md", "decision-log.md", "adr.md"];
+    const TOOLS: [(&str, &str); 6] = [
+        (".beads/", "Beads"),
+        (".taskmaster/", "Task Master"),
+        (".specify/", "Spec Kit"),
+        (".kiro/specs/", "Kiro"),
+        ("openspec/", "OpenSpec"),
+        ("backlog/config.yml", "Backlog.md"),
+    ];
+    let mut out = BTreeSet::new();
+    for path in files.files.keys() {
+        if let Some((at, name)) = TOOLS.iter().find(|(at, _)| path.starts_with(at)) {
+            out.insert(format!("{at} ({name})"));
+            continue;
+        }
+        let parts: Vec<_> = path.split('/').collect();
+        let (name, folders) = parts.split_last().unwrap_or((&"", &[]));
+        let name = name.to_ascii_lowercase();
+        let text = [".md", ".mdx", ".rst", ".adoc", ".txt"];
+        // Code can have such a folder too, and a test can hold a copy of one.
+        let other = [
+            "test",
+            "tests",
+            "fixtures",
+            "examples",
+            "vendor",
+            "node_modules",
+        ];
+        if !text.iter().any(|end| name.ends_with(end)) || folders.iter().any(|f| other.contains(f))
+        {
+            continue;
+        }
+        let own = |f: &&str| FOLDERS.contains(&f.to_ascii_lowercase().as_str());
+        if let Some(at) = folders.iter().position(own) {
+            out.insert(format!("{}/", folders[..=at].join("/")));
+        } else if FILES.contains(&name.as_str()) {
+            out.insert(path.clone());
+        }
+    }
+    for path in ["AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md"] {
+        let mut lines = files.text(path).unwrap_or_default().lines().enumerate();
+        let heading = |l: &str| l.starts_with('#') && l.to_lowercase().contains("decision");
+        if let Some((n, line)) = lines.find(|(_, l)| heading(l)) {
+            let title = line.trim_start_matches('#').trim();
+            out.insert(format!("{path}:{} (\"{title}\")", n + 1));
+        }
+    }
+    out.into_iter().collect()
+}
+
 /// Whether CLAUDE.md is only another name of AGENTS.md.
 fn one_file(root: &Path) -> bool {
     let real = |name| fs::canonicalize(root.join(name)).ok();
@@ -401,6 +498,18 @@ pub fn init(
     }
 
     hooks_in(&mut plan, clients, &events(&config, true))?;
+    let kept = kept(files);
+    if !kept.is_empty() {
+        let more = match kept.len() {
+            0..=5 => String::new(),
+            many => format!(" and {}", count(many - 5, "more place")),
+        };
+        plan.says.push(format!(
+            "This repository may already keep decisions or plans: {}{more}. Undercar tells agents to save theirs in {}/. Choose where new ones go and write it in AGENTS.md, outside Undercar's section, or agents get two answers.",
+            kept[..kept.len().min(5)].join(", "),
+            config.notes
+        ));
+    }
     if config.tools.is_empty() && TOOLS.iter().any(|t| !t.fits(files).is_empty()) {
         plan.says
             .push("undercar tools and undercar hooks list what else fits this repository.".into());
@@ -457,7 +566,13 @@ fn hooks_in(plan: &mut Plan, clients: &[&str], events: &Events) -> Result<()> {
         }
         codex |= *client == "codex";
         match add_hooks(now.as_deref(), &missing) {
-            Some(new) => plan.set(path, old, Some(new)),
+            Some(new) => {
+                if old.as_deref().is_some_and(others) {
+                    plan.says
+                        .push(format!("The other hooks in {path} stay as they are."));
+                }
+                plan.set(path, old, Some(new));
+            }
             None => plan.says.push(format!(
                 "Add this to {path} by hand:{}",
                 all_hooks(&missing)
@@ -547,6 +662,14 @@ fn renew(text: &str) -> String {
 
 fn has_hooks(text: &str) -> bool {
     text.contains("undercar hook")
+}
+
+/// Whether a file runs hooks that are not Undercar's.
+fn others(text: &str) -> bool {
+    let all: serde_json::Value = serde_json::from_str(text).unwrap_or_default();
+    let events = all["hooks"].as_object().into_iter().flatten();
+    let mut entries = events.filter_map(|(_, list)| list.as_array()).flatten();
+    entries.any(|entry| !has_hooks(&entry.to_string()))
 }
 
 fn has_hook(text: &str, event: &str) -> bool {

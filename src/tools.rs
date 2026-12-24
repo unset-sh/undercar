@@ -1,6 +1,11 @@
 //! Existing tools that Undercar offers to agents: which fit a repository, what an agent is told
 //! about each. It runs none of them, and `undercar install tools` gets some of their programs.
-use crate::{codes::Config, links::Source, snapshot::Snapshot};
+use crate::{
+    codes::Config,
+    links::Source,
+    snapshot::Snapshot,
+    written::{self, Kind, Written},
+};
 use std::{collections::BTreeMap, fmt::Write, path::Path};
 
 pub struct Tool {
@@ -27,7 +32,7 @@ pub const TOOLS: [Tool; 2] = [
     Tool {
         name: "checks",
         what: "Compiler errors, lints and tests, once before an agent finishes",
-        fits: whole,
+        fits: |files| whole(files).into_iter().map(|c| c.command).collect(),
         line: |all| {
             let all: Vec<_> = all.iter().map(|c| format!("`{c}`")).collect();
             let capitals = all
@@ -47,12 +52,24 @@ pub const TOOLS: [Tool; 2] = [
                 c if c.contains("cargo clippy") => {
                     (&["cargo-clippy"], "rustup component add clippy")
                 }
+                c if c.contains("cargo nextest") => {
+                    (&["cargo-nextest"], "cargo install --locked cargo-nextest")
+                }
                 _ => return None,
             };
             Some(Need { programs, install })
         },
         advice: |files| {
-            let mut all = vec!["Run each command once now. If one fails or prints old warnings, change it in .undercar.toml and run undercar upgrade. An agent could not tell those from its own mistakes.".into()];
+            let mut all = Vec::new();
+            let guesses = whole(files).into_iter().filter(|c| c.path.is_none());
+            let guesses: Vec<_> = guesses.map(|c| c.command).collect();
+            if !guesses.is_empty() {
+                all.push(format!(
+                    "No file here gives these commands, so they are guesses: {}.",
+                    guesses.join(", ")
+                ));
+            }
+            all.push("Run each command once now. If one fails or prints old warnings, change it in .undercar.toml and run undercar upgrade. An agent could not tell those from its own mistakes.".into());
             let fit = PLUGINS.iter().filter(|p| nearest(files, p.1).is_some());
             all.extend(fit.map(|(plugin, _)| {
                 format!("Claude Code can also show compiler errors after each edit, except in the cloud: claude plugin install {plugin}@claude-plugins-official --scope project")
@@ -309,28 +326,54 @@ fn runs_tests(does: &str, script: &dyn Fn(&str) -> Option<String>, deep: usize) 
     })
 }
 
-/// The commands for a complete change. If JavaScript has a script for all of that here, it
-/// replaces the guesses about JavaScript.
-fn whole(files: &Snapshot) -> Vec<String> {
+/// A command for agents, and the file that gives it. Without one it is a guess.
+pub(crate) struct Check {
+    pub command: String,
+    pub path: Option<String>,
+}
+
+/// The commands for a complete change: as this repository writes them, or else a guess. If
+/// JavaScript has a script for all of that here, it replaces the guesses about JavaScript.
+pub(crate) fn whole(files: &Snapshot) -> Vec<Check> {
     let other = |name: &str| script_in(files.text("package.json")?, name);
-    match script(files, "check") {
-        Some((command, does)) if runs_tests(&does, &other, 5) => guesses(files, Some(command)),
-        _ => checks(files),
-    }
+    let script = script(files, "check").filter(|(_, does)| runs_tests(does, &other, 5));
+    guesses(
+        files,
+        script.map(|(command, _)| command),
+        &written::commands(files),
+    )
 }
 
 /// The commands that check a change, as far as the manifests give them away.
 pub(crate) fn checks(files: &Snapshot) -> Vec<String> {
-    guesses(files, None)
+    let all = guesses(files, None, &[]).into_iter();
+    all.map(|c| c.command).collect()
 }
 
-fn guesses(files: &Snapshot, javascript: Option<String>) -> Vec<String> {
+/// The same command for the packages that an agent changed.
+fn of_package(command: &str) -> String {
+    let mut words: Vec<_> = command.split(' ').collect();
+    while let Some(at) = words.iter().position(|w| *w == "--exclude") {
+        words.drain(at..words.len().min(at + 2));
+    }
+    words.retain(|w| !["--workspace", "--all"].contains(w) && !w.starts_with("--exclude="));
+    let end = words.iter().position(|w| *w == "--").unwrap_or(words.len());
+    words.splice(end..end, ["-p", "PACKAGE"]);
+    words.join(" ")
+}
+
+fn guesses(files: &Snapshot, javascript: Option<String>, written: &[Written]) -> Vec<Check> {
     let mut all = Vec::new();
-    let mut add = |folder: &str, command: String| {
-        all.push(match folder {
+    let mut put = |folder: &str, command: String, path: Option<String>| {
+        let command = match folder {
             "" => command,
             _ => format!("(cd {folder} && {command})"),
-        });
+        };
+        all.push(Check { command, path });
+    };
+    let known = |folder: &str, kind: Kind| {
+        let found = written::best(written, kind, folder)?;
+        Some((found.command.clone(), Some(found.path.clone())))
     };
     let path = |folder: &str, name: &str| match folder {
         "" => name.to_owned(),
@@ -341,18 +384,31 @@ fn guesses(files: &Snapshot, javascript: Option<String>) -> Vec<String> {
         let many =
             manifest.lines().any(|l| l.trim() == "[workspace]") && manifest.contains("members");
         let all = if many { " --workspace" } else { "" };
+        if let Some((command, path)) = known(folder, Kind::RustFormat) {
+            put(folder, command, path);
+        }
         // Where nobody runs Clippy, it reports hundreds of old warnings. Benchmarks may need a
         // nightly compiler, so a plain check leaves them out.
         let (lint, targets) = match runs(files, "clippy") {
             true => ("clippy", "--all-targets"),
             false => ("check", "--tests"),
         };
-        let test = if many { " -p PACKAGE" } else { "" };
-        add(folder, format!("cargo {lint}{all} {targets}"));
-        add(folder, format!("cargo test{test}"));
+        let guess = (format!("cargo {lint}{all} {targets}"), None);
+        // A plain check is not the lint that this repository runs somewhere else.
+        let own = known(folder, Kind::RustLint).filter(|(c, _)| c.contains(lint));
+        let (command, path) = own.unwrap_or(guess);
+        put(folder, command, path);
+        let guess = ("cargo test".to_owned(), None);
+        let (command, path) = known(folder, Kind::RustTest).unwrap_or(guess);
+        let nextest = command.contains("nextest");
+        let command = if many { of_package(&command) } else { command };
+        put(folder, command, path);
+        if let Some((command, path)) = known(folder, Kind::RustDoc).filter(|_| nextest) {
+            put(folder, command, path);
+        }
     }
     if let Some(command) = javascript {
-        add("", command);
+        put("", command, Some("package.json".to_owned()));
     } else if let Some((folder, manifest)) = nearest(files, &["package.json"]) {
         let has = |name: &str| there(folder, name);
         let run = match () {
@@ -363,20 +419,26 @@ fn guesses(files: &Snapshot, javascript: Option<String>) -> Vec<String> {
         };
         let uses = |name: &str| uses(manifest, name);
         let manifest: serde_json::Value = serde_json::from_str(manifest).unwrap_or_default();
-        if has("tsconfig.json") && uses("typescript") {
-            add(folder, format!("{run} tsc --noEmit"));
+        if let Some((command, path)) = known(folder, Kind::ScriptLint) {
+            put(folder, command, path);
+        }
+        if let Some((command, path)) = known(folder, Kind::ScriptTypes) {
+            put(folder, command, path);
+        } else if has("tsconfig.json") && uses("typescript") {
+            put(folder, format!("{run} tsc --noEmit"), None);
         }
         if uses("vitest") {
-            add(folder, format!("{run} vitest related --run FILES"));
+            put(folder, format!("{run} vitest related --run FILES"), None);
         } else if uses("jest") {
-            add(folder, format!("{run} jest --findRelatedTests FILES"));
+            put(folder, format!("{run} jest --findRelatedTests FILES"), None);
         } else if let Some(test) = manifest["scripts"]["test"].as_str()
             && !always_fails(test)
             && mainly_javascript(files)
         {
             // `bun test` would start Bun's own tests instead of the script.
             let bun = has("bun.lock") || has("bun.lockb");
-            add(folder, if bun { "bun run test" } else { "npm test" }.into());
+            let command = if bun { "bun run test" } else { "npm test" };
+            put(folder, command.into(), None);
         }
     }
     if let Some((folder, _)) = nearest(files, PYTHON) {
@@ -397,27 +459,39 @@ fn guesses(files: &Snapshot, javascript: Option<String>) -> Vec<String> {
             .filter_map(|name| files.text(&path(folder, name)));
         let settings: String = settings.collect::<Vec<_>>().join("\n");
         let uses = |word: &str, own: &str| settings.contains(word) || there(folder, own);
-        if uses("ruff", "ruff.toml") {
-            add(folder, format!("{run}ruff check"));
+        if let Some((command, path)) = known(folder, Kind::PythonFormat) {
+            put(folder, command, path);
         }
-        if uses("mypy", "mypy.ini") {
+        if let Some((command, path)) = known(folder, Kind::PythonLint) {
+            put(folder, command, path);
+        } else if uses("ruff", "ruff.toml") {
+            put(folder, format!("{run}ruff check"), None);
+        }
+        if let Some((command, path)) = known(folder, Kind::PythonTypes) {
+            put(folder, command, path);
+        } else if uses("mypy", "mypy.ini") {
             // It takes its files from the settings, if they name any.
             let named = settings.lines().any(|l| l.starts_with("files"));
-            add(
-                folder,
-                format!("{run}mypy{}", if named { "" } else { " ." }),
-            );
+            let all = if named { "" } else { " ." };
+            put(folder, format!("{run}mypy{all}"), None);
         } else if uses("pyright", "pyrightconfig.json") {
-            add(folder, format!("{run}pyright"));
+            put(folder, format!("{run}pyright"), None);
         }
-        if uses("pytest", "pytest.ini") {
-            add(folder, format!("{run}pytest -q"));
+        if let Some((command, path)) = known(folder, Kind::PythonTest) {
+            put(folder, command, path);
+        } else if uses("pytest", "pytest.ini") {
+            put(folder, format!("{run}pytest -q"), None);
         }
     }
     if let Some((folder, _)) = nearest(files, &["go.mod"]) {
-        add(folder, "go vet ./...".into());
+        let guess = |command: &str| (command.to_owned(), None);
+        // This one also runs `go vet`, unless its settings say otherwise.
+        let lint = known(folder, Kind::GoLint).or_else(|| known(folder, Kind::GoVet));
+        let (command, path) = lint.unwrap_or_else(|| guess("go vet ./..."));
+        put(folder, command, path);
         // Go itself skips the packages that a change does not reach.
-        add(folder, "go test ./...".into());
+        let test = known(folder, Kind::GoTest).unwrap_or_else(|| guess("go test ./..."));
+        put(folder, test.0, test.1);
     }
     all
 }
@@ -517,8 +591,16 @@ pub fn list(files: &Snapshot, config: &Config) -> String {
             }
         };
         let _ = writeln!(out, "{} ({state}): {}", tool.name, tool.what);
+        // Which file gives a command, so that a person can compare them.
+        let places = match tool.name {
+            "checks" if chosen.is_none() => whole(files),
+            _ => Vec::new(),
+        };
         for entry in entries {
-            let _ = writeln!(out, "  {entry}");
+            let place = places.iter().find(|c| c.command == *entry);
+            let place = place.and_then(|c| c.path.as_deref());
+            let place = place.map_or(String::new(), |p| format!("   [as in {p}]"));
+            let _ = writeln!(out, "  {entry}{place}");
         }
         for line in tool.missing(entries) {
             let _ = writeln!(out, "  {line}");

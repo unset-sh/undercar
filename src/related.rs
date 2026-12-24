@@ -641,7 +641,12 @@ fn command(
         } else if c.contains("pytest") && family(place.path) == "python" {
             let tests = tests.iter().filter(|t| family(t) == "python").copied();
             let tests: Vec<_> = tests.collect();
-            (!tests.is_empty()).then(|| format!("{c} {}", tests.join(" ")))
+            // Folders that a person's command names would bring back every test.
+            let folder = |w: &str| files.files.keys().any(|p| p.starts_with(&within(w, "")));
+            let words = c.split(' ').enumerate();
+            let words = words.filter(|(i, w)| *i == 0 || !folder(w.trim_end_matches('/')));
+            let command: Vec<_> = words.map(|(_, w)| w).collect();
+            (!tests.is_empty()).then(|| format!("{} {}", command.join(" "), tests.join(" ")))
         } else if c.contains(" FILES") && family(place.path) == "javascript" {
             argument(place.path).then(|| c.replace("FILES", place.path))
         } else {
