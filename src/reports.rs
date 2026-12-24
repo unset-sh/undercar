@@ -376,6 +376,18 @@ pub(crate) fn cases(xml: &str) -> Result<Vec<Case>> {
     }
 }
 
+/// Whether an answer of JavaScript says that a name does not exist. An assertion about errors can
+/// catch that and fail with it.
+pub fn lacks(text: &str) -> bool {
+    let signs = [
+        "is not a function",
+        "is not a constructor",
+        "is not defined",
+        "Cannot read properties of undefined",
+    ];
+    signs.iter().any(|s| text.contains(s))
+}
+
 impl Case {
     /// Whether the test itself is in this file, as far as the report says.
     fn is_in(&self, paths: &Paths, path: &str) -> bool {
@@ -393,6 +405,9 @@ impl Case {
 
     /// Whether an assertion failed, and not something else on the way to it.
     pub fn asserted(&self) -> bool {
+        if lacks(&self.message) || lacks(&self.text) {
+            return false;
+        }
         let starts = ["assert", "AssertionError", "Failed: DID NOT RAISE"];
         starts
             .iter()

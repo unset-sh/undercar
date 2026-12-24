@@ -4,7 +4,7 @@ use crate::{
     header::Header,
     hook::RULES,
     links::{Index, Origin, Source},
-    named::{Away, Said, Test, run, skips, tests},
+    named::{Away, Said, Test, run, skipped_groups, skips, tests},
     report::{LEAD, Role, lead, role},
     snapshot::Snapshot,
 };
@@ -179,6 +179,10 @@ fn code(text: &str) -> Vec<&str> {
 /// Whether a test is the same as before up to its end, where only new lines were added. An early
 /// `return` or another mark above it would change what the old lines do.
 fn extends(now: &str, before: &str) -> bool {
+    // Any new line can be the one that panics.
+    if now.contains("should_panic") {
+        return false;
+    }
     let full = |l: &&str| !l.trim().is_empty();
     let mut old: Vec<_> = before.lines().filter(full).collect();
     let new: Vec<_> = now.lines().filter(full).collect();
@@ -263,7 +267,18 @@ pub(crate) fn explains(path: &str) -> bool {
 
 /// The line where a file asks for this package, counted from 1.
 fn listed(path: &str, text: &str, package: &str) -> Option<usize> {
-    let list = |l: &str| l.to_lowercase().contains("dependenc") || l.starts_with("requires");
+    let list = |l: &str| {
+        let words = [
+            "dependenc",
+            "[patch",
+            "[replace",
+            "sources",
+            "overrides",
+            "resolutions",
+        ];
+        let line = l.to_lowercase();
+        words.iter().any(|w| line.contains(w)) || l.starts_with("requires")
+    };
     // The other files hold nothing but packages.
     let mut inside = !(path.ends_with("package.json") || path.ends_with(".toml"));
     let mut lines = text.lines().map(str::trim);
@@ -288,6 +303,11 @@ fn checks(path: &str, text: &str) -> String {
         "vitest.config.",
         ".prettierrc",
         "biome.json",
+        ".golangci.",
+        ".mocharc.",
+        ".stylelintrc",
+        "stylelint.config.",
+        "prettier.config.",
     ];
     let whole = [
         "ruff.toml",
@@ -302,7 +322,15 @@ fn checks(path: &str, text: &str) -> String {
         "setup.cfg",
         "deny.toml",
         ".flake8",
+        ".pylintrc",
+        "pylintrc",
+        ".coveragerc",
     ];
+    // Flags for the compiler can silence every warning.
+    let cargo = [".cargo/config.toml", ".cargo/config"];
+    if cargo.iter().any(|c| path.ends_with(c)) {
+        return text.to_owned();
+    }
     if whole.contains(&file) || starts.iter().any(|s| file.starts_with(s)) {
         return text.to_owned();
     }
@@ -319,7 +347,10 @@ fn checks(path: &str, text: &str) -> String {
         let all = keys
             .iter()
             .filter_map(|k| Some(format!("{k}{}", doc.as_ref()?.get(k)?)));
-        return all.collect();
+        let words = ["test", "lint", "check", "type", "format"];
+        let scripts = scripts(text).into_iter();
+        let scripts = scripts.filter(|(name, _)| words.iter().any(|w| name.contains(w)));
+        return all.chain(scripts.map(|(n, s)| format!("{n}{s}"))).collect();
     }
     let part = match file {
         "Cargo.toml" => ["[lints", "[workspace.lints"],
@@ -333,9 +364,127 @@ fn checks(path: &str, text: &str) -> String {
             let ours = part.iter().any(|p| line.starts_with(p));
             inside = ours && !line.starts_with("[tool.poetry");
         }
-        inside
+        // These leave out tests.
+        let key = line.split('=').next().unwrap_or_default().trim();
+        let tests = ["autotests", "test", "doctest", "harness"];
+        inside || file == "Cargo.toml" && line.contains('=') && tests.contains(&key)
     });
     lines.collect::<Vec<_>>().join("\n")
+}
+
+/// The commands of a `package.json`.
+fn scripts(text: &str) -> BTreeMap<String, String> {
+    let doc: Option<serde_json::Value> = serde_json::from_str(text).ok();
+    let all = doc.as_ref().and_then(|d| d["scripts"].as_object());
+    let all = all.into_iter().flatten();
+    all.filter_map(|(name, s)| Some((name.clone(), s.as_str()?.to_owned())))
+        .collect()
+}
+
+/// The commands that run when somebody installs the packages.
+fn at_install(path: &str, text: &str) -> Vec<String> {
+    let names = [
+        "preinstall",
+        "install",
+        "postinstall",
+        "prepare",
+        "prepublish",
+    ];
+    let ours = path.rsplit('/').next() == Some("package.json");
+    let all = ours.then(|| scripts(text)).into_iter().flatten();
+    all.filter(|(name, _)| names.contains(&name.as_str()))
+        .map(|(name, script)| format!("{name}: {script}"))
+        .collect()
+}
+
+/// The packages that come from another place than the usual server, and that place.
+fn places(path: &str, text: &str) -> BTreeMap<String, String> {
+    fn walk(table: &dyn toml_edit::TableLike, inside: bool, found: &mut BTreeMap<String, String>) {
+        for (key, item) in table.iter() {
+            let here = inside
+                || key.ends_with("dependencies")
+                || ["patch", "replace", "sources"].contains(&key);
+            let Some(table) = item.as_table_like() else {
+                continue;
+            };
+            let keys = [
+                "git",
+                "url",
+                "registry",
+                "registry-index",
+                "index",
+                "package",
+            ];
+            let place = keys
+                .iter()
+                .filter_map(|k| Some((k, table.get(k)?.as_str()?)));
+            let place: Vec<_> = place.map(|(k, v)| format!("{k} {v}")).collect();
+            if here && !place.is_empty() {
+                found.insert(key.to_owned(), place.join(" "));
+            } else {
+                walk(table, here, found);
+            }
+        }
+    }
+    let file = path.rsplit('/').next().unwrap_or(path);
+    let mut out = BTreeMap::new();
+    match file {
+        "Cargo.toml" | "pyproject.toml" => {
+            if let Ok(doc) = text.parse::<toml_edit::DocumentMut>() {
+                walk(doc.as_table(), false, &mut out);
+            }
+        }
+        "package.json" => {
+            let doc: serde_json::Value = serde_json::from_str(text).unwrap_or_default();
+            for (key, all) in doc.as_object().into_iter().flatten() {
+                let swaps = ["overrides", "resolutions"].contains(&key.as_str());
+                if !swaps && !key.to_lowercase().ends_with("dependencies") {
+                    continue;
+                }
+                for (name, from) in all.as_object().into_iter().flatten() {
+                    let from = from.as_str().map_or(from.to_string(), str::to_owned);
+                    // A version has neither of these. `workspace:` stays in the repository.
+                    let away = from.contains([':', '/']) && !from.starts_with("workspace:");
+                    if swaps || away {
+                        out.insert(name.clone(), from);
+                    }
+                }
+            }
+        }
+        "go.mod" => {
+            let lines = text
+                .lines()
+                .map(|l| l.trim().trim_start_matches("replace "));
+            let lines = lines.filter_map(|l| l.split_once("=>"));
+            out.extend(lines.map(|(name, to)| {
+                let name = name.split_whitespace().next().unwrap_or_default();
+                (name.to_owned(), to.trim().to_owned())
+            }));
+        }
+        _ => {}
+    }
+    // `name @ git+https://…` and a line with another server.
+    if file == "pyproject.toml" || file.ends_with(".txt") && file.starts_with("requirements") {
+        let lines = text
+            .lines()
+            .map(|l| l.trim().trim_matches(['"', '\'', ',']));
+        for line in lines.filter(|l| !l.starts_with('#') && l.contains("://")) {
+            if let Some((name, from)) = line.split_once(" @ ") {
+                out.insert(name.to_owned(), from.to_owned());
+            } else if line.starts_with('-') {
+                out.insert(line.to_owned(), line.to_owned());
+            }
+        }
+    }
+    out
+}
+
+/// Whether a file changes data that is kept, or says how it is kept.
+fn stores(path: &str) -> bool {
+    let path = path.to_lowercase();
+    let folders = ["migrations", "migration", "migrate", "alembic"];
+    let file = path.rsplit('/').next().unwrap_or(&path);
+    path.split('/').any(|f| folders.contains(&f)) || ["schema.sql", "schema.prisma"].contains(&file)
 }
 
 /// Whether a line of a file that lists packages is about this one.
@@ -524,13 +673,24 @@ pub fn look(now: &Snapshot, before: &Snapshot, limit: Duration) -> Finish {
             }
         }
     }
-    let moved = new.iter().filter(|(id, _)| !old.contains_key(*id));
-    let moved: BTreeSet<_> = moved.map(|(_, t)| t.name.as_str()).collect();
+    // Those that have a new name, or stand in another place.
+    let mut free: Vec<_> = new
+        .iter()
+        .filter(|(id, _)| !old.contains_key(*id))
+        .map(|(_, t)| t)
+        .collect();
     let mut edited = BTreeSet::new();
     let mut altered = Vec::new();
     for (name, test) in &old {
-        let (why, at) = match new.get(name) {
-            None if moved.contains(test.name.as_str()) => continue,
+        let mut other = |same: &dyn Fn(&Test) -> bool| {
+            let at = free.iter().position(|t| t.name == test.name && same(t));
+            at.map(|i| free.remove(i))
+        };
+        let now = new.get(name);
+        // The same test somewhere else, or another one in its file that may replace it.
+        let now = now.or_else(|| other(&|t| code(&t.text) == code(&test.text)));
+        let now = now.or_else(|| other(&|t| t.path == test.path));
+        let (why, at) = match now {
             None => (Why::TestGone, test),
             Some(now) if skips(&now.text) > skips(&test.text) => (Why::TestSkipped, now),
             Some(now) if code(&now.text) != code(&test.text) => {
@@ -549,6 +709,24 @@ pub fn look(now: &Snapshot, before: &Snapshot, limit: Duration) -> Finish {
             path: test.path.clone(),
             lines: Some(at.lines),
         });
+    }
+    for path in &changed {
+        let groups = |files: &Snapshot| skipped_groups(path, files.text(path).unwrap_or_default());
+        let (old, new) = (groups(before), groups(now));
+        if new.len() > old.len() {
+            first.push(Point {
+                why: Why::TestSkipped,
+                what: (*path).to_owned(),
+                path: (*path).to_owned(),
+                lines: span(
+                    now.text(path).unwrap_or_default(),
+                    before.text(path).unwrap_or_default(),
+                )
+                .and_then(|(from, to)| new.iter().find(|n| from <= **n && **n <= to))
+                .or(new.first())
+                .map(|n| (*n, *n)),
+            });
+        }
     }
     let kept: BTreeSet<_> = now
         .texts()
@@ -574,33 +752,35 @@ pub fn look(now: &Snapshot, before: &Snapshot, limit: Duration) -> Finish {
         let text = now.text(path).unwrap_or_default();
         let old = before.text(path).unwrap_or_default();
         let had = packages(path, old);
-        let new = packages(path, text)
-            .into_iter()
-            .filter(|p| !had.contains(p));
+        let mut new = packages(path, text);
+        new.retain(|p| !had.contains(p));
+        let from = places(path, old);
+        let to = places(path, text).into_iter();
+        new.extend(to.filter(|(p, to)| from.get(p) != Some(to)).map(|(p, _)| p));
+        let new = new.into_iter();
         first.extend(new.map(|name| Point {
             why: Why::Package,
             lines: listed(path, text, &name).map(|n| (n, n)),
             what: name,
             path: (*path).to_owned(),
         }));
-        let why = match () {
-            () if explains(path) => continue,
-            () if by_itself(path) => Why::Automatic,
-            () if path
-                .split('/')
-                .any(|f| matches!(f, "migrations" | "migration" | "migrate" | "alembic")) =>
-            {
-                Why::Data
-            }
-            () if checks(path, text) != checks(path, old) => Why::Checks,
-            () => continue,
-        };
-        first.push(Point {
+        if explains(path) {
+            continue;
+        }
+        let whys = [
+            (
+                by_itself(path) || at_install(path, text) != at_install(path, old),
+                Why::Automatic,
+            ),
+            (stores(path), Why::Data),
+            (checks(path, text) != checks(path, old), Why::Checks),
+        ];
+        first.extend(whys.into_iter().filter(|w| w.0).map(|(_, why)| Point {
             why,
             what: (*path).to_owned(),
             path: (*path).to_owned(),
             lines: span(text, old),
-        });
+        }));
     }
     first.sort_by_key(|p| p.why);
 

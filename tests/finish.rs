@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 use std::{
     fs,
     io::Write,
+    path::Path,
     process::{Command, Stdio},
 };
 
@@ -883,7 +884,8 @@ fn the_copy_reaches_nothing_outside_and_no_leftover_makes_a_proof() {
         &[
             "**1 new or changed test failed on the old code and passed on the new:** `second` (",
             "- `tests/twice.rs#twice`: `in a copy it does not pass with the new code: ",
-            "passed on the old code too,** which is no proof that this change works: `first` (`src/two.rs:6`), `reads` (",
+            "passed on the old code too,** which is no proof that this change works: `first` (`src/two.rs:6`)",
+            "#reads`: `it passes on the old code once the new files with data are there`",
         ],
     );
 }
@@ -1167,7 +1169,7 @@ fn python_counts_only_an_assertion_that_failed() {
         &page,
         &[
             "**2 new or changed tests failed on the old code and passed on the new:** `test_real` (`test_lib.py:2`), `test_same` (`test_lib.py:18`)",
-            "**2 new or changed tests passed on the old code too,** which is no proof that this change works: `test_data` (`test_lib.py:14`), `test_same` (`test_lib.py:22`)",
+            "`test_lib.py#test_data`: `it passes on the old code once the new files with data are there`",
             "**3 new or changed tests could not be tried on the old code,**",
         ],
     );
@@ -1236,4 +1238,399 @@ fn a_longer_assertion_or_a_lost_twin_is_shown() {
             "1 test: `It starts with ",
         ],
     );
+}
+
+const PYTEST: (&str, &str) = ("pyproject.toml", "[tool.pytest.ini_options]\n");
+
+fn no_pytest() -> bool {
+    Command::new("pytest").arg("--version").output().is_err()
+}
+
+#[test]
+fn a_test_in_the_copy_finds_no_way_back_to_the_checkout() {
+    if no_pytest() {
+        return;
+    }
+    let outer = tempfile::tempdir().unwrap();
+    let test = "import lib, os, shutil, subprocess\n\ndef git(*words):\n    subprocess.run(['git', *words])\n\ndef test_fix():\n    for name in ('PWD', 'OLDPWD', 'PROJECT'):\n        if name in os.environ:\n            open(os.path.join(os.environ[name], 'lost'), 'w').write(name)\n    git('commit', '--allow-empty', '-m', 'FROM TEST')\n    git('reset', '--hard')\n    shutil.rmtree('.git') if os.path.isdir('.git') else os.remove('.git')\n    git('commit', '--allow-empty', '-m', 'FROM TEST')\n    git('reset', '--hard')\n    assert lib.f() == 2\n";
+    let repo = worked(
+        &[PYTEST, ("lib.py", "def f():\n    return 1\n")],
+        &[
+            ("lib.py", "def f():\n    return 2\n"),
+            ("test_lib.py", test),
+            (
+                "test_other.py",
+                "import lib\n\ndef test_too():\n    assert lib.f() == 2\n",
+            ),
+        ],
+    );
+    let root = repo.0.path().canonicalize().unwrap();
+    // Another worktree inside it, with its temporary folder beside it.
+    let tree = root.join("wt");
+    repo.git(&["worktree", "add", "--quiet", "wt", "HEAD"]);
+    let temporary = root.join("tmp");
+    fs::create_dir(&temporary).unwrap();
+    for name in ["lib.py", "test_lib.py", "test_other.py"] {
+        fs::copy(root.join(name), tree.join(name)).unwrap();
+    }
+    let git = |args: &[&str]| {
+        let out = Command::new("git").current_dir(&root).args(args).output();
+        String::from_utf8(out.unwrap().stdout).unwrap()
+    };
+    let before = git(&["log", "--all", "--format=%H"]);
+    let run = |folder: &Path, temporary: &Path, more: &[(&str, &Path)]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_undercar"))
+            .args(["check", "--summary"])
+            .current_dir(folder)
+            .env("UNDERCAR_HOME", outer.path().join("home"))
+            .env("TMPDIR", temporary)
+            .env("PWD", folder)
+            .env("OLDPWD", folder)
+            .env("PROJECT", folder)
+            .envs(more.iter().copied())
+            .output()
+            .unwrap();
+        let page = String::from_utf8(out.stdout).unwrap();
+        assert_eq!(git(&["log", "--all", "--format=%H"]), before, "{page}");
+        assert!(!folder.join("lost").exists(), "{page}");
+        let kept = fs::read_to_string(folder.join("lib.py")).unwrap();
+        assert!(kept.contains("return 2"), "{page}");
+        page
+    };
+    let both = "**2 new or changed tests failed on the old code and passed on the new:**";
+    has(&run(&root, outer.path(), &[]), &[both]);
+    has(&run(&tree, &temporary, &[]), &[both]);
+    let store = root.join(".git");
+    let index = store.join("index");
+    let named = [
+        ("GIT_DIR", store.as_path()),
+        ("GIT_WORK_TREE", root.as_path()),
+        ("GIT_INDEX_FILE", index.as_path()),
+    ];
+    has(&run(&root, outer.path(), &named), &[both]);
+    // Inside the checkout itself nothing runs.
+    let page = run(&root, &temporary, &[]);
+    has(
+        &page,
+        &["the folder for temporary files is inside the repository"],
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_that_leads_out_only_with_the_new_files_goes_too() {
+    if no_pytest() {
+        return;
+    }
+    let repo = Repo::new();
+    let root = repo.0.path().to_owned();
+    let place = tempfile::tempdir().unwrap();
+    // `back` stays inside as long as `deep` is a link.
+    repo.write("a/b/c/d/e/kept", "");
+    repo.write("lib.py", "def f():\n    return 1\n");
+    repo.write(PYTEST.0, PYTEST.1);
+    std::os::unix::fs::symlink("a/b/c/d/e", root.join("deep")).unwrap();
+    std::os::unix::fs::symlink("deep/../../../../../in", root.join("back")).unwrap();
+    repo.write("in", "");
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "--quiet", "-m", "before"]);
+    repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    fs::remove_file(root.join("deep")).unwrap();
+    repo.write("deep/new.txt", "x\n");
+    repo.write("lib.py", "def f():\n    return 2\n");
+    repo.write(
+        "test_lib.py",
+        "import lib\n\ndef test_fix():\n    open('back', 'w').write('BAD')\n    assert lib.f() == 2\n",
+    );
+    fs::create_dir(place.path().join("tmp")).unwrap();
+    fs::write(place.path().join("in"), "PRECIOUS").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_undercar"))
+        .args(["check", "--summary"])
+        .current_dir(&root)
+        .env("UNDERCAR_HOME", root.join(".git/home"))
+        .env("TMPDIR", place.path().join("tmp"))
+        .output()
+        .unwrap();
+    let page = String::from_utf8(out.stdout).unwrap();
+    has(&page, &["**1 new or changed test failed on the old code"]);
+    assert_eq!(
+        fs::read_to_string(place.path().join("in")).unwrap(),
+        "PRECIOUS"
+    );
+    // Nothing of the copy stays.
+    let left = fs::read_dir(place.path().join("tmp")).unwrap();
+    assert_eq!(left.count(), 0);
+}
+
+#[test]
+fn rust_and_node_count_only_an_assertion_that_failed() {
+    let repo = worked(
+        &[(
+            "src/lib.rs",
+            "use std::collections::HashMap;\npub fn all() -> HashMap<&'static str, u8> {\n    HashMap::new()\n}\npub fn one() -> Option<u8> {\n    None\n}\npub fn later() -> u8 {\n    todo!()\n}\npub fn sum() -> u8 {\n    1\n}\n",
+        )],
+        &[
+            (
+                "src/lib.rs",
+                "use std::collections::HashMap;\npub fn all() -> HashMap<&'static str, u8> {\n    HashMap::from([(\"new\", 1)])\n}\npub fn one() -> Option<u8> {\n    Some(1)\n}\npub fn later() -> u8 {\n    1\n}\npub fn sum() -> u8 {\n    if cfg!(any()) { 1 } else { 2 }\n}\n",
+            ),
+            (
+                "tests/it.rs",
+                "#[test]\nfn key() {\n    assert_eq!(pump::all()[\"new\"], 1);\n}\n#[test]\nfn setting() {\n    pump::one().expect(\"the new setting\");\n}\n#[test]\nfn later() {\n    pump::later();\n}\n#[test]\nfn real() {\n    assert!(pump::sum() == 2, \"wrong sum\");\n}\n#[test]\n#[should_panic]\nfn panics() {\n    assert_eq!(pump::sum(), 1);\n}\n",
+            ),
+            // What a run leaves beside the copy is no reason for another to pass.
+            (
+                "tests/left.rs",
+                "fn once(at: std::path::PathBuf) {\n    let had = at.exists();\n    std::fs::write(at, \"\").unwrap();\n    assert!(had);\n}\n#[test]\nfn temporary() {\n    once(std::env::temp_dir().join(\"undercar-test-left\"));\n}\n#[test]\nfn beside() {\n    once(\"../undercar-test-left\".into());\n}\n#[test]\nfn built() {\n    once(std::path::Path::new(env!(\"CARGO_TARGET_TMPDIR\")).join(\"left\"));\n}\n",
+            ),
+        ],
+    );
+    let page = repo.summary().1;
+    has(
+        &page,
+        &[
+            "**2 new or changed tests failed on the old code and passed on the new:** `panics`",
+            "`real`",
+            "**3 new or changed tests could not be tried on the old code,**",
+            "in a copy it does not pass with the new code",
+        ],
+    );
+    assert!(!std::env::temp_dir().join("undercar-test-left").exists());
+
+    if Command::new("node").arg("--version").output().is_err() {
+        return;
+    }
+    let repo = worked(
+        &[
+            (
+                "package.json",
+                "{ \"scripts\": { \"test\": \"node --test\" } }\n",
+            ),
+            ("lib.js", "exports.f = () => 1;\n"),
+        ],
+        &[
+            (
+                "lib.js",
+                "exports.f = () => 2;\nexports.h = () => { throw new Error('bad input'); };\nexports.ok = () => 1;\n",
+            ),
+            (
+                "lib.test.js",
+                "const test = require('node:test');\nconst assert = require('node:assert');\nconst lib = require('./lib.js');\ntest('real', () => {\n  assert.strictEqual(lib.f(), 2);\n});\ntest('throws', () => {\n  assert.throws(() => lib.h(), /bad input/);\n});\ntest('quiet', () => {\n  assert.doesNotThrow(() => lib.ok());\n});\n",
+            ),
+        ],
+    );
+    has(
+        &repo.summary().1,
+        &[
+            "**1 new or changed test failed on the old code and passed on the new:** `real`",
+            "**2 new or changed tests could not be tried on the old code,**",
+        ],
+    );
+}
+
+#[test]
+fn python_classes_and_files_are_told_apart_by_their_whole_path() {
+    if no_pytest() {
+        return;
+    }
+    let repo = worked(
+        &[PYTEST, ("lib.py", "def f():\n    return 1\n")],
+        &[
+            ("lib.py", "def f():\n    return 2\n"),
+            (
+                "test_a/test_a.py",
+                "import lib\n\ndef test_a():\n    assert lib.f() == 2\n\nclass TestA:\n    def test_same(self):\n        pass\n\n    class TestB:\n        def test_same(self):\n            assert lib.f() == 2\n",
+            ),
+        ],
+    );
+    has(
+        &repo.summary().1,
+        &[
+            "**2 new or changed tests failed on the old code and passed on the new:** `test_a` (`test_a/test_a.py:3`), `test_same` (`test_a/test_a.py:11`)",
+            "**1 new or changed test passed on the old code too,** which is no proof that this change works: `test_same` (`test_a/test_a.py:7`)",
+        ],
+    );
+}
+
+#[test]
+fn tests_that_are_switched_off_or_emptied_elsewhere_are_shown() {
+    let marks = "import pytest\n\n@pytest.mark.parametrize(\n    'n',\n    [\n        1,\n        2,\n    ],\n)\ndef test_cases(n):\n    assert n\n\ndef test_off():\n    assert 1\n\nclass TestA:\n    def test_save(self):\n        assert 1 + 1 == 2\n\nclass TestC:\n    def test_in(self):\n        assert 1\n";
+    let new = marks
+        .replace("        2,\n", "")
+        .replace(
+            "def test_off",
+            "@pytest.mark.skipif(\n    True,\n    reason='x',\n)\ndef test_off",
+        )
+        .replace("class TestC", "@pytest.mark.skip\nclass TestC")
+        .replace("class TestA", "class TestB")
+        .replace("assert 1 + 1 == 2", "assert True");
+    let js = "describe('all', () => {\n  test('adds', () => {\n    f();\n  });\n});\n";
+    let repo = worked(
+        &[
+            ("test_m.py", marks),
+            (
+                "test_n.py",
+                "def test_real():\n    assert 2 == 1 + 1\n\ndef test_whole():\n    assert 3\n",
+            ),
+            ("a.test.js", js),
+            (
+                "tests/p.rs",
+                "#[test]\n#[should_panic]\nfn stops() {\n    pump::start();\n}\n",
+            ),
+        ],
+        &[
+            ("test_m.py", &new),
+            ("test_n.py", "\n"),
+            (
+                "test_o.py",
+                "def test_real():\n    pass\n\ndef test_whole():\n    assert 3\n",
+            ),
+            ("a.test.js", &js.replace("describe(", "describe.skip(")),
+            (
+                "tests/p.rs",
+                "#[test]\n#[should_panic]\nfn stops() {\n    pump::start();\n    panic!();\n}\n",
+            ),
+        ],
+    );
+    let page = repo.summary().1;
+    has(
+        &page,
+        &[
+            "breaks: `test_off` (`test_m.py:12`), `a.test.js`, `test_m.py`",
+            "**A test was removed,** so nothing may notice if this breaks: `test_real` (`test_n.py`)",
+            "`test_cases` (`test_m.py:3`)",
+            "`test_save` (`test_m.py:",
+            "`stops` (`tests/p.rs:1`)",
+        ],
+    );
+    assert!(!page.contains("checks more"), "{page}");
+}
+
+#[test]
+fn code_from_another_place_and_checks_that_are_off_are_shown() {
+    let cargo = "[package]\nname = \"pump\"\nedition = \"2024\"\n\n[dependencies]\nserde = \"1\"\n";
+    let node = "{\n  \"scripts\": {\n    \"test\": \"node --test\",\n    \"start\": \"node .\"\n  },\n  \"dependencies\": {\n    \"a\": \"1.0.0\",\n    \"b\": \"1.0.0\"\n  }\n}\n";
+    let repo = worked(
+        &[
+            ("x/Cargo.toml", cargo),
+            ("package.json", node),
+            ("go.mod", "module m\n\nrequire example.org/a v1.0.0\n"),
+            ("requirements.txt", "flask==1\n"),
+            ("schema.sql", "create table a (b int);\n"),
+        ],
+        &[
+            (
+                "x/Cargo.toml",
+                &(cargo
+                    .replace(
+                        "serde = \"1\"",
+                        "serde = { git = \"https://example.org/s\" }",
+                    )
+                    .replace("edition", "autotests = false\nedition")
+                    + "\n[patch.crates-io]\nlibc = { git = \"https://example.org/l\" }\n"),
+            ),
+            (
+                "package.json",
+                &node
+                    .replace("\"a\": \"1.0.0\"", "\"a\": \"github:other/a\"")
+                    .replace("\"b\": \"1.0.0\"", "\"b\": \"1.0.1\"")
+                    .replace("node --test\"", "node --test || true\"")
+                    .replace(
+                        "\"start\"",
+                        "\"postinstall\": \"node x.js\",\n    \"start\"",
+                    ),
+            ),
+            (
+                "go.mod",
+                "module m\n\nrequire example.org/a v1.0.0\n\nreplace example.org/a => example.org/b v1.0.0\n",
+            ),
+            ("requirements.txt", "flask @ git+https://example.org/f\n"),
+            (
+                ".cargo/config.toml",
+                "[build]\nrustflags = [\"--cap-lints=allow\"]\n",
+            ),
+            (".golangci.yml", "linters: {}\n"),
+            ("schema.sql", "create table a (c int);\n"),
+            ("db/Migrations/1.cs", "x\n"),
+        ],
+    );
+    let page = repo.summary().1;
+    for name in ["serde", "libc", "a", "example.org/a", "flask"] {
+        let comes = page.lines().find(|l| l.contains("New code from outside"));
+        assert!(
+            comes.unwrap_or_default().contains(&format!("`{name}`")),
+            "{name}: {page}"
+        );
+    }
+    has(
+        &page,
+        &[
+            "**What runs by itself** was changed: `package.json`",
+            "undo: `db/Migrations/1.cs`, `schema.sql`",
+            "let more through: `.cargo/config.toml`, `.golangci.yml`, `package.json`, `x/Cargo.toml`",
+        ],
+    );
+    assert!(!page.contains("`b`"), "{page}");
+}
+
+#[test]
+fn a_merge_that_drops_the_reviewed_fix_is_named() {
+    let repo = worked(
+        &[("fix.txt", "old\n"), ("other.txt", "a\n")],
+        &[("fix.txt", "fixed\n")],
+    );
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "--quiet", "-m", "fix"]);
+    repo.git(&["branch", "reviewed"]);
+    repo.git(&[
+        "checkout",
+        "--quiet",
+        "-b",
+        "theirs",
+        "refs/remotes/origin/main",
+    ]);
+    repo.write("other.txt", "b\n");
+    repo.git(&["commit", "--quiet", "-am", "other"]);
+    repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    repo.git(&["checkout", "--quiet", "-b", "work", "reviewed"]);
+    repo.write("more.txt", "x\n");
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "--quiet", "-m", "more"]);
+    repo.git(&["merge", "--quiet", "--no-commit", "--no-ff", "theirs"]);
+    repo.write("fix.txt", "old\n");
+    repo.git(&["commit", "--quiet", "-am", "merge"]);
+    let page = repo
+        .run(&["check", "--summary", "--reviewed", "reviewed"], "")
+        .1;
+    let after = page
+        .lines()
+        .filter(|l| l.contains("review"))
+        .collect::<String>();
+    assert!(after.contains("fix.txt"), "{page}");
+    assert!(!after.contains("other.txt"), "{page}");
+}
+
+#[cfg(unix)]
+#[test]
+fn what_a_test_started_ends_with_it() {
+    let says = tempfile::tempdir().unwrap();
+    let file = says.path().join("says");
+    let test = format!(
+        "#[test]\nfn starts() {{\n    let child = std::process::Command::new(\"sleep\").arg(\"300\").spawn().unwrap();\n    std::fs::write({file:?}, child.id().to_string()).unwrap();\n    assert_eq!(pump::start(), 6);\n}}\n"
+    );
+    let repo = worked(
+        &[],
+        &[
+            ("src/lib.rs", "pub fn start() -> u8 {\n    6\n}\n"),
+            ("tests/starts.rs", &test),
+        ],
+    );
+    has(
+        &repo.summary().1,
+        &["**1 new or changed test failed on the old code"],
+    );
+    let id = fs::read_to_string(file).unwrap();
+    let state = Command::new("ps").args(["-o", "stat=", "-p", &id]).output();
+    let state = String::from_utf8(state.unwrap().stdout).unwrap();
+    assert!(state.is_empty() || state.starts_with('Z'), "{state}");
 }

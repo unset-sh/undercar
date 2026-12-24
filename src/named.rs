@@ -6,7 +6,7 @@ use crate::{
 use serde_json::Value;
 use std::{
     collections::BTreeMap,
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     fs,
     path::{Path, PathBuf},
     process::{Command, ExitStatus, Stdio},
@@ -30,6 +30,32 @@ pub struct Away {
     pub env: Vec<(&'static str, OsString)>,
     /// Names the process group of what runs now, so that it can be stopped if Undercar ends.
     pub group: Option<PathBuf>,
+    /// The checkout, under the names that it has here. A program must not find it.
+    pub hidden: Vec<PathBuf>,
+}
+
+impl Away {
+    /// Whether an inherited variable could lead a program out of the copy.
+    fn leads_out(&self, name: &str, value: &OsStr) -> bool {
+        // They say who a person is, or where their settings are.
+        const FINE: [&str; 6] = [
+            "GIT_AUTHOR_",
+            "GIT_COMMITTER_",
+            "GIT_CONFIG_GLOBAL",
+            "GIT_CONFIG_SYSTEM",
+            "GIT_CONFIG_NOSYSTEM",
+            "GIT_SSL_",
+        ];
+        match name {
+            // Only programs are found there.
+            "PATH" => false,
+            "OLDPWD" | "INIT_CWD" => true,
+            _ if name.starts_with("GIT_") => !FINE.iter().any(|f| name.starts_with(f)),
+            // Such as `CARGO_HOME`, which holds packages.
+            _ if name.ends_with("_HOME") => false,
+            _ => self.hidden.iter().any(|h| Path::new(value).starts_with(h)),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -64,6 +90,36 @@ pub(crate) fn above(line: &str) -> bool {
         .any(|s| line.starts_with(s))
 }
 
+/// The first line of what belongs to the function or module in this line, both counted from 0.
+pub(crate) fn top(lines: &[&str], mut line: usize) -> usize {
+    // How many brackets a line leaves open.
+    let open = |l: &str| {
+        let count = |all: [char; 3]| l.matches(all).count() as isize;
+        count(['(', '[', '{']) - count([')', ']', '}'])
+    };
+    while line > 0 {
+        let last = lines[line - 1].trim();
+        if above(last) && open(last) >= 0 {
+            line -= 1;
+            continue;
+        }
+        // The end of a mark that takes several lines.
+        if !last.ends_with([')', ']']) {
+            break;
+        }
+        let mut depth = 0;
+        let start = (0..line).rev().find(|i| {
+            depth += open(lines[*i]);
+            depth >= 0
+        });
+        match start {
+            Some(i) if lines[i].trim_start().starts_with(['@', '#']) => line = i,
+            _ => break,
+        }
+    }
+    line
+}
+
 /// The name of a test that starts here in JavaScript: `test('name', …)` or `it.skip("name", …)`.
 fn called(line: &str, next: &str) -> Option<String> {
     let line = line.trim_start();
@@ -95,10 +151,7 @@ fn called(line: &str, next: &str) -> Option<String> {
 /// The tests in a source file, in order. Tests that a macro writes are not seen.
 pub fn tests(path: &str, text: &str) -> Vec<Test> {
     let lines: Vec<_> = text.lines().collect();
-    let up = |line: usize| {
-        let before = lines[..line].iter().rev();
-        line - before.take_while(|l| above(l)).count()
-    };
+    let up = |line: usize| top(&lines, line);
     let test = |name: String, inside: String, start: usize, end: usize| Test {
         path: path.into(),
         name,
@@ -147,7 +200,10 @@ pub fn tests(path: &str, text: &str) -> Vec<Test> {
         test(s.name, inside, s.lines.0 - 1, s.lines.1)
     });
     let marked = |t: &Test| {
-        let mut marks = t.text.lines().map(str::trim).take_while(|l| above(l));
+        let mut marks = t.text.lines().map(str::trim);
+        let mut marks = marks
+            .by_ref()
+            .take_while(|l| above(l) || !l.contains("fn "));
         marks.any(|l| l.starts_with("#[") && (l.contains("test]") || l.contains("test(")))
     };
     all.filter(|t| match family(path) {
@@ -174,11 +230,15 @@ fn module(root: &str, path: &str) -> Option<String> {
 
 /// How often a text says that a test should not count.
 pub fn skips(text: &str) -> usize {
-    const MARKS: [&str; 9] = [
+    const MARKS: [&str; 12] = [
         "#[ignore",
         ".skip(",
         ".skipIf(",
         ".todo(",
+        // The others in the file do not run then.
+        ".only(",
+        "xdescribe(",
+        "fdescribe(",
         "mark.skip",
         "mark.xfail",
         "pytest.skip(",
@@ -186,6 +246,14 @@ pub fn skips(text: &str) -> usize {
         "skipTest(",
     ];
     MARKS.iter().map(|m| text.matches(m).count()).sum()
+}
+
+/// The lines outside of all tests that switch off a whole group of them, counted from 1.
+pub fn skipped_groups(path: &str, text: &str) -> Vec<usize> {
+    let tests = tests(path, text);
+    let lines = text.lines().zip(1..).filter(|(l, _)| skips(l) > 0);
+    let outside = |n: &usize| !tests.iter().any(|t| t.lines.0 <= *n && *n <= t.lines.1);
+    lines.map(|(_, n)| n).filter(outside).collect()
 }
 
 /// The folder and the words of a command. `None` if it needs a shell for more than a folder.
@@ -226,10 +294,20 @@ impl Run<'_> {
             return Err("there was no time left".into());
         }
         let mut command = Command::new(&argv[0]);
+        let place = self.files.root().join(folder);
+        if self.away.group.is_some() {
+            for (name, value) in std::env::vars_os() {
+                if self.away.leads_out(&name.to_string_lossy(), &value) {
+                    command.env_remove(name);
+                }
+            }
+            // The shell of the person wrote its own folder there.
+            command.env("PWD", &place);
+        }
         command
             .args(&argv[1..])
             .envs(self.away.env.iter().map(|(name, value)| (name, value)))
-            .current_dir(self.files.root().join(folder));
+            .current_dir(place);
         match watch(&mut command, Some(left), self.away.group.as_deref()) {
             Ok((Some(status), output)) => Ok((status.success(), output)),
             Ok((None, _)) => Err("it took too long".into()),
@@ -346,13 +424,54 @@ impl Run<'_> {
                 said if said.starts_with("FAILED")
                     || output.contains(&format!("---- {name} stdout ----")) =>
                 {
-                    Said::Failed(panic(&output, name))
+                    let why = panic(&output, name);
+                    Said::Failed(
+                        match self.away.group.is_some() && !self.asserted(folder, &output, name) {
+                            true => format!("{UNSURE}: {why}"),
+                            false => why,
+                        },
+                    )
                 }
                 // What a test's own programs print can stand where the answer should be.
                 _ => Said::Unknown("other output hides its answer".into()),
             })
             .collect()
         }))
+    }
+
+    /// Whether a test of Rust stopped at an assertion, which the source shows: any other panic
+    /// can mean that something is missing.
+    fn asserted(&self, folder: &str, output: &str, name: &str) -> bool {
+        let Some(text) = printed(output, name) else {
+            return false;
+        };
+        let expected = [
+            "did not panic as expected",
+            "did not contain expected string",
+        ];
+        if expected.iter().any(|e| text.contains(e)) {
+            return true;
+        }
+        let place = text.split_once("panicked at ").and_then(|(_, rest)| {
+            let mut parts = rest.lines().next()?.trim_end_matches(':').rsplitn(3, ':');
+            let column: usize = parts.next()?.parse().ok()?;
+            let line: usize = parts.next()?.parse().ok()?;
+            Some((parts.next()?, line, column))
+        });
+        let macro_there = place.and_then(|(path, line, column)| {
+            // Cargo names it from the workspace, which can lie above or below this folder.
+            let inside = Path::new(folder).join(path);
+            let source = self.files.text(&inside.to_string_lossy());
+            let line = source.or(self.files.text(path))?.lines().nth(line - 1)?;
+            let at = line.char_indices().nth(column - 1)?.0;
+            let (name, _) = line[at..].split_once('!')?;
+            let plain = |c: char| c.is_alphanumeric() || "_:".contains(c);
+            name.chars()
+                .all(plain)
+                .then(|| name.rsplit(':').next().unwrap_or(name))
+        });
+        let known = ["assert", "debug_assert", "prop", "panic", "unreachable"];
+        macro_there.is_some_and(|m| known.iter().any(|k| m.starts_with(k)))
     }
 
     /// The worst answer for each test, because one name can stand for several runs.
@@ -379,7 +498,11 @@ impl Run<'_> {
         folder: &str,
         argv: impl FnOnce(&str) -> Vec<String>,
     ) -> std::result::Result<String, String> {
-        let place = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let place = match self.away.group.as_deref().and_then(Path::parent) {
+            Some(copy) => tempfile::tempdir_in(copy),
+            None => tempfile::tempdir(),
+        };
+        let place = place.map_err(|e| e.to_string())?;
         let report = place.path().join("report");
         let (_, output) = self.start(folder, &argv(&report.to_string_lossy()))?;
         fs::read_to_string(&report).map_err(|_| {
@@ -439,14 +562,22 @@ impl Run<'_> {
             stem.to_string_lossy().into_owned()
         };
         let same = |test: &Test, case: &reports::Case| {
-            let mut parts = case.class.split('.');
-            let mut classes = test.inside.split("::").filter(|c| !c.is_empty());
-            case.name.split('[').next() == Some(&test.name)
-                && parts.any(|p| p == stem(test))
-                && match test.inside.is_empty() {
-                    true => parts.next().is_none(),
-                    false => classes.all(|c| case.class.split('.').any(|p| p == c)),
+            if case.name.split('[').next() != Some(&test.name) {
+                return false;
+            }
+            // `tests.test_a.TestA.TestB`, from the folder that pytest takes as its root.
+            let full = |text: &str| {
+                let parts = text.split(['.', '/']).filter(|p| !p.is_empty());
+                parts.map(str::to_owned).collect::<Vec<_>>()
+            };
+            let mut case = full(&case.class);
+            for class in test.inside.rsplit("::").filter(|c| !c.is_empty()) {
+                if case.pop().as_deref() != Some(class) {
+                    return false;
                 }
+            }
+            let file = full(test.path.trim_end_matches(".py"));
+            !case.is_empty() && (file.ends_with(&case) || case.ends_with(&file))
         };
         self.cases(which, &report, same, |test, case| {
             // It is one failed case with the module as its name.
@@ -543,8 +674,10 @@ impl Run<'_> {
                                 Some("passed") => Said::Passed,
                                 Some("failed") => {
                                     let why = first(&case["failureMessages"][0]);
-                                    let asserted =
-                                        why.contains("expect(") || why.contains("Assertion");
+                                    let all = case["failureMessages"].to_string();
+                                    let asserted = (why.contains("expect(")
+                                        || why.contains("Assertion"))
+                                        && !reports::lacks(&all);
                                     Said::Failed(match self.away.group.is_some() && !asserted {
                                         true => format!("{UNSURE}: {why}"),
                                         false => why,
@@ -616,10 +749,15 @@ fn pattern(name: &str) -> String {
     out
 }
 
-/// What a failed test of Rust printed first.
+/// What a failed test of Rust printed, up to where the next one begins.
+fn printed<'o>(output: &'o str, name: &str) -> Option<&'o str> {
+    let (_, rest) = output.split_once(&format!("---- {name} stdout ----"))?;
+    Some(rest.split("\n---- ").next().unwrap_or(rest))
+}
+
+/// The first line that says why it failed.
 fn panic(output: &str, name: &str) -> String {
-    let own = output.split_once(&format!("---- {name} stdout ----"));
-    let text = own.and_then(|(_, rest)| rest.split_once("panicked at "));
+    let text = printed(output, name).and_then(|own| own.split_once("panicked at "));
     let text = text.map(|(_, rest)| rest.lines().skip(1).find(|l| !l.trim().is_empty()));
     text.flatten().unwrap_or("it failed").trim().to_owned()
 }
@@ -672,7 +810,10 @@ fn watch(
     limit: Option<Duration>,
     group: Option<&Path>,
 ) -> Result<(Option<ExitStatus>, String)> {
-    let file = tempfile::NamedTempFile::new()?;
+    let file = match group.and_then(Path::parent) {
+        Some(copy) => tempfile::NamedTempFile::new_in(copy)?,
+        None => tempfile::NamedTempFile::new()?,
+    };
     // One file for both keeps their order, and a full pipe cannot block the program.
     command
         .stdin(Stdio::null())

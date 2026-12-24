@@ -164,7 +164,22 @@ impl Snapshot {
     }
 
     pub fn worktree_in(folder: &Path) -> Result<Self> {
-        let repo = open(folder)?;
+        Self::worktree_of(open(folder)?)
+    }
+
+    /// The checkout in exactly this folder. A Git hook names its own repository in variables,
+    /// which count everywhere else.
+    pub fn worktree_at(folder: &Path) -> Result<Self> {
+        let options = gix::open::Options::isolated();
+        let options = options.config_overrides(["core.useReplaceRefs=false"]);
+        let files = Self::worktree_of(gix::open_opts(folder, options)?)?;
+        match std::fs::canonicalize(files.root())? == std::fs::canonicalize(folder)? {
+            true => Ok(files),
+            false => Err("the copy leads to another folder".into()),
+        }
+    }
+
+    fn worktree_of(repo: gix::Repository) -> Result<Self> {
         let root = repo
             .workdir()
             .ok_or("expected a checkout, not a bare repository")?;

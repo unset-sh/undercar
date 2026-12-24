@@ -3,15 +3,16 @@
 use crate::{
     Result,
     connect::clean_git,
-    finish::plain,
+    finish::{explains, plain},
     graph::family,
     links::Source,
-    named::{Away, Said, Test, UNLOADED, UNSURE, above, run},
+    named::{Away, Said, Test, UNLOADED, UNSURE, above, run, top},
     snapshot::Snapshot,
     symbols::{is_test, surely_test, symbols},
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
+    ffi::OsStr,
     fs,
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -89,8 +90,7 @@ fn modules(path: &str, text: &str, names: &[&str]) -> Option<Vec<(usize, usize)>
         };
         let mut all = all.filter(|s| s.name == *name && within(s.lines) && holds(s.lines) == depth);
         let (from, to) = all.next()?.lines;
-        let up = lines[..from - 1].iter().rev().take_while(|l| above(l));
-        out.push((from - 1 - up.count(), to - 1));
+        out.push((top(&lines, from - 1), to - 1));
     }
     Some(out)
 }
@@ -194,17 +194,32 @@ fn cut(copy: &Path) -> Result<()> {
 /// Ends what still runs in the copy and removes it, once Undercar itself is gone. A person or a
 /// client can stop it at any time, and then it has no moment to do so.
 #[cfg(unix)]
-fn guard(place: &Path, group: &Path) -> Result<()> {
+fn guard(place: &Path, group: &Path) -> Result<std::process::ChildStdin> {
+    // Only Undercar holds the other end of this input, so it ends when Undercar does.
     const WAIT: &str = r#"
-while kill -0 "$1" 2>/dev/null; do [ -d "$2" ] || exit 0; sleep 1; done
-[ -f "$3" ] && kill -s KILL -- "-$(cat "$3")" 2>/dev/null
-rm -rf -- "$2""#;
+while read -r _; do :; done
+[ -s "$2" ] && kill -s KILL -- "-$(cat "$2")" 2>/dev/null
+rm -rf -- "$1""#;
     let mut wait = Command::new("sh");
-    wait.args(["-c", WAIT, "undercar", &std::process::id().to_string()]);
+    wait.args(["-c", WAIT, "undercar"]);
     wait.arg(place).arg(group).current_dir("/");
     std::os::unix::process::CommandExt::process_group(&mut wait, 0);
-    let wait = wait.stdin(Stdio::null()).stdout(Stdio::null());
-    wait.stderr(Stdio::null()).spawn()?;
+    let wait = wait.stdin(Stdio::piped()).stdout(Stdio::null());
+    let input = wait.stderr(Stdio::null()).spawn()?.stdin.take();
+    Ok(input.ok_or("no input")?)
+}
+
+/// Removes everything in a folder but these.
+fn clear(folder: &Path, kept: &[&OsStr]) -> Result<()> {
+    for entry in fs::read_dir(folder)?.flatten() {
+        if kept.contains(&entry.file_name().as_os_str()) {
+            continue;
+        }
+        match entry.file_type()?.is_dir() {
+            true => fs::remove_dir_all(entry.path())?,
+            false => fs::remove_file(entry.path())?,
+        }
+    }
     Ok(())
 }
 
@@ -243,11 +258,13 @@ pub fn prove(
     }
     let group = folder.join("group");
     #[cfg(unix)]
-    guard(&folder, &group)?;
+    let _guard = guard(&folder, &group)?;
     // Some tests ask for the name of their folder.
-    let copy = folder
-        .join("copy")
-        .join(root.file_name().unwrap_or_default());
+    let name = root.file_name().unwrap_or_default();
+    let copy = folder.join("copy").join(name);
+    // Apart from the files, because a test can remove `.git`.
+    let store = folder.join("git");
+    let temporary = folder.join("tmp");
     let git = |folder: &Path, args: &[&str]| -> Result<()> {
         let out = clean_git(folder)
             .env("GIT_NO_LAZY_FETCH", "1")
@@ -260,8 +277,9 @@ pub fn prove(
         }
     };
     let to = copy.to_str().ok_or("the folder's name is not UTF-8")?;
-    // Named, because a test can remove it, and then Git would look elsewhere.
-    let own_git = format!("--git-dir={to}/.git");
+    let store = store.to_str().ok_or("the folder's name is not UTF-8")?;
+    let own_store = format!("--separate-git-dir={store}");
+    let own_git = format!("--git-dir={store}");
     let own_tree = format!("--work-tree={to}");
     let own_git = |args: &[&str]| {
         git(
@@ -272,16 +290,27 @@ pub fn prove(
     let base = before.commit.to_string();
     git(
         &root,
-        &["clone", "--quiet", "--shared", "--no-checkout", ".", to],
+        &[
+            "clone",
+            "--quiet",
+            "--shared",
+            "--no-checkout",
+            &own_store,
+            ".",
+            to,
+        ],
     )?;
     // A test could push to it.
     own_git(&["remote", "remove", "origin"])?;
     let built = folder.join("target");
     // As it was before the change, without anything that a run left behind.
     let reset = || -> Result<()> {
+        clear(&folder, &["copy", "git", "target"].map(OsStr::new))?;
+        clear(&folder.join("copy"), &[name])?;
+        fs::create_dir(&temporary)?;
+        fs::write(inside(&copy, ".git")?, format!("gitdir: {store}\n"))?;
         own_git(&["checkout", "--quiet", "--force", "--detach", &base])?;
         own_git(&["clean", "--quiet", "-ffdx"])?;
-        cut(&copy)?;
         let kept = built.join("tmp");
         if kept.is_dir() {
             fs::remove_dir_all(kept)?;
@@ -303,8 +332,18 @@ pub fn prove(
     let mut env = vec![
         ("CARGO_TARGET_DIR", built.clone().into()),
         ("PYTHONPATH", std::env::join_paths(python)?),
+        // What one run leaves there must not decide the next.
+        ("TMPDIR", temporary.clone().into()),
+        ("TMP", temporary.clone().into()),
+        ("TEMP", temporary.clone().into()),
+        // Without `.git` in the copy, Git would look for a repository above it.
+        (
+            "GIT_CEILING_DIRECTORIES",
+            std::env::join_paths([folder.join("copy"), folder.clone()])?,
+        ),
     ];
-    // Nothing listens there, so whatever still asks for the network gets no answer.
+    // Nothing listens there, so whatever asks a server through a proxy gets no answer. A program
+    // that opens a connection by itself still can.
     const NOWHERE: &str = "http://127.0.0.1:9";
     let more = [
         ("CARGO_PROFILE_DEV_DEBUG", "0"),
@@ -322,6 +361,7 @@ pub fn prove(
         ("npm_config_update_notifier", "false"),
         ("GOPROXY", "off"),
         ("GIT_LFS_SKIP_SMUDGE", "1"),
+        ("GIT_ALLOW_PROTOCOL", "file"),
         ("http_proxy", NOWHERE),
         ("https_proxy", NOWHERE),
         ("HTTP_PROXY", NOWHERE),
@@ -334,6 +374,7 @@ pub fn prove(
     let away = Away {
         env,
         group: Some(group),
+        hidden: vec![root.clone(), now.root().to_owned()],
     };
 
     // One program or module at a time, because one that does not compile would stop the others.
@@ -358,21 +399,30 @@ pub fn prove(
     for tests in groups.into_values() {
         reset()?;
         let path = tests[0].path.as_str();
+        let mut with_data = false;
         if own(&tests[0]) {
             // What helps several tests comes with each, and so do new files with data. A test
             // that only misses one of them proves nothing.
-            let brings = |p: &str| {
-                let lists = [
-                    "Cargo.toml",
-                    "package.json",
-                    "pyproject.toml",
-                    "go.mod",
-                    "setup.cfg",
-                ];
+            let lists = [
+                "Cargo.toml",
+                "package.json",
+                "pyproject.toml",
+                "go.mod",
+                "setup.cfg",
+            ];
+            let data = |p: &str| {
                 let name = p.rsplit('/').next().unwrap_or(p);
-                let data = !before.exists(p) && symbols(p, "").is_none() && !lists.contains(&name);
+                now.exists(p)
+                    && !before.exists(p)
+                    && symbols(p, "").is_none()
+                    && !lists.contains(&name)
+            };
+            with_data = changed
+                .iter()
+                .any(|p| data(p) && !surely_test(p) && !explains(p));
+            let brings = |p: &str| {
                 tests.iter().any(|t| t.path == p)
-                    || now.exists(p) && !holds.contains(p) && (surely_test(p) || data)
+                    || now.exists(p) && !holds.contains(p) && (surely_test(p) || data(p))
             };
             bring(&root, &copy, changed.iter().copied().filter(|p| brings(p)))?;
         } else {
@@ -385,9 +435,15 @@ pub fn prove(
             };
             fs::write(inside(&copy, path)?, text)?;
         }
-        let said = run(&Snapshot::worktree_in(&copy)?, &tests, until, &away);
+        cut(&copy)?;
+        let said = run(&Snapshot::worktree_at(&copy)?, &tests, until, &away);
         for (test, said) in tests.into_iter().zip(said) {
             match said {
+                // The new files can be the fix itself.
+                Said::Passed if with_data => {
+                    let why = "it passes on the old code once the new files with data are there";
+                    out.open.push((test, why.into()));
+                }
                 Said::Passed => out.none.push(test),
                 Said::Failed(why) | Said::DidNotRun(why) if missing(&why) => out.new.push(test),
                 Said::Failed(why) => failed.push((test, why)),
@@ -404,7 +460,8 @@ pub fn prove(
     reset()?;
     bring(&root, &copy, changed.iter().copied())?;
     let all: Vec<_> = failed.iter().map(|(t, _)| t.clone()).collect();
-    let said = run(&Snapshot::worktree_in(&copy)?, &all, until, &away);
+    cut(&copy)?;
+    let said = run(&Snapshot::worktree_at(&copy)?, &all, until, &away);
     for ((test, why), said) in failed.into_iter().zip(said) {
         match said {
             Said::Passed => out.good.push((test, why)),
