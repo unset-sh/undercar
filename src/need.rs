@@ -2,7 +2,7 @@
 //! organization, a repository or a branch. A branch has at most one record: a task whose scope
 //! names it, for whoever goes on with the work.
 use crate::{
-    codes::Code,
+    codes::{Code, Config},
     guides::below_title,
     header::Header,
     links::Source,
@@ -10,7 +10,9 @@ use crate::{
     snapshot::{self, Snapshot},
 };
 use std::{
+    collections::BTreeSet,
     fmt::Write,
+    fs,
     path::Path,
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -78,18 +80,18 @@ impl<'a> Scope<'a> {
     pub fn holds(&self, address: &str) -> bool {
         let (place, address) = (self.place.to_lowercase(), address.to_lowercase());
         // An address always begins with its host, also one without a dot, such as a name from the
-        // SSH settings. Some servers put a word of their own before the owner.
-        let path = address.split_once('/').map_or("", |(_, path)| path);
-        let own = ["scm/", "v3/"].iter().find_map(|w| path.strip_prefix(w));
-        let inside = |name: &str| {
-            let rest = name.strip_prefix(&*place);
-            rest.is_some_and(|r| r.is_empty() || r.starts_with('/'))
+        // SSH settings. That name is no organization.
+        let (host, path) = address.split_once('/').unwrap_or_default();
+        let named = place.split('/').next();
+        let named = named.is_some_and(|h| h.contains(['.', ':']));
+        let name = match host {
+            _ if named => &*address,
+            // Azure puts its version before the owner.
+            "ssh.dev.azure.com" => path.strip_prefix("v3/").unwrap_or(path),
+            _ => path,
         };
-        self.branch.is_none()
-            && [Some(&*address), Some(path), own]
-                .into_iter()
-                .flatten()
-                .any(inside)
+        let rest = name.strip_prefix(&*place);
+        self.branch.is_none() && rest.is_some_and(|r| r.is_empty() || r.starts_with('/'))
     }
 }
 
@@ -179,9 +181,42 @@ fn record<'a>(files: &'a Snapshot, branch: &str) -> Option<Record<'a>> {
 
 /// Whether a header is that of the record of this branch.
 pub(crate) fn names(h: &Header, repository: &str, branch: &str) -> bool {
+    !h.is_archived() && is_about(h, repository, branch)
+}
+
+fn is_about(h: &Header, repository: &str, branch: &str) -> bool {
     let scope = h.scope.as_deref().and_then(|s| Scope::parse(s).ok());
-    let here = |s: Scope| s.branch == Some(branch) && s.repository(repository) == Some(true);
-    !h.is_archived() && scope.is_some_and(here)
+    scope.is_some_and(|s| s.branch == Some(branch) && s.repository(repository) == Some(true))
+}
+
+/// The path of the record of the branch that is checked out. Reads only the files of branch
+/// records, because the hook asks this at every call.
+pub(crate) fn waiting(root: &Path) -> Option<String> {
+    let config = Config::parse(&fs::read_to_string(root.join(".undercar.toml")).ok()?).ok()?;
+    if !config.task || !config.file_open {
+        return None;
+    }
+    let mut found = Vec::new();
+    let folders = config.components.keys().filter_map(|c| config.folder(c));
+    for folder in folders.collect::<BTreeSet<_>>() {
+        for file in fs::read_dir(root.join(&folder)).into_iter().flatten() {
+            let path = format!("{folder}/{}", file.ok()?.file_name().to_string_lossy());
+            if Code::of_file(&path).is_some_and(|c| c.kind == KIND) {
+                let text = fs::read_to_string(root.join(&path)).unwrap_or_default();
+                let header = Header::parse(&text).ok().map(|(h, _)| h);
+                found.extend(header.filter(|h| h.scope.is_some()).map(|h| (h, path)));
+            }
+        }
+    }
+    if found.is_empty() {
+        return None;
+    }
+    let head = snapshot::open(root).ok()?.head_name().ok()??;
+    let branch = head.shorten().to_string();
+    let mine = found
+        .into_iter()
+        .filter(|(h, _)| names(h, &config.name, &branch));
+    mine.max_by_key(|(h, _)| h.id).map(|(_, path)| path)
 }
 
 /// The need behind the branch that is checked out, with the path of its record.
@@ -208,7 +243,14 @@ pub(crate) fn missing(files: &Snapshot, late: bool) -> Option<(String, String)> 
     files.config.as_ref()?;
     let branch = branch(files)?;
     // Without a name for the repository, no scope can name its branch.
-    if !plain(&branch) || Scope::parse(&files.name).is_err() || record(files, &branch).is_some() {
+    if !plain(&branch) || Scope::parse(&files.name).is_err() {
+        return None;
+    }
+    // One that was put away before the merge is no reason to ask again.
+    let mut all = files
+        .texts()
+        .filter(|(path, _)| Code::of_file(path).is_some_and(|c| c.kind == KIND));
+    if all.any(|(_, t)| Header::parse(t).is_ok_and(|(h, _)| is_about(&h, &files.name, &branch))) {
         return None;
     }
     // Where nothing tells the main branch, this can be it.
@@ -289,7 +331,10 @@ mod tests {
         for (scope, address, want) in [
             ("acme", "github-work/acme/shop", true),
             ("Acme/shop", "localhost:3000/acme/shop", true),
-            ("acme", "bitbucket.example.com/scm/acme/shop", true),
+            ("example.com/scm/acme", "example.com/scm/acme/shop", true),
+            ("acme", "github.com/scm/acme", false),
+            ("acme", "github.com/v3/acme", false),
+            ("acme", "acme/other/shop", false),
             ("acme", "ssh.dev.azure.com/v3/acme/app/shop", true),
             (
                 "example.com/gitlab/acme",

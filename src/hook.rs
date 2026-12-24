@@ -1376,7 +1376,11 @@ fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
     let mut rows = Vec::new();
     if first {
         rows.push(start_row(input, log));
-    } else if !moved && names(prompt).is_empty() && codes::find(prompt).next().is_none() {
+    } else if !moved
+        && names(prompt).is_empty()
+        && codes::find(prompt).next().is_none()
+        && !taken_over(log, "")
+    {
         // An answer such as "yes" names nothing.
         return Ok((None, rows));
     }
@@ -1464,6 +1468,15 @@ fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
     }
     text += &last;
     Ok(((!text.is_empty()).then_some(text), rows))
+}
+
+/// Whether the branch has a record that this agent does not know, as after a change of branch.
+fn taken_over(log: &Log, agent: &str) -> bool {
+    let known = |path: &str| {
+        let mut mine = log.rows.iter().filter(|r| r.agent == agent);
+        mine.any(|r| r.file() == Some(path))
+    };
+    need::waiting(&log.here.root).is_some_and(|path| !known(&path))
 }
 
 /// Asks for the record that the branch lacks, once in a session.
@@ -1605,7 +1618,8 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
     let known = paths.iter().filter(counts).filter(judged);
     rows.extend(known.map(|p| row(event, p)));
     rows.extend(fresh.iter().map(|p| row(Event::New, p)));
-    if new.is_empty() && fresh.is_empty() && guided.is_empty() && !first {
+    let nothing = new.is_empty() && fresh.is_empty() && guided.is_empty();
+    if nothing && !first && !taken_over(log, agent) {
         return Ok((None, rows));
     }
     let files = Snapshot::worktree_in(&log.here.root)?;

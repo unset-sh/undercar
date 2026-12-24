@@ -177,7 +177,7 @@ fn a_record_that_is_wrong_or_over_is_named() {
     assert!(!repo.good("repo", &["check"]).contains("its branch"));
     repo.git(
         "repo",
-        &["merge", "--quiet", "--no-ff", "-m", "m", "fix/login"],
+        &["merge", "--quiet", "--no-ff", "--no-edit", "fix/login"],
     );
     repo.git("repo", &["push", "--quiet", "origin", "main:refs/heads/x"]);
     repo.git("repo", &["update-ref", "refs/remotes/origin/main", "HEAD"]);
@@ -226,13 +226,16 @@ fn a_branch_taken_over_in_the_middle_brings_its_record_once() {
     repo.write("c.rs", "fn c() {}\n");
     repo.git("repo", &["switch", "--quiet", "main"]);
     assert!(!repo.task("a").contains("People wait"));
-    repo.git("repo", &["switch", "--quiet", "fix/login"]);
     let read = |file: &str| {
         let path = repo.0.path().join("repo").join(file);
         let input = json!({ "tool_name": "Read", "tool_input": { "file_path": path } });
         repo.hook("a", "PreToolUse", input)
     };
+    read("a.rs");
+    repo.git("repo", &["switch", "--quiet", "fix/login"]);
+    // Nothing else is new about a file that the agent knows.
     assert!(read("a.rs").contains("People wait"));
+    assert!(!read("a.rs").contains("People wait"));
     assert!(!read("b.rs").contains("People wait"));
     // A branch without a record is no reason to ask in the middle of the work.
     repo.git("repo", &["switch", "--quiet", "-c", "other"]);
@@ -254,6 +257,8 @@ fn a_branch_has_one_record_and_the_main_branch_none() {
     assert!(repo.task("a").contains(&format!("undercar archive {code}")));
     repo.good("repo", &["archive", &code]);
     assert!(!repo.task("b").contains("People wait"));
+    repo.commit("repo");
+    assert!(!repo.task("c").contains(ASKS), "it was put away");
     repo.good("repo", &new);
     repo.git("repo", &["switch", "--quiet", "main"]);
     let text = error();
@@ -276,14 +281,19 @@ fn nothing_is_said_where_git_cannot_tell() {
     repo.git("repo", &["switch", "--quiet", "main"]);
     repo.git(
         "repo",
-        &["merge", "--quiet", "--no-ff", "-m", "m", "develop"],
+        &["merge", "--quiet", "--no-ff", "--no-edit", "develop"],
     );
     repo.git("repo", &["update-ref", "refs/remotes/origin/main", "HEAD"]);
     repo.write(&path, &old.replace("fix/login", "fix/new"));
     assert!(quiet());
+    repo.git("repo", &["branch", "-D", "develop"]);
+    assert!(quiet(), "the branch below it is gone");
     // A clone of one branch does not know the others.
     repo.write(&path, &old.replace("fix/login", "never"));
     assert!(!quiet());
+    repo.git("repo", &["update-ref", "refs/remotes/fork/never", "HEAD"]);
+    assert!(quiet(), "another remote has it");
+    repo.git("repo", &["update-ref", "-d", "refs/remotes/fork/never"]);
     let one = "+refs/heads/main:refs/remotes/origin/main";
     repo.git("repo", &["config", "remote.origin.fetch", one]);
     assert!(quiet());
