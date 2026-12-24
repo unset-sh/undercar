@@ -4,16 +4,17 @@ use crate::{
     Result,
     connect::clean_git,
     finish::plain,
+    graph::family,
     links::Source,
-    named::{Said, Test, UNLOADED, above, run},
+    named::{Away, Said, Test, UNLOADED, UNSURE, above, run},
     snapshot::Snapshot,
-    symbols::{is_test, symbols},
+    symbols::{is_test, surely_test, symbols},
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
-    ffi::OsString,
     fs,
     path::{Path, PathBuf},
+    process::{Command, Stdio},
     time::{Duration, Instant},
 };
 
@@ -30,91 +31,187 @@ pub struct Proof {
 }
 
 /// A failure that may only say that something is missing in the old code, such as a new function
-/// or a new file. A bug can look the same, and then a proof is lost, but none is made up.
+/// or a new file. A bug can look the same, and then a proof is lost, but none is made up. Rust
+/// finds most of it when it compiles.
 fn missing(why: &str) -> bool {
     let signs = [
         "the code does not compile",
         UNLOADED,
-        "ImportError",
-        "ModuleNotFoundError",
-        "AttributeError",
-        "NameError",
-        "unexpected keyword argument",
-        "is not a function",
-        "is not defined",
-        "is not a constructor",
-        "Cannot find module",
-        "FileNotFoundError",
+        UNSURE,
         "No such file",
-        "ENOENT",
+        "cannot find the file",
+        "`Option::unwrap()`",
+        "`Result::unwrap()`",
+        "index out of bounds",
     ];
-    signs.iter().any(|s| why.contains(s))
+    // The marks of code are left out of some answers.
+    let bare = |t: &str| t.replace('`', "");
+    signs.iter().any(|s| bare(why).contains(&bare(s)))
 }
 
-/// The first and last line of a module with its attributes, counted from 0.
-fn module(path: &str, text: &str, name: &str) -> Option<(usize, usize)> {
+/// Whether a test stands in a file of its own, apart from the code.
+pub(crate) fn own(test: &Test) -> bool {
+    // Rust can keep tests in any file, also in one below `test-runner`.
+    surely_test(&test.path)
+        || is_test(&test.path) && (family(&test.path) != "rust" || test.inside.is_empty())
+}
+
+/// The files that Cargo builds into one program of tests have one name here.
+fn program(path: &str) -> &str {
+    let start = match path.starts_with("tests/") {
+        true => Some(0),
+        false => path.find("/tests/").map(|n| n + 1),
+    };
+    let start = start.filter(|_| family(path) == "rust");
+    let end = start.map(|n| n + "tests/".len());
+    let end = end.and_then(|n| Some(n + path[n..].find('/')?));
+    &path[..end.unwrap_or(path.len())]
+}
+
+/// The modules around a test from the outside in, each with its lines and attributes, counted
+/// from 0. `None` if one is missing.
+fn modules(path: &str, text: &str, names: &[&str]) -> Option<Vec<(usize, usize)>> {
     let found = symbols(path, text)?.ok()?;
-    let found = found
-        .into_iter()
-        .filter(|s| s.kind == "module" && s.name == name);
-    let (from, to) = found.map(|s| s.lines).min()?;
     let lines: Vec<_> = text.lines().collect();
-    let up = lines[..from - 1].iter().rev().take_while(|l| above(l));
-    Some((from - 1 - up.count(), to - 1))
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    let mut depth = 0;
+    for name in names {
+        let all = found.iter().filter(|s| s.kind == "module");
+        let within = |lines: (usize, usize)| match out.last() {
+            // Not a module of the same name further inside.
+            Some((from, to)) => *from < lines.0 - 1 && lines.1 - 1 <= *to,
+            None => true,
+        };
+        let holds = |a: (usize, usize)| {
+            let around = found.iter().filter(|s| s.kind == "module");
+            around
+                .filter(|s| s.lines != a && s.lines.0 <= a.0 && a.1 <= s.lines.1)
+                .count()
+        };
+        let mut all = all.filter(|s| s.name == *name && within(s.lines) && holds(s.lines) == depth);
+        let (from, to) = all.next()?.lines;
+        let up = lines[..from - 1].iter().rev().take_while(|l| above(l));
+        out.push((from - 1 - up.count(), to - 1));
+        depth += 1;
+    }
+    Some(out)
 }
 
-/// The old source file with the new version of the module that holds its tests.
+/// The old source file with the new version of the module that holds its tests, and no other new
+/// code.
 fn spliced(path: &str, old: &str, new: &str, test: &Test) -> Option<String> {
-    let name = test.inside.split("::").next().filter(|n| !n.is_empty())?;
-    let (from, to) = module(path, new, name)?;
-    let tests = new.lines().skip(from).take(to + 1 - from);
+    let names: Vec<_> = test.inside.split("::").filter(|n| !n.is_empty()).collect();
+    let lines: Vec<_> = new.lines().collect();
+    let around = modules(path, new, &names)?;
+    // The outermost one that only tests see.
+    let at = around.iter().position(|(from, to)| {
+        let mut marks = lines[*from..=*to].iter().take_while(|l| above(l));
+        marks.any(|l| l.contains("cfg(test") || l.contains("cfg(all(test"))
+    })?;
+    let (from, to) = around[at];
+    let tests = lines[from..=to].iter().copied();
     let mut lines: Vec<_> = old.lines().collect();
-    match module(path, old, name) {
-        Some((from, to)) => drop(lines.splice(from..=to, tests)),
-        None => lines.extend(tests),
+    match (modules(path, old, &names[..=at]), at) {
+        (Some(found), _) => {
+            let (from, to) = *found.last()?;
+            drop(lines.splice(from..=to, tests));
+        }
+        (None, 0) => lines.extend(tests),
+        // Above the line that closes the module around it.
+        (None, _) => {
+            let (_, end) = *modules(path, old, &names[..at])?.last()?;
+            drop(lines.splice(end..end, tests));
+        }
     }
     Some(lines.join("\n") + "\n")
 }
 
-/// The place of a file in the copy. A link on the way to it could lead outside, so it goes.
+/// Whether a path leads to a folder of the copy without a link or a file on the way.
+fn plainly(copy: &Path, path: &str) -> bool {
+    let mut at = copy.to_owned();
+    let above = Path::new(path).parent().unwrap_or(Path::new(""));
+    above.components().all(|part| {
+        at.push(part);
+        !at.is_symlink() && at.is_dir()
+    })
+}
+
+/// The place for a file in the copy. A link on the way to it could lead outside, so it goes.
 fn inside(copy: &Path, path: &str) -> Result<PathBuf> {
+    let to = copy.join(path);
     let mut at = copy.to_owned();
     for part in Path::new(path).components() {
         at.push(part);
         // Nor can a file hold others.
-        if at.is_symlink() || at.is_file() && at != copy.join(path) {
+        if at.is_symlink() || at.is_file() && at != to {
             fs::remove_file(&at)?;
         }
     }
-    fs::create_dir_all(at.parent().unwrap_or(&at))?;
-    Ok(at)
+    if to.is_dir() {
+        fs::remove_dir_all(&to)?;
+    }
+    fs::create_dir_all(to.parent().unwrap_or(&to))?;
+    Ok(to)
 }
 
-/// Makes a file of the copy the same as in the checkout.
-fn bring(root: &Path, copy: &Path, path: &str) -> Result<()> {
-    let from = root.join(path);
-    match from.symlink_metadata() {
-        Ok(meta) if meta.is_file() => {
-            let to = inside(copy, path)?;
-            // A folder that is a file now. Its own files are gone too.
-            if to.is_dir() {
-                fs::remove_dir_all(&to)?;
-            }
-            fs::copy(from, to)?;
+/// Makes these files of the copy the same as in the checkout.
+fn bring<'p>(root: &Path, copy: &Path, paths: impl Iterator<Item = &'p str>) -> Result<()> {
+    let known = |path: &str| root.join(path).symlink_metadata().ok();
+    let (there, gone): (Vec<_>, Vec<_>) = paths.partition(|p| known(p).is_some());
+    // First, because a file can take the place of a folder.
+    for path in gone {
+        let to = copy.join(path);
+        if plainly(copy, path) && (to.is_symlink() || to.is_file()) {
+            fs::remove_file(to)?;
         }
-        Ok(_) => {}
-        Err(_) => {
-            let to = inside(copy, path)?;
-            if to.is_file() {
-                fs::remove_file(to)?;
+    }
+    for path in there {
+        if known(path).is_some_and(|m| m.is_file()) {
+            fs::copy(root.join(path), inside(copy, path)?)?;
+        }
+    }
+    Ok(())
+}
+
+/// Removes every link that leads out of the copy, because a program could write through it.
+fn cut(copy: &Path) -> Result<()> {
+    let mut folders = vec![copy.to_owned()];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(folder)? {
+            let (path, kind) = entry.and_then(|e| Ok((e.path(), e.file_type()?)))?;
+            if kind.is_dir() {
+                folders.push(path);
+            } else if kind.is_symlink() {
+                // A program can also create what a broken link names.
+                let stays = fs::canonicalize(&path).is_ok_and(|to| to.starts_with(copy));
+                if !stays || fs::read_link(&path)?.is_absolute() {
+                    fs::remove_file(path)?;
+                }
             }
         }
     }
     Ok(())
 }
 
-/// A folder for the copy. If a person or client stops Undercar, it stays, so the next call removes
-/// those that no call can still use.
+/// Ends what still runs in the copy and removes it, once Undercar itself is gone. A person or a
+/// client can stop it at any time, and then it has no moment to do so.
+#[cfg(unix)]
+fn guard(place: &Path, group: &Path) -> Result<()> {
+    const WAIT: &str = r#"
+while kill -0 "$1" 2>/dev/null; do [ -d "$2" ] || exit 0; sleep 1; done
+[ -f "$3" ] && kill -s KILL -- "-$(cat "$3")" 2>/dev/null
+rm -rf -- "$2""#;
+    let mut wait = Command::new("sh");
+    wait.args(["-c", WAIT, "undercar", &std::process::id().to_string()]);
+    wait.arg(place).arg(group).current_dir("/");
+    std::os::unix::process::CommandExt::process_group(&mut wait, 0);
+    let wait = wait.stdin(Stdio::null()).stdout(Stdio::null());
+    wait.stderr(Stdio::null()).spawn()?;
+    Ok(())
+}
+
+/// A folder for the copy. It can stay if the whole machine stops, so the next call removes those
+/// that no call can still use.
 fn place() -> Result<tempfile::TempDir> {
     const NAME: &str = "undercar-proof-";
     const OLD: Duration = Duration::from_secs(60 * 60);
@@ -140,15 +237,23 @@ pub fn prove(
     until: Instant,
 ) -> Result<Proof> {
     let place = place()?;
-    let root = std::fs::canonicalize(now.root())?;
+    let root = fs::canonicalize(now.root())?;
+    let folder = fs::canonicalize(place.path())?;
+    // Git and other programs look for a repository in the folders above.
+    if folder.starts_with(&root) {
+        return Err("the folder for temporary files is inside the repository".into());
+    }
+    let group = folder.join("group");
+    #[cfg(unix)]
+    guard(&folder, &group)?;
     // Some tests ask for the name of their folder.
-    let copy = place
-        .path()
+    let copy = folder
         .join("copy")
         .join(root.file_name().unwrap_or_default());
     let git = |folder: &Path, args: &[&str]| -> Result<()> {
         let out = clean_git(folder)
             .env("GIT_NO_LAZY_FETCH", "1")
+            .env("GIT_LFS_SKIP_SMUDGE", "1")
             .args(args)
             .output()?;
         match out.status.success() {
@@ -157,66 +262,121 @@ pub fn prove(
         }
     };
     let to = copy.to_str().ok_or("the folder's name is not UTF-8")?;
+    // Named, because a test can remove it, and then Git would look elsewhere.
+    let own_git = format!("--git-dir={to}/.git");
+    let own_tree = format!("--work-tree={to}");
+    let own_git = |args: &[&str]| {
+        git(
+            &copy,
+            &[&[own_git.as_str(), own_tree.as_str()], args].concat(),
+        )
+    };
     let base = before.commit.to_string();
     git(
         &root,
         &["clone", "--quiet", "--shared", "--no-checkout", ".", to],
     )?;
+    // A test could push to it.
+    own_git(&["remote", "remove", "origin"])?;
+    let built = folder.join("target");
     // As it was before the change, without anything that a run left behind.
     let reset = || -> Result<()> {
-        git(
-            &copy,
-            &["checkout", "--quiet", "--force", "--detach", &base],
-        )?;
-        git(&copy, &["clean", "--quiet", "-ffdx"])?;
+        own_git(&["checkout", "--quiet", "--force", "--detach", &base])?;
+        own_git(&["clean", "--quiet", "-ffdx"])?;
+        cut(&copy)?;
+        let kept = built.join("tmp");
+        if kept.is_dir() {
+            fs::remove_dir_all(kept)?;
+        }
         // Without it Cargo would have to ask the network for versions.
-        let lock = root.join("Cargo.lock");
-        if !now.exists("Cargo.lock") && lock.is_file() {
-            bring(&root, &copy, "Cargo.lock")?;
+        if !now.exists("Cargo.lock") && root.join("Cargo.lock").is_file() {
+            bring(&root, &copy, std::iter::once("Cargo.lock"))?;
         }
         Ok(())
     };
 
     // A package that is installed from the checkout would bring the new code.
-    let python = std::env::join_paths([copy.clone(), copy.join("src")])?;
-    let mut env: Vec<(&str, OsString)> = vec![
-        ("CARGO_TARGET_DIR", place.path().join("target").into()),
-        ("PYTHONPATH", python),
+    let mut python = vec![copy.clone(), copy.join("src")];
+    for path in changed.iter().filter(|p| p.ends_with(".py")) {
+        let mut above = Path::new(path).ancestors().skip(1);
+        let root = above.find(|f| !now.exists(&f.join("__init__.py").to_string_lossy()));
+        python.extend(root.map(|f| copy.join(f)).filter(|f| !python.contains(f)));
+    }
+    let mut env = vec![
+        ("CARGO_TARGET_DIR", built.clone().into()),
+        ("PYTHONPATH", std::env::join_paths(python)?),
     ];
+    // Nothing listens there, so whatever still asks for the network gets no answer.
+    const NOWHERE: &str = "http://127.0.0.1:9";
     let more = [
         ("CARGO_PROFILE_DEV_DEBUG", "0"),
         ("CARGO_PROFILE_TEST_DEBUG", "0"),
         // Bytecode of the old code could be taken for the new.
         ("PYTHONDONTWRITEBYTECODE", "1"),
-        // Undercar uses no network here. What is missing cannot be tried.
+        // Otherwise it would stay in the person's own folder.
+        ("POETRY_VIRTUALENVS_IN_PROJECT", "true"),
         ("CARGO_NET_OFFLINE", "true"),
+        ("RUSTUP_AUTO_INSTALL", "0"),
+        ("RUSTUP_DIST_SERVER", NOWHERE),
         ("UV_OFFLINE", "1"),
         ("PIP_NO_INDEX", "1"),
         ("npm_config_offline", "true"),
+        ("npm_config_update_notifier", "false"),
         ("GOPROXY", "off"),
+        ("GIT_LFS_SKIP_SMUDGE", "1"),
+        ("http_proxy", NOWHERE),
+        ("https_proxy", NOWHERE),
+        ("HTTP_PROXY", NOWHERE),
+        ("HTTPS_PROXY", NOWHERE),
+        ("ALL_PROXY", NOWHERE),
+        ("no_proxy", "localhost,127.0.0.1,::1"),
+        ("NO_PROXY", "localhost,127.0.0.1,::1"),
     ];
     env.extend(more.map(|(name, value)| (name, value.into())));
+    let away = Away {
+        env,
+        group: Some(group),
+    };
 
-    // One file or module at a time, because one that does not compile would stop the others.
+    // One program or module at a time, because one that does not compile would stop the others.
     let mut groups: BTreeMap<(&str, &str), Vec<Test>> = BTreeMap::new();
+    let mut out = Proof::default();
     for test in tests {
-        let own = is_test(&test.path);
-        let module = test.inside.split("::").next().filter(|_| !own);
-        let group = groups.entry((&test.path, module.unwrap_or_default()));
-        group.or_default().push(test.clone());
+        let all = crate::named::tests(&test.path, now.text(&test.path).unwrap_or_default());
+        let same = |t: &&Test| t.name == test.name && t.inside == test.inside;
+        if all.iter().filter(same).count() > 1 {
+            let why = "another test in its file has the same name";
+            out.open.push((test.clone(), why.into()));
+            continue;
+        }
+        let key = match own(test) {
+            true => (program(&test.path), ""),
+            false => (test.path.as_str(), test.inside.as_str()),
+        };
+        groups.entry(key).or_default().push(test.clone());
     }
     let holds: BTreeSet<_> = tests.iter().map(|t| t.path.as_str()).collect();
-    let mut out = Proof::default();
     let mut failed = Vec::new();
-    for ((path, _), tests) in groups {
+    for tests in groups.into_values() {
         reset()?;
-        if is_test(path) {
-            // What helps several tests comes with each.
-            let helps = |p: &&&str| is_test(p) && now.exists(p) && !holds.contains(**p);
-            for path in changed.iter().filter(helps) {
-                bring(&root, &copy, path)?;
-            }
-            bring(&root, &copy, path)?;
+        let path = tests[0].path.as_str();
+        if own(&tests[0]) {
+            // What helps several tests comes with each, and so do new files with data. A test
+            // that only misses one of them proves nothing.
+            let brings = |p: &str| {
+                let lists = [
+                    "Cargo.toml",
+                    "package.json",
+                    "pyproject.toml",
+                    "go.mod",
+                    "setup.cfg",
+                ];
+                let name = p.rsplit('/').next().unwrap_or(p);
+                let data = !before.exists(p) && symbols(p, "").is_none() && !lists.contains(&name);
+                tests.iter().any(|t| t.path == p)
+                    || now.exists(p) && !holds.contains(p) && (surely_test(p) || data)
+            };
+            bring(&root, &copy, changed.iter().copied().filter(|p| brings(p)))?;
         } else {
             let old = before.text(path).unwrap_or_default();
             let new = now.text(path).unwrap_or_default();
@@ -227,7 +387,7 @@ pub fn prove(
             };
             fs::write(inside(&copy, path)?, text)?;
         }
-        let said = run(&Snapshot::worktree_in(&copy)?, &tests, until, &env);
+        let said = run(&Snapshot::worktree_in(&copy)?, &tests, until, &away);
         for (test, said) in tests.into_iter().zip(said) {
             match said {
                 Said::Passed => out.none.push(test),
@@ -244,11 +404,9 @@ pub fn prove(
     // Something else can be missing in the copy, such as an installed package. Then they fail
     // with the new code too, and that proves nothing.
     reset()?;
-    for path in changed {
-        bring(&root, &copy, path)?;
-    }
+    bring(&root, &copy, changed.iter().copied())?;
     let all: Vec<_> = failed.iter().map(|(t, _)| t.clone()).collect();
-    let said = run(&Snapshot::worktree_in(&copy)?, &all, until, &env);
+    let said = run(&Snapshot::worktree_in(&copy)?, &all, until, &away);
     for ((test, why), said) in failed.into_iter().zip(said) {
         match said {
             Said::Passed => out.good.push((test, why)),

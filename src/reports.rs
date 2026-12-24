@@ -391,6 +391,16 @@ impl Case {
         python || paths.find(&self.class).is_some_and(|f| f == path)
     }
 
+    /// Whether an assertion failed, and not something else on the way to it.
+    pub fn asserted(&self) -> bool {
+        let starts = ["assert", "AssertionError", "Failed: DID NOT RAISE"];
+        starts
+            .iter()
+            .any(|s| self.message.trim_start().starts_with(s))
+            || self.text.contains("ERR_ASSERTION")
+            || self.text.trim_start().starts_with("AssertionError")
+    }
+
     /// The first line that says what went wrong.
     pub fn why(&self) -> &str {
         // Rust says only where on that line, and the reason on the next one.

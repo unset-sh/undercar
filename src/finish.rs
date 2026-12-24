@@ -4,7 +4,7 @@ use crate::{
     header::Header,
     hook::RULES,
     links::{Index, Origin, Source},
-    named::{Said, Test, run, skips, tests},
+    named::{Away, Said, Test, run, skips, tests},
     report::{LEAD, Role, lead, role},
     snapshot::Snapshot,
 };
@@ -179,12 +179,20 @@ fn code(text: &str) -> Vec<&str> {
 /// Whether a test is the same as before up to its end, where only new lines were added. An early
 /// `return` or another mark above it would change what the old lines do.
 fn extends(now: &str, before: &str) -> bool {
-    let mut old: Vec<_> = before.lines().filter(|l| !l.trim().is_empty()).collect();
-    while old.last().is_some_and(|l| l.trim().starts_with(['}', ')'])) {
-        old.pop();
+    let full = |l: &&str| !l.trim().is_empty();
+    let mut old: Vec<_> = before.lines().filter(full).collect();
+    let new: Vec<_> = now.lines().filter(full).collect();
+    // The last line closes the test, and what is above it has to be whole.
+    if old.last().is_some_and(|l| matches!(l.trim(), "}" | "});")) {
+        let end = old.pop();
+        let whole = old
+            .last()
+            .is_some_and(|l| l.trim_end().ends_with([';', '{']));
+        if !whole || new.last().copied() != end {
+            return false;
+        }
     }
-    let now = now.lines().filter(|l| !l.trim().is_empty());
-    now.take(old.len()).eq(old)
+    new.starts_with(&old)
 }
 
 /// The lines from the first to the last difference, counted from 1. `None` if the file is new.
@@ -255,7 +263,7 @@ pub(crate) fn explains(path: &str) -> bool {
 
 /// The line where a file asks for this package, counted from 1.
 fn listed(path: &str, text: &str, package: &str) -> Option<usize> {
-    let list = |l: &str| l.to_lowercase().contains("dependenc");
+    let list = |l: &str| l.to_lowercase().contains("dependenc") || l.starts_with("requires");
     // The other files hold nothing but packages.
     let mut inside = !(path.ends_with("package.json") || path.ends_with(".toml"));
     let mut lines = text.lines().map(str::trim);
@@ -298,6 +306,21 @@ fn checks(path: &str, text: &str) -> String {
     if whole.contains(&file) || starts.iter().any(|s| file.starts_with(s)) {
         return text.to_owned();
     }
+    if file == "package.json" {
+        let doc: Option<serde_json::Value> = serde_json::from_str(text).ok();
+        let keys = [
+            "jest",
+            "vitest",
+            "mocha",
+            "eslintConfig",
+            "stylelint",
+            "prettier",
+        ];
+        let all = keys
+            .iter()
+            .filter_map(|k| Some(format!("{k}{}", doc.as_ref()?.get(k)?)));
+        return all.collect();
+    }
     let part = match file {
         "Cargo.toml" => ["[lints", "[workspace.lints"],
         // Poetry keeps its packages there, which are listed as packages.
@@ -331,8 +354,10 @@ fn packages(path: &str, text: &str) -> BTreeSet<String> {
         let end = line.find(|c: char| !(c.is_alphanumeric() || "-_./@".contains(c)));
         line[..end.unwrap_or(line.len())].to_owned()
     };
-    let lists =
-        |key: &str| key.to_lowercase().ends_with("dependencies") || key == "dependency-groups";
+    let lists = |key: &str| {
+        key.to_lowercase().ends_with("dependencies")
+            || matches!(key, "dependency-groups" | "requires")
+    };
     let mut out = BTreeSet::new();
     match file {
         "Cargo.toml" | "pyproject.toml" => {
@@ -489,21 +514,28 @@ pub fn look(now: &Snapshot, before: &Snapshot, limit: Duration) -> Finish {
     let mut new = BTreeMap::new();
     for path in &changed {
         for (files, all) in [(before, &mut old), (now, &mut new)] {
+            let mut times = BTreeMap::new();
             for test in tests(path, files.text(path).unwrap_or_default()) {
-                all.insert(id(&test), test);
+                // Two classes, modules or suites of a file can each have one with this name.
+                let name = (id(&test), test.inside.clone());
+                let time = times.entry(name.clone()).or_insert(0);
+                *time += 1;
+                all.insert((name, *time), test);
             }
         }
     }
     let moved = new.iter().filter(|(id, _)| !old.contains_key(*id));
     let moved: BTreeSet<_> = moved.map(|(_, t)| t.name.as_str()).collect();
     let mut edited = BTreeSet::new();
+    let mut altered = Vec::new();
     for (name, test) in &old {
         let (why, at) = match new.get(name) {
             None if moved.contains(test.name.as_str()) => continue,
             None => (Why::TestGone, test),
             Some(now) if skips(&now.text) > skips(&test.text) => (Why::TestSkipped, now),
             Some(now) if code(&now.text) != code(&test.text) => {
-                edited.insert(name.clone());
+                edited.insert(id(test));
+                altered.push(now.clone());
                 match extends(&now.text, &test.text) {
                     true => (Why::TestExtended, now),
                     false => (Why::TestEdited, now),
@@ -513,7 +545,7 @@ pub fn look(now: &Snapshot, before: &Snapshot, limit: Duration) -> Finish {
         };
         first.push(Point {
             why,
-            what: name.clone(),
+            what: id(test),
             path: test.path.clone(),
             lines: Some(at.lines),
         });
@@ -535,7 +567,11 @@ pub fn look(now: &Snapshot, before: &Snapshot, limit: Duration) -> Finish {
         lines: None,
     }));
     for path in &changed {
-        let Some(text) = now.text(path) else { continue };
+        if !now.exists(path) {
+            continue;
+        }
+        // Nothing is known about the lines of a binary file.
+        let text = now.text(path).unwrap_or_default();
         let old = before.text(path).unwrap_or_default();
         let had = packages(path, old);
         let new = packages(path, text)
@@ -552,7 +588,7 @@ pub fn look(now: &Snapshot, before: &Snapshot, limit: Duration) -> Finish {
             () if by_itself(path) => Why::Automatic,
             () if path
                 .split('/')
-                .any(|f| matches!(f, "migrations" | "migrate")) =>
+                .any(|f| matches!(f, "migrations" | "migration" | "migrate" | "alembic")) =>
             {
                 Why::Data
             }
@@ -592,7 +628,7 @@ pub fn look(now: &Snapshot, before: &Snapshot, limit: Duration) -> Finish {
         found.push((path, header, *text, named, gone));
     }
     let all: Vec<_> = found.iter().flat_map(|f| f.3.clone()).collect();
-    let mut said = run(now, &all, Instant::now() + limit, &[]).into_iter();
+    let mut said = run(now, &all, Instant::now() + limit, &Away::default()).into_iter();
     let rules = found
         .into_iter()
         .map(|(path, header, text, named, gone)| Rule {
@@ -606,7 +642,7 @@ pub fn look(now: &Snapshot, before: &Snapshot, limit: Duration) -> Finish {
         changed: all_changed.iter().cloned().collect(),
         rules: rules.collect(),
         first,
-        altered: edited.iter().filter_map(|n| new.get(n).cloned()).collect(),
+        altered,
         edited,
         new: new
             .into_iter()

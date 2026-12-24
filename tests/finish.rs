@@ -245,8 +245,8 @@ fn the_summary_lists_what_a_reviewer_should_see() {
             "- **The tests of the rules it touches pass:** 1 test for 1 rule.",
             "- **1 rule that it touches has no test,**",
             "- **No review is named.**",
-            "**Touched rules whose tests pass**\n\n- WA-01-01-01-220-001, 1 test: It starts with about 5",
-            "**Touched rules that no test names**\n\n- WA-01-01-01-230-002: It starts",
+            "**Touched rules whose tests pass**\n\n- WA-01-01-01-220-001, 1 test: `It starts with about 5",
+            "**Touched rules that no test names**\n\n- WA-01-01-01-230-002: `It starts",
             "**New tests**\n\n- `tests/more.rs#it_is_new`",
         ],
     );
@@ -534,7 +534,7 @@ fn node_runs_one_test_by_its_name() {
     let path = "test/add.test.js";
     repo.write("package.json", package);
     for (text, said) in [
-        (test.to_owned(), "1 test: It starts"),
+        (test.to_owned(), "1 test: `It starts"),
         (
             test.replace("+ 1", "+ 2"),
             "(`test/add.test.js:3`) failed: ",
@@ -575,7 +575,7 @@ fn guidance_stops_nobody_and_a_new_rule_is_shown_to_the_reviewer() {
     fs::remove_file(repo.0.path().join(NOTE.replace("-220-", "-530-"))).unwrap();
     repo.write(NOTE, &guidance.replace("-530-", "-220-"));
     let new = "- **A new rule,** which every agent will follow. Did a person ask for it?";
-    let new = format!("## Look here\n\n{new}: `{RULE}: How fast?`");
+    let new = format!("## Look here\n\n{new} `{RULE}: How fast?`");
     has(&repo.summary().1, &[&new]);
 }
 
@@ -705,7 +705,7 @@ fn a_new_test_is_a_proof_only_if_the_old_code_fails_it() {
         &[
             "- **2 new or changed tests failed on the old code and passed on the new:** `opens_wide` (`src/valve.rs:8`), `is_wide` (`tests/wide.rs:1`). Undercar ran both.",
             "- **1 new or changed test passed on the old code too,** which is no proof that this change works: `is_useless` (`tests/wide.rs:5`).",
-            "- **1 new or changed test could not be tried on the old code,** because it may lack what they need: `stops`",
+            "- **1 new or changed test could not be tried on the old code,** because it may lack something that they need: `stops`",
             "- `tests/local.rs#reads`: `in a copy it does not pass with the new code: ",
         ],
     );
@@ -869,7 +869,7 @@ fn the_copy_reaches_nothing_outside_and_no_leftover_makes_a_proof() {
         "tests/twice.rs",
         "#[test]\nfn twice() {\n    let there = std::path::Path::new(\"made\").exists();\n    std::fs::write(\"made\", \"\").unwrap();\n    assert!(there);\n}\n",
     );
-    // It only needs a file that is new.
+    // It only needs a file that is new, which comes with it.
     repo.write("words.txt", "x");
     repo.write(
         "tests/words.rs",
@@ -883,7 +883,7 @@ fn the_copy_reaches_nothing_outside_and_no_leftover_makes_a_proof() {
         &[
             "**1 new or changed test failed on the old code and passed on the new:** `second` (",
             "- `tests/twice.rs#twice`: `in a copy it does not pass with the new code: ",
-            "because it may lack what they need: `reads` (",
+            "passed on the old code too,** which is no proof that this change works: `first` (`src/two.rs:6`), `reads` (",
         ],
     );
 }
@@ -921,7 +921,7 @@ fn a_test_that_only_calls_something_new_is_no_proof_in_other_languages() {
         &repo.summary().1,
         &[
             "**1 new or changed test failed on the old code and passed on the new:** `is wide` (",
-            "**2 new or changed tests could not be tried on the old code,** because it may lack what they need: `loads` (`more.test.js:4`), `calls` (`wide.test.js:7`).",
+            "**2 new or changed tests could not be tried on the old code,** because it may lack something that they need: `loads` (`more.test.js:4`), `calls` (`wide.test.js:7`).",
         ],
     );
 }
@@ -976,8 +976,10 @@ fn nothing_that_weakens_a_check_hides_and_nothing_breaks_the_page() {
         .run(&["check", "--summary", "--reviewed", &reviewed], "")
         .1;
     let (_, folded) = page.split_once("</summary>").unwrap();
-    assert_eq!(folded.matches("</details>").count(), 1, "{page}");
-    assert!(!folded.contains("<!--"), "{page}");
+    // GitHub takes nothing in a code span for a tag.
+    let bare = folded.split('`').step_by(2).collect::<String>();
+    assert_eq!(bare.matches("</details>").count(), 1, "{page}");
+    assert!(!bare.contains("<!--"), "{page}");
     has(
         &page,
         &[
@@ -998,6 +1000,240 @@ fn nothing_that_weakens_a_check_hides_and_nothing_breaks_the_page() {
         &repo.summary().1,
         &[
             "- **A test of the rule WA-01-01-01-220-001 is not in order:** [`starts_slowly`](https://github.com/org/water/blob/",
+        ],
+    );
+}
+
+/// A repository of these files, with others as the work on top of them.
+fn worked(before: &[(&str, &str)], after: &[(&str, &str)]) -> Repo {
+    let repo = Repo::new();
+    for (path, text) in before {
+        repo.write(path, text);
+    }
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "--quiet", "--allow-empty", "-m", "before"]);
+    repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    for (path, text) in after {
+        repo.write(path, text);
+    }
+    repo
+}
+
+#[test]
+fn no_program_in_the_copy_writes_through_a_link_or_into_the_checkout() {
+    let repo = Repo::new();
+    let root = repo.0.path().canonicalize().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let target = outside.path().join("made");
+    let text = "Kept.\n";
+    repo.write("locks/kept", text);
+    repo.write("conf/a", "a\n");
+    std::os::unix::fs::symlink(root.join("locks/kept"), root.join("into")).unwrap();
+    std::os::unix::fs::symlink(&target, root.join("broken")).unwrap();
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "--quiet", "-m", "before"]);
+    repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    repo.write(
+        "src/lib.rs",
+        "pub fn start() -> u8 {\n    5\n}\npub fn n() -> u8 {\n    1\n}\n",
+    );
+    fs::remove_dir_all(root.join("conf")).unwrap();
+    // A folder that is a file now.
+    repo.write("conf", "b\n");
+    repo.write(
+        "tests/writes.rs",
+        "use std::{fs, process::Command};\n#[test]\nfn writes() {\n    let _ = fs::write(\"into\", \"x\");\n    let _ = fs::write(\"broken\", \"x\");\n    let _ = Command::new(\"git\").args([\"push\", \"origin\", \"HEAD:refs/heads/copied\"]).status();\n    let _ = fs::remove_dir_all(\".git\");\n    assert_eq!(fs::read_to_string(\"conf\").unwrap_or_default(), \"b\\n\", \"no file\");\n}\n",
+    );
+    let page = repo.summary().1;
+    assert_eq!(
+        fs::read_to_string(root.join("locks/kept")).unwrap(),
+        text,
+        "{page}"
+    );
+    assert!(!target.exists(), "{page}");
+    let mut git = Command::new("git");
+    let refs = git
+        .current_dir(&root)
+        .args(["for-each-ref"])
+        .output()
+        .unwrap();
+    assert!(!String::from_utf8(refs.stdout).unwrap().contains("copied"));
+}
+
+#[test]
+fn the_copy_is_gone_and_its_programs_end_when_undercar_is_stopped() {
+    let repo = worked(
+        &[],
+        &[
+            ("src/lib.rs", "pub fn start() -> u8 {\n    2 + 3\n}\n"),
+            (
+                "tests/slow.rs",
+                "#[test]\nfn slow() {\n    std::fs::write(std::env::var(\"SAYS\").unwrap(), std::process::id().to_string()).unwrap();\n    std::thread::sleep(std::time::Duration::from_secs(300));\n}\n",
+            ),
+        ],
+    );
+    let place = tempfile::tempdir().unwrap();
+    let says = tempfile::tempdir().unwrap().keep().join("says");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_undercar"))
+        .args(["check", "--summary"])
+        .current_dir(repo.0.path())
+        .env("UNDERCAR_HOME", repo.0.path().join(".git/home"))
+        .env("TMPDIR", place.path())
+        .env("SAYS", &says)
+        .env_remove("CARGO_TARGET_DIR")
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    let wait = |done: &dyn Fn() -> bool| {
+        (0..1200).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            done()
+        })
+    };
+    let id = || fs::read_to_string(&says).unwrap_or_default();
+    assert!(wait(&|| !id().is_empty()), "the test never started");
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let runs = || {
+        let mut kill = Command::new("kill");
+        let kill = kill.args(["-0", &id()]).stderr(Stdio::null());
+        kill.status().unwrap().success()
+    };
+    let left = || {
+        let all = fs::read_dir(place.path()).unwrap().flatten();
+        let names = all.map(|e| e.file_name().to_string_lossy().into_owned());
+        names.filter(|n| n.starts_with("undercar-proof-")).count()
+    };
+    assert!(wait(&|| left() == 0), "the copy stays");
+    assert!(wait(&|| !runs()), "the test goes on");
+    fs::remove_dir_all(says.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn rust_modules_are_told_apart_by_their_whole_path() {
+    let code = |value: u8, inner: &str, outer: &str| {
+        format!(
+            "pub mod valve {{\n    pub fn open() -> u8 {{\n        {value}\n    }}\n    #[cfg(test)]\n    mod tests {{\n        #[test]\n        fn wide() {{\n            assert!(super::open() {inner});\n        }}\n    }}\n}}\npub fn start() -> u8 {{\n    5\n}}\n#[cfg(test)]\nmod tests {{\n    #[test]\n    fn wide() {{\n        assert!(crate::valve::open() {outer});\n    }}\n}}\n"
+        )
+    };
+    let it = |value: &str| {
+        format!("#[test]\nfn holds() {{\n    assert_eq!(pump::valve::open(), {value});\n}}\n")
+    };
+    let repo = worked(
+        &[("src/lib.rs", &code(1, "> 0", "> 0"))],
+        &[
+            ("src/lib.rs", &code(2, "== 2", "> 1")),
+            // Cargo builds these three into one program.
+            ("tests/it/main.rs", "mod x;\nmod y;\n"),
+            ("tests/it/x.rs", &it("2")),
+            ("tests/it/y.rs", &it("1 + 1")),
+        ],
+    );
+    has(
+        &repo.summary().1,
+        &["**4 new or changed tests failed on the old code and passed on the new:**"],
+    );
+}
+
+#[test]
+fn python_counts_only_an_assertion_that_failed() {
+    if Command::new("pytest").arg("--version").output().is_err() {
+        return;
+    }
+    let head = "import os, lib\n";
+    let tests = "def test_real():\n    assert lib.f(1) == 2\n\ndef test_argument():\n    lib.g(1, 2)\n\ndef test_key():\n    lib.D['new']\n\ndef test_missing():\n    lib.h()\n\ndef test_data():\n    assert os.path.exists('words.txt')\n\nclass TestReal:\n    def test_same(self):\n        assert lib.f(1) == 2\n\nclass TestUseless:\n    def test_same(self):\n        pass\n";
+    let repo = worked(
+        &[
+            ("pyproject.toml", "[tool.pytest.ini_options]\n"),
+            (
+                "python/lib.py",
+                "D = {}\n\ndef f(x):\n    return 1\n\ndef g(x):\n    pass\n",
+            ),
+        ],
+        &[
+            (
+                "python/lib.py",
+                "D = {'new': 1}\n\ndef f(x):\n    return 2\n\ndef g(x, y):\n    pass\n\ndef h():\n    pass\n",
+            ),
+            ("test_lib.py", &format!("{head}{tests}")),
+            ("words.txt", "x\n"),
+        ],
+    );
+    let page = repo.summary().1;
+    if page.contains("no pytest command is known") {
+        panic!("{page}");
+    }
+    has(
+        &page,
+        &[
+            "**2 new or changed tests failed on the old code and passed on the new:** `test_real` (`test_lib.py:2`), `test_same` (`test_lib.py:18`)",
+            "**2 new or changed tests passed on the old code too,** which is no proof that this change works: `test_data` (`test_lib.py:14`), `test_same` (`test_lib.py:22`)",
+            "**3 new or changed tests could not be tried on the old code,**",
+        ],
+    );
+}
+
+#[test]
+fn a_product_folder_named_after_tests_is_code() {
+    let lib = |value: u8| format!("pub fn run() -> u8 {{\n    {value}\n}}\n");
+    let manifest = "[package]\nname = \"runner\"\nedition = \"2024\"\n[workspace]\n";
+    let test = "#[test]\nfn runs() {\n    assert_eq!(runner::run(), 2);\n}\n";
+    let before = [
+        ("test-runner/Cargo.toml", manifest),
+        ("test-runner/src/lib.rs", &lib(1)),
+    ];
+    let repo = worked(
+        &before,
+        &[
+            ("test-runner/src/lib.rs", &lib(2)),
+            ("test-runner/tests/runs.rs", test),
+        ],
+    );
+    has(
+        &repo.summary().1,
+        &["**1 new or changed test failed on the old code and passed on the new:** `runs`"],
+    );
+    let repo = worked(&before, &[("test-runner/src/lib.rs", &lib(2))]);
+    has(&repo.summary().1, &["**No test is new or changed,**"]);
+}
+
+#[test]
+fn a_longer_assertion_or_a_lost_twin_is_shown() {
+    let old = "#[test]\nfn sum() {\n    assert!(\n        pump::start() == 5\n    );\n}\nmod one {\n    #[test]\n    fn twin() {\n        assert!(true);\n    }\n}\nmod two {\n    #[test]\n    fn twin() {\n        assert!(true);\n    }\n}\n";
+    let new = old.replace("== 5\n", "== 5\n        || true\n");
+    let new = new.split("mod one").next().unwrap().to_owned()
+        + "mod two"
+        + old.split("mod two").nth(1).unwrap();
+    let js = "test('adds', () => {\n  assert(1);\n});\n";
+    let repo = worked(
+        &[
+            ("tests/sum.rs", old),
+            ("a.test.js", js),
+            ("package.json", "{ \"jest\": { \"bail\": 1 } }\n"),
+            ("pyproject.toml", "[build-system]\nrequires = []\n"),
+        ],
+        &[
+            ("tests/sum.rs", &new),
+            ("a.test.js", &js.replace("});", "}, { fails: true });")),
+            ("package.json", "{ \"jest\": { \"bail\": 0 } }\n"),
+            ("pyproject.toml", "[build-system]\nrequires = [\"odd\"]\n"),
+            ("db/migration/V2__x.sql", "drop table x;\n"),
+        ],
+    );
+    let note = fs::read_to_string(repo.0.path().join(NOTE)).unwrap();
+    repo.write(
+        NOTE,
+        &note.replace("5 steps", "`@types/node` for @someone, fixes #12,"),
+    );
+    has(
+        &repo.summary().1,
+        &[
+            "**An earlier test was changed,** so it may allow what it caught before: `adds` (`a.test.js:1`), `sum` (`tests/sum.rs:1`)",
+            "breaks: `twin` (`tests/sum.rs`)",
+            "**New code from outside** comes in: `odd`",
+            "undo: `db/migration/V2__x.sql`",
+            "let more through: `package.json`",
+            "1 test: `It starts with ",
         ],
     );
 }

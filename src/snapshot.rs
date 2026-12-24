@@ -451,6 +451,13 @@ impl Snapshot {
                 && self.version(&self.commit, path) == self.version(&other.commit, path)
     }
 
+    /// Whether the work at `seen` had changed this file since it left the history of `base`.
+    pub fn had_changed(&self, path: &str, seen: &Self, base: &Self) -> bool {
+        let start = self.repo.merge_base(seen.commit, base.commit);
+        let start = start.ok().flatten().map(|id| id.detach());
+        start.is_some_and(|id| self.version(&id, path) != self.version(&seen.commit, path))
+    }
+
     /// Parts these files: those that a commit after `seen` changed, or that no commit holds yet,
     /// and those that are different only because a merge combined two versions. The history of
     /// `base` does not count.
@@ -678,7 +685,13 @@ fn on_disk(
                 let uncommitted = true;
                 files.insert(path.clone(), File { text, uncommitted });
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            // A folder above it can be a file now.
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                ) =>
+            {
                 files.remove(&path);
             }
             Err(e) => return Err(format!("cannot read {path}: {e}").into()),

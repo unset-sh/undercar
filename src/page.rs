@@ -4,11 +4,11 @@ use crate::{
     Result,
     finish::{Finish, Point, Verdict, Why, changed, explains, id, list, look, plain},
     links::Source,
-    named::{Said, Test},
-    proof::{Proof, prove},
+    named::{Said, Test, tests},
+    proof::{Proof, own, prove},
     report::count,
     snapshot::Snapshot,
-    symbols::{is_test, symbols},
+    symbols::{is_test, surely_test, symbols},
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -118,7 +118,10 @@ impl Page<'_> {
                     (_, Some(p)) => self.link(&name, &p.path, p.lines, p.why.gone()),
                     _ => format!("`{}`", plain(&name)),
                 };
-                let what = words(&what);
+                let what = match what.split_once(": ") {
+                    Some((state, why)) => format!("{}: `{}`", words(state), plain(why)),
+                    None => words(&what),
+                };
                 out.push(format!(
                     "**A test of the rule {} is not in order:** {link} {what}",
                     rule.code
@@ -139,7 +142,9 @@ impl Page<'_> {
                 let name = p.what.strip_prefix(&own).unwrap_or(&p.what);
                 self.link(name, &p.path, p.lines, why.gone())
             });
-            out.push(format!("{}: {}", why.text(), few(places)));
+            let text = why.text();
+            let colon = if text.ends_with('?') { "" } else { ":" };
+            out.push(format!("{text}{colon} {}", few(places)));
         }
         out
     }
@@ -174,8 +179,12 @@ fn section(out: &mut String, title: &str, lines: &[String], ask: &str) {
 }
 
 /// Whether a file is part of what the program does, in a language that Undercar reads.
-fn source(path: &str) -> bool {
-    !is_test(path) && symbols(path, "").is_some()
+fn source(now: &Snapshot, path: &str) -> bool {
+    let tests = || tests(path, now.text(path).unwrap_or_default());
+    !surely_test(path)
+        && symbols(path, "").is_some()
+        // A folder such as `integration_tests` may hold tests, which its files show.
+        && !(is_test(path) && tests().iter().any(own))
 }
 
 fn write(page: &Page, proof: &std::result::Result<Proof, String>, review: &Review) -> String {
@@ -188,10 +197,14 @@ fn write(page: &Page, proof: &std::result::Result<Proof, String>, review: &Revie
             if let Said::Unknown(why) = said {
                 unclear.insert(id(test));
                 let test = plain(&id(test));
-                open.push(format!("{}: `{test}` ({})", rule.code, words(why)));
+                open.push(format!(
+                    "{}: `{test}` ({})",
+                    rule.code,
+                    format!("`{}`", plain(why))
+                ));
             }
         }
-        let text = words(&rule.text);
+        let text = format!("`{}`", plain(&rule.text));
         if rule.tests.is_empty() && rule.wrong().is_empty() {
             without.push(format!("{}: {text}", rule.code));
         } else if !rule.tests.is_empty() && rule.tests.iter().all(|(_, s)| *s == Said::Passed) {
@@ -220,7 +233,7 @@ fn write(page: &Page, proof: &std::result::Result<Proof, String>, review: &Revie
             if !proof.new.is_empty() {
                 let tests = page.tests(proof.new.iter());
                 let n = count(proof.new.len(), "new or changed test");
-                doubts.push(format!("**{n} could not be tried on the old code,** because it may lack what they need: {tests}."));
+                doubts.push(format!("**{n} could not be tried on the old code,** because it may lack something that they need: {tests}."));
             }
             let line = |(t, why): &(Test, String)| format!("`{}`: `{}`", plain(&id(t)), plain(why));
             old.extend(proof.good.iter().map(line));
@@ -231,7 +244,10 @@ fn write(page: &Page, proof: &std::result::Result<Proof, String>, review: &Revie
     if !untried.is_empty() {
         doubts.push("**Not every new or changed test could be tried on the old code.** The reasons are below.".into());
     }
-    if all.new.is_empty() && all.edited.is_empty() && all.changed.iter().any(|p| source(p)) {
+    if all.new.is_empty()
+        && all.edited.is_empty()
+        && all.changed.iter().any(|p| source(page.now, p))
+    {
         doubts.push("**No test is new or changed,** so none shows that this change works.".into());
     }
     if !passed.is_empty() {
@@ -253,14 +269,6 @@ fn write(page: &Page, proof: &std::result::Result<Proof, String>, review: &Revie
             count(without.len(), "rule"),
             if without.len() == 1 { "has" } else { "have" }
         ));
-    }
-    // A folder such as `test-runner` can hold the program itself.
-    let shown = all.shown();
-    let helps =
-        |p: &String| is_test(p) && symbols(p, "").is_some() && !shown.iter().any(|t| t.path == *p);
-    if !shown.is_empty() && !all.changed.iter().any(|p| source(p)) && all.changed.iter().any(helps)
-    {
-        doubts.push("**No new or changed test was tried on the old code,** because all changed code seems to belong to tests.".into());
     }
     match review {
         Review::Of(commit, (edited, merged)) if edited.is_empty() && merged.is_empty() => {
@@ -376,14 +384,15 @@ pub fn summary(
             let after = changed(now, seen).into_iter().filter(|p| !explains(p));
             let (mut edited, mut merged) = now.edited_since(after.collect(), seen, &before);
             // A merge also brings in files that this change leaves alone.
-            merged.retain(|p| files.contains(&p.as_str()));
+            // One that is as before here can have lost what was reviewed.
+            merged.retain(|p| files.contains(&p.as_str()) || now.had_changed(p, seen, &before));
             let config = now.config.as_ref();
             edited.retain(|p| config.and_then(|c| c.on_branch(p)).is_none());
             Review::Of(seen.commit.to_string()[..7].to_owned(), (edited, merged))
         }
     };
     let tests = all.shown();
-    let proof = match !tests.is_empty() && files.iter().any(|p| source(p)) {
+    let proof = match !tests.is_empty() && files.iter().any(|p| source(now, p)) {
         true => prove(now, &before, &files, &tests, until).map_err(|e| e.to_string()),
         false => Ok(Proof::default()),
     };

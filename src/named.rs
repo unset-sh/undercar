@@ -8,7 +8,7 @@ use std::{
     collections::BTreeMap,
     ffi::OsString,
     fs,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, ExitStatus, Stdio},
     time::{Duration, Instant},
 };
@@ -21,11 +21,22 @@ const GRACE: Duration = Duration::from_secs(5);
 /// What a test says if its whole file could not be loaded.
 pub(crate) const UNLOADED: &str = "its file could not be loaded";
 
+/// What a test in a copy says if it did not reach an assertion that failed.
+pub(crate) const UNSURE: &str = "it stopped before an assertion failed";
+
+/// Where tests run that are not run in the checkout.
+#[derive(Default)]
+pub struct Away {
+    pub env: Vec<(&'static str, OsString)>,
+    /// Names the process group of what runs now, so that it can be stopped if Undercar ends.
+    pub group: Option<PathBuf>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Test {
     pub path: String,
     pub name: String,
-    /// The Rust modules around it in this file, such as `tests::`.
+    /// The Rust modules or Python classes around it in this file, such as `tests::`.
     pub inside: String,
     /// With the comments and attributes above it.
     pub text: String,
@@ -116,7 +127,11 @@ pub fn tests(path: &str, text: &str) -> Vec<Test> {
             .collect();
     }
     let found = symbols(path, text).and_then(Result::ok).unwrap_or_default();
-    let (modules, found): (Vec<_>, Vec<_>) = found.into_iter().partition(|s| s.kind == "module");
+    let holder = match family(path) {
+        "python" => "class",
+        _ => "module",
+    };
+    let (modules, found): (Vec<_>, Vec<_>) = found.into_iter().partition(|s| s.kind == holder);
     let inside = |at: usize| {
         let mut around: Vec<_> = modules
             .iter()
@@ -200,7 +215,7 @@ struct Run<'a> {
     files: &'a Snapshot,
     tests: &'a [Test],
     until: Instant,
-    env: &'a [(&'a str, OsString)],
+    away: &'a Away,
 }
 
 impl Run<'_> {
@@ -213,9 +228,9 @@ impl Run<'_> {
         let mut command = Command::new(&argv[0]);
         command
             .args(&argv[1..])
-            .envs(self.env.iter().map(|(name, value)| (name, value)))
+            .envs(self.away.env.iter().map(|(name, value)| (name, value)))
             .current_dir(self.files.root().join(folder));
-        match watch(&mut command, Some(left)) {
+        match watch(&mut command, Some(left), self.away.group.as_deref()) {
             Ok((Some(status), output)) => Ok((status.success(), output)),
             Ok((None, _)) => Err("it took too long".into()),
             Err(e) => Err(e.to_string()),
@@ -391,6 +406,9 @@ impl Run<'_> {
                 () if c.failed && !same(test, c) => {
                     Said::Failed(format!("{UNLOADED}: {}", c.why()))
                 }
+                () if c.failed && self.away.group.is_some() && !c.asserted() => {
+                    Said::Failed(format!("{UNSURE}: {}", c.why()))
+                }
                 () if c.failed => Said::Failed(c.why().to_owned()),
                 () if c.skipped => Said::Skipped,
                 () => Said::Passed,
@@ -422,7 +440,13 @@ impl Run<'_> {
         };
         let same = |test: &Test, case: &reports::Case| {
             let mut parts = case.class.split('.');
-            case.name.split('[').next() == Some(&test.name) && parts.any(|p| p == stem(test))
+            let mut classes = test.inside.split("::").filter(|c| !c.is_empty());
+            case.name.split('[').next() == Some(&test.name)
+                && parts.any(|p| p == stem(test))
+                && match test.inside.is_empty() {
+                    true => parts.next().is_none(),
+                    false => classes.all(|c| case.class.split('.').any(|p| p == c)),
+                }
         };
         self.cases(which, &report, same, |test, case| {
             // It is one failed case with the module as its name.
@@ -517,7 +541,15 @@ impl Run<'_> {
                         if same(test, case["title"].as_str().unwrap_or_default()) {
                             out.push(match case["status"].as_str() {
                                 Some("passed") => Said::Passed,
-                                Some("failed") => Said::Failed(first(&case["failureMessages"][0])),
+                                Some("failed") => {
+                                    let why = first(&case["failureMessages"][0]);
+                                    let asserted =
+                                        why.contains("expect(") || why.contains("Assertion");
+                                    Said::Failed(match self.away.group.is_some() && !asserted {
+                                        true => format!("{UNSURE}: {why}"),
+                                        false => why,
+                                    })
+                                }
                                 _ => Said::Skipped,
                             });
                         }
@@ -592,19 +624,14 @@ fn panic(output: &str, name: &str) -> String {
     text.flatten().unwrap_or("it failed").trim().to_owned()
 }
 
-/// Runs these tests and no others, as far as their runner allows. `env` is added to what the
-/// runner gets.
-pub fn run(
-    files: &Snapshot,
-    tests: &[Test],
-    until: Instant,
-    env: &[(&str, OsString)],
-) -> Vec<Said> {
+/// Runs these tests and no others, as far as their runner allows. `away` is for
+/// those that run in a copy.
+pub fn run(files: &Snapshot, tests: &[Test], until: Instant, away: &Away) -> Vec<Said> {
     let run = Run {
         files,
         tests,
         until,
-        env,
+        away,
     };
     let mut groups: BTreeMap<(&str, &str), Vec<usize>> = BTreeMap::new();
     for (i, test) in tests.iter().enumerate() {
@@ -640,7 +667,11 @@ pub fn run(
 }
 
 /// Everything a program printed, and how it ended. `None` if it had to be stopped.
-fn watch(command: &mut Command, limit: Option<Duration>) -> Result<(Option<ExitStatus>, String)> {
+fn watch(
+    command: &mut Command,
+    limit: Option<Duration>,
+    group: Option<&Path>,
+) -> Result<(Option<ExitStatus>, String)> {
     let file = tempfile::NamedTempFile::new()?;
     // One file for both keeps their order, and a full pipe cannot block the program.
     command
@@ -653,6 +684,9 @@ fn watch(command: &mut Command, limit: Option<Duration>) -> Result<(Option<ExitS
     let mut child = command
         .spawn()
         .map_err(|e| format!("cannot start {name}: {e}"))?;
+    if let Some(group) = group {
+        fs::write(group, child.id().to_string())?;
+    }
     let start = Instant::now();
     let mut asked = false;
     let status = loop {
@@ -676,6 +710,11 @@ fn watch(command: &mut Command, limit: Option<Duration>) -> Result<(Option<ExitS
     if asked {
         // Programs that the test started can outlive it.
         stop(&mut child, "KILL");
+    }
+    if let Some(group) = group {
+        // Programs that the test started can outlive it, and would change the copy.
+        stop(&mut child, "KILL");
+        fs::remove_file(group)?;
     }
     let all = fs::read(file.path())?;
     let text = String::from_utf8_lossy(&all[all.len().saturating_sub(TAIL)..]);
