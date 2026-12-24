@@ -247,7 +247,8 @@ fn checkout_command() -> Command {
                         .action(ArgAction::Append),
                 )
                 .arg(arg!(--"based-on" <CODE> "An earlier note that it rests on").action(ArgAction::Append))
-                .arg(arg!(--by <NAME> "Who decided or asked for it, if not whoever runs this").action(ArgAction::Append)),
+                .arg(arg!(--by <NAME> "Who decided or asked for it, if not whoever runs this").action(ArgAction::Append))
+                .arg(arg!(--branch "A task that says why the branch you are on exists, for whoever goes on with it")),
         )
         .subcommand(
             Command::new("move")
@@ -803,11 +804,13 @@ fn command(args: &clap::ArgMatches) -> Result<bool> {
                 files: list("file"),
                 based_on: list("based-on"),
                 by: list("by"),
+                branch: args.get_flag("branch"),
             })?;
             println!("{code} {path}");
             // Where notes are saved with Undercar, that says it once the text is written. A script
             // may read what is printed, so this goes beside it.
             if list("file").is_empty()
+                && !args.get_flag("branch")
                 && checkout.config.branch.is_none()
                 && hook::comes_with_files(&path)
             {

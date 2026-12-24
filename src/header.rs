@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 pub const STATUSES: [&str; 3] = ["proposed", "current", "archived"];
 
 /// Every field that a note may have. Another one is a slip of the pen, which `check` reports.
-pub const FIELDS: [&str; 15] = [
+pub const FIELDS: [&str; 16] = [
     "id",
     "code",
     "was",
@@ -26,6 +26,7 @@ pub const FIELDS: [&str; 15] = [
     "sources",
     "verified",
     "tags",
+    "scope",
 ];
 
 #[derive(Deserialize)]
@@ -66,7 +67,8 @@ pub struct Header {
     #[serde(default)]
     pub was: Vec<String>,
     pub title: String,
-    /// The repository, in notes that still say so.
+    /// The branch that a task holds the need of, as `OWNER/NAME@BRANCH`. In old commits it names
+    /// the repository.
     pub scope: Option<String>,
     pub status: String,
     /// What `restore` brings back.

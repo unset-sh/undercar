@@ -12,7 +12,7 @@ use crate::{
         parse_lines,
     },
     marks::Standing,
-    related, reports, rules, skills,
+    need, related, reports, rules, skills,
     snapshot::Snapshot,
     symbols::symbols,
 };
@@ -663,6 +663,10 @@ pub fn problems(files: &Snapshot, index: &Index) -> Vec<String> {
         }
         let found = fields::problems(&h, text, yaml);
         out.extend(found.into_iter().map(|p| format!("{path}: {p}")));
+        if let Some(scope) = &h.scope {
+            let wrong = need::misplaced(scope, &config.name);
+            out.extend(wrong.map(|w| format!("{path}: {w}")));
+        }
         if !config.components.contains_key(&code.component) {
             let c = &code.component;
             out.push(format!("{path}: component {c} is not in .undercar.toml"));
@@ -693,6 +697,7 @@ fn hints(files: &Snapshot) -> BTreeSet<String> {
     let Some(config) = &files.config else {
         return out;
     };
+    out.extend(need::left(files));
     for (path, text) in files.texts().filter(|(p, _)| p.ends_with(".md")) {
         if !declared(text) {
             continue;

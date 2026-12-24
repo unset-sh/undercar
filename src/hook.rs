@@ -16,6 +16,7 @@ use crate::{
     log::{Event, Log, Row},
     marks::{self, Standing},
     named::Said,
+    need,
     others::{self, Others},
     procedures, ran, related,
     report::{LEAD, Role, after_label, count, labelled, lead, rejected, requirements, role, short},
@@ -1390,6 +1391,10 @@ fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
         text += &words;
         rows.extend(told.iter().map(|n| shown(log, TOOL, n, "", "")));
     }
+    if first && let Some((words, told)) = need::told(&files, false) {
+        text += &words;
+        rows.extend(told.iter().map(|n| shown(log, TOOL, n, "", "")));
+    }
     let mine = log.rows.iter().filter(|r| r.agent.is_empty());
     let seen: HashSet<&str> = mine.filter_map(Row::file).collect();
     let named = mentioned(prompt, cwd, &files, &log.here.root);
@@ -1469,9 +1474,6 @@ fn again(log: &Log) -> Result<(Option<String>, Vec<Row>)> {
     // The task itself was named, so no file brought it up.
     let tasks = others.iter().filter(|r| r.detail.is_empty());
     let tasks: BTreeSet<_> = tasks.map(|r| r.target.as_str()).collect();
-    if rules.is_empty() && tasks.is_empty() && guides.is_empty() {
-        return Ok((None, Vec::new()));
-    }
     let files = Snapshot::worktree_in(&log.here.root)?;
     if off(&files) {
         return Ok((None, Vec::new()));
@@ -1500,6 +1502,11 @@ fn again(log: &Log) -> Result<(Option<String>, Vec<Row>)> {
     }
     for task in tasks {
         text += &open_requirements(&files, task).unwrap_or_default();
+    }
+    // Work that outlasts one history is work that somebody may have to take over.
+    if let Some((words, told)) = need::told(&files, true) {
+        text += &words;
+        rows.extend(told.iter().map(|n| shown(log, TOOL, n, "", "")));
     }
     for guide in guides {
         let name = guide.trim_end_matches(".md");
@@ -1588,6 +1595,10 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
         .collect();
     let mut text = String::new();
     if first && let Some((words, told)) = handoffs(&files, &index) {
+        text += &words;
+        rows.extend(told.iter().map(|n| row(Event::Shown, n)));
+    }
+    if first && let Some((words, told)) = need::told(&files, false) {
         text += &words;
         rows.extend(told.iter().map(|n| row(Event::Shown, n)));
     }

@@ -3,6 +3,7 @@
 use crate::{
     codes::{Code, Config},
     header::{FIELDS, Header},
+    need::{self, Scope},
 };
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use serde::de::IgnoredAny;
@@ -90,7 +91,12 @@ pub fn problems(header: &Header, text: &str, yaml: usize) -> Vec<String> {
         return out;
     }
     let kind = Code::parse(&header.code).map_or("", |c| c.kind);
-    if PLACED.contains(&kind) && header.files.is_empty() {
+    let branch = header.scope.as_deref().map(Scope::parse);
+    let branch = branch.is_some_and(|s| s.is_ok_and(|s| s.branch.is_some()));
+    if header.scope.is_some() && (kind != need::KIND || !branch) {
+        out.push("scope takes OWNER/NAME@BRANCH, and only in a task, for the need behind a branch. A text for the whole repository is a guide".into());
+    }
+    if PLACED.contains(&kind) && header.files.is_empty() && !branch {
         out.push(format!(
             "type {} needs files, so that agents see it there",
             header.kind()
@@ -115,6 +121,10 @@ pub fn hints(config: &Config, header: &Header, text: &str, template: Option<&str
             }
         ));
     }
+    let template = match header.scope {
+        Some(_) => Some(need::TEMPLATE),
+        None => template,
+    };
     let asks = template.is_some_and(|t| prompts(t).any(|p| text.contains(p)));
     if asks && !header.is_archived() {
         out.push("a question of the template is still in it. Answer it or take it out".into());

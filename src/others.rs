@@ -165,6 +165,12 @@ pub struct Others {
     main: String,
 }
 
+/// Why the work of a branch looks finished.
+pub(crate) enum Left {
+    Gone,
+    Merged,
+}
+
 /// What an agent should know about a file before it changes it.
 pub struct Told {
     pub path: String,
@@ -283,6 +289,29 @@ impl Others {
             && self
                 .git(&["diff", "--quiet", &main, &tree, "--", path])
                 .is_ok()
+    }
+
+    /// Whether the work of a branch is over, as far as its commits tell. `None` if it goes on, and
+    /// after a squash, which leaves no trace of the branch.
+    pub(crate) fn state(&self, branch: &str) -> Option<Left> {
+        if self.own_branch() == branch {
+            return None;
+        }
+        let names = ["refs/heads/", COPIES, CLONED].map(|p| format!("{p}{branch}^{{commit}}"));
+        let tip = |name: &String| self.git(&["rev-parse", "--verify", "--quiet", name]).ok();
+        let tips: Vec<_> = names.iter().filter_map(tip).collect();
+        if tips.is_empty() {
+            return Some(Left::Gone);
+        }
+        let main = self.main_reference();
+        let merged = |tip: &String| {
+            let tip = tip.trim();
+            // A new branch still stands on a commit of the main branch itself.
+            let before = format!("^{tip}^@");
+            let own = self.git(&["rev-list", "--first-parent", &main, &before]);
+            self.has(tip) && own.is_ok_and(|all| all.lines().all(|c| c != tip))
+        };
+        tips.iter().all(merged).then_some(Left::Merged)
     }
 
     /// The branches whose newest commit is old, whatever file it changed, with `COMMIT:NAME`.

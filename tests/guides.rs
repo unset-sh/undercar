@@ -564,3 +564,77 @@ fn the_code_guide_comes_in_any_language_and_with_a_new_file() {
         assert!(!text.contains("**First list**"), "{path}: {text}");
     }
 }
+
+const SCOPED: &str = "---\ntitle: Ours\nstatus: proposed\nby: [owner, agent]\nscope: acme\nwhen: you begin any task\nat: task\n---\n- Show one sample first.\n";
+
+#[test]
+fn a_persons_guide_with_a_scope_comes_only_in_that_organization() {
+    let repo = Repo::new();
+    repo.mine("ours", SCOPED);
+    // A repository can call itself anything, so its own name doesn't count.
+    let list = repo.good(&["guide"]);
+    assert!(
+        !list.contains("ours") && !list.contains("left out"),
+        "{list}"
+    );
+    repo.git(&["remote", "add", "origin", "git@github.com:Acme/shop.git"]);
+    let text = repo.good(&["guide", "ours"]);
+    order(
+        &text,
+        &["(Suggested, not confirmed by a person.)", "- Show one"],
+    );
+    let said = repo.hook("UserPromptSubmit", json!({ "prompt": "Fix it" }));
+    order(&said, &["(Suggested, not confirmed", "- Show one"]);
+    repo.mine("ours", &SCOPED.replace("proposed", "current"));
+    assert!(!repo.good(&["guide", "ours"]).contains("Suggested"));
+    repo.mine("ours", &SCOPED.replace("scope: acme", "scope: acme/shop"));
+    assert!(repo.good(&["guide", "ours"]).contains("- Show one"));
+    for (scope, want) in [
+        ("https://acme", "must look like OWNER"),
+        ("acme/shop@fix", "only a task can be about a branch"),
+    ] {
+        repo.mine(
+            "ours",
+            &SCOPED.replace("scope: acme", &format!("scope: {scope}")),
+        );
+        let list = repo.good(&["guide"]);
+        assert!(
+            list.contains("left out: your own ours.md") && list.contains(want),
+            "{list}"
+        );
+    }
+    repo.git(&[
+        "remote",
+        "set-url",
+        "origin",
+        "https://github.com/other/shop",
+    ]);
+    repo.mine("ours", SCOPED);
+    assert!(!repo.good(&["guide"]).contains("ours"));
+}
+
+#[test]
+fn a_shared_guide_is_for_this_repository_only() {
+    let repo = Repo::new();
+    repo.here(
+        "goal",
+        &SCOPED
+            .replace("proposed", "current")
+            .replace("scope: acme", "scope: org/app"),
+    );
+    repo.good(&["check"]);
+    for (scope, want) in [
+        ("org", "a whole organization"),
+        ("org/b", "another repository"),
+    ] {
+        repo.here(
+            "goal",
+            &SCOPED
+                .replace("proposed", "current")
+                .replace("scope: acme", &format!("scope: {scope}")),
+        );
+        let out = repo.run(&["check"]);
+        let text = String::from_utf8(out.stdout).unwrap();
+        assert!(!out.status.success() && text.contains(want), "{text}");
+    }
+}

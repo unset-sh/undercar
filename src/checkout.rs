@@ -6,7 +6,9 @@ use crate::{
     git,
     header::{Header, declared},
     links::{decode, join, matching},
-    log, report,
+    log,
+    need::{self, Scope},
+    report,
 };
 use pulldown_cmark::{Event, Parser, Tag};
 use std::{
@@ -193,6 +195,8 @@ pub struct New<'a> {
     pub based_on: Vec<&'a str>,
     /// Empty for whoever runs this.
     pub by: Vec<&'a str>,
+    /// Whether it holds the need behind the branch that is checked out.
+    pub branch: bool,
 }
 
 /// Puts these fields and the title into a template. A field that the template lacks comes last.
@@ -388,7 +392,7 @@ impl Checkout {
         let own = own.ok_or("this type has no template")?;
         let path = self.config.template_path(own);
         let template = self.read(&path);
-        let template = template.as_deref().unwrap_or(own.template);
+        let mut template = template.as_deref().unwrap_or(own.template);
         // A JSON value is also YAML, so punctuation is safe.
         let mut fields = vec![
             ("id", uuid::Uuid::now_v7().to_string()),
@@ -407,6 +411,16 @@ impl Checkout {
         }
         if !note.based_on.is_empty() {
             fields.push(("based_on", format!("[{}]", note.based_on.join(", "))));
+        }
+        if note.branch {
+            if kind != need::KIND {
+                return Err("only a task can be about a branch".into());
+            }
+            let branch = git(&["branch", "--show-current"])?;
+            let scope = format!("{}@{}", self.config.name, branch.trim());
+            Scope::parse(&scope).map_err(|_| "no branch is checked out")?;
+            fields.push(("scope", serde_json::to_string(&scope)?));
+            template = need::TEMPLATE;
         }
         let text = fill(template, title, &fields)
             .filter(|t| Header::parse(t).is_ok_and(|(h, _)| h.code == code.to_string()))
