@@ -174,7 +174,14 @@ impl Plan {
             // Of a new file, the start says what it is.
             let most = if c.before.is_none() { 15 } else { 30 };
             for line in all.iter().take(most) {
-                let _ = writeln!(out, "{}", line.trim_end());
+                // The line of a hook can be longer than a screen.
+                let short: String = line.trim_end().chars().take(200).collect();
+                let more = if short.len() < line.trim_end().len() {
+                    " …"
+                } else {
+                    ""
+                };
+                let _ = writeln!(out, "{short}{more}");
             }
             if all.len() > most {
                 let _ = writeln!(out, "  and {}", count(all.len() - most, "more line"));
@@ -227,7 +234,10 @@ impl Plan {
 /// The lines that go and come, each with its sign. Between two places stands an empty line.
 fn differ(old: &str, new: &str) -> Vec<String> {
     use gix::diff::blob::{Algorithm, InternedInput, diff_with_slider_heuristics};
-    let input = InternedInput::new(old, new);
+    let mut input = InternedInput::default();
+    // A line stays the same when only the end of the file gets one more.
+    input.update_before(old.lines());
+    input.update_after(new.lines());
     let diff = diff_with_slider_heuristics(Algorithm::Histogram, &input);
     let mut out = Vec::new();
     for hunk in diff.hunks() {
@@ -371,12 +381,21 @@ fn kept(files: &Snapshot) -> Vec<String> {
         "architecture-decisions",
         "rfcs",
     ];
-    const FILES: [&str; 3] = ["decisions.md", "decision-log.md", "adr.md"];
-    const TOOLS: [(&str, &str); 6] = [
+    /// These say something only below a folder for documents.
+    const DOCS: [&str; 4] = ["rfc", "plans", "proposals", "design-decisions"];
+    const FILES: [&str; 5] = [
+        "decisions.md",
+        "decision-log.md",
+        "adr.md",
+        "plan.md",
+        "plans.md",
+    ];
+    const TOOLS: [(&str, &str); 7] = [
         (".beads/", "Beads"),
         (".taskmaster/", "Task Master"),
         (".specify/", "Spec Kit"),
         (".kiro/specs/", "Kiro"),
+        (".cursor/plans/", "Cursor"),
         ("openspec/", "OpenSpec"),
         ("backlog/config.yml", "Backlog.md"),
     ];
@@ -386,36 +405,64 @@ fn kept(files: &Snapshot) -> Vec<String> {
             out.insert(format!("{at} ({name})"));
             continue;
         }
-        let parts: Vec<_> = path.split('/').collect();
-        let (name, folders) = parts.split_last().unwrap_or((&"", &[]));
-        let name = name.to_ascii_lowercase();
+        let parts: Vec<_> = path
+            .split('/')
+            .map(|p| p.to_ascii_lowercase().replace('_', "-"))
+            .collect();
+        let Some((name, folders)) = parts.split_last() else {
+            continue;
+        };
         let text = [".md", ".mdx", ".rst", ".adoc", ".txt"];
-        // Code can have such a folder too, and a test can hold a copy of one.
-        let other = [
-            "test",
-            "tests",
-            "fixtures",
-            "examples",
-            "vendor",
-            "node_modules",
-        ];
-        if !text.iter().any(|end| name.ends_with(end)) || folders.iter().any(|f| other.contains(f))
-        {
+        // A test can hold a copy of one, and a site or a game can have such data.
+        let other = |f: &String| {
+            let parts = ["test", "example", "fixture", "sample", "template"];
+            let whole = [
+                "vendor",
+                "third-party",
+                "node-modules",
+                "content",
+                "data",
+                "src",
+            ];
+            parts.iter().any(|p| f.contains(p)) || whole.contains(&f.as_str())
+        };
+        if !text.iter().any(|end| name.ends_with(end)) || folders.iter().any(other) {
             continue;
         }
-        let own = |f: &&str| FOLDERS.contains(&f.to_ascii_lowercase().as_str());
-        if let Some(at) = folders.iter().position(own) {
-            out.insert(format!("{}/", folders[..=at].join("/")));
-        } else if FILES.contains(&name.as_str()) {
+        let docs = |at: usize| {
+            folders[..at]
+                .iter()
+                .any(|f| ["docs", "doc"].contains(&f.as_str()))
+        };
+        let own = |(at, f): (usize, &String)| {
+            FOLDERS.contains(&f.as_str()) || docs(at) && DOCS.contains(&f.as_str())
+        };
+        let record = name
+            .strip_prefix("adr-")
+            .is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit()));
+        if let Some(at) = folders.iter().enumerate().position(own) {
+            let real: Vec<_> = path.split('/').take(at + 1).collect();
+            out.insert(format!("{}/", real.join("/")));
+        } else if record {
+            out.insert(
+                path.rsplit_once('/')
+                    .map_or(path.clone(), |(f, _)| format!("{f}/")),
+            );
+        } else if FILES.contains(&name.as_str()) && folders.len() < 2 {
             out.insert(path.clone());
         }
     }
-    for path in ["AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md"] {
-        let mut lines = files.text(path).unwrap_or_default().lines().enumerate();
-        let heading = |l: &str| l.starts_with('#') && l.to_lowercase().contains("decision");
-        if let Some((n, line)) = lines.find(|(_, l)| heading(l)) {
-            let title = line.trim_start_matches('#').trim();
-            out.insert(format!("{path}:{} (\"{title}\")", n + 1));
+    for path in ["AGENTS.md", "CLAUDE.md"] {
+        let mut code = false;
+        for (n, line) in files.text(path).unwrap_or_default().lines().enumerate() {
+            code ^= line.trim_start().starts_with("```");
+            let low = line.to_lowercase();
+            let about = ["decisions", "decision record", "decision log"];
+            if !code && line.starts_with('#') && about.iter().any(|a| low.contains(a)) {
+                let title = line.trim_start_matches('#').trim();
+                out.insert(format!("{path}:{} (\"{title}\")", n + 1));
+                break;
+            }
         }
     }
     out.into_iter().collect()

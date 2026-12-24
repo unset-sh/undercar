@@ -353,6 +353,11 @@ pub(crate) fn checks(files: &Snapshot) -> Vec<String> {
 /// The same command for the packages that an agent changed.
 fn of_package(command: &str) -> String {
     let mut words: Vec<_> = command.split(' ').collect();
+    // Not every package knows a feature.
+    let picks = |w: &&str| ["--features", "-F"].contains(&w.split('=').next().unwrap_or_default());
+    if words.iter().any(picks) {
+        return command.to_owned();
+    }
     while let Some(at) = words.iter().position(|w| *w == "--exclude") {
         words.drain(at..words.len().min(at + 2));
     }
@@ -395,7 +400,10 @@ fn guesses(files: &Snapshot, javascript: Option<String>, written: &[Written]) ->
         };
         let guess = (format!("cargo {lint}{all} {targets}"), None);
         // A plain check is not the lint that this repository runs somewhere else.
-        let own = known(folder, Kind::RustLint).filter(|(c, _)| c.contains(lint));
+        let own = known(folder, Kind::RustLint).filter(|(c, _)| {
+            // Without any option it says less than the guess.
+            c.starts_with(&format!("cargo {lint} --"))
+        });
         let (command, path) = own.unwrap_or(guess);
         put(folder, command, path);
         let guess = ("cargo test".to_owned(), None);

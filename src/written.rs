@@ -45,7 +45,7 @@ pub(crate) fn best<'a>(all: &'a [Written], kind: Kind, folder: &str) -> Option<&
 pub(crate) fn commands(files: &Snapshot) -> Vec<Written> {
     let mut out = Vec::new();
     for (path, text) in sources(files) {
-        for (folder, script) in scripts(path, text) {
+        for (folder, script) in scripts(files, path, text) {
             read(files, path, &folder, &script, &mut out);
         }
     }
@@ -77,36 +77,48 @@ fn sources(files: &Snapshot) -> Vec<(&str, &str)> {
 }
 
 /// The shell texts in a file, each with the folder where it starts.
-fn scripts(path: &str, text: &str) -> Vec<(String, String)> {
+fn scripts(files: &Snapshot, path: &str, text: &str) -> Vec<(String, String)> {
     let name = path.rsplit('/').next().unwrap_or(path);
+    let at_top = |text: String| (String::new(), text);
     if path.starts_with(".github/workflows/") {
-        return workflow(text);
+        return workflow(files, path, text);
     }
     if name == ".gitlab-ci.yml" {
         let all: Value = serde_saphyr::from_str(text).unwrap_or_default();
-        let jobs = all.as_object().into_iter().flatten();
-        let scripts = jobs.filter_map(|(_, job)| job["script"].as_array());
-        let join = |lines: &Vec<Value>| {
-            let lines = lines.iter().filter_map(Value::as_str);
-            (String::new(), lines.collect::<Vec<_>>().join("\n"))
+        let jobs = all.as_object().into_iter().flatten().map(|(_, job)| job);
+        // Only some changes start such a job, or it needs more than the code.
+        let more = [
+            "only",
+            "except",
+            "rules",
+            "when",
+            "services",
+            "variables",
+            "extends",
+            "allow_failure",
+        ];
+        let jobs = jobs.filter(|j| !more.iter().any(|m| j.get(m).is_some()));
+        let script = |job: &Value| match &job["script"] {
+            Value::String(one) => Some(one.clone()),
+            Value::Array(many) => {
+                let lines = many.iter().filter_map(Value::as_str);
+                Some(lines.collect::<Vec<_>>().join("\n"))
+            }
+            _ => None,
         };
-        return scripts.map(join).collect();
+        return jobs.filter_map(script).map(at_top).collect();
     }
     if name.to_ascii_lowercase().ends_with(".md") {
-        return blocks(text)
-            .into_iter()
-            .map(|b| (String::new(), b))
-            .collect();
+        return blocks(text).into_iter().map(at_top).collect();
     }
     // Make starts a shell for each line, and Just does so too.
     let lines = text.lines().filter(|l| l.starts_with([' ', '\t']));
     let lines = lines.map(|l| l.trim_start().trim_start_matches(['@', '-']));
-    lines.map(|l| (String::new(), l.to_owned())).collect()
+    lines.map(|l| at_top(l.to_owned())).collect()
 }
 
-/// The steps of a workflow of GitHub that runs for a change, and not only for a release or by hand.
-fn workflow(text: &str) -> Vec<(String, String)> {
-    let all: Value = serde_saphyr::from_str(text).unwrap_or_default();
+/// Whether a workflow of GitHub runs for each change, and not only for a release or by hand.
+fn for_changes(all: &Value) -> bool {
     let on = |event: &str| match &all["on"] {
         Value::String(one) => one == event,
         Value::Array(many) => many.iter().any(|e| e == event),
@@ -115,7 +127,19 @@ fn workflow(text: &str) -> Vec<(String, String)> {
     };
     let tags = all["on"]["push"].as_object();
     let tags = tags.is_some_and(|p| p.contains_key("tags") && !p.contains_key("branches"));
-    if !on("pull_request") && !on("merge_group") && (!on("push") || tags) {
+    on("pull_request") || on("merge_group") || on("push") && !tags
+}
+
+/// The steps of a workflow that need nothing but the code.
+fn workflow(files: &Snapshot, path: &str, text: &str) -> Vec<(String, String)> {
+    let all: Value = serde_saphyr::from_str(text).unwrap_or_default();
+    // Another workflow can start this one.
+    let calls = |(p, t): (&str, &str)| {
+        p.starts_with(".github/workflows/")
+            && t.contains(&format!("uses: ./{path}"))
+            && for_changes(&serde_saphyr::from_str(t).unwrap_or_default())
+    };
+    if !for_changes(&all) && !files.texts().any(calls) {
         return Vec::new();
     }
     let place = |v: &Value| {
@@ -125,14 +149,34 @@ fn workflow(text: &str) -> Vec<(String, String)> {
                 .to_owned(),
         )
     };
+    // Colors and the compiler's own settings don't change what a command needs.
+    let plain = |(name, value): (&String, &Value)| {
+        let known = [
+            "CARGO_",
+            "RUST",
+            "CI",
+            "FORCE_COLOR",
+            "NO_COLOR",
+            "PY_COLORS",
+            "TERM",
+        ];
+        known.iter().any(|k| name.starts_with(k))
+            && !value.as_str().is_some_and(|v| v.contains("${{"))
+    };
+    let free = |v: &Value| {
+        let mut set = v["env"].as_object().into_iter().flatten();
+        let more = ["if", "services", "continue-on-error"];
+        set.all(plain) && !more.iter().any(|m| v.get(m).is_some())
+    };
     let mut out = Vec::new();
     for (_, job) in all["jobs"].as_object().into_iter().flatten() {
+        let system = job["runs-on"].as_str().unwrap_or_default();
+        if !free(job) || system.starts_with("windows") || system.starts_with("macos") {
+            continue;
+        }
         let usual = place(job).or_else(|| place(&all)).unwrap_or_default();
         for step in job["steps"].as_array().into_iter().flatten() {
-            // A step with a condition can be for one system only.
-            if let Some(run) = step["run"].as_str()
-                && step.get("if").is_none()
-            {
+            if let Some(run) = step["run"].as_str().filter(|_| free(step)) {
                 let own = step["working-directory"].as_str();
                 out.push((own.unwrap_or(&usual).to_owned(), run.to_owned()));
             }
@@ -141,7 +185,8 @@ fn workflow(text: &str) -> Vec<(String, String)> {
     out
 }
 
-/// The blocks of code in a text, and the code in its lines. Undercar's own part is no source.
+/// The blocks of code in a text. A command in the middle of a sentence can be one to avoid, and so
+/// can a block after such a sentence. Undercar's own part is no source.
 fn blocks(text: &str) -> Vec<String> {
     let (before, rest) = text
         .split_once("<!-- undercar:start -->")
@@ -150,16 +195,24 @@ fn blocks(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     for text in [before, after] {
         let mut block: Option<String> = None;
+        let mut said = String::new();
         for event in Parser::new(text) {
             match event {
                 Event::Start(Tag::CodeBlock(_)) => block = Some(String::new()),
-                Event::End(TagEnd::CodeBlock) => out.extend(block.take()),
-                Event::Text(part) => {
-                    if let Some(block) = &mut block {
-                        *block += &part;
-                    }
+                Event::End(TagEnd::CodeBlock) => {
+                    let no = [
+                        "not", "never", "don't", "don’t", "avoid", "instead", "wrong", "bad",
+                    ];
+                    let said = std::mem::take(&mut said).to_lowercase();
+                    let mut words = said.split(|c: char| c.is_whitespace() || ",.:;!*".contains(c));
+                    out.extend(block.take().filter(|_| !words.any(|w| no.contains(&w))));
                 }
-                Event::Code(code) => out.push(code.into_string()),
+                Event::Start(Tag::Paragraph | Tag::Heading { .. } | Tag::Item) => said.clear(),
+                Event::Text(part) => match &mut block {
+                    Some(block) => *block += &part,
+                    None => said += &part,
+                },
+                Event::SoftBreak => said.push(' '),
                 _ => {}
             }
         }
@@ -171,7 +224,8 @@ fn blocks(text: &str) -> Vec<String> {
 fn read(files: &Snapshot, path: &str, folder: &str, script: &str, out: &mut Vec<Written>) {
     let start = folder.trim_start_matches("./").trim_end_matches('/');
     let mut folder = if start == "." { "" } else { start }.to_owned();
-    if folder.contains('$') {
+    // Text after << is data.
+    if folder.contains('$') || script.contains("<<") {
         return;
     }
     let script = script.replace("\\\n", " ");
@@ -179,8 +233,15 @@ fn read(files: &Snapshot, path: &str, folder: &str, script: &str, out: &mut Vec<
         let line = line.trim_start_matches("$ ");
         let line = line.split(" #").next().unwrap_or_default();
         let first = line.split_whitespace().next().unwrap_or_default();
-        if ["if", "for", "while", "until", "case", "function"].contains(&first) {
+        let opens = [
+            "if", "for", "while", "until", "case", "function", "exit", "exec",
+        ];
+        let quotes = |q: char| line.matches(q).count() % 2 == 1;
+        if opens.contains(&first) || quotes('\'') || quotes('"') {
             return;
+        }
+        if line.contains(['\'', '"']) {
+            continue;
         }
         for command in line.split("&&") {
             let command = command.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -195,14 +256,15 @@ fn read(files: &Snapshot, path: &str, folder: &str, script: &str, out: &mut Vec<
                     return;
                 }
                 let to = to.trim_start_matches("./").trim_end_matches('/');
-                folder = match folder.as_str() {
-                    "" => to.to_owned(),
-                    _ => format!("{folder}/{to}"),
-                };
+                folder = within(&folder, to);
                 continue;
             }
             let words: Vec<_> = command.split(' ').collect();
-            if let Some((kind, covers)) = checks(files, &folder, &words) {
+            let here = Here {
+                files,
+                folder: &folder,
+            };
+            if let Some((kind, covers)) = here.checks(&words, 3) {
                 out.push(Written {
                     kind,
                     folder: folder.clone(),
@@ -215,171 +277,354 @@ fn read(files: &Snapshot, path: &str, folder: &str, script: &str, out: &mut Vec<
     }
 }
 
-/// What a command checks, and how much it covers. `None` if it checks only a part, changes files
-/// or leaves some behind.
-fn checks(files: &Snapshot, folder: &str, words: &[&str]) -> Option<(Kind, i32)> {
-    let leaves = |w: &&str| {
-        let parts = [
-            "coverprofile",
-            "memprofile",
-            "cpuprofile",
-            "cov-report",
-            "junit",
-        ];
-        ["--fix", "--write", "--watch", "-w", "--version", "--help"].contains(w)
-            || parts.iter().any(|p| w.contains(p))
-    };
-    if words.iter().any(leaves) {
-        return None;
+fn within(folder: &str, path: &str) -> String {
+    match folder {
+        "" => path.to_owned(),
+        _ => format!("{folder}/{path}"),
     }
-    // Variables can stand before a program.
-    let given = |w: &&&str| {
-        w.split_once('=')
-            .is_some_and(|(name, _)| !name.starts_with('-'))
-    };
-    let mut words = &words[words.iter().take_while(given).count()..];
-    // So can a program that only finds another one.
-    while let [first, second, rest @ ..] = words {
-        words = match (*first, *second) {
-            ("uv" | "poetry" | "pdm" | "pipenv" | "hatch", "run") => {
-                &rest[rest.iter().take_while(|w| w.starts_with('-')).count()..]
-            }
-            ("python" | "python3", "-m") => rest,
-            ("npx" | "bunx", _) => {
-                let words = &words[1..];
-                &words[words.iter().take_while(|w| w.starts_with('-')).count()..]
-            }
-            ("pnpm" | "yarn", "exec") => rest,
-            _ => break,
-        };
-    }
-    let (program, words) = words.split_first()?;
-    let has = |all: &[&str]| words.iter().any(|w| all.contains(w));
-    let given = |all: &[&str]| all.iter().filter(|w| words.contains(w)).count() as i32;
-    let every = || has(&["./..."]).then_some(());
-    Some(match *program {
-        "cargo" => return rust(words),
-        "npm" | "pnpm" | "yarn" | "bun" => return script(files, folder, program, words),
-        "tsc" | "vue-tsc" | "svelte-check" => (Kind::ScriptTypes, 0),
-        "eslint" | "oxlint" => (Kind::ScriptLint, 0),
-        "black" if has(&["--check"]) => (Kind::PythonFormat, 0),
-        "ruff" if has(&["format"]) => (Kind::PythonFormat, has(&["--check"]).then_some(0)?),
-        "ruff" if has(&["check"]) => (Kind::PythonLint, 0),
-        "mypy" | "pyright" | "basedpyright" => (Kind::PythonTypes, 0),
-        "pytest" => {
-            if has(&["-k", "-m", "--ignore", "--lf"]) {
-                return None;
-            }
-            let whole = |w: &&str| w.starts_with('-') || ["test", "tests", "."].contains(w);
-            // A word can also be the value of an option before it.
-            let part = |w: &&str| !whole(w) && (w.contains(['/', ':']) || w.ends_with(".py"));
-            if words.iter().any(|w| part(w) || w.starts_with("--ignore=")) {
-                return None;
-            }
-            // Each option more is likely to need something, such as a plugin or a certain machine.
-            (Kind::PythonTest, -(words.len() as i32))
-        }
-        "go" if words.first() == Some(&"vet") => (Kind::GoVet, every().map(|()| 0)?),
-        "go" if words.first() == Some(&"test") => {
-            let part = ["-run", "-bench", "-fuzz", "-short"];
-            if words.iter().any(|w| part.iter().any(|p| w.starts_with(p))) {
-                return None;
-            }
-            every()?;
-            (Kind::GoTest, given(&["-race"]))
-        }
-        "golangci-lint" if has(&["run"]) => (Kind::GoLint, 0),
-        _ => return None,
-    })
 }
+
+/// Goes through the words of a command. `None` if one is no known option: an unknown one could
+/// check less, change files or need something. `alone` stand alone and `valued` have a value, after
+/// a space or `=`. Gives back the rest, such as folders.
+fn known<'a>(words: &[&'a str], alone: &[&str], valued: &[&str]) -> Option<Vec<&'a str>> {
+    let mut rest = Vec::new();
+    let mut words = words.iter();
+    while let Some(word) = words.next() {
+        let name = word.split('=').next().unwrap_or_default();
+        if !word.starts_with('-') {
+            rest.push(*word);
+        } else if valued.contains(&name) {
+            if name == *word {
+                words.next().filter(|v| !v.starts_with('-'))?;
+            }
+        } else if !alone.contains(word) {
+            return None;
+        }
+    }
+    Some(rest)
+}
+
+/// The folder in which a command runs.
+struct Here<'a> {
+    files: &'a Snapshot,
+    folder: &'a str,
+}
+
+impl Here<'_> {
+    /// Whether these folders hold most of the files with such a name.
+    fn most(&self, folders: &[&str], file: impl Fn(&str) -> bool) -> bool {
+        let start = match self.folder {
+            "" => String::new(),
+            folder => format!("{folder}/"),
+        };
+        let inside = |path: &str| {
+            folders.iter().any(|f| {
+                let folder = f.trim_start_matches("./").trim_end_matches('/');
+                *f == "."
+                    || path
+                        .strip_prefix(folder)
+                        .is_some_and(|p| p.starts_with('/'))
+            })
+        };
+        let all = self.files.files.keys();
+        let all = all.filter_map(|p| p.strip_prefix(&start));
+        let all: Vec<_> = all.filter(|p| file(p)).collect();
+        let named = all.iter().filter(|p| inside(p)).count();
+        folders.is_empty() || named * 2 > all.len()
+    }
+
+    /// What a command checks, and how much it covers. `None` if it checks only a part, changes
+    /// files or leaves some behind, or if that can't be told.
+    fn checks(&self, words: &[&str], deep: usize) -> Option<(Kind, i32)> {
+        let mut words = words;
+        // A program that only finds another one.
+        while let [first, second, rest @ ..] = words {
+            words = match (*first, *second) {
+                ("uv", "run") => {
+                    let alone = [
+                        "--frozen",
+                        "--locked",
+                        "--no-sync",
+                        "--all-extras",
+                        "--all-groups",
+                        "--dev",
+                        "--only-dev",
+                    ];
+                    let valued = ["--group", "--extra", "--only-group"];
+                    let mut at = 0;
+                    while let Some(word) = rest.get(at).filter(|w| w.starts_with('-')) {
+                        let name = word.split('=').next().unwrap_or_default();
+                        at += match () {
+                            () if alone.contains(word) => 1,
+                            () if valued.contains(&name) => 1 + usize::from(name == *word),
+                            () => return None,
+                        };
+                    }
+                    rest.get(at..)?
+                }
+                ("poetry" | "pdm" | "pipenv" | "hatch", "run") => rest,
+                ("python" | "python3", "-m") => rest,
+                ("npx", "--no-install" | "--no") | ("bunx", "--no-install") => rest,
+                ("npx" | "bunx", _) => &words[1..],
+                ("pnpm" | "yarn", "exec") => rest,
+                _ => break,
+            };
+        }
+        let (program, words) = words.split_first()?;
+        let python = |p: &str| p.ends_with(".py");
+        let scripts = |p: &str| {
+            let ends = [
+                ".js", ".jsx", ".mjs", ".ts", ".tsx", ".mts", ".vue", ".svelte",
+            ];
+            ends.iter().any(|e| p.ends_with(e))
+        };
+        let first = |name: &str| words.split_first().filter(|w| *w.0 == name).map(|w| w.1);
+        match *program {
+            "cargo" => rust(words),
+            "npm" | "pnpm" | "yarn" | "bun" => self.script(program, words, deep),
+            "tsc" | "vue-tsc" => {
+                let valued = ["-p", "--project"];
+                let rest = known(words, &["--noEmit", "--pretty", "--skipLibCheck"], &valued)?;
+                // Otherwise it writes what it compiles.
+                let settings = self.files.text(&within(self.folder, "tsconfig.json"));
+                let own = words.len() == rest.len()
+                    && settings.is_some_and(|t| t.replace(' ', "").contains("\"noEmit\":true"));
+                let good = rest.is_empty() && (own || words.contains(&"--noEmit"));
+                good.then_some((Kind::ScriptTypes, 0))
+            }
+            "svelte-check" => {
+                let rest = known(words, &["--fail-on-warnings"], &["--tsconfig"])?;
+                rest.is_empty().then_some((Kind::ScriptTypes, 0))
+            }
+            "eslint" | "oxlint" => {
+                let alone = ["--report-unused-disable-directives", "--cache"];
+                let folders = known(words, &alone, &["--max-warnings", "--ext"])?;
+                let ignored = || {
+                    self.files
+                        .text(".gitignore")?
+                        .contains(".eslintcache")
+                        .then_some(())
+                };
+                if words.contains(&"--cache") {
+                    ignored()?;
+                }
+                self.most(&folders, scripts)
+                    .then_some((Kind::ScriptLint, 0))
+            }
+            "prettier" => {
+                let folders = known(words, &["--check", "-c"], &[])?;
+                let checks = words.contains(&"--check") || words.contains(&"-c");
+                (checks && folders == ["."]).then_some((Kind::ScriptLint, 0))
+            }
+            "biome" => {
+                let rest = first("ci").or_else(|| first("check"))?;
+                let folders = known(rest, &["--error-on-warnings"], &[])?;
+                self.most(&folders, scripts)
+                    .then_some((Kind::ScriptLint, 0))
+            }
+            "black" => {
+                let folders = known(words, &["--check", "--diff", "-q", "--quiet"], &[])?;
+                let good = words.contains(&"--check") && !folders.is_empty();
+                (good && self.most(&folders, python)).then_some((Kind::PythonFormat, 0))
+            }
+            "ruff" => {
+                let alone = [
+                    "--check",
+                    "--diff",
+                    "--no-fix",
+                    "--no-cache",
+                    "-q",
+                    "--quiet",
+                ];
+                let format = first("format");
+                let rest = format.or_else(|| first("check"))?;
+                let folders = known(rest, &alone, &["--output-format"])?;
+                let good = format.is_none() || rest.contains(&"--check");
+                let kind = match format {
+                    Some(_) => Kind::PythonFormat,
+                    None => Kind::PythonLint,
+                };
+                (good && self.most(&folders, python)).then_some((kind, 0))
+            }
+            "mypy" => {
+                let alone = [
+                    "--strict",
+                    "--ignore-missing-imports",
+                    "--show-error-codes",
+                    "--pretty",
+                    "--warn-unused-ignores",
+                    "--warn-unreachable",
+                ];
+                let folders = known(words, &alone, &["--config-file"])?;
+                let strict = i32::from(words.contains(&"--strict"));
+                self.most(&folders, python)
+                    .then_some((Kind::PythonTypes, strict))
+            }
+            "pyright" | "basedpyright" => {
+                let folders = known(words, &["--warnings"], &[])?;
+                self.most(&folders, python)
+                    .then_some((Kind::PythonTypes, 0))
+            }
+            "pytest" => {
+                let valued = [
+                    "-n",
+                    "-W",
+                    "--tb",
+                    "--durations",
+                    "--color",
+                    "--dist",
+                    "--maxfail",
+                ];
+                let folders = known(words, &PYTEST, &valued)?;
+                let test = |p: &str| {
+                    let name = p.rsplit('/').next().unwrap_or(p);
+                    python(name) && (name.starts_with("test_") || name.ends_with("_test.py"))
+                };
+                // Each option more is likely to need something, such as a plugin.
+                let covers = -(words.len() as i32);
+                self.most(&folders, test)
+                    .then_some((Kind::PythonTest, covers))
+            }
+            "go" => {
+                let vet = first("vet");
+                let alone = ["-race", "-v", "-cover", "-failfast"];
+                let valued = ["-count", "-timeout", "-shuffle", "-parallel", "-p"];
+                let rest = known(vet.or_else(|| first("test"))?, &alone, &valued)?;
+                let kind = if vet.is_some() {
+                    Kind::GoVet
+                } else {
+                    Kind::GoTest
+                };
+                (rest == ["./..."]).then_some((kind, i32::from(words.contains(&"-race"))))
+            }
+            "golangci-lint" => {
+                let rest = known(first("run")?, &["-v", "--verbose"], &["--timeout"])?;
+                (rest.is_empty() || rest == ["./..."]).then_some((Kind::GoLint, 0))
+            }
+            _ => None,
+        }
+    }
+
+    /// What a script of `package.json` checks. Each of its parts has to be a check.
+    fn script(&self, program: &str, words: &[&str], deep: usize) -> Option<(Kind, i32)> {
+        let name = match words {
+            ["run", name] => name,
+            [name] if program != "npm" && program != "bun" => name,
+            _ => return None,
+        };
+        let manifest = self.files.text(&within(self.folder, "package.json"))?;
+        let does = script_in(manifest, name)?;
+        if deep == 0 || does.contains(|c: char| "$`'\"|;<>\\".contains(c)) {
+            return None;
+        }
+        let mut found = Vec::new();
+        for part in does.split("&&") {
+            let words: Vec<_> = part.split_whitespace().collect();
+            found.push(self.checks(&words, deep - 1)?);
+        }
+        let lint = found.iter().find(|f| f.0 == Kind::ScriptLint);
+        let types = found.iter().find(|f| f.0 == Kind::ScriptTypes);
+        lint.or(types).copied()
+    }
+}
+
+/// Options of pytest that stand alone. None of them leaves a test out.
+pub(crate) const PYTEST: [&str; 13] = [
+    "-q",
+    "-qq",
+    "--quiet",
+    "-v",
+    "-vv",
+    "--verbose",
+    "-x",
+    "-s",
+    "-l",
+    "-ra",
+    "-nauto",
+    "--strict-markers",
+    "--strict-config",
+];
 
 fn rust(words: &[&str]) -> Option<(Kind, i32)> {
     let (name, rest) = words.split_first()?;
-    // Another compiler, and the options that only it takes.
-    if name.starts_with('+') || rest.iter().any(|w| w.starts_with("-Z")) {
-        return None;
-    }
+    let (name, rest) = match (*name, rest) {
+        ("nextest", ["run", rest @ ..]) => ("nextest", rest),
+        (name, rest) => (name, rest),
+    };
     let split = rest.iter().position(|w| *w == "--").unwrap_or(rest.len());
     let (rest, after) = rest.split_at(split);
-    let starts = |all: &[&str]| {
-        let same = |w: &&str| all.contains(&w.split('=').next().unwrap_or_default());
-        rest.iter().any(same)
-    };
-    let part = ["-p", "--package", "--manifest-path", "--target", "--no-run"];
-    let kinds = ["--lib", "--bin", "--bins", "--test", "--example", "--bench"];
-    if starts(&part) || starts(&kinds) || starts(&["--benches", "--examples", "--partition"]) {
-        return None;
-    }
-    let mut covers = 0;
-    for more in [
-        &["--workspace", "--all"][..],
-        &["--all-features"],
-        &["--all-targets"],
-    ] {
-        covers += 4 * i32::from(starts(more));
-    }
-    covers += i32::from(starts(&["--features", "-F", "--tests"]));
-    covers -= i32::from(starts(&["--no-default-features"]));
-    let strict = after.iter().any(|w| w.contains("warnings"));
-    covers += 2 * i32::from(strict);
-    let kind = match *name {
-        "fmt" => {
-            let checks = rest.contains(&"--check") || after.contains(&"--check");
-            return checks.then_some((Kind::RustFormat, covers));
-        }
-        // Clippy finds what a check finds, and more.
-        "clippy" => (Kind::RustLint, covers + 100),
-        "check" => (Kind::RustLint, covers),
-        "test" if starts(&["--doc"]) => (Kind::RustDoc, covers),
-        "test" => (Kind::RustTest, covers),
-        "nextest" if rest.first() == Some(&"run") => (Kind::RustTest, covers),
-        _ => return None,
-    };
-    // A name picks some tests.
-    let values = [
+    let alone = [
+        "--locked",
+        "--offline",
+        "--frozen",
+        "--workspace",
+        "--all",
+        "--all-features",
+        "--all-targets",
+        "--tests",
+        "--no-fail-fast",
+        "--keep-going",
+        "--no-deps",
+        "--release",
+        "--verbose",
+        "-v",
+        "-vv",
+        "--quiet",
+        "-q",
+        "--check",
+        "--doc",
+    ];
+    let valued = [
         "--features",
         "-F",
         "--exclude",
         "--profile",
         "-P",
-        "-j",
         "--jobs",
-        "--config",
+        "-j",
+        "--color",
     ];
-    let start = usize::from(*name == "nextest");
-    let mut before = "";
-    for word in &rest[start.min(rest.len())..] {
-        if !word.starts_with('-') && !values.contains(&before) {
-            return None;
-        }
-        before = word;
-    }
-    let some = |w: &&str| w.contains("ignored") || !w.starts_with('-') && kind.0 != Kind::RustLint;
-    (!after.iter().skip(1).any(some)).then_some(kind)
-}
-
-/// What a script of `package.json` checks, by the programs that it starts.
-fn script(files: &Snapshot, folder: &str, program: &str, words: &[&str]) -> Option<(Kind, i32)> {
-    let name = match words {
-        ["run", name] => name,
-        [name] if program != "npm" && program != "bun" => name,
-        _ => return None,
-    };
-    let manifest = match folder {
-        "" => "package.json".to_owned(),
-        _ => format!("{folder}/package.json"),
-    };
-    let does = script_in(files.text(&manifest)?, name)?;
-    let starts = |all: &[&str]| does.split([' ', '&', ';']).any(|w| all.contains(&w));
-    if starts(&["--fix", "--write", "--watch", "-w"]) || does.contains(" test") {
+    // A name picks some tests.
+    if !known(rest, &alone, &valued)?.is_empty() {
         return None;
     }
-    // A build also writes files.
-    if starts(&["eslint", "oxlint", "biome"]) {
-        Some((Kind::ScriptLint, 0))
-    } else if starts(&["tsc", "vue-tsc", "svelte-check"]) && !starts(&["vite", "build"]) {
-        Some((Kind::ScriptTypes, 0))
-    } else {
-        None
+    let after = after.get(1..).unwrap_or_default();
+    let has = |all: &[&str]| {
+        let same = |w: &&str| all.contains(&w.split('=').next().unwrap_or_default());
+        rest.iter().any(same)
+    };
+    let mut covers = i32::from(has(&["--features", "-F", "--tests"]));
+    for more in [
+        &["--workspace", "--all"][..],
+        &["--all-features"],
+        &["--all-targets"],
+    ] {
+        covers += 4 * i32::from(has(more));
     }
+    let kind = match name {
+        "fmt" => {
+            let checks = has(&["--check"]) || after.contains(&"--check");
+            let good = checks && known(after, &["--check"], &[])?.is_empty();
+            return good.then_some((Kind::RustFormat, covers));
+        }
+        // Clippy finds what a check finds, and more.
+        "clippy" | "check" => {
+            let lints = [
+                "-D", "-W", "-A", "-F", "--deny", "--warn", "--allow", "--forbid",
+            ];
+            let joined = |w: &&&str| !["-Dwarnings", "-Fwarnings"].contains(*w);
+            let after: Vec<_> = after.iter().filter(joined).copied().collect();
+            if !known(&after, &[], &lints)?.is_empty() {
+                return None;
+            }
+            covers += 2 * i32::from(words.iter().any(|w| w.contains("warnings")));
+            return Some((Kind::RustLint, covers + 100 * i32::from(name == "clippy")));
+        }
+        "test" if has(&["--doc"]) => Kind::RustDoc,
+        "test" | "nextest" => Kind::RustTest,
+        _ => return None,
+    };
+    let after = known(after, &["--nocapture", "--no-capture"], &["--test-threads"])?;
+    after.is_empty().then_some((kind, covers))
 }
