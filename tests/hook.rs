@@ -1662,6 +1662,13 @@ fn a_place_that_the_person_names_is_known_and_not_logged() {
     );
     assert!(!ask("And the homelab?").contains(KNOWS), "only once");
     assert!(ask("Look at homelab/media-vm").contains("has media-vm."));
+    // Those that were too many for one message come with the next one.
+    let many: String = (1..=6).map(|n| format!("  box{n}: {{}}\n")).collect();
+    repo.write(".git/home/environment.yaml", &format!("places:\n{many}"));
+    let all = "box1 box2 box3 box4 box5 box6";
+    assert!(ask(all).contains("box4, box5 and maybe more"));
+    assert!(ask(all).contains("services has box6. "));
+    repo.write(".git/home/environment.yaml", list);
     // Neither the line nor the command that it leads to leaves a trace, because logs can be shared.
     let command = json!({ "command": "undercar environment homelab; ssh me@192.0.2.7" });
     repo.tool(command.clone());
