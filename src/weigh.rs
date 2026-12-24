@@ -128,8 +128,11 @@ pub(crate) fn asks_for_a_note(question: &str) -> bool {
     ];
     const DUTY: [&str; 4] = ["should", "must", "may", "allowed"];
     let question = question.to_lowercase();
-    let words = question.split(|c: char| !c.is_alphanumeric());
-    let words: Vec<_> = words.filter(|w| !w.is_empty()).collect();
+    // Only spaces part words, because `is_test` is a name.
+    let words = question.split_whitespace();
+    let words: Vec<_> = words
+        .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()))
+        .collect();
     match words[..] {
         ["how", "to" | "can" | "should" | "must", ..] => true,
         ["how", "do", "i" | "we" | "you", ..] => true,
@@ -237,6 +240,8 @@ mod tests {
             "cancel a job",
             "which function reads it",
             "is",
+            "is_test",
+            "can_read files",
         ] {
             assert!(!asks_for_a_note(other), "{other}");
         }

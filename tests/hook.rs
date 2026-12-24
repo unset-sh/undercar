@@ -449,6 +449,13 @@ fn a_command_names_only_tests_that_its_program_can_run() {
         assert!(!text.contains("evil"), "{text}");
     }
     assert!(!edit("tests/common/mod.rs").contains("closest tests"));
+    // Tests of a module can have a file of their own.
+    repo.write("src/valve/tests.rs", "#[test]\nfn opens() {}\n");
+    let text = edit("src/valve/tests.rs");
+    assert!(
+        text.contains("closest tests: cargo test --bins\n"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -489,6 +496,7 @@ fn a_file_that_git_updated_still_brings_its_tests_at_the_own_change() {
     let text = call("b", "Edit", "src/pump.rs");
     assert_eq!(text.matches("work on src/pump.rs").count(), 1, "{text}");
     assert_eq!(text.matches("work on src/abc.rs").count(), 1, "{text}");
+    assert_eq!(text.matches("Run all tests").count(), 1, "{text}");
 }
 
 #[test]

@@ -143,15 +143,25 @@ fn target(path: &str) -> Option<&str> {
     (!name.contains('/')).then_some(name)
 }
 
-/// The command that runs these tests, if the repository shows how it runs tests. It leaves out
-/// those that its program can't run. `units` adds the tests inside a file of Rust.
-fn command(files: &Snapshot, place: &Place, tests: &[&str], units: bool) -> Option<String> {
-    let tests: Vec<_> = tests.iter().copied().filter(|t| argument(t)).collect();
+/// The commands with which this repository checks its code, first those in its settings.
+fn checks(files: &Snapshot) -> Vec<String> {
     let own = files.config.as_ref().and_then(|c| c.tools.get("checks"));
-    let guessed = tools::checks(files);
-    let mut all = own.into_iter().flatten().chain(&guessed);
+    let own = own.into_iter().flatten().cloned();
+    own.chain(tools::checks(files)).collect()
+}
+
+/// The command that runs these tests, if one of `checks` shows how this repository runs tests. It
+/// leaves out those that its program can't run. `units` adds the tests inside a file of Rust.
+fn command(
+    files: &Snapshot,
+    checks: &[String],
+    place: &Place,
+    tests: &[&str],
+    units: bool,
+) -> Option<String> {
+    let tests: Vec<_> = tests.iter().copied().filter(|t| argument(t)).collect();
     // A command in another folder needs other paths.
-    all.find_map(|c| {
+    checks.iter().find_map(|c| {
         if c.starts_with("(cd") {
             None
         } else if c.contains("pytest") && family(place.path) == "python" {
@@ -184,9 +194,12 @@ pub(crate) fn to_run(files: &Snapshot, index: &Index, path: &str) -> (Vec<String
         lines: None,
         name: None,
     };
+    let checks = checks(files);
     if is_test(path) {
+        // Cargo runs a file of tests in `src/` with the code around it.
+        let units = path.starts_with("src/") && family(path) == "rust";
         let known = names(path, "").is_some();
-        let command = command(files, &place, &[path], false).filter(|_| known);
+        let command = command(files, &checks, &place, &[path], units).filter(|_| known);
         return (
             Vec::from_iter(command.is_some().then(|| path.to_owned())),
             command,
@@ -196,7 +209,7 @@ pub(crate) fn to_run(files: &Snapshot, index: &Index, path: &str) -> (Vec<String
     let all = tests(files, index, &place, &into).into_iter();
     let mut all: Vec<_> = all.map(|(test, _)| test).collect();
     // A helper of tests, or a test in another language, takes no place from one that can run.
-    let runs = |t: &String| command(files, &place, &[t], false).is_some();
+    let runs = |t: &String| command(files, &checks, &place, &[t], false).is_some();
     let good: Vec<_> = all
         .iter()
         .filter(|t| runs(t))
@@ -210,7 +223,7 @@ pub(crate) fn to_run(files: &Snapshot, index: &Index, path: &str) -> (Vec<String
     let words: Vec<_> = all.iter().map(String::as_str).collect();
     let text = files.text(path).unwrap_or_default();
     let own = path.starts_with("src/") && text.contains("#[cfg(test)]");
-    let command = command(files, &place, &words, own);
+    let command = command(files, &checks, &place, &words, own);
     (all, command)
 }
 
@@ -300,7 +313,7 @@ pub fn section(files: &Snapshot, index: &Index, place: &Place, into: &[&Link]) -
         out += &format!("  {path}: {}\n", why.join("; "));
     }
     let paths: Vec<_> = shown.iter().map(|(p, _)| p.as_str()).collect();
-    if let Some(command) = command(files, place, &paths, false) {
+    if let Some(command) = command(files, &checks(files), place, &paths, false) {
         out += &format!("  to run them: {command}\n");
     }
     out

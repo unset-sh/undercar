@@ -575,6 +575,7 @@ fn testing(
     files: &Snapshot,
     index: &Index,
     path: &str,
+    first: bool,
     seen: impl Fn(&str) -> bool,
 ) -> Option<(String, Option<(String, bool)>)> {
     if Code::of_file(path).is_some() {
@@ -588,8 +589,11 @@ fn testing(
         let how = command.unwrap_or_else(|| tests.join(", "));
         let _ = writeln!(
             out,
-            "While you work on {path}, run its closest tests: {how}\nRun all tests only once, at the end."
+            "While you work on {path}, run its closest tests: {how}"
         );
+        if first {
+            out += "Run all tests only once, at the end.\n";
+        }
     }
     let runbook = related::runbook(files, path, |_, text, h| {
         let known = Standing::of(files, text, h);
@@ -1200,11 +1204,16 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
     let edited = |p: &&&String| changed(&rows, p);
     let touched = touched.iter().filter(|p| !changed(&now, p));
     let touched: Vec<_> = touched.filter(edited).take(FILES).collect();
+    // The general advice comes once. A change of a document brought none.
+    let code = |r: &&&Row| symbols::names(&r.target, "").is_some() && r.detail != BY_GIT;
+    let mut before = mine.iter().filter(|r| r.event == Event::Change);
+    let mut general = !before.any(|r| code(&r));
     for path in touched {
         let known = |note: &str| seen.contains(note) || rows.iter().any(|r| r.file() == Some(note));
-        let Some((words, told)) = testing(&files, &index, path, known) else {
+        let Some((words, told)) = testing(&files, &index, path, general, known) else {
             continue;
         };
+        general = false;
         text += &words;
         rows.extend(told.map(|(note, old)| Row {
             result: age(old).into(),
