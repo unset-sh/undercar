@@ -1,10 +1,13 @@
 use clap::{ArgAction, Command, arg};
 use std::io::IsTerminal;
-use std::{path::Path, time::Duration};
+use std::{
+    path::Path,
+    time::{Duration, Instant},
+};
 use undercar::{
     Result, branch,
     checkout::{Checkout, New},
-    codes, connect, find,
+    codes, computer, connect, find,
     finish::Verdict,
     graph, guides, hook, hooks, import, install, interview, log, marks, page, report, review,
     setup, skills,
@@ -373,6 +376,15 @@ fn checkout_command() -> Command {
                 .arg(arg!([REPOSITORY] "The checkout to use when the client works in a folder without Undercar")),
         )
         .subcommand(
+            Command::new("computer")
+                .about("Show what this computer can still take: load, processor, memory, disk and the busiest programs")
+                .arg(
+                    arg!(--wait [MINUTES] "Wait until there is room for a large run, but no longer than this, as in: undercar computer --wait; COMMAND")
+                        .default_missing_value("10")
+                        .value_parser(clap::value_parser!(u64).range(1..=120)),
+                ),
+        )
+        .subcommand(
             Command::new("log")
                 .about("Show how agents used Undercar here, and what that says about the notes")
                 .arg(arg!(--csv "Print every event instead, as CSV"))
@@ -483,12 +495,12 @@ fn asks(words: &clap::ArgMatches) -> sync::Call {
 
 /// Runs a command, and writes down which one an agent used.
 fn logged(args: &clap::ArgMatches) -> Result<Verdict> {
-    let start = std::time::Instant::now();
+    let start = Instant::now();
     let (name, words) = args.subcommand().unwrap();
     let done = run(args);
     // The hook writes its own lines, and reading the log is not using Undercar.
     let own = name == "sync" && asks(words).parts == ["logs"];
-    if !own && !matches!(name, "hook" | "log" | "watch") {
+    if !own && !matches!(name, "hook" | "log" | "watch" | "computer") {
         let target = words.try_get_one::<String>("TARGET").ok().flatten();
         let target = target.map_or("", String::as_str);
         let why = done.as_ref().err().map(ToString::to_string);
@@ -526,6 +538,24 @@ fn command(args: &clap::ArgMatches) -> Result<bool> {
     let (name, args) = args.subcommand().unwrap();
     if name == "watch" {
         usage::watch(&snapshot::here(Path::new("."))?)?;
+        return Ok(true);
+    }
+    if name == "computer" {
+        let Some(minutes) = args.get_one::<u64>("wait") else {
+            print!("{}", computer::look(Path::new("."))?);
+            return Ok(true);
+        };
+        let start = Instant::now();
+        let free = computer::wait(Duration::from_secs(minutes * 60))?;
+        let waited = start.elapsed().as_secs();
+        // Not among the output of the command that follows. It runs in any case.
+        match free {
+            Some(true) => eprintln!("undercar: room for a large run after {waited} seconds"),
+            None => eprintln!("undercar: this system does not tell how busy it is, going on"),
+            Some(false) => {
+                eprintln!("undercar: still busy after {waited} seconds, going on anyway")
+            }
+        }
         return Ok(true);
     }
     if name == "log" {
