@@ -93,33 +93,34 @@ impl Work {
 
     /// Finds what YAML took for a comment by mistake, as in `- Before you close #12`.
     fn cut(&mut self, raw: &str) {
-        let parts = self.projects.iter().map(|p| &p.1).chain([&self.all]);
-        let kept: Vec<_> = parts.flat_map(|p| p.lines.iter().map(|l| &l.1)).collect();
-        let plain = |w: &str| {
-            w.trim_end_matches(|c: char| !c.is_alphanumeric())
-                .to_owned()
+        // `#12` also in `['Close #12','Merge']`.
+        let tag = |w: &str| {
+            let rest = w.strip_prefix('#')?;
+            let end = rest.find(|c: char| !c.is_alphanumeric());
+            let name = &rest[..end.unwrap_or(rest.len())];
+            (!name.is_empty()).then(|| name.to_owned())
         };
-        let mut kept: Vec<_> = kept
-            .iter()
-            .flat_map(|k| k.split_whitespace())
-            .map(plain)
+        let parts = self.projects.iter().map(|p| &p.1).chain([&self.all]);
+        let lines = parts.flat_map(|p| p.lines.iter().map(|l| &l.1));
+        let mut kept: Vec<_> = lines
+            .flat_map(|l| l.split_whitespace())
+            .filter_map(tag)
             .collect();
         for (at, line) in raw.lines().enumerate() {
+            if line.trim_start().starts_with('#') {
+                continue;
+            }
             // A comment is written with a space, and nothing after it counts.
             let words = line.split_whitespace().take_while(|w| *w != "#");
-            let tag = |w: &&str| {
-                let rest = w.strip_prefix('#');
-                rest.is_some_and(|r| r.starts_with(char::is_alphanumeric))
-            };
             let mut lost = false;
-            for word in words.filter(tag).map(plain) {
+            for word in words.filter_map(tag) {
                 // The same word can be whole in one line and cut in another.
                 match kept.iter().position(|k| *k == word) {
                     Some(found) => drop(kept.swap_remove(found)),
                     None => lost = true,
                 }
             }
-            if lost && !line.trim_start().starts_with('#') {
+            if lost {
                 self.faults.push(format!(
                     "line {} of the file ends before its #, because YAML takes the rest for a comment. Put the sentence in quotes",
                     at + 1
@@ -277,8 +278,17 @@ fn many(n: u64, what: &str) -> String {
 /// host.
 fn address(name: &str) -> String {
     let name = name.trim();
+    // To Git, `git.acme.example:3000/acme/shop` is a folder that SSH reaches.
+    let port = name.split_once(':').is_some_and(|(host, rest)| {
+        let port = rest.split('/').next().unwrap_or_default();
+        !host.contains('@') && port.parse::<u16>().is_ok()
+    });
+    let name = &match port {
+        true => format!("https://{name}"),
+        false => name.to_owned(),
+    };
     if name.contains([':', '@']) {
-        let url = gix::url::parse(name);
+        let url = gix::url::parse(name.as_str());
         return url
             .ok()
             .and_then(|url| snapshot::address(&url))
@@ -540,10 +550,16 @@ mod tests {
         ] {
             let origin = snapshot::address(&gix::url::parse(url).unwrap());
             assert_eq!(origin.as_deref(), Some("github.com/acme/shop"), "{url}");
-            for name in ["acme/shop", "github.com/Acme/shop", "acme/shop.git", url] {
+            for name in [
+                "acme/shop",
+                "github.com/Acme/shop",
+                "github.com:3000/acme/shop",
+                url,
+            ] {
                 assert!(same(name, "github.com/acme/shop"), "{name}");
             }
         }
+        assert!(same("acme/shop.git", "github.com/acme/shop"));
         for name in ["example.com/acme/shop", "other/shop", "shop", "e/acme/shop"] {
             assert!(!same(name, "github.com/acme/shop"), "{name}");
         }
@@ -560,6 +576,8 @@ mod tests {
             1
         );
         assert_eq!(faults("ask:\n  - 'See #12'\n  - Close #12 later"), 1);
+        assert_eq!(faults("never: ['Close #12','Merge']"), 0);
+        assert_eq!(faults("never:\n#- Close #12\n  - 'Close #12 only'"), 0);
         assert_eq!(
             faults("never:\n  - 'Close #12'\n  - Merge  # assumed in #7"),
             0
