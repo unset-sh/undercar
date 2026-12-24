@@ -2,7 +2,8 @@
 id: 01a2a43b-18a8-7694-a7af-c02349b4f3b6
 code: UN-00-03-00-410-001
 title: "Which limits of Undercar does no test guard?"
-status: current
+status: archived
+archived: {from: current, reason: "Pull request 200 added a test for each of the two limits"}
 by: "agent"
 files: ["src/connect.rs","src/github.rs"]
 verified: 2026-12-23 at 012b4a7
@@ -17,4 +18,4 @@ Two. All tests still pass if someone removes either of them, so check both by ha
 
 **Seen with:** both lines were removed in a copy, and the whole suite was run. Only tests for other lines failed.
 
-**Fix:** one test for each. Archive this note with them.
+**Fix:** done in [pull request 200](https://github.com/unset-sh/undercar/pull/200), which added one test for each.
