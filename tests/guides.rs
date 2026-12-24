@@ -449,7 +449,7 @@ fn a_skill_comes_with_what_is_true_now_and_a_repository_adds_to_it() {
     // An agent hears of the kinds once, at its first task.
     let text = repo.hook("UserPromptSubmit", json!({ "prompt": "fix it" }));
     assert!(
-        text.contains("undercar skill KIND") && text.contains("bug, continue"),
+        text.contains(": undercar skill") && text.contains("bug, continue"),
         "{text}"
     );
 }
