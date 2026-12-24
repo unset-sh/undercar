@@ -4,7 +4,7 @@
 use crate::{
     Result,
     connect::ago,
-    links::{Lines, Source as _},
+    links::{Lines, Source as _, decode},
     report::count,
     snapshot::Snapshot,
     symbols::symbols,
@@ -558,27 +558,6 @@ struct Region {
     start_line: Option<usize>,
 }
 
-/// `%20` and the like in an address, as text.
-fn decoded(uri: &str) -> String {
-    let bytes = uri.as_bytes();
-    let (mut out, mut at) = (Vec::new(), 0);
-    while at < bytes.len() {
-        let hex = bytes.get(at + 1..at + 3).filter(|_| bytes[at] == b'%');
-        let hex = hex.and_then(|h| std::str::from_utf8(h).ok());
-        match hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
-            Some(byte) => {
-                out.push(byte);
-                at += 3;
-            }
-            None => {
-                out.push(bytes[at]);
-                at += 1;
-            }
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
 fn sarif_report(text: &str, paths: &Paths, place: &Place) -> Result<Vec<String>> {
     let all: Sarif = serde_json::from_str(text).map_err(|_| "it is not valid SARIF")?;
     let mut out = Vec::new();
@@ -592,7 +571,7 @@ fn sarif_report(text: &str, paths: &Paths, place: &Place) -> Result<Vec<String>>
             let at = f.locations.iter().filter_map(|l| {
                 let at = l.physical_location.as_ref()?;
                 let uri = at.artifact_location.as_ref()?.uri.as_deref()?;
-                let here = paths.find(&decoded(uri))? == place.path;
+                let here = paths.find(&decode(uri))? == place.path;
                 here.then(|| at.region.as_ref().and_then(|r| r.start_line))
             });
             let mut at = at.filter(|l| match l {
