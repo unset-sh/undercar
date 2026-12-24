@@ -2,7 +2,7 @@
 //! part of the program and run on this machine. The small one is a table that says how much each
 //! piece of a word counts and which others are near it: `delete` also finds `remove`. The larger
 //! one also finds a passage that shares no word with the question.
-use crate::{Result, symbols::is_test};
+use crate::{Result, codes::Code, symbols::is_test};
 use model2vec_rs::{model::StaticModel, sparse::SparseStaticModel};
 use std::{collections::HashMap, sync::LazyLock, thread};
 
@@ -66,7 +66,16 @@ fn join(lists: [Vec<usize>; 2], len: usize) -> Vec<usize> {
 }
 
 fn by_meaning(texts: &[(String, String)], question: &str) -> Vec<usize> {
-    let bodies: Vec<_> = texts.iter().map(|(_, body)| body.clone()).collect();
+    // The title of a note says what all of its passages are about. Where someone looks for code, it
+    // would only bring more notes to the front.
+    let titles = asks_for_a_note(question);
+    let whole = |(name, body): &(String, String)| match name.split_once(' ') {
+        Some((path, title)) if titles && Code::of_file(path).is_some() => {
+            format!("{title}\n{body}")
+        }
+        _ => body.clone(),
+    };
+    let bodies: Vec<_> = texts.iter().map(whole).collect();
     let rows = MEANING.encode_flat(&bodies);
     let asked = MEANING.encode_single(question);
     let near = |row: &[f32]| row.iter().zip(&asked).map(|(a, b)| a * b).sum();
@@ -111,17 +120,45 @@ fn minor(path: &str) -> bool {
     is_test(path) || path.split('/').rev().skip(1).any(|f| FOLDERS.contains(&f))
 }
 
+/// Whether a question asks what to do, what is allowed or why. Notes answer that, and code only
+/// shows how things are. A question such as "where is X" can mean either.
+pub(crate) fn asks_for_a_note(question: &str) -> bool {
+    const FIRST: [&str; 9] = [
+        "why", "may", "can", "must", "should", "does", "do", "is", "are",
+    ];
+    const DUTY: [&str; 4] = ["should", "must", "may", "allowed"];
+    let question = question.to_lowercase();
+    // Only spaces part words, because `is_test` is a name.
+    let words = question.split_whitespace();
+    let words: Vec<_> = words
+        .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()))
+        .collect();
+    match words[..] {
+        ["how", "to" | "can" | "should" | "must", ..] => true,
+        ["how", "do", "i" | "we" | "you", ..] => true,
+        ["what" | "which" | "when", ..] => words.iter().any(|w| DUTY.contains(w)),
+        [first, _, ..] => FIRST.contains(&first),
+        _ => false,
+    }
+}
+
 /// A better order for the paths of a list: tests and examples move down unless `tests` are asked
-/// for, and so does each further passage of a file. Only the first 50 change places.
-pub(crate) fn spread<'a>(paths: &[&'a str], tests: bool) -> Vec<usize> {
+/// for, and so does each further passage of a file. With `notes`, a note passes code that is only
+/// a few places ahead. Only the first 50 change places.
+pub(crate) fn spread<'a>(paths: &[&'a str], tests: bool, notes: bool) -> Vec<usize> {
     const DOWN: f32 = 0.3;
+    const UP: f32 = 1.05;
     let first = paths.iter().take(FIRST).enumerate();
     let mut seen: HashMap<&'a str, i32> = HashMap::new();
     let score = |(at, path): (usize, &&'a str)| {
         let times = seen.entry(path).or_default();
         let down = *times + i32::from(!tests && minor(path));
         *times += 1;
-        DOWN.powi(down) / (PLACE + at as f32)
+        let up = match notes && Code::of_file(path).is_some() {
+            true => UP,
+            false => 1.0,
+        };
+        up * DOWN.powi(down) / (PLACE + at as f32)
     };
     let scores: Vec<_> = first.map(score).collect();
     let mut out = sorted(&scores);
@@ -150,6 +187,18 @@ mod tests {
     }
 
     #[test]
+    fn a_title_counts_for_every_passage_of_a_note() {
+        let body = "Turn the red handle twice.";
+        let texts = [
+            "WA-01-01-01-110-001-a.md",
+            "WA-01-01-01-110-002-b.md How do I stop the pump?",
+        ];
+        let texts = texts.map(|name| (name.to_owned(), body.to_owned()));
+        assert_eq!(by_meaning(&texts, "how to halt the pump")[0], 1);
+        assert_eq!(by_meaning(&texts, "where the pump is halted")[0], 0);
+    }
+
+    #[test]
     fn a_text_that_is_good_in_one_list_comes_first() {
         // Text 0 is first in one list only, and text 99 is place 60 in both.
         let mut one: Vec<_> = (0..60).collect();
@@ -164,8 +213,37 @@ mod tests {
     #[test]
     fn a_file_and_a_test_do_not_fill_the_first_places() {
         let paths = ["a.rs", "a.rs", "tests/a.rs", "b.rs", "a.rs"];
-        assert_eq!(spread(&paths, false), [0, 3, 1, 2, 4]);
-        assert_eq!(spread(&paths, true), [0, 2, 3, 1, 4]);
-        assert_eq!(spread(&["a.rs"; 60], false).len(), 60);
+        assert_eq!(spread(&paths, false, false), [0, 3, 1, 2, 4]);
+        assert_eq!(spread(&paths, true, false), [0, 2, 3, 1, 4]);
+        assert_eq!(spread(&["a.rs"; 60], false, false).len(), 60);
+    }
+
+    #[test]
+    fn a_note_passes_code_only_if_the_question_asks_for_one() {
+        let note = "undercar/WA-01-01-01-110-001-try.md";
+        let paths = ["a.rs", "b.rs", note, "c.rs"];
+        assert_eq!(spread(&paths, false, false), [0, 1, 2, 3]);
+        assert_eq!(spread(&paths, false, true), [2, 0, 1, 3]);
+        for asked in [
+            "How do I run it",
+            "how should we run it?",
+            "why is it slow",
+            "what is allowed here",
+            "which tests should I run",
+        ] {
+            assert!(asks_for_a_note(asked), "{asked}");
+        }
+        for other in [
+            "where is it",
+            "how does it run",
+            "how do lists get merged",
+            "cancel a job",
+            "which function reads it",
+            "is",
+            "is_test",
+            "can_read files",
+        ] {
+            assert!(!asks_for_a_note(other), "{other}");
+        }
     }
 }

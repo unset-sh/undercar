@@ -17,7 +17,7 @@ use crate::{
     marks::{self, Standing},
     named::Said,
     others::{self, Others},
-    procedures,
+    procedures, related,
     report::{LEAD, Role, after_label, count, labelled, lead, rejected, requirements, role, short},
     share::{EVERY, start},
     since, skills,
@@ -564,6 +564,77 @@ pub(crate) fn practice(
     (!parts.is_empty()).then(|| (format!("For {path}. {}\n{doubts}", parts.join(". ")), told))
 }
 
+/// What an agent hears about how to test a file.
+struct Testing {
+    text: String,
+    /// The runbook, if it is new to the agent, and whether it is out of date.
+    runbook: Option<(String, bool)>,
+    /// The file, and each test whose line in the runbook in second place was shown.
+    hints: Vec<(String, String)>,
+}
+
+/// How to test a file: the command for its closest tests, and the runbook that shows how tests run
+/// here. It comes when the file is opened. Most agents change files with a script that also runs
+/// the tests, so at the change it is too late. `rows` are what this agent did and was shown.
+fn testing(files: &Snapshot, index: &Index, path: &str, rows: &[&Row]) -> Option<Testing> {
+    let hinted = |target: &str, note: &str| {
+        let mut hints = rows.iter().filter(|r| r.event == Event::Hint);
+        hints.any(|r| r.target == target && r.detail == note)
+    };
+    // A test is its own test, and an agent that opens one knows that.
+    if Code::of_file(path).is_some() || symbols::is_test(path) || hinted(path, "") {
+        return None;
+    }
+    let (tests, command) = related::to_run(files, index, path);
+    // An agent may run what it reads.
+    let command = command.filter(|c| others::plain(c));
+    if command.is_none() && tests.is_empty() {
+        return None;
+    }
+    let how = command.unwrap_or_else(|| tests.join(", "));
+    let mut text = format!("Tests closest to {path}: {how}\n");
+    let mut hints = vec![(path.to_owned(), String::new())];
+    let mut new = None;
+    let runbook = related::runbook(files, path, |_, text, h| {
+        let known = Standing::of(files, text, h);
+        known.doubt.is_none() && !known.idle(path)
+    });
+    if let Some((note, says, h)) = runbook {
+        if !rows.iter().any(|r| r.file() == Some(note)) {
+            let known = Standing::of(files, says, &h);
+            let _ = writeln!(
+                text,
+                "How tests run here: {} [{}{}] undercar read {}",
+                h.title,
+                standing(files, index, note, &h, &known),
+                citations(files, index, note, path),
+                h.code
+            );
+            new = Some((note.to_owned(), stale(index, note, path)));
+        }
+        // Such as how long one of them takes. Each test brings one line, and only once.
+        let mut lines = Vec::new();
+        for test in tests.iter().filter(|t| !hinted(t, note)) {
+            if let Some(line) = says.lines().find(|l| l.contains(test.as_str())) {
+                hints.push((test.clone(), note.to_owned()));
+                if !lines.contains(&line) {
+                    lines.push(line);
+                }
+            }
+        }
+        for line in lines {
+            let line = line.replace("**", "").replace('`', "");
+            let line = short(line.trim_start_matches(['-', '*', ' ']), LEAD);
+            let _ = writeln!(text, "{} says: {line}", h.code);
+        }
+    }
+    Some(Testing {
+        text,
+        runbook: new,
+        hints,
+    })
+}
+
 /// Everything that an agent sees about a file it did not see before: a few lines each, and the
 /// notes in them. `mine` is what it did so far. A task can have brought the lines about runbooks and
 /// findings before, and then the next best note must not follow.
@@ -846,7 +917,7 @@ fn choice(files: &Snapshot) -> (String, Vec<String>) {
     let skills = match kinds.is_empty() {
         true => String::new(),
         false => format!(
-            "For a task of one of these kinds, undercar skill KIND says what a good result is and which skills help: {}\n",
+            "For a task of these kinds, undercar skill KIND says what a good result is and which skills help: {}\n",
             kinds.join(", ")
         ),
     };
@@ -956,6 +1027,19 @@ fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
                 told.iter()
                     .map(|(n, old)| shown(log, TOOL, n, path, age(*old))),
             );
+        }
+        let mine = log.rows.iter().filter(|r| r.agent.is_empty());
+        let mine: Vec<_> = mine.chain(&rows).collect();
+        if let Some(found) = testing(&files, &index, path, &mine) {
+            text += &found.text;
+            let note = found.runbook.iter();
+            rows.extend(note.map(|(n, old)| shown(log, TOOL, n, path, age(*old))));
+            rows.extend(found.hints.into_iter().map(|(target, detail)| Row {
+                tool: TOOL.into(),
+                target,
+                detail,
+                ..log.row(Event::Hint)
+            }));
         }
     }
     let mine = log.rows.iter().filter(|r| r.agent.is_empty());
@@ -1106,20 +1190,17 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
         .filter(|p| !seen.contains(p.as_str()))
         .collect();
     let mut text = String::new();
-    if first {
-        rows.extend(since::mark(log));
-    }
     if first && let Some((words, told)) = handoffs(&files, &index) {
         text += &words;
         rows.extend(told.iter().map(|n| row(Event::Shown, n)));
     }
-    if first {
-        let (words, told) = choice(&files);
-        text += &words;
-        rows.extend(told.iter().map(|g| row(Event::Shown, g)));
-    }
     for path in &new {
-        let known = |note: &str| seen.contains(note) || rows.iter().any(|r| r.file() == Some(note));
+        // A note that another agent changed on disk is still new to this one.
+        let own = |r: &&Row| r.agent == agent;
+        let known = |note: &str| {
+            let mut own = rows.iter().filter(own);
+            seen.contains(note) || own.any(|r| r.file() == Some(note))
+        };
         let both = of_file(&files, &index, path, mine.iter().copied(), known);
         for (words, told) in both {
             text += &words;
@@ -1129,18 +1210,27 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
                 ..row(Event::Shown, &note)
             }));
         }
+        let all: Vec<_> = mine
+            .iter()
+            .copied()
+            .chain(rows.iter().filter(own))
+            .collect();
+        if let Some(found) = testing(&files, &index, path, &all) {
+            text += &found.text;
+            rows.extend(found.runbook.map(|(note, old)| Row {
+                result: age(old).into(),
+                detail: (*path).clone(),
+                ..row(Event::Shown, &note)
+            }));
+            rows.extend(found.hints.into_iter().map(|(target, detail)| Row {
+                detail,
+                ..row(Event::Hint, &target)
+            }));
+        }
     }
     if heard(&rows) && !heard(mine.iter().copied()) {
         text += OBJECT;
     }
-    let known = |p: &str| seen.contains(p) || asked(p) || rows.iter().any(|r| r.file() == Some(p));
-    let opened: Vec<_> = new.iter().copied().chain(&fresh).collect();
-    let (words, told) = guiding(&files, &opened, command, known);
-    text += &words;
-    rows.extend(told.into_iter().map(|(guide, by)| Row {
-        detail: by,
-        ..row(Event::Shown, &guide)
-    }));
     let code = new.iter().filter(|p| Code::of_file(p).is_none());
     let code: Vec<_> = code.map(|p| p.as_str()).collect();
     if !code.is_empty() {
@@ -1157,6 +1247,21 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
             });
         }
     }
+    // What is said to everyone comes last, or else the few lines about the file drown in it.
+    if first {
+        rows.extend(since::mark(log));
+        let (words, told) = choice(&files);
+        text += &words;
+        rows.extend(told.iter().map(|g| row(Event::Shown, g)));
+    }
+    let known = |p: &str| seen.contains(p) || asked(p) || rows.iter().any(|r| r.file() == Some(p));
+    let opened: Vec<_> = new.iter().copied().chain(&fresh).collect();
+    let (words, told) = guiding(&files, &opened, command, known);
+    text += &words;
+    rows.extend(told.into_iter().map(|(guide, by)| Row {
+        detail: by,
+        ..row(Event::Shown, &guide)
+    }));
     Ok(((!text.is_empty()).then_some(text), rows))
 }
 

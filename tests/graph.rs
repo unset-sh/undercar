@@ -162,6 +162,49 @@ fn a_way_says_whether_it_follows_the_links() {
 }
 
 #[test]
+fn a_rule_that_names_many_tests_does_not_say_which_is_close() {
+    let repo = Repo::new();
+    repo.write("app/tax.py", "def add(x):\n    return x + 1\n");
+    repo.write("tests/test_shop.py", "def test_buy():\n    pass\n");
+    repo.commit("Add tax");
+    let rule = |count: usize| {
+        let all: Vec<_> = (0..count).map(|i| format!("tests/test_{i}.py")).collect();
+        for path in &all {
+            repo.write(path, "def test_it():\n    pass\n");
+        }
+        let code = "XX-00-04-00-220-009";
+        repo.write(
+            &format!("undercar/00-common/{code}-many.md"),
+            &format!("---\nid: 01a29fac-8bc0-713d-98dd-6c3d45a59a59\ncode: {code}\ntitle: What must hold?\nby: agent\nstatus: current\nfiles: [app/tax.py]\nchecked_by: [{}]\n---\n\n# What must hold?\n\nEverything.\n", all.join(", ")),
+        );
+        let text = repo.good(&["app/tax.py"]);
+        let (_, tests) = text.split_once("TESTS").unwrap_or_else(|| panic!("{text}"));
+        tests.lines().nth(1).unwrap().to_owned()
+    };
+    // Three are few enough to be shown together.
+    assert!(rule(3).contains("tests/test_0.py: named by XX"));
+    assert!(rule(4).contains("tests/test_shop.py: changed with it"));
+    // One that uses the file is closer too, also if it was written later.
+    repo.commit("Keep the tests");
+    repo.write("app/due.py", "def due(x):\n    return x\n");
+    repo.commit("Add due");
+    let test = "from app.due import due\n\ndef test_due():\n    assert due(1)\n";
+    repo.write("tests/test_zero.py", test);
+    let all = "tests/test_0.py, tests/test_1.py, tests/test_2.py, tests/test_3.py";
+    let code = "XX-00-04-00-220-008";
+    repo.write(
+        &format!("undercar/00-common/{code}-due.md"),
+        &format!("---\nid: 01a29fac-8bc0-713d-98dd-6c3d45a59a58\ncode: {code}\ntitle: What is due?\nby: agent\nstatus: current\nfiles: [app/due.py]\nchecked_by: [{all}]\n---\n\n# What is due?\n\nAll.\n"),
+    );
+    let text = repo.good(&["app/due.py"]);
+    let (_, tests) = text.split_once("TESTS").unwrap();
+    assert!(
+        tests.lines().nth(1).unwrap().contains("test_zero.py"),
+        "{text}"
+    );
+}
+
+#[test]
 fn the_closest_tests_come_with_their_reason_and_a_command() {
     let repo = Repo::new();
     let part = |text: String| {

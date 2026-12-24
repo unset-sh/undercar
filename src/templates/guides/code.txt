@@ -8,17 +8,12 @@ files: [code]
 # Code
 
 **First list** what was asked and what the change must reach: callers, tests, settings,
-documentation. An open request includes what its user can't do without, such as clear errors.
-Only name other extras.
+documentation, and what its user can't do without, such as clear errors. Only name other extras.
 
 **For a bug,** read every caller of the faulty function, then fix the cause once.
 
-**For everything on the list, take the first that works:**
-
-1. What this repository has, used as the code around it uses it.
-2. The standard library or platform.
-3. An installed dependency.
-4. New code, as little as works.
+**Take the first that works:** what this repository has, used as the code around it uses it; the
+standard library or platform; an installed dependency; as little new code as works.
 
 **Never leave out,** even from code you only move: checks on outside input, protection against
 data loss, security, accessibility.
