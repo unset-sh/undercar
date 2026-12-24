@@ -208,53 +208,78 @@ fn within(folder: &str, name: &str) -> String {
     }
 }
 
-/// Whether a file of Rust can hold tests: an attribute such as `#[tokio::test]` or `#[quickcheck]`,
-/// or a macro outside a function. Only what surely makes no test counts as none.
-fn has_tests(text: &str) -> bool {
-    const PLAIN: [&str; 17] = [
+/// How sure it is that a file of Rust holds tests, from 0 to 2. An attribute such as
+/// `#[tokio::test]` says so. Another one, or a macro outside a function, can also write tests.
+fn has_tests(text: &str) -> usize {
+    const PLAIN: [&str; 24] = [
         "allow",
+        "async_trait",
         "cfg",
         "clippy",
+        "cold",
+        "default",
         "deprecated",
         "derive",
         "doc",
+        "error",
         "expect",
         "global_allocator",
         "inline",
         "macro_export",
         "macro_use",
         "must_use",
+        "no_mangle",
         "non_exhaustive",
         "path",
         "repr",
         "rustfmt",
+        "serde",
+        "track_caller",
         "warn",
     ];
-    const OTHER: [&str; 4] = [
+    const OTHER: [&str; 5] = [
+        "bitflags",
+        "compile_error",
+        "lazy_static",
         "macro_rules",
         "thread_local",
-        "lazy_static",
-        "compile_error",
     ];
     let name = |text: &str| {
         let end = text.find(|c: char| !c.is_alphanumeric() && c != '_');
         text[..end.unwrap_or(text.len())].to_owned()
     };
-    text.lines().any(|line| {
+    let sure = |line: &str| {
         let code = line.trim_start();
         if code.starts_with("#[") {
             // Several can stand in one line.
-            return code.split("#[").skip(1).any(|a| match name(a).as_str() {
-                "cfg_attr" => a.split_once(',').is_some_and(|(_, a)| a.contains("test")),
-                name => !PLAIN.contains(&name),
+            let all = code.split("#[").skip(1).map(|a| match name(a).as_str() {
+                "cfg_attr" => {
+                    2 * usize::from(a.split_once(',').is_some_and(|a| a.1.contains("test")))
+                }
+                name if PLAIN.contains(&name) => 0,
+                "quickcheck" | "rstest" => 2,
+                _ => {
+                    1 + usize::from(
+                        a.split(['(', ']'])
+                            .next()
+                            .is_some_and(|a| a.contains("test")),
+                    )
+                }
             });
+            return all.max().unwrap_or(0);
         }
-        let called = code.split_once('!').map(|(path, _)| path);
-        let path = |p: &&str| p.chars().all(|c| c.is_alphanumeric() || "_:".contains(c));
-        called.filter(path).is_some_and(|p| {
-            !p.is_empty() && !OTHER.contains(&p) && (code == line || p.contains("test"))
-        })
-    })
+        let called = code.split_once('!').map_or("", |(path, _)| path);
+        let path = called
+            .chars()
+            .all(|c| c.is_alphanumeric() || "_:".contains(c));
+        match called {
+            "" => 0,
+            _ if !path || OTHER.contains(&called) => 0,
+            _ if called.contains("test") => 2,
+            _ => usize::from(code == line),
+        }
+    };
+    text.lines().map(sure).max().unwrap_or(0)
 }
 
 /// Whether code imports a package. Its name can also be in a comment.
@@ -285,7 +310,7 @@ fn helps(files: &Snapshot, path: &str) -> bool {
         // Without a manifest nothing says what Cargo would run.
         Some((_, "rs")) => {
             let runs = |p: Package| p.target(files, path).is_some();
-            Package::of(files, path).is_some_and(|p| !runs(p)) && !has_tests(text.unwrap_or(""))
+            Package::of(files, path).is_some_and(|p| !runs(p)) && has_tests(text.unwrap_or("")) == 0
         }
         Some((start, end)) => start.is_empty() || end == "yaml" || DATA.contains(&end),
         // A script can go without an ending.
@@ -348,7 +373,7 @@ impl<'a> Package<'a> {
             return Some(found);
         }
         let text = |path: &str| files.text(&within(self.folder, path));
-        text(path).filter(|t| has_tests(t))?;
+        text(path).filter(|t| has_tests(t) > 0)?;
         // As in `tests/it/main.rs` for `tests/it/a/b.rs`.
         let mut above = Path::new(path).ancestors().skip(1);
         let main = above.find_map(|f| {
@@ -635,12 +660,19 @@ fn first<T>(
     path: impl Fn(&T) -> &String,
 ) -> Vec<T> {
     let runs = |t: &T| command(files, checks, place, &[path(t)], false).is_some();
-    let mut good: Vec<_> = all.iter().map(|_| false).collect();
-    let can = all.iter().enumerate().filter(|(_, t)| runs(t));
-    can.take(SHOWN).for_each(|(i, _)| good[i] = true);
-    let none = !good.contains(&true);
-    let kept = all.into_iter().zip(good).filter(|(_, good)| none || *good);
-    kept.map(|(t, _)| t).take(SHOWN).collect()
+    let sure = |t: &T| {
+        let (path, of) = (path(t), Package::of(files, path(t)));
+        let program = of.is_some_and(|p| p.inside(path).and_then(|i| p.program(i)).is_some());
+        let text = files.text(path).unwrap_or_default();
+        family(path) != "rust" || program || has_tests(text) == 2
+    };
+    let (good, rest): (Vec<_>, Vec<_>) = all.into_iter().partition(runs);
+    let all = if good.is_empty() { rest } else { good };
+    // One that may only help others comes last.
+    let (mut good, rest): (Vec<_>, Vec<_>) = all.into_iter().partition(sure);
+    good.extend(rest);
+    good.truncate(SHOWN);
+    good
 }
 
 /// The tests that a command for Rust leaves out, because they are in another package.

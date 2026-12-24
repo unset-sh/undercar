@@ -200,6 +200,7 @@ fn a_command_that_changes_the_folder_is_about_the_files_there() {
     for command in [
         format!("cd {there} && cat src/pump.rs"),
         format!("cd '{there}/a b'; cat src/pump.rs"),
+        format!("cd {there} && ls | head; cat src/pump.rs"),
         format!("X=\"{there}\"\ncd \"$X\"\ncat src/pump.rs"),
         format!("bash -lc \"cd {there} && cat src/pump.rs\""),
         format!("if cd {there}; then cat src/pump.rs; fi"),
@@ -263,6 +264,14 @@ fn a_command_that_changes_the_folder_is_about_the_files_there() {
         format!("cd {there} && ls; cd \"$OLDPWD\" && cat src/pump.rs"),
         format!("cd {there} && ls; cd \"$SOME_PROJECT\" && cat src/pump.rs"),
         "rg 'cd ' src/pump.rs".into(),
+        "cd nope 2>/dev/null || true; cat src/pump.rs".into(),
+        "[ -d nope ] && cd nope; cat src/pump.rs".into(),
+        "if [ -d nope ]; then cd nope; fi; cat src/pump.rs".into(),
+        "cd `git rev-parse --show-toplevel` && cat src/pump.rs".into(),
+        "cd \"`git rev-parse --show-toplevel`\" && cat src/pump.rs".into(),
+        format!("x=`cd {there} && pwd`; cat src/pump.rs"),
+        format!("cd {there} && sleep 0 & cat src/pump.rs"),
+        "sh -c 'cat \"$1\"' _ src/pump.rs".into(),
         format!("bash -c 'cd {there} && ls'; cat src/pump.rs"),
         format!("grep -n \"cd {there}\" src/pump.rs"),
         format!("cd {there} & cat src/pump.rs"),
@@ -896,7 +905,7 @@ fn every_way_to_lay_out_tests_gives_its_command_and_helpers_give_none() {
     let helper = "pub fn help() { water::pump::start(); }\n";
     #[rustfmt::skip]
     #[allow(clippy::type_complexity)]
-    let cases: [(&str, &str, &[(&str, &str)], Option<&str>); 14] = [
+    let cases: [(&str, &str, &[(&str, &str)], Option<&str>); 15] = [
         ("[[test]]\nname = \"zz\"\npath = \"./tests/a.rs\"\n", pump, &[("tests/a.rs", uses)], Some("cargo test --test zz")),
         ("[lib]\npath = \"src/tank.rs\"\n", &own, &[("src/tank.rs", "")], Some("cargo test --lib --bins")),
         ("", pump, &[("tests/it/main.rs", "mod one;\nmod two;\n"), ("tests/it/one.rs", uses), ("tests/it/two.rs", uses)], Some("cargo test --test it")),
@@ -909,6 +918,7 @@ fn every_way_to_lay_out_tests_gives_its_command_and_helpers_give_none() {
         ("", pump, &[("tests/it/main.rs", "mod p;\n"), ("tests/it/p.rs", "use water::pump;\ncases!(a, pump::start());\n")], Some("cargo test --test it")),
         ("", pump, &[("tests/it/main.rs", "mod p;\n"), ("tests/it/p.rs", "#[cfg_attr(all(), test)]\nfn a() { water::pump::start(); }\n")], Some("cargo test --test it")),
         ("", pump, &[("tests/suite.rs", "mod api;\n"), ("tests/api/mod.rs", "mod users;\n"), ("tests/api/users.rs", uses)], Some("cargo test --test suite")),
+        ("", pump, &[("tests/a.rs", uses), ("tests/b.rs", uses), ("tests/c.rs", uses), ("tests/common/mod.rs", "#[odd]\npub fn help() { water::pump::start(); water::pump::start(); }\n")], Some("cargo test --test a --test b --test c")),
         ("", pump, &[("tests/pump_test.sql", "water\n")], Some("tests/pump_test.sql")),
         ("", pump, &[("tests/data/x.rs", helper), ("tests/WORDS", "water::pump")], None),
     ];

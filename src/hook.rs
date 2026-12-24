@@ -138,8 +138,12 @@ struct Shell {
     before: PathBuf,
     /// Where `popd` leads.
     pushed: Vec<PathBuf>,
-    /// Where the command began, for one that runs beside the shell.
+    /// Where a chain of commands began, for one that runs beside the shell.
     start: PathBuf,
+    /// Whether a command before this can have made a folder.
+    makes: bool,
+    /// Whether it began with a backtick.
+    tick: bool,
     /// Only for one command, as after `git -C`.
     once: Option<PathBuf>,
     quote: Option<char>,
@@ -158,6 +162,8 @@ impl Shell {
             before: at.to_owned(),
             pushed: Vec::new(),
             start: at.to_owned(),
+            makes: false,
+            tick: false,
             once: None,
             quote: None,
             word: String::new(),
@@ -210,9 +216,9 @@ impl Shell {
         self.words.push(word);
     }
 
-    /// Ends a command, and hands over the words in it. `beside` is one that changes nothing here,
-    /// as before `&`.
-    fn end(&mut self, beside: bool, out: &mut Vec<(String, PathBuf)>) {
+    /// Ends a command at a sign, and hands over the words in it. Before `|` it changes nothing here,
+    /// and before `&` neither does the chain that it ends.
+    fn end(&mut self, sign: &str, out: &mut Vec<(String, PathBuf)>) {
         self.end_word();
         let first = |w: &&String| {
             let given = w.split_once('=').is_some_and(|(name, _)| {
@@ -233,12 +239,19 @@ impl Shell {
         });
         let given = last.find(|w| w.starts_with('-') && w.ends_with('c'));
         if let Some(script) = given.and_then(|_| last.next()) {
-            self.found = walk(script, self.once.as_ref().unwrap_or(&self.at)).0;
+            let at = self.once.as_ref().unwrap_or(&self.at);
+            self.found = walk(script, at).0;
+            let rest = last.map(|w| (w.to_owned(), at.to_owned()));
+            self.found.extend(rest);
         }
         let mut words = words.iter().skip_while(|w| !first(w));
         let name = words.next().map(String::as_str).unwrap_or_default();
         let mut found = std::mem::take(&mut self.found);
         self.once = None;
+        let was = self.at.clone();
+        let making = [
+            "mkdir", "clone", "worktree", "new", "init", "create", "tar", "unzip",
+        ];
         if name == "popd" {
             self.before = self.at.clone();
             self.at = self.pushed.pop().unwrap_or(self.at.clone());
@@ -253,16 +266,27 @@ impl Shell {
             };
             // One that only a shell can tell is more likely here than where the command was.
             let to = to.unwrap_or_else(|| self.home.clone());
+            // Without the folder the shell stays where it is.
+            let to = if self.makes || to.is_dir() {
+                to
+            } else {
+                self.at.clone()
+            };
             self.before = std::mem::replace(&mut self.at, to);
             if name == "pushd" {
                 self.pushed.push(self.before.clone());
             }
         }
+        self.makes |= making.contains(&name) || words.any(|w| making.contains(&w.as_str()));
         out.append(&mut found);
-        if beside {
-            self.at = self.start.clone();
+        match sign {
+            "|" => self.at = was,
+            "&" => self.at.clone_from(&self.start),
+            _ => {}
         }
-        self.start = self.at.clone();
+        if matches!(sign, ";" | "&") {
+            self.start.clone_from(&self.at);
+        }
     }
 }
 
@@ -303,14 +327,23 @@ fn walk(command: &str, cwd: &Path) -> (Vec<(String, PathBuf)>, PathBuf) {
                     last = ' ';
                 }
             },
-            (quote, '(') if quote.is_none() || before == '$' => {
+            (_, '`') if shell.tick => {
+                shell.end(";", &mut out);
+                shell = around.pop().unwrap_or(shell);
+            }
+            (quote, '(' | '`') if quote.is_none() || before == '$' || c == '`' => {
+                if c == '`' {
+                    shell.add('$');
+                }
                 let mut inner = Shell::new(&shell.at);
                 inner.before.clone_from(&shell.before);
                 inner.home.clone_from(&shell.home);
+                inner.makes = shell.makes;
+                inner.tick = c == '`';
                 around.push(std::mem::replace(&mut shell, inner));
             }
             (None, ')') => {
-                shell.end(false, &mut out);
+                shell.end(";", &mut out);
                 shell = around.pop().unwrap_or(shell);
             }
             (Some(_), c) => shell.add(c),
@@ -322,12 +355,13 @@ fn walk(command: &str, cwd: &Path) -> (Vec<(String, PathBuf)>, PathBuf) {
             (None, '#') if shell.parts.is_empty() => {
                 while chars.next_if(|c| *c != '\n').is_some() {}
             }
-            (None, ';' | '\n') => shell.end(false, &mut out),
+            (None, ';' | '\n') => shell.end(";", &mut out),
             // As in `2>&1` and `&>file`.
             (None, '&') if before == '>' || chars.peek() == Some(&'>') => shell.end_word(),
             (None, '&' | '|') => {
                 let two = chars.next_if_eq(&c).is_some();
-                shell.end(!two, &mut out);
+                let sign = if c == '&' { "&" } else { "|" };
+                shell.end(if two { "&&" } else { sign }, &mut out);
             }
             (None, c) if GAPS(c) => shell.end_word(),
             (None, c) => shell.add(c),
@@ -335,10 +369,10 @@ fn walk(command: &str, cwd: &Path) -> (Vec<(String, PathBuf)>, PathBuf) {
     }
     // One that is not closed, as in text that is no command.
     while let Some(outer) = around.pop() {
-        shell.end(false, &mut out);
+        shell.end(";", &mut out);
         shell = outer;
     }
-    shell.end(false, &mut out);
+    shell.end(";", &mut out);
     (out, shell.at)
 }
 
@@ -370,8 +404,8 @@ fn assigned(command: &str) -> Vec<(String, String)> {
             value = value.replace(&format!("${{{name}}}"), known);
             value = value.replace(&format!("${name}"), known);
         }
-        // An unknown part could still hold itself.
-        if !value.contains('$') {
+        // An unknown part could still hold itself. No folder is this long.
+        if !value.contains('$') && value.len() < 4096 && out.len() < 100 {
             out.push((name.to_owned(), value));
         }
     }
