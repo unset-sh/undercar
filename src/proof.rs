@@ -74,8 +74,7 @@ fn modules(path: &str, text: &str, names: &[&str]) -> Option<Vec<(usize, usize)>
     let found = symbols(path, text)?.ok()?;
     let lines: Vec<_> = text.lines().collect();
     let mut out: Vec<(usize, usize)> = Vec::new();
-    let mut depth = 0;
-    for name in names {
+    for (depth, name) in names.iter().enumerate() {
         let all = found.iter().filter(|s| s.kind == "module");
         let within = |lines: (usize, usize)| match out.last() {
             // Not a module of the same name further inside.
@@ -92,7 +91,6 @@ fn modules(path: &str, text: &str, names: &[&str]) -> Option<Vec<(usize, usize)>
         let (from, to) = all.next()?.lines;
         let up = lines[..from - 1].iter().rev().take_while(|l| above(l));
         out.push((from - 1 - up.count(), to - 1));
-        depth += 1;
     }
     Some(out)
 }

@@ -197,11 +197,7 @@ fn write(page: &Page, proof: &std::result::Result<Proof, String>, review: &Revie
             if let Said::Unknown(why) = said {
                 unclear.insert(id(test));
                 let test = plain(&id(test));
-                open.push(format!(
-                    "{}: `{test}` ({})",
-                    rule.code,
-                    format!("`{}`", plain(why))
-                ));
+                open.push(format!("{}: `{test}` (`{}`)", rule.code, plain(why)));
             }
         }
         let text = format!("`{}`", plain(&rule.text));
