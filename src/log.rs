@@ -66,6 +66,11 @@ pub enum Event {
     Saved,
     /// The agent was asked to save what broke its change, after a helper had looked at it.
     Asked,
+    /// The agent heard that a command ran no test. `detail` stands for the command.
+    Untested,
+    /// The agent heard that the built file `target` is older than its source. `detail` stands for
+    /// the build.
+    Outdated,
     /// Undercar could not do its work. `detail` says why.
     Failed,
     /// Written by a newer Undercar.
