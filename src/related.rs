@@ -16,6 +16,7 @@ use crate::{
 use std::{
     cmp::Reverse,
     collections::{BTreeMap, BTreeSet},
+    path::Path,
 };
 
 const SHOWN: usize = 3;
@@ -119,6 +120,7 @@ pub fn tests(
             all.entry(path.to_owned()).or_default().uses = Some(uses);
         }
     }
+    all.retain(|path, _| !helps(files, path));
     let stem = place
         .path
         .rsplit('/')
@@ -206,6 +208,80 @@ fn within(folder: &str, name: &str) -> String {
     }
 }
 
+/// How sure it is that a file of Rust holds tests, from 0 to 2. An attribute such as
+/// `#[tokio::test]` says so. Another one, or a macro outside a function, can also write tests.
+fn has_tests(text: &str) -> usize {
+    const PLAIN: [&str; 24] = [
+        "allow",
+        "async_trait",
+        "cfg",
+        "clippy",
+        "cold",
+        "default",
+        "deprecated",
+        "derive",
+        "doc",
+        "error",
+        "expect",
+        "global_allocator",
+        "inline",
+        "macro_export",
+        "macro_use",
+        "must_use",
+        "no_mangle",
+        "non_exhaustive",
+        "path",
+        "repr",
+        "rustfmt",
+        "serde",
+        "track_caller",
+        "warn",
+    ];
+    const OTHER: [&str; 5] = [
+        "bitflags",
+        "compile_error",
+        "lazy_static",
+        "macro_rules",
+        "thread_local",
+    ];
+    let name = |text: &str| {
+        let end = text.find(|c: char| !c.is_alphanumeric() && c != '_');
+        text[..end.unwrap_or(text.len())].to_owned()
+    };
+    let sure = |line: &str| {
+        let code = line.trim_start();
+        if code.starts_with("#[") {
+            // Several can stand in one line.
+            let all = code.split("#[").skip(1).map(|a| match name(a).as_str() {
+                "cfg_attr" => {
+                    2 * usize::from(a.split_once(',').is_some_and(|a| a.1.contains("test")))
+                }
+                name if PLAIN.contains(&name) => 0,
+                "quickcheck" | "rstest" => 2,
+                _ => {
+                    1 + usize::from(
+                        a.split(['(', ']'])
+                            .next()
+                            .is_some_and(|a| a.contains("test")),
+                    )
+                }
+            });
+            return all.max().unwrap_or(0);
+        }
+        let called = code.split_once('!').map_or("", |(path, _)| path);
+        let path = called
+            .chars()
+            .all(|c| c.is_alphanumeric() || "_:".contains(c));
+        match called {
+            "" => 0,
+            _ if !path || OTHER.contains(&called) => 0,
+            _ if called.contains("test") => 2,
+            _ => usize::from(code == line),
+        }
+    };
+    text.lines().map(sure).max().unwrap_or(0)
+}
+
 /// Whether code imports a package. Its name can also be in a comment.
 fn imports_from(text: &str, name: &str) -> bool {
     text.lines().map(str::trim).any(|line| {
@@ -216,6 +292,202 @@ fn imports_from(text: &str, name: &str) -> bool {
             !line.starts_with(['/', '*']) && ends.iter().any(|e| before.trim_end().ends_with(e))
         })
     })
+}
+
+/// Whether a file among the tests is none itself: data, or code that only helps others.
+fn helps(files: &Snapshot, path: &str) -> bool {
+    const DATA: [&str; 24] = [
+        "bin", "cbor", "crt", "csv", "der", "golden", "hex", "html", "json", "key", "lock", "log",
+        "md", "out", "pem", "png", "snap", "stderr", "stdout", "svg", "toml", "txt", "xml", "yml",
+    ];
+    let name = path.rsplit('/').next().unwrap_or(path);
+    // What has no text is data too.
+    let text = files.text(path);
+    if text.is_none() && files.exists(path) {
+        return true;
+    }
+    match name.rsplit_once('.') {
+        // Without a manifest nothing says what Cargo would run.
+        Some((_, "rs")) => {
+            let runs = |p: Package| p.target(files, path).is_some();
+            Package::of(files, path).is_some_and(|p| !runs(p)) && has_tests(text.unwrap_or("")) == 0
+        }
+        Some((start, end)) => start.is_empty() || end == "yaml" || DATA.contains(&end),
+        // A script can go without an ending.
+        None => !text.is_some_and(|t| t.starts_with("#!")),
+    }
+}
+
+/// A package of Cargo: its folder, empty at the root, and its manifest.
+struct Package<'a> {
+    folder: &'a str,
+    manifest: toml_edit::DocumentMut,
+}
+
+impl<'a> Package<'a> {
+    /// The one that a file belongs to. A manifest can also hold only a workspace.
+    fn of(files: &Snapshot, path: &'a str) -> Option<Self> {
+        let mut folder = path;
+        while !folder.is_empty() {
+            folder = folder.rsplit_once('/').map_or("", |(above, _)| above);
+            let manifest = files.text(&within(folder, "Cargo.toml"));
+            let manifest = manifest.and_then(|m| m.parse::<toml_edit::DocumentMut>().ok());
+            if let Some(manifest) = manifest.filter(|m| m.contains_key("package")) {
+                return Some(Self { folder, manifest });
+            }
+        }
+        None
+    }
+
+    fn inside<'p>(&self, path: &'p str) -> Option<&'p str> {
+        match self.folder {
+            "" => Some(path),
+            folder => path.strip_prefix(folder)?.strip_prefix('/'),
+        }
+    }
+
+    /// What the manifest lists under `[[test]]` or `[[bin]]`: name, path and the features it needs.
+    fn listed(&self, kind: &str) -> Vec<(String, Option<String>, Vec<String>)> {
+        let Some(all) = self.manifest.get(kind) else {
+            return Vec::new();
+        };
+        let tables = all.as_array_of_tables().into_iter().flatten();
+        let tables = tables.map(|t| t as &dyn toml_edit::TableLike);
+        let inline = all.as_array().into_iter().flatten();
+        let inline = inline.filter_map(|v| Some(v.as_inline_table()? as &dyn toml_edit::TableLike));
+        let read = |t: &dyn toml_edit::TableLike| {
+            let text = |key| Some(t.get(key)?.as_str()?.to_owned());
+            let needs = t.get("required-features").and_then(|f| f.as_array());
+            let needs = needs.into_iter().flatten().filter_map(|f| f.as_str());
+            let path = text("path").map(|p| p.trim_start_matches("./").to_owned());
+            Some((text("name")?, path, needs.map(str::to_owned).collect()))
+        };
+        tables.chain(inline).filter_map(read).collect()
+    }
+
+    /// The name under which Cargo runs a file with tests, and the features that it needs. The file
+    /// can also be a module of such a program, but one without tests only helps others.
+    fn target(&self, files: &Snapshot, path: &str) -> Option<(String, Vec<String>)> {
+        let path = self.inside(path)?;
+        if let Some(found) = self.program(path) {
+            return Some(found);
+        }
+        let text = |path: &str| files.text(&within(self.folder, path));
+        text(path).filter(|t| has_tests(t) > 0)?;
+        // As in `tests/it/main.rs` for `tests/it/a/b.rs`.
+        let mut above = Path::new(path).ancestors().skip(1);
+        let main = above.find_map(|f| {
+            let main = f.join("main.rs").to_string_lossy().replace('\\', "/");
+            text(&main).and_then(|_| self.program(&main))
+        });
+        if main.is_some() {
+            return main;
+        }
+        // As in `tests/all.rs` for `tests/a.rs` and `tests/a/b.rs`.
+        let near = |main: &String| {
+            let folder = main.rsplit_once('/').map_or("", |(f, _)| f);
+            let rest = path.strip_prefix(folder)?.strip_prefix('/')?;
+            let first = rest.split('/').next()?;
+            let name = first.strip_suffix(".rs").unwrap_or(first);
+            Some(format!(" mod {name};"))
+        };
+        let tests = within(self.folder, "tests/");
+        let usual = files.texts().filter_map(|(p, _)| {
+            let name = p.strip_prefix(&tests)?;
+            (name.ends_with(".rs") && !name.contains('/')).then(|| format!("tests/{name}"))
+        });
+        let listed = self.listed("test");
+        let listed = listed.into_iter().filter_map(|(_, path, _)| path);
+        listed.chain(usual).find_map(|main| {
+            let module = near(&main)?;
+            let line = |l: &str| {
+                let code = l.split("//").next().unwrap_or_default();
+                format!(" {}", code.trim()).ends_with(&module)
+            };
+            text(&main).filter(|t| t.lines().any(line))?;
+            self.program(&main)
+        })
+    }
+
+    fn program(&self, path: &str) -> Option<(String, Vec<String>)> {
+        let usual = path.strip_prefix("tests/").and_then(|p| {
+            let name = p.strip_suffix(".rs")?;
+            let name = name.strip_suffix("/main").unwrap_or(name);
+            (!name.contains('/')).then_some(name)
+        });
+        let own = self
+            .listed("test")
+            .into_iter()
+            .find(|(name, at, _)| match at {
+                Some(at) => at == path,
+                None => usual == Some(name),
+            });
+        if let Some((name, _, needs)) = own {
+            return Some((name, needs));
+        }
+        let finds = self.manifest["package"].get("autotests");
+        let finds = finds.and_then(|a| a.as_bool()) != Some(false);
+        Some((usual.filter(|_| finds)?.to_owned(), Vec::new()))
+    }
+
+    /// Whether Cargo can run this file as a test of this package, and of none inside it.
+    fn runs(&self, files: &Snapshot, path: &str) -> bool {
+        self.target(files, path)
+            .is_some_and(|(name, _)| argument(&name))
+            && Package::of(files, path).is_some_and(|p| p.folder == self.folder)
+    }
+}
+
+/// How Cargo runs these tests. They have to be in one package: that of `place` if it has some, or
+/// else that of the first. `units` adds the tests inside `place`.
+fn cargo(files: &Snapshot, place: &Place, tests: &[&str], units: bool) -> Option<String> {
+    let own = Package::of(files, place.path);
+    let package = match own {
+        Some(own) if units || tests.iter().any(|t| own.runs(files, t)) => own,
+        _ => tests.iter().find_map(|t| {
+            let package = Package::of(files, t)?;
+            package.runs(files, t).then_some(package)
+        })?,
+    };
+    let mut out = String::new();
+    let mut features = BTreeSet::new();
+    if units {
+        // Cargo fails if it shall test a library that is not there.
+        let lib = package.manifest.get("lib").and_then(|l| l.get("path"));
+        let lib = files.exists(&within(package.folder, "src/lib.rs")) || lib.is_some();
+        out += if lib { " --lib --bins" } else { " --bins" };
+        // Cargo skips a program without them, and says nothing.
+        let inside = package.inside(place.path);
+        for (name, path, needs) in package.listed("bin") {
+            let usual = [
+                "src/main.rs".to_owned(),
+                format!("src/bin/{name}.rs"),
+                format!("src/bin/{name}/main.rs"),
+            ];
+            let own = path.map_or(usual.to_vec(), |p| vec![p]);
+            if own.iter().any(|p| Some(p.as_str()) == inside) {
+                features.extend(needs);
+            }
+        }
+    }
+    let mut names = BTreeSet::new();
+    for test in tests.iter().filter(|t| package.runs(files, t)) {
+        let (name, needs) = package.target(files, test)?;
+        // Several can be modules of one program.
+        if names.insert(name.clone()) {
+            out += &format!(" --test {name}");
+        }
+        features.extend(needs);
+    }
+    for feature in features.iter().filter(|f| argument(f)) {
+        out += &format!(" --features {feature}");
+    }
+    // With the manifest it works from the root, also for a package outside the workspace there.
+    let at = match package.folder {
+        "" => String::new(),
+        folder => format!(" --manifest-path {folder}/Cargo.toml"),
+    };
+    (!out.is_empty() && argument(package.folder)).then(|| format!("cargo test{at}{out}"))
 }
 
 /// Options of `bun test` without which a test can fail. All of them take a value.
@@ -327,14 +599,6 @@ fn bun(files: &Snapshot, test: &str) -> Option<(String, String)> {
     argument(folder).then(|| (words, format!("./{path}")))
 }
 
-/// The name under which Cargo runs a file with tests. A file such as `tests/common/mod.rs` only
-/// helps others.
-fn target(path: &str) -> Option<&str> {
-    let name = path.strip_prefix("tests/")?.strip_suffix(".rs")?;
-    let name = name.strip_suffix("/main").unwrap_or(name);
-    (!name.contains('/')).then_some(name)
-}
-
 /// The commands with which this repository checks its code, first those in its settings.
 fn checks(files: &Snapshot) -> Vec<String> {
     let own = files.config.as_ref().and_then(|c| c.tools.get("checks"));
@@ -352,6 +616,9 @@ fn command(
     units: bool,
 ) -> Option<String> {
     let tests: Vec<_> = tests.iter().copied().filter(|t| argument(t)).collect();
+    if family(place.path) == "rust" {
+        return cargo(files, place, &tests, units);
+    }
     let own = files.config.as_ref().and_then(|c| c.tools.get("checks"));
     // A person's own command for single files knows better than the import in a test. The settings
     // can also hold what `undercar tools` guessed.
@@ -377,21 +644,46 @@ fn command(
             (!tests.is_empty()).then(|| format!("{c} {}", tests.join(" ")))
         } else if c.contains(" FILES") && family(place.path) == "javascript" {
             argument(place.path).then(|| c.replace("FILES", place.path))
-        } else if c == "cargo test" && family(place.path) == "rust" {
-            let mut out = String::new();
-            if units {
-                // Cargo fails if it shall test a library that is not there.
-                let lib = files.files.contains_key("src/lib.rs");
-                out += if lib { " --lib --bins" } else { " --bins" };
-            }
-            for name in tests.iter().filter_map(|t| target(t)) {
-                out += &format!(" --test {name}");
-            }
-            (!out.is_empty()).then(|| format!("cargo test{out}"))
         } else {
             None
         }
     })
+}
+
+/// The tests to show. A helper of tests, or a test in another language, takes no place from one
+/// that can run.
+fn first<T>(
+    files: &Snapshot,
+    checks: &[String],
+    place: &Place,
+    all: Vec<T>,
+    path: impl Fn(&T) -> &String,
+) -> Vec<T> {
+    let runs = |t: &T| command(files, checks, place, &[path(t)], false).is_some();
+    let sure = |t: &T| {
+        let (path, of) = (path(t), Package::of(files, path(t)));
+        let program = of.is_some_and(|p| p.inside(path).and_then(|i| p.program(i)).is_some());
+        let text = files.text(path).unwrap_or_default();
+        family(path) != "rust" || program || has_tests(text) == 2
+    };
+    let (good, rest): (Vec<_>, Vec<_>) = all.into_iter().partition(runs);
+    let all = if good.is_empty() { rest } else { good };
+    // One that may only help others comes last.
+    let (mut good, rest): (Vec<_>, Vec<_>) = all.into_iter().partition(sure);
+    good.extend(rest);
+    good.truncate(SHOWN);
+    good
+}
+
+/// The tests that a command for Rust leaves out, because they are in another package.
+pub(crate) fn left<'t>(files: &Snapshot, command: &str, tests: &[&'t str]) -> Vec<&'t str> {
+    if !command.starts_with("cargo test") {
+        return Vec::new();
+    }
+    let mut words = command.split(' ').skip_while(|w| *w != "--manifest-path");
+    let at = words.nth(1).and_then(|m| m.strip_suffix("/Cargo.toml"));
+    let there = |t: &str| Package::of(files, t).is_some_and(|p| p.folder == at.unwrap_or(""));
+    tests.iter().copied().filter(|t| !there(t)).collect()
 }
 
 /// Whether a command for single tests of JavaScript has no place for this one.
@@ -414,26 +706,18 @@ pub(crate) fn to_run(files: &Snapshot, index: &Index, path: &str) -> (Vec<String
     let all = tests(files, index, &place, &into);
     let near = all.iter().filter(|(_, r)| r.beside);
     let near: Vec<_> = near.map(|(test, _)| test.clone()).collect();
-    let mut all: Vec<_> = all.into_iter().map(|(test, _)| test).collect();
-    // A helper of tests, or a test in another language, takes no place from one that can run.
     let runs = |t: &String| command(files, &checks, &place, &[t], false).is_some();
     // Without a command for the file's own test, one for others would only lead away from it.
     if family(path) == "javascript" && !near.is_empty() && !near.iter().any(runs) {
         return (near, None);
     }
-    let good: Vec<_> = all
-        .iter()
-        .filter(|t| runs(t))
-        .take(SHOWN)
-        .cloned()
-        .collect();
-    if !good.is_empty() {
-        all = good;
-    }
-    all.truncate(SHOWN);
+    let all: Vec<_> = all.into_iter().map(|(test, _)| test).collect();
+    let all = first(files, &checks, &place, all, |t| t);
     let words: Vec<_> = all.iter().map(String::as_str).collect();
     let text = files.text(path).unwrap_or_default();
-    let own = path.starts_with("src/") && text.contains("#[cfg(test)]");
+    let source = Package::of(files, path)
+        .is_some_and(|p| p.inside(path).is_some_and(|p| p.starts_with("src/")));
+    let own = source && text.contains("#[cfg(test)]");
     let command = command(files, &checks, &place, &words, own);
     (all, command)
 }
@@ -483,10 +767,15 @@ pub fn section(files: &Snapshot, index: &Index, place: &Place, into: &[&Link]) -
     if all.is_empty() {
         return String::new();
     }
-    let shown: Vec<_> = all.iter().take(SHOWN).collect();
-    let mut out = match all.len() > shown.len() {
-        true => format!("TESTS (the closest {} of {})\n", shown.len(), all.len()),
-        false => format!("TESTS ({})\n", all.len()),
+    let (checks, total) = (checks(files), all.len());
+    // Here every close test of JavaScript has its place, and the end says which the command leaves.
+    let shown = match family(place.path) {
+        "javascript" => all.into_iter().take(SHOWN).collect(),
+        _ => first(files, &checks, place, all, |(path, _)| path),
+    };
+    let mut out = match total > shown.len() {
+        true => format!("TESTS (the closest {} of {total})\n", shown.len()),
+        false => format!("TESTS ({total})\n"),
     };
     for (path, r) in &shown {
         let mut why = Vec::new();
@@ -527,8 +816,11 @@ pub fn section(files: &Snapshot, index: &Index, place: &Place, into: &[&Link]) -
         out += &format!("  {path}: {}\n", why.join("; "));
     }
     let paths: Vec<_> = shown.iter().map(|(p, _)| p.as_str()).collect();
-    if let Some(command) = command(files, &checks(files), place, &paths, false) {
+    if let Some(command) = command(files, &checks, place, &paths, false) {
         out += &format!("  to run them: {command}\n");
+        for path in left(files, &command, &paths) {
+            out += &format!("  not in that command, but in another package: {path}\n");
+        }
         let left: Vec<_> = paths.iter().filter(|p| bun_leaves(&command, p)).collect();
         for path in left {
             out += &format!("  not in that command: {path}\n");
