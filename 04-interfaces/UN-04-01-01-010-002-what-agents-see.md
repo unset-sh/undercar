@@ -24,6 +24,7 @@ What an earlier agent left unfinished, the rules and requirements that its task 
 | A person writes again and something changed | [What changed since](#what-changed-since-it-last-looked) among the files and notes that the agent saw |
 | Before a file is read or changed | Up to 3 notes that name the file under `files`, best first, each with [how sure it is](../01-notes/UN-01-02-01-010-002-marks-on-notes.md#how-sure-a-note-is), its title and first sentences, any doubt that another agent left, and the options that a decision rejected (`**Instead of:**`). Then one line with [its runbook and what was dropped there](#its-runbook-and-what-was-dropped-there). Then one line with the number of findings about the file, the title of the newest and how to open it. For code, then [its closest tests](#its-closest-tests). Then the newest change of the file that was taken back within 12 months. For code without any of these notes, one line that says so. Last, whether the file is newer on the main branch, and up to 2 other branches that changed it |
 | Before a command that a guide names, such as `git add` | [The guide](UN-04-01-01-010-004-task-guides.md) for that kind of task, once. Guides that no command or file brings up are named with the first task |
+| Before `git commit`, after a review led to repairs | [A text that asks for the lesson](#the-lesson-after-a-review), once |
 | Before a command or a file, while the computer is overloaded | [One line](#an-overloaded-computer) with the load, and how to let a large run wait |
 | After a command | That it [ran no test, or used a built file that is out of date](#a-check-that-proves-nothing) |
 | After the client shortened its history | Up to 5 rules that the agent saw, first those for files that it changed, and what its task still has to meet |
@@ -82,12 +83,24 @@ An agent that goes on after a break works from what it read before. [since.rs](.
 
 If the last line of the log is more than 10 minutes old, the hook first fetches the notes and the branches at the same time. It waits at most 10 seconds for the notes and 5 for the branches. Otherwise it uses what is there, and the check takes 0.06 seconds. After a pause it took 1.4 seconds in a copy of this repository with the server on the same machine. A squash merge of its own branch is not recognised. Helpers hear nothing, because they start fresh. No agent has used this in real work yet.
 
+## The lesson after a review
+
+`lesson` in [hook.rs](../../src/hook.rs) asks to save the situation that broke a change: what the next agent should try, not how it was repaired. It names the findings about the changed files and the commands. It comes once per session, when the main agent runs `git commit` and a code file that a helper had opened after a change was changed again after the helper's last call. It holds nothing back.
+
+- **Silent** once the session saved or wrote a finding, and with `finish = false`.
+- **It misses** a reviewer that opened none of the changed files, such as after only `git diff`, a reviewer that wrote or changed a code file itself, a new file that was written only through a shell command, and a fault that only a late test found.
+- **It comes without need** if a helper only read a file that an earlier, committed task of the session had changed, or changed a file with a script.
+
+No agent has used it in real work yet.
+
 ## When an agent finishes
 
 A test belongs to a rule (210, 220 or 230) when it names the rule's code, in a comment above it or inside it. The note itself stores nothing, so test and code always move together. [finish.rs](../../src/finish.rs) finds the rules that the session touched: a changed file links to the rule or the rule links to it, or the rule or its test changed. [named.rs](../../src/named.rs) runs only their tests, for Rust, pytest, vitest, jest and `node --test`.
 
 - **It holds the agent back** if such a test fails, is skipped, did not run, or if no test names the rule any more. Each rule is said once per session, and never twice in a row. Then the agent may finish and explain.
-- **It stays silent** if everything passes, if no test names a touched rule, if no file changed since the last check, or if Undercar cannot tell what the test said. The log says which. A commit alone changes no file. Any other change runs the tests again, also of a document, because a test can read any file. With another repository inside this one, they run after every turn. A change of files that Git ignores is not noticed.
+- **It stays silent** if everything passes, if no test names a touched rule, if no file changed since the last check, or if Undercar cannot tell what the test said. The log says which. A commit alone changes no file.
+- **Tests that passed run again only if something changed that can matter to them:** the rule, a file that it names, its tests, or any file that is neither code nor text for people, such as settings and data. If a test did not pass, any change runs it again. So a break in code that the rule does not name can pass here, and CI has to find it.
+- **It cannot see everything.** A change of files that Git ignores is not noticed.
 - **Two minutes at most.** A test that takes longer counts as one that Undercar could not run.
 
 `undercar check --summary` does the same for a whole branch and prints how its pull request should begin: Why, What changed, Look here, Checked and Not certain. The agent writes the first two. The rest is folded away, and a list there ends after 8 lines and says how many are missing. [page.rs](../../src/page.rs) writes the page.
