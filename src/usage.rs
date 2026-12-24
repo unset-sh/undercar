@@ -66,6 +66,15 @@ fn named(row: &Row) -> bool {
     !row.target.is_empty()
 }
 
+/// Whether the report lists such rows by the name of their file or branch.
+fn lists_names(event: Event) -> bool {
+    use Event::*;
+    matches!(
+        event,
+        Open | Change | Shown | Lesson | Followed | Skill | Branch
+    )
+}
+
 fn middle(mut times: Vec<u64>) -> u64 {
     times.sort_unstable();
     times.get(times.len() / 2).copied().unwrap_or_default()
@@ -239,6 +248,15 @@ pub fn report(here: &Snapshot, rows: &[Row], bad: usize) -> String {
     );
     if bad > 0 {
         let _ = writeln!(out, "{} could not be read", count(bad, "line"));
+    }
+    let nameless = rows.iter().filter(|r| !named(r) && lists_names(r.event));
+    let nameless = nameless.count();
+    if nameless > 0 {
+        let _ = writeln!(
+            out,
+            "Left out of the lists by name: {} without the name of its file or branch. Sharing a log takes out names that are not on the server yet.",
+            count(nameless, "line")
+        );
     }
     if let Some(why) = share::failure() {
         let _ = writeln!(out, "The last sharing of logs failed: {why}");

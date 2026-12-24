@@ -257,6 +257,7 @@ fn logs_of_two_machines_meet_on_a_branch_and_nothing_else_moves() {
     }
 }
 
+// UN-00-04-00-220-001
 #[test]
 fn files_whose_names_were_not_shared_are_not_counted_as_one() {
     let all = origin("\n[log]\nshare = \"origin\"\n");
@@ -280,6 +281,7 @@ fn files_whose_names_were_not_shared_are_not_counted_as_one() {
     let own = a.good(&["log"]);
     assert!(own.contains("- new.rs: changed in 2 sessions"), "{own}");
     assert!(own.contains(&format!("- {note}: shown in 2")), "{own}");
+    assert!(!own.contains("Left out"), "{own}");
 
     a.good(&["sync", "logs", "--yes"]);
     b.good(&["sync", "logs", "--fetch"]);
@@ -290,6 +292,10 @@ fn files_whose_names_were_not_shared_are_not_counted_as_one() {
     let line = "- src/valve.rs: changed in 2 sessions";
     assert!(report.contains(line), "{report}");
     assert!(!report.contains("\n- :"), "{report}");
+    // The report says what it leaves out: the change of the new file and its note, in both sessions.
+    let lines = csv.lines().filter(|l| l.contains(",Edit,,")).count();
+    let left = format!("Left out of the lists by name: {lines} lines without");
+    assert!(lines >= 4 && report.contains(&left), "{report}");
 }
 
 #[test]
