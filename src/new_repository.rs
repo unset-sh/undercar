@@ -133,6 +133,16 @@ impl Wishes {
             }
             good
         });
+        if self
+            .actions
+            .get("allowed_actions")
+            .is_some_and(|v| v == "selected")
+        {
+            self.actions.remove("allowed_actions");
+            self.faults.push(
+                "allowed_actions: selected under actions: needs a list that has no place in this file, and without it the checks can stop. Choose them on GitHub: Settings, Actions, General".into(),
+            );
+        }
         if !self.actions.contains_key("enabled") {
             for key in ["allowed_actions", "sha_pinning_required"] {
                 if self.actions.remove(key).is_some() {
@@ -363,7 +373,7 @@ fn print(wishes: &Wishes, to: &str, path: &str) -> Result<String> {
     if !check.is_empty() {
         writeln!(
             out,
-            "\n## Compare with what GitHub has now\n\nGitHub accepts some settings without applying them, such as auto-merge in a private repository on the free plan. It ignores a misspelled name. So read them back, and tell the person what differs. For vulnerability-alerts, 204 means on and 404 off:\n\n{}\n\nIf GitHub refuses to change something with 403 or 404, your sign-in may not change settings, or the plan lacks it: rules need a public repository or a paid plan, and private reports of security holes a public one. Don't look for a way around. Give the person the JSON of a rule as a file. They import it under Settings, Rules, Rulesets, New ruleset, Import a ruleset. For a setting, give them https://github.com/{to}/settings.",
+            "\n## Compare with what GitHub has now\n\nGitHub accepts some settings without applying them, such as auto-merge in a private repository on the free plan. It ignores a misspelled name. So read them back, and tell the person what differs. For what is turned on, 204 or true means on, and 404 or false means off:\n\n{}\n\nIf GitHub refuses to change something with 403 or 404, your sign-in may not change settings, or the plan lacks it: rules need a public repository or a paid plan, and private reports of security holes a public one. Don't look for a way around. Give the person the JSON of a rule as a file. They import it under Settings, Rules, Rulesets, New ruleset, Import a ruleset. For a setting, give them https://github.com/{to}/settings.",
             check.join("\n")
         )?;
     }
@@ -388,6 +398,14 @@ pub fn new() -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_choice_of_actions_without_its_list_is_left_out() {
+        let raw = "actions: {enabled: true, allowed_actions: selected}";
+        let wishes = Wishes::parse(raw).unwrap();
+        assert!(!wishes.actions.contains_key("allowed_actions"));
+        assert!(wishes.faults[0].contains("needs a list"));
+    }
 
     #[test]
     fn the_examples_of_the_template_are_right_and_not_taken_for_real() {
