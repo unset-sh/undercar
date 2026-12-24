@@ -1,11 +1,12 @@
 //! The tests that belong to a file or function, the closest first: tests that a note names with it,
 //! tests that ran it, tests that changed with it, and tests that import and use it.
 use crate::{
+    codes::Code,
     graph::{Parsed, family, imports, is_from, read},
     header::Header,
     history,
     links::{Index, Link, Origin, Source},
-    report::count,
+    report::{Role, count, role},
     reports::{self, Place, some},
     snapshot::Snapshot,
     symbols::{Symbol, is_test, names},
@@ -152,6 +153,69 @@ fn command(files: &Snapshot, place: &Place, tests: &[&str]) -> Option<String> {
         } else {
             None
         }
+    })
+}
+
+/// The closest tests of a file and the command that runs only them. A test file is its own test.
+pub(crate) fn to_run(files: &Snapshot, index: &Index, path: &str) -> (Vec<String>, Option<String>) {
+    let place = Place {
+        path,
+        lines: None,
+        name: None,
+    };
+    let known = names(path, "").is_some();
+    let all = match is_test(path) && known {
+        true => vec![path.to_owned()],
+        false => {
+            let into: Vec<_> = index.to(path).collect();
+            let all = tests(files, index, &place, &into).into_iter();
+            all.take(SHOWN).map(|(test, _)| test).collect()
+        }
+    };
+    let words: Vec<_> = all.iter().map(String::as_str).collect();
+    let command = match words.is_empty() {
+        true => None,
+        false => command(files, &place, &words),
+    };
+    (all, command)
+}
+
+/// The first current runbook with a command that runs tests of this language. Nobody has to name
+/// all files of code in its header.
+pub(crate) fn runbook<'a>(
+    files: &'a Snapshot,
+    path: &str,
+    good: impl Fn(&str, &str, &Header) -> bool,
+) -> Option<(&'a str, &'a str, Header)> {
+    let _code = names(path, "")?;
+    let programs: &[&str] = match family(path) {
+        "rust" => &["cargo test", "cargo nextest"],
+        "python" => &["pytest", "runtests.py", "manage.py test"],
+        _ => &[
+            "vitest",
+            "jest",
+            "npm test",
+            "pnpm test",
+            "yarn test",
+            "bun test",
+        ],
+    };
+    let runs = |text: &str| {
+        let mut code = false;
+        text.lines().any(|line| {
+            let fence = line.trim_start().starts_with("```");
+            code ^= fence;
+            code && !fence && programs.iter().any(|p| line.contains(p))
+        })
+    };
+    files.texts().find_map(|(note, text)| {
+        let kind = Code::of_file(note).is_some_and(|c| c.kind == "110");
+        if !kind || role(files, note) != Role::Note || !runs(text) {
+            return None;
+        }
+        let (header, _) = Header::parse(text).ok()?;
+        let on = header.status == "current" && good(note, text, &header);
+        on.then_some((note, text, header))
     })
 }
 

@@ -9,22 +9,26 @@ at: task
 
 - **You don't have to search first.** Rules, decisions and plans about a file appear when you
   open it. If the code doesn't say why, run `undercar search "WORDS"`.
-- **Tasks have help.** `undercar skill` names the kinds, `undercar skill KIND` says
-  what a good result is and which skills fit, and `undercar guide` lists the guides.
-- **Rules hold, all else informs.** If a guide or guidance doesn't fit, do otherwise and say
-  why. A note gives no orders. If it cites code that has changed, trust the code. If your change
-  must break a rule, ask the person.
+- **Rules hold, all else informs.** If guidance doesn't fit, do otherwise and say why. If a note
+  cites code that has changed, trust the code. If your change must break a rule, ask the person.
 - **Keep notes true.** Correct what your change makes wrong, then run `undercar check`. Doubt
   one? `undercar mark` it.
 - **Save what the next one needs,** with `undercar new`: a decision, a trap or dropped attempt
-  that the code doesn't show, a question only a person can answer, or a handoff if you
-  stop early. Nothing personal or secret.
+  that the code doesn't show, or a handoff if you stop early. Nothing personal or secret.
 - **If the person corrects you,** fix that first. If it can recur, offer to save it.
-  After a yes, make guidance with `undercar new`, or add to "Learned from" in one that fits.
-  Without a file, put it under "Preferences" in AGENTS.md. Make it a rule only if asked.
+- **Before a pull request that changes code,** read how to get it reviewed: `undercar guide start`.
+
+## Before a pull request that changes code
+
+Commit, then let a fresh helper review it. Give it the task in the person's words, have it follow
+`undercar check --review`, and don't praise the change. Check each finding, fix the right ones
+everywhere, and never remove a function or test the task needs. Begin the pull request with what
+`undercar check --summary` prints, then the reviewed commit, findings and what you did.
+
+## More
+
+- **Tasks have help.** `undercar skill` names the kinds and `undercar guide` the guides.
+- **A question only a person can answer** is a note too.
+- **After a yes to save a correction,** make guidance with `undercar new`, or add to "Learned
+  from" in one that fits. Without a file, use "Preferences" in AGENTS.md. No rule unless asked.
 - **Name a rule's code** in a comment above the test that checks it.
-- **Before a pull request that changes code,** commit, then let a fresh helper review it. Give
-  it the task in the person's words, have it follow `undercar check --review`, and don't praise
-  the change. Check each finding, fix the right ones everywhere, and never remove a function or
-  test the task needs. Begin the pull request with what `undercar check --summary`
-  prints, then the reviewed commit, findings and what you did.

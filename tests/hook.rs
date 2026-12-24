@@ -361,6 +361,96 @@ fn a_file_names_its_runbook_and_what_was_dropped_in_one_line() {
 }
 
 #[test]
+fn the_first_change_of_a_file_names_its_tests_and_how_they_run() {
+    let repo = Repo::new();
+    repo.write("Cargo.toml", "[package]\nname = \"water\"\n");
+    repo.write("tests/flow.rs", "#[test]\nfn flows() {}\n");
+    repo.write("src/pump.rs", "// pump\nfn start() { run(6) }\n// end\n");
+    repo.git(&["add", "Cargo.toml", "tests", "src"]);
+    repo.git(&["commit", "--quiet", "-m", "y"]);
+    let run = "WA-01-01-01-110-001";
+    let runbook = |says: &str| {
+        repo.write(
+            &format!("undercar/{run}-run.md"),
+            &format!("---\nid: {ID}7\ncode: {run}\ntitle: How do I test it?\nby: agent\nstatus: current\n---\n\n# How do I test it?\n\n{says}\n"),
+        );
+    };
+    runbook("```sh\ncargo test --locked\n```\n\n- **`tests/flow.rs` takes minutes.** Wait for it.");
+    let call = |id: &str, tool: &str, file: &str| {
+        repo.hook(
+            "PreToolUse",
+            json!({ "agent_id": id, "tool_name": tool, "tool_input": { "file_path": file } }),
+        )
+    };
+    let opened = call("a", "Read", "src/pump.rs");
+    assert!(!opened.contains("Tests closest"), "{opened}");
+    assert_eq!(
+        call("a", "Edit", "src/pump.rs"),
+        format!(
+            "Tests closest to src/pump.rs: cargo test --test flow. Run them while you work, and all tests once at the end\nHow tests run here: How do I test it? [by an agent, unchecked] undercar read {run}\n{run} says: tests/flow.rs takes minutes. Wait for it.\n"
+        )
+    );
+    assert_eq!(call("a", "Edit", "src/pump.rs"), "", "once");
+    // The next file gets only what is new. A test is its own closest test.
+    let test = call("a", "Edit", "tests/flow.rs");
+    assert!(
+        test.starts_with("Tests closest to tests/flow.rs: cargo test --test flow\nWA-"),
+        "{test}"
+    );
+    // What is about the file comes before what is said to everyone.
+    let settings = "name = \"org/water\"\nproduct = \"WA\"\nnotes = \"undercar\"\n";
+    repo.write(".undercar.toml", settings);
+    let both = call("b", "Edit", "src/pump.rs");
+    let at = |words: &str| {
+        both.find(words)
+            .unwrap_or_else(|| panic!("{words}: {both}"))
+    };
+    assert!(
+        at("about src/pump.rs") < at("Tests closest") && at("Tests closest") < at("guide code")
+    );
+    // A runbook that says nothing about running tests is not named.
+    runbook("Turn it on. Do not run cargo test.");
+    let text = call("c", "Edit", "src/pump.rs");
+    assert!(
+        text.contains("Tests closest") && !text.contains(run),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_change_by_a_shell_command_names_the_tests_too() {
+    let repo = Repo::new();
+    repo.write("tests/valve.py", "");
+    repo.write("tests/$(touch x).rs", "#[test]\nfn opens() {}\n");
+    repo.write("src/valve.rs", "fn open() { turn() }\n");
+    repo.write("Cargo.toml", "[package]\nname = \"water\"\n");
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "--quiet", "-m", "y"]);
+    let valve = json!({ "relative_path": "src/valve.rs" });
+    repo.tool(valve.clone());
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(9);
+    let touch = || {
+        let file = fs::File::options()
+            .write(true)
+            .open(repo.0.path().join("src/valve.rs"));
+        file.unwrap().set_modified(later).unwrap();
+    };
+    // Git wrote the same text again, as it does when it takes over newer commits.
+    touch();
+    assert_eq!(repo.tool(json!({ "command": "ls" })), "");
+    let new = json!({ "session_id": "t", "tool_name": "Read", "tool_input": valve });
+    repo.hook("PreToolUse", new);
+    repo.write("src/valve.rs", "fn open() { turn(2) }\n");
+    touch();
+    let next = json!({ "session_id": "t", "tool_name": "Bash", "tool_input": { "command": "ls" } });
+    let text = repo.hook("PreToolUse", next.clone());
+    // The name is shown, but not in a command that somebody may run.
+    assert!(text.contains("closest to src/valve.rs: tests/"), "{text}");
+    assert!(!text.contains("cargo test"), "{text}");
+    assert_eq!(repo.hook("PreToolUse", next), "", "once");
+}
+
+#[test]
 fn a_note_about_two_files_comes_once() {
     let repo = Repo::new();
     let note = "undercar/WA-01-01-01-220-001-slow.md";
