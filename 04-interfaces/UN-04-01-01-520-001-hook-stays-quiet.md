@@ -27,6 +27,10 @@ based_on: [UN-04-01-01-010-002]
 
 **On the same day the owner agreed to a seventh addition:** one line that names the runbook of an opened file, and the newest attempt there that was tried and dropped. Two runbooks named `src/hook.rs`, and an agent that opened it saw neither. A search for almost the exact title of the one for starting Undercar listed it fifth. The line shows only titles, so a file gets at most one line more, and a second only if another agent doubts what it names. No agent has used it yet. An agent proposed to look at the log after 20 more sessions, and to take the line out again if agents rarely open what it names.
 
+**On 24 December an agent proposed an eighth addition, which takes effect when a person merges it:** when an agent changes a file of code for the first time, the hook names the closest tests with their command, and once the runbook that shows how tests run. The owner had agreed to it the same day. One recorded agent spent 10.5 of 11.6 minutes on two runs of all tests, and in three threads about 89 of 217 minutes went into builds and tests. The runbook that says which tests to run had appeared in none of 16 sessions. This is not the guess that was rejected below, because the file is known by then: where one test could be named for a known file, it was right in 100 of 135 cases. The line can still name too many tests. It shows a duration only if the runbook states one. The minutes that later agents spend on tests have to show whether it helps.
+
+**With it, what is about the file comes first,** and the guides for everyone come after it and are shorter. At four files of this repository, 380 to 530 of about 4,200 characters had been about the file.
+
 [Eight sessions with agents](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/05-evaluation/UN-05-01-01-320-002-did-8-agent-sessions-hook.md) used a hook that said more. It did not help, and most of what it showed was in the way:
 
 - It showed 38 notes, 10 of them repeats, and most had nothing to do with the task. Applied to the same sessions, the present rules leave 7.
@@ -41,7 +45,7 @@ based_on: [UN-04-01-01-010-002]
 **Instead of:**
 
 - **The likely file:** right in 169 of 400 past changes, and in 245 if three were named.
-- **The likely test:** right in 62 of 229 fixes when the file had to be guessed too.
+- **The likely test at the start of a task:** right in 62 of 229 fixes when the file had to be guessed too.
 - **A similar earlier change:** right in 113 of 400.
 - **A helper to reuse:** right in none of 24.
 
