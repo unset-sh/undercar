@@ -258,6 +258,41 @@ fn logs_of_two_machines_meet_on_a_branch_and_nothing_else_moves() {
 }
 
 #[test]
+fn files_whose_names_were_not_shared_are_not_counted_as_one() {
+    let all = origin("\n[log]\nshare = \"origin\"\n");
+    let (a, b) = (
+        Machine::clone(all.path(), "a"),
+        Machine::clone(all.path(), "b"),
+    );
+    // Neither the new file nor the new note is in a commit, so their names stay on this machine.
+    fs::write(a.folder.join("new.rs"), "").unwrap();
+    let note = NOTE.replace("-220-001", "-220-002");
+    let text = fs::read_to_string(a.folder.join(NOTE)).unwrap();
+    let text = text
+        .replace("-220-001", "-220-002")
+        .replace("001\ncode", "002\ncode");
+    fs::write(a.folder.join(&note), text).unwrap();
+    for session in ["s1", "s2"] {
+        for file in ["new.rs", "src/valve.rs", "src/pump.rs"] {
+            a.tool(session, "Edit", json!({ "file_path": file }));
+        }
+    }
+    let own = a.good(&["log"]);
+    assert!(own.contains("- new.rs: changed in 2 sessions"), "{own}");
+    assert!(own.contains(&format!("- {note}: shown in 2")), "{own}");
+
+    a.good(&["sync", "logs", "--yes"]);
+    b.good(&["sync", "logs", "--fetch"]);
+    let csv = b.csv();
+    assert!(csv.contains(",change,Edit,,"), "{csv}");
+    assert!(csv.contains(",shown,Edit,,"), "{csv}");
+    let report = b.good(&["log"]);
+    let line = "- src/valve.rs: changed in 2 sessions";
+    assert!(report.contains(line), "{report}");
+    assert!(!report.contains("\n- :"), "{report}");
+}
+
+#[test]
 fn a_repository_cannot_take_the_logs_of_another_by_using_its_name() {
     let all = origin("\n[log]\nshare = \"origin\"\n");
     let own = Machine::clone(all.path(), "own");

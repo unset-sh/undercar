@@ -60,6 +60,12 @@ fn list<T>(out: &mut String, head: &str, items: &[T], line: impl Fn(&T) -> Strin
     }
 }
 
+/// Whether the row still names its file or branch. Sharing a log takes out names that others may
+/// not know, so rows without one can be about different files and must not be counted as one.
+fn named(row: &Row) -> bool {
+    !row.target.is_empty()
+}
+
 fn middle(mut times: Vec<u64>) -> u64 {
     times.sort_unstable();
     times.get(times.len() / 2).copied().unwrap_or_default()
@@ -88,7 +94,8 @@ fn told(out: &mut String, rows: &[Row]) {
         let sessions = count(sessions.len(), "session");
         format!("{version}: {sum} characters in {sessions}, {each} in each")
     });
-    let lessons: Vec<_> = rows.iter().filter(|r| r.event == Event::Lesson).collect();
+    let lessons = rows.iter().filter(|r| r.event == Event::Lesson && named(r));
+    let lessons: Vec<_> = lessons.collect();
     list(out, "Corrections that agents saved:", &lessons, |r| {
         let times = r.result.parse().unwrap_or_default();
         format!(
@@ -112,7 +119,7 @@ fn procedures(out: &mut String, rows: &[Row]) {
     };
     let mut show = |head: &str, wanted: &dyn Fn(&Row) -> bool| {
         let mut used: BTreeMap<&str, (BTreeSet<&str>, BTreeSet<&str>)> = BTreeMap::new();
-        for row in rows.iter().filter(|r| !r.target.is_empty() && wanted(r)) {
+        for row in rows.iter().filter(|r| named(r) && wanted(r)) {
             let (sessions, days) = used.entry(&row.target).or_default();
             sessions.insert(&row.session);
             days.insert(row.time.get(..10).unwrap_or_default());
@@ -144,8 +151,7 @@ fn procedures(out: &mut String, rows: &[Row]) {
 fn outcomes(out: &mut String, here: &Snapshot, rows: &[Row]) {
     // The newest line of a session and branch has its newest commit.
     let mut newest: BTreeMap<(&str, &str), &Row> = BTreeMap::new();
-    let named = |r: &&Row| r.event == Event::Branch && !r.target.is_empty();
-    for row in rows.iter().filter(named) {
+    for row in rows.iter().filter(|r| r.event == Event::Branch && named(r)) {
         newest.insert((&row.session, &row.target), row);
     }
     if newest.is_empty() {
@@ -251,7 +257,7 @@ pub fn report(here: &Snapshot, rows: &[Row], bad: usize) -> String {
 
     // In how many sessions each file was opened or changed, and changed.
     let mut used: BTreeMap<&str, (BTreeSet<&str>, BTreeSet<&str>)> = BTreeMap::new();
-    for row in rows {
+    for row in rows.iter().filter(|r| named(r)) {
         if matches!(row.event, Event::Open | Event::Change) && Code::of_file(&row.target).is_none()
         {
             let (opened, changed) = used.entry(&row.target).or_default();
@@ -265,7 +271,7 @@ pub fn report(here: &Snapshot, rows: &[Row], bad: usize) -> String {
         |file: &str, session: &str| used.get(file).is_some_and(|(_, c)| c.contains(session));
 
     let mut shown: BTreeMap<&str, Vec<&Row>> = BTreeMap::new();
-    for row in of(Event::Shown) {
+    for row in of(Event::Shown).filter(|r| named(r)) {
         shown.entry(&row.target).or_default().push(row);
     }
     let mut notes: Vec<_> = shown
