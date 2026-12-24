@@ -37,6 +37,8 @@ based_on: [UN-04-01-01-010-002]
 
 **With it the owner agreed to run a rule's tests at the end less often:** after they passed, they run again in the same session only if something changed that can matter to them. That is the rule, a file that it names, its tests, or any file that is neither code nor text for people. In 107 such runs, 19 would have been left out, 9 of 54 minutes. So a break in code that the rule does not name can pass here, and CI has to find it.
 
+**On 24 December an agent proposed an eleventh addition, which takes effect when a person merges it:** the line about the runbook also names the note (010 or 030) that explains how the file works, again only by its title. Of 11 logged sessions that changed the hook, one had opened the note that describes it, and later agents had to repair that note several times. One agent that worked on slow notes was not told of the note that covers them, wrote down there what it had cost, and the next one would have missed that too. If several notes explain a file, the one about the fewest files is named. The log records each time it is shown, so that the line can go again if nobody opens what it names.
+
 [Eight sessions with agents](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/05-evaluation/UN-05-01-01-320-002-did-8-agent-sessions-hook.md) used a hook that said more. It did not help, and most of what it showed was in the way:
 
 - It showed 38 notes, 10 of them repeats, and most had nothing to do with the task. Applied to the same sessions, the present rules leave 7.
@@ -59,7 +61,7 @@ No test with agents has shown yet that the text at the start helps.
 
 ## Consequences
 
-- A description of code never appears by itself, because it is wrong as soon as the code changes. `undercar links` lists it.
+- What a description of code says never appears by itself, because it is wrong as soon as the code changes. Only the title of one does. `undercar links` lists all.
 - A rule reaches an agent only through a link to the files that it governs. A rule about everything belongs in `AGENTS.md`.
 - An agent learns that it made a note untrue only from `undercar check` or from CI.
 - Whatever is not surely wrong, such as an edited test, goes to the reviewer with `undercar check --summary` and not to the agent. In 75 real changes of three repositories, an earlier test failed on the new code in 12, although the change was right.
