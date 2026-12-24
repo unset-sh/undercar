@@ -6,6 +6,8 @@ use std::{
     process::{Command, Output},
 };
 
+mod template;
+
 const RULE: &str = "notes/00-common/XX-00-04-00-220-001-limits.md";
 const OTHER: &str = "notes/00-common/XX-00-04-00-220-002-speed.md";
 const FREE: &str = "notes/00-common/XX-00-03-00-110-001-build.md";
@@ -25,6 +27,10 @@ fn note(code: &str, id: u8, title: &str, body: &str) -> String {
 impl Place {
     /// A server, and a first clone `a` whose notes have moved to their own branches.
     fn new() -> Self {
+        Self(template::copy(|| Self::make().0))
+    }
+
+    fn make() -> Self {
         let place = Self(tempfile::tempdir().unwrap());
         fs::create_dir(place.at("hub.git")).unwrap();
         place.git("hub.git", &["init", "--quiet", "--bare", "-b", "main"]);
@@ -1688,4 +1694,20 @@ fn a_line_that_looks_like_a_field_needs_a_reason() {
     place.good("a", &["save"]);
     let log = place.git("hub.git", &["log", "-1", "--format=%s", "undercar/notes"]);
     assert_eq!(log, "Archived: Built");
+}
+
+#[test]
+fn a_notes_folder_that_lost_its_repository_is_made_again() {
+    let place = Place::new();
+    for name in ["moved", "pruned"] {
+        place.clone("b");
+        fs::rename(place.at("b"), place.at(name)).unwrap();
+        // Without the record the pointer is dead. The notes must not be read from the code.
+        if name == "pruned" {
+            fs::remove_dir_all(place.at("pruned/.git/worktrees")).unwrap();
+        }
+        let text = place.good(name, &["sync"]);
+        assert!(text.contains("created notes/"), "{text}");
+        assert!(place.exists(name, FREE) && place.exists(name, RULE));
+    }
 }

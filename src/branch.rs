@@ -10,7 +10,7 @@ use crate::{
     links::Source,
     report,
     report::learned,
-    snapshot::Snapshot,
+    snapshot::{Snapshot, open},
     sync,
 };
 use std::{
@@ -20,6 +20,7 @@ use std::{
     hash::{DefaultHasher, Hash, Hasher},
     path::{Path, PathBuf},
     process::Stdio,
+    sync::{Mutex, PoisonError},
     time::{Duration, Instant},
 };
 
@@ -121,23 +122,45 @@ impl Git<'_> {
         Ok(out.trim_end_matches('\n').to_owned())
     }
 
+    /// The repository of the folder. If its own `.git` leads nowhere, the search goes on above, and
+    /// the code would answer for the notes. Git stops there, and then the folder is made again.
+    fn open(&self) -> Result<gix::Repository> {
+        let repo = open(self.folder)?;
+        let top = repo.workdir().map(fs::canonicalize).transpose()?;
+        if self.folder.join(".git").exists() && top != Some(fs::canonicalize(self.folder)?) {
+            return Err("its .git leads to no repository".into());
+        }
+        Ok(repo)
+    }
+
     fn id(&self, name: &str) -> Option<String> {
+        let repo = self.open().ok()?;
         let name = format!("{name}^{{commit}}");
-        self.run(&["rev-parse", "--verify", "--quiet", &name]).ok()
+        Some(repo.rev_parse_single(&*name).ok()?.to_string())
     }
 
     fn has(&self, old: &str, new: &str) -> bool {
-        self.run(&["merge-base", "--is-ancestor", old, new]).is_ok()
+        let known = || -> Result<bool> {
+            let repo = self.open()?;
+            let commit = |name: &str| repo.rev_parse_single(&*format!("{name}^{{commit}}"));
+            let (old, new) = (commit(old)?.detach(), commit(new)?.detach());
+            Ok(repo
+                .merge_base(old, new)?
+                .is_some_and(|b| b.detach() == old))
+        };
+        known().unwrap_or(false)
     }
 
-    /// Paths and blobs of a commit.
+    /// Paths and blobs of a commit. One save asks for this many times, and a process for each
+    /// took most of its time.
     fn tree(&self, commit: &str) -> Result<BTreeMap<String, String>> {
-        let out = self.run(&["ls-tree", "-r", "-z", "--full-tree", commit])?;
-        let entries = out.split_terminator('\0').filter_map(|l| {
-            let (meta, path) = l.split_once('\t')?;
-            Some((path.to_owned(), meta.rsplit(' ').next()?.to_owned()))
-        });
-        Ok(entries.collect())
+        let repo = self.open()?;
+        let tree = repo.rev_parse_single(commit)?.object()?.peel_to_tree()?;
+        let files = tree.traverse().breadthfirst.files()?.into_iter();
+        let entries = files.filter(|e| !e.mode.is_tree());
+        Ok(entries
+            .map(|e| (e.filepath.to_string(), e.oid.to_string()))
+            .collect())
     }
 
     /// Builds a tree in an index of its own, so the one of the folder stays as it is.
@@ -467,15 +490,29 @@ impl<'a> Notes<'a> {
     }
 
     /// Every text that the approved rules ever had, under any name. One call of Git for all of
-    /// them, because a call for each rule took a minute with a hundred rules.
+    /// them, because a call for each rule took a minute with a hundred rules. One command asks
+    /// several times, so the last answer is kept with the commit that it is about. A shallow clone
+    /// can get more history behind the same commit, so there nothing is kept.
     fn past(&self) -> HashSet<String> {
+        static LAST: Mutex<Option<(String, HashSet<String>)>> = Mutex::new(None);
+        let Some(rules) = self.code().id(RULES) else {
+            return HashSet::new();
+        };
+        let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, all)) = last.as_ref().filter(|(id, _)| *id == rules) {
+            return all.clone();
+        }
         let args = ["log", "--format=", "--raw", "--no-abbrev", "--no-renames"];
-        let log = self
-            .code()
-            .run(&[&args[..], &["--root", "-m", RULES]].concat());
+        let args = [&args[..], &["--root", "-m", &rules]].concat();
         // Without an answer each rule is asked about on its own, and that says no.
-        let log = log.unwrap_or_default();
-        log.split_whitespace().map(str::to_owned).collect()
+        let Ok(log) = self.code().run(&args) else {
+            return HashSet::new();
+        };
+        let all: HashSet<_> = log.split_whitespace().map(str::to_owned).collect();
+        if matches!(self.code().open().map(|r| r.is_shallow()), Ok(Ok(false))) {
+            *last = Some((rules, all.clone()));
+        }
+        all
     }
 
     fn rules(&self) -> Result<BTreeMap<String, String>> {

@@ -7,6 +7,8 @@ use std::{
     process::{Command, Output, Stdio},
 };
 
+mod template;
+
 const RULE: &str = "XX-00-04-00-220-001";
 const DECISION: &str = "XX-00-04-00-520-001";
 const FINDING: &str = "XX-00-04-00-410-001";
@@ -26,6 +28,10 @@ fn at(code: &str) -> String {
 
 impl Place {
     fn new() -> Self {
+        Self(template::copy(|| Self::make().0))
+    }
+
+    fn make() -> Self {
         let place = Self(tempfile::tempdir().unwrap());
         fs::create_dir(place.at("hub.git")).unwrap();
         place.git("hub.git", &["init", "--quiet", "--bare", "-b", "main"]);
