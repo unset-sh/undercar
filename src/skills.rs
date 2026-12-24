@@ -27,7 +27,11 @@ use std::{
 // The general skills, and the kinds of task with what a good result is. build.rs lists the files.
 include!(concat!(env!("OUT_DIR"), "/texts.rs"));
 /// How to do here what a general text leaves open, because it fits any repository.
-const HERE: [(&str, &str); 2] = [
+const HERE: [(&str, &str); 3] = [
+    (
+        "explore-repository",
+        "Here, undercar new 00-03-00 runbook \"Title as a question\" --name two-to-four-words starts the note on building and testing. If there is one already, improve it. Name the folders of the code, the test settings and the automatic checks under files, so that it appears when an agent opens one of them, but leave out the folder of the tests. A pointer to a rule that stands elsewhere goes into guides/start.md in the folder of the notes, which appears with every first task. For what only a person can answer, run undercar new COMPONENT question \"Title as a question\" --name two-to-four-words. Until the person has agreed, the notes stay files on this machine. Then commit them like the code, or run undercar save \"WHY\" if the notes have branches of their own.",
+    ),
     (
         "handoff",
         "Here, undercar new COMPONENT handoff \"What is left of ...?\" --name two-to-four-words starts the handoff, undercar save shares it, and undercar archive CODE retires an old one. The next agent sees it at the start.",

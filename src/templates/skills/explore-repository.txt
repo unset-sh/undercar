@@ -1,0 +1,41 @@
+---
+name: explore-repository
+description: Try a repository that is new to you once, and note what the next agent would otherwise find out the hard way.
+metadata:
+  tasks: understand
+  context: rules, runbooks, questions
+  next: interview
+  sources: >-
+    https://github.com/unset-sh/undercar/blob/dbbaee91d058cfaa739130bf92f142a3697cfc7e/src/templates/skills/try-as-newcomer.txt,
+    https://github.com/honojs/hono/blob/602ee7762c7fe2e1152a64ab963fdd38f190c0a7/build/jsx-types.test.ts
+---
+
+# Explore a repository once
+
+The code shows most things by itself. Look for what it doesn't show.
+
+1. **Ask first** if nobody asked for this. It runs the project's code and can take a while.
+2. **Read what is written:** instructions for agents, the contribution guide, what the automatic
+   checks run, and the test settings. Note a rule only if it stands where an agent wouldn't look,
+   and then only where it stands.
+3. **Read the install and test scripts** before you run them. Leave out what would reach a real
+   service, cost money or change something outside the copy.
+4. **Run the checks on unchanged code,** in a fresh copy of the last commit, with an empty home
+   folder and none of your keys. Set a time limit, and say which part ran if not all did.
+   Note the command, the time, what fails or is skipped, and which files are left behind.
+5. **Explain each failure.** Run it again alone, then try the way out until it passes. Your empty
+   copy or this machine may be the cause: a variable, a program, the network. Say which. Mark
+   what you couldn't explain.
+6. **Don't take a reason from the history as a fact.** Try it, or leave it out.
+7. **Ask at most three questions** that came up and only a person can answer, such as whether an
+   idea that was taken back without a reason is dropped for good.
+8. **Write one short note** on building and testing: what works, how long it takes, and for each
+   trap the exact message and the way out. Begin with what costs most. Add the day, the commit and
+   the machine.
+9. **Show the person every text** before you save or share it.
+
+Leave out overviews, lists of important files and what the instructions already say.
+The next agent finds those quickly. If nothing is left, save nothing and say so.
+
+You are done when each failure has a tried way out or is marked as unexplained, the copy is gone,
+and the person has seen what you would save.

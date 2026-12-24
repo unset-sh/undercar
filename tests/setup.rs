@@ -128,6 +128,9 @@ const SETTINGS: [(&str, &str); 3] = [
     ),
 ];
 
+/// What a person is offered after the first setup.
+const EXPLORE: &str = "undercar skill explore-repository";
+
 #[test]
 fn init_and_remove_leave_no_trace() {
     for files in [&[][..], &SETTINGS[..]] {
@@ -139,7 +142,12 @@ fn init_and_remove_leave_no_trace() {
         );
         assert!(before == repo.tree(), "a preview must not write");
 
-        repo.good(&["init", "--yes"]);
+        let out = repo.good(&["init", "--yes"]);
+        assert_eq!(out.matches(EXPLORE).count(), 1, "{out}");
+        assert!(
+            repo.good(&["skill", "explore-repository"])
+                .contains("00-03-00 runbook")
+        );
         assert!(
             repo.read(".undercar.toml")
                 .contains("name = \"org/water-works\"\nproduct = \"WW\"")
@@ -183,7 +191,9 @@ fn notes_stay_and_a_later_init_continues_with_them() {
         repo.error(&["init", "--product", "ZZ"])
             .contains("already holds")
     );
-    repo.good(&["init", "--yes"]);
+    let out = repo.good(&["init", "--yes"]);
+    // Whoever keeps notes here already knows the repository.
+    assert!(!out.contains(EXPLORE), "{out}");
     assert!(full == repo.tree());
     assert_eq!(code, "WW-00-00-00-040-001");
     assert_eq!(repo.note("And the valve?").0, "WW-00-00-00-040-002");
