@@ -1130,6 +1130,27 @@ fn agents_see_a_pattern_that_works_in_the_main_language() {
 }
 
 #[test]
+fn a_tool_for_merge_conflicts_is_only_offered_and_kept_away_from_text() {
+    let repo = Repo::new(&[("a.rs", "")]);
+    let said = repo.good(&["init", "--yes"]);
+    assert!(!said.contains("mergiraf"), "{said}");
+    assert!(!repo.read("AGENTS.md").contains("mergiraf"));
+    assert!(repo.good(&["tools"]).contains("mergiraf (fits)"));
+    repo.good(&["tools", "mergiraf", "--yes"]);
+    let agents = repo.read("AGENTS.md");
+    assert!(agents.contains("`mergiraf solve --keep-backup=false FILE`"));
+    assert!(agents.contains("Don't use it on Markdown"), "{agents}");
+    // Git itself is not told to use it, or it would run unseen.
+    assert!(!repo.0.path().join(".gitattributes").exists());
+    for path in ["a.swift", "a.md"] {
+        let repo = Repo::new(&[(path, "x")]);
+        repo.good(&["init", "--yes"]);
+        let all = repo.good(&["tools"]);
+        assert!(all.contains("mergiraf (does not fit)"), "{path}: {all}");
+    }
+}
+
+#[test]
 fn a_person_decides_what_agents_are_told_to_run() {
     let repo = Repo::new(&[("Cargo.toml", RUST)]);
     repo.good(&["init", "--yes"]);

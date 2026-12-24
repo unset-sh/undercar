@@ -28,7 +28,7 @@ pub struct Need {
     pub install: &'static str,
 }
 
-pub const TOOLS: [Tool; 2] = [
+pub const TOOLS: [Tool; 3] = [
     Tool {
         name: "checks",
         what: "Compiler errors, lints and tests, once before an agent finishes",
@@ -101,6 +101,28 @@ pub const TOOLS: [Tool; 2] = [
             Some(Need {
                 programs: &["ast-grep"],
                 install: "undercar install tools",
+            })
+        },
+        advice: |_| Vec::new(),
+    },
+    Tool {
+        name: "mergiraf",
+        what: "Settles merge conflicts in code whose two sides don't really collide",
+        // It has no Swift.
+        fits: |files| {
+            let mut all = main_shape(files);
+            all.retain(|language| language != "swift");
+            all
+        },
+        // Not as Git's merge driver: that would run unseen, also in Markdown, and each machine
+        // would need a setting.
+        line: |_| {
+            "- **If a merge stops at conflicts in code,** try `mergiraf solve --keep-backup=false FILE` on each such file first. It settles what doesn't collide and leaves the rest marked. Then read what it did with `git diff`, and run the tests. Don't use it on Markdown or other text, where it can drop one side without a word.".into()
+        },
+        needs: |_| {
+            Some(Need {
+                programs: &["mergiraf"],
+                install: "cargo install --locked mergiraf, or a download from https://codeberg.org/mergiraf/mergiraf/releases",
             })
         },
         advice: |_| Vec::new(),
