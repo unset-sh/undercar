@@ -77,6 +77,36 @@ pub fn after(root: &Path, row: &Row) -> bool {
         .is_some_and(|(t, s)| t.as_second() >= s.as_second())
 }
 
+/// How many lines of these files were added or removed since a commit, without what merges brought.
+/// `None` if that cannot be told: during a merge, or once history was rewritten.
+pub fn edited(root: &Path, since: &str, files: &[&str]) -> Result<Option<usize>> {
+    let root = root.to_string_lossy();
+    let run = |args: &[&str]| git_output(&[&["-C", &*root], args].concat());
+    let good = |args: &[&str]| run(args).map(|o| o.status.success());
+    if good(&["rev-parse", "--quiet", "--verify", "MERGE_HEAD"])?
+        || !good(&["merge-base", "--is-ancestor", since, "HEAD"])?
+    {
+        return Ok(None);
+    }
+    let range = format!("{since}..HEAD");
+    let own = ["log", "--no-merges", "--first-parent", "--format=", &range];
+    let mut lines = 0;
+    for what in [&own[..], &["diff", "HEAD"]] {
+        let how = ["--no-ext-diff", "--no-renames", "--numstat", "--"];
+        let out = run(&[what, &how, files].concat())?;
+        if !out.status.success() {
+            return Err(String::from_utf8_lossy(&out.stderr).into_owned().into());
+        }
+        let text = String::from_utf8_lossy(&out.stdout);
+        // Added, removed and the name. A binary file has no numbers.
+        let numbers = text.lines().flat_map(|l| l.split('\t').take(2));
+        lines += numbers
+            .filter_map(|n| n.parse::<usize>().ok())
+            .sum::<usize>();
+    }
+    Ok(Some(lines))
+}
+
 /// Whether a shell takes these words as they are. A branch name can hold `$(...)` or `;`, and an
 /// agent may run the command that it is shown.
 pub(crate) fn plain(words: &str) -> bool {
