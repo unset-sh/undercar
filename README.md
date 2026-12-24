@@ -107,6 +107,14 @@ undercar github acme/shop             # prints the commands for a new repository
 
 The file is `github.yaml`, in the same folder as the list of machines. An agent in the cloud doesn't have it, so give it a copy.
 
+For projects that you use already, let an agent read how they are set up now, and tell it what you want to keep:
+
+```sh
+undercar collect ~/shop github.com/acme/site      # settings, labels and rules for branches, as GitHub has them
+```
+
+It prints them in the form of your file, with what differs from it, and says what your sign-in could not see. It only reads, with `gh`, and nothing starts it by itself.
+
 ### How you want agents to work
 
 What an agent may do alone, when work is finished and how much your computer can take are not in the code either. Write it down once for all your projects, with other lines for a single one:

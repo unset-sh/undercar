@@ -5,7 +5,7 @@ use crate::{Result, personal};
 use serde_json::{Map, Value};
 use std::fmt::Write as _;
 
-const FILE: &str = "github.yaml";
+pub(crate) const FILE: &str = "github.yaml";
 const TEMPLATE: &str = include_str!("templates/github.txt");
 const SECTIONS: [&str; 9] = [
     "visibility",
@@ -19,7 +19,7 @@ const SECTIONS: [&str; 9] = [
     "ask",
 ];
 /// The settings under `actions:`. GitHub keeps them at two addresses.
-const ACTIONS: [(&str, &[&str]); 2] = [
+pub(crate) const ACTIONS: [(&str, &[&str]); 2] = [
     (
         "actions/permissions",
         &["enabled", "allowed_actions", "sha_pinning_required"],
@@ -34,7 +34,7 @@ const ACTIONS: [(&str, &[&str]); 2] = [
 ];
 /// What a repository can have that GitHub turns on by an address of its own, without a body. The
 /// second needs the first.
-const SWITCHES: [&str; 3] = [
+pub(crate) const SWITCHES: [&str; 3] = [
     "vulnerability-alerts",
     "automated-security-fixes",
     "private-vulnerability-reporting",
@@ -53,14 +53,14 @@ const NEVER: [(&str, &str); 5] = [
 ];
 
 #[derive(Default)]
-struct Wishes {
-    visibility: Option<String>,
+pub(crate) struct Wishes {
+    pub visibility: Option<String>,
     starts_with: Vec<String>,
-    repository: Map<String, Value>,
-    actions: Map<String, Value>,
-    turn_on: Vec<String>,
-    labels: Vec<Value>,
-    rulesets: Vec<Value>,
+    pub repository: Map<String, Value>,
+    pub actions: Map<String, Value>,
+    pub turn_on: Vec<String>,
+    pub labels: Vec<Value>,
+    pub rulesets: Vec<Value>,
     agents: Vec<String>,
     ask: Vec<String>,
     /// What was left out, and why.
@@ -68,7 +68,7 @@ struct Wishes {
 }
 
 impl Wishes {
-    fn parse(raw: &str) -> Result<Self> {
+    pub fn parse(raw: &str) -> Result<Self> {
         let all = match personal::yaml(raw)? {
             Value::Object(all) => all,
             Value::Null => Map::new(),
@@ -244,7 +244,7 @@ impl Wishes {
 }
 
 /// A text on one line, so that none can pass for a heading or a command of this answer.
-fn line(text: &str) -> String {
+pub(crate) fn line(text: &str) -> String {
     let plain = text.replace(char::is_control, " ");
     plain.split_whitespace().collect::<Vec<_>>().join(" ")
 }
