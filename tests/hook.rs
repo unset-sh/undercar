@@ -156,7 +156,7 @@ fn a_client_in_another_folder_gets_the_notes_of_the_named_repository() {
 fn every_way_to_name_a_file_works_and_the_rest_is_silent() {
     for input in [
         json!({ "relative_path": "src/pump.rs" }),
-        json!({ "command": "cd /tmp && sed -n '1,9p' ./src/pump.rs | head" }),
+        json!({ "command": "sed -n '1,9p' ./src/pump.rs | head" }),
         json!({ "command": "*** Begin Patch\n*** Update File: src/pump.rs\n@@\n*** End Patch" }),
     ] {
         assert!(Repo::new().tool(input.clone()).contains("WA-01"), "{input}");
@@ -177,6 +177,51 @@ fn every_way_to_name_a_file_works_and_the_rest_is_silent() {
         json!({ "tool_target_is_remote": true, "tool_input": { "relative_path": "src/pump.rs" } });
     assert_eq!(repo.hook("PreToolUse", remote), "");
     assert_eq!(repo.hook("SessionStart", json!({})), "");
+}
+
+/// The same path can exist in another repository, and then its notes have nothing to do with it.
+#[test]
+fn a_command_that_changes_the_folder_is_about_the_files_there() {
+    let (repo, other) = (Repo::new(), tempfile::tempdir().unwrap());
+    let spaced = other.path().join("a b");
+    for place in [other.path(), &spaced] {
+        fs::create_dir_all(place.join("src")).unwrap();
+        fs::write(place.join("src/pump.rs"), "").unwrap();
+    }
+    fs::create_dir(repo.0.path().join("docs")).unwrap();
+    let there = other.path().display();
+    let here = repo.0.path().display();
+    let mut n = 0;
+    let mut call = |command: &str| {
+        n += 1;
+        let call = json!({ "session_id": format!("c{n}"), "tool_name": "Bash", "tool_input": { "command": command } });
+        repo.hook("PreToolUse", call)
+    };
+    for command in [
+        format!("cd {there} && cat src/pump.rs"),
+        format!("cd '{there}/a b'; cat src/pump.rs"),
+        format!("X=\"{there}\"\ncd \"$X\"\ncat src/pump.rs"),
+        format!("bash -lc \"cd {there} && cat src/pump.rs\""),
+        format!("if cd {there}; then cat src/pump.rs; fi"),
+        format!("git -C {there} show HEAD:x src/pump.rs"),
+        "cd \"$SOMEWHERE\" && cat src/pump.rs".into(),
+        "cd \"$(mktemp -d)\" && cat src/pump.rs".into(),
+        "cd /nowhere/at/all; cat src/pump.rs".into(),
+    ] {
+        assert_eq!(call(&command), "", "{command}");
+    }
+    for command in [
+        format!("cd {there} && cat {here}/src/pump.rs"),
+        format!("(cd {there} && ls); cat src/pump.rs"),
+        format!("cd {there} && ls; cd {here} && cat src/pump.rs"),
+        format!("git -C {there} log; cat src/pump.rs"),
+        "cd src && cat pump.rs".into(),
+        "cd docs && cat ../src/pump.rs".into(),
+        "X=src; cd ${X} && cat pump.rs".into(),
+        "echo cd /tmp; cat src/pump.rs".into(),
+    ] {
+        assert!(call(&command).contains("WA-01"), "{command}");
+    }
 }
 
 #[test]
