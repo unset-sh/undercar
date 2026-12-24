@@ -739,7 +739,9 @@ fn tools_fit_what_the_repository_holds() {
         let repo = Repo::new(files);
         repo.good(&["init", "--yes"]);
         let text = repo.good(&["tools"]);
-        let found = text.lines().filter_map(|l| l.strip_prefix("  "));
+        // It fits by language, as ast-grep does.
+        let own = text.split("\nmergiraf (").next().unwrap();
+        let found = own.lines().filter_map(|l| l.strip_prefix("  "));
         let found = found.filter(|l| !l.contains("is not installed"));
         let found: Vec<_> = found.map(|l| l.split("   [").next().unwrap()).collect();
         assert_eq!(found, want, "{text}");
