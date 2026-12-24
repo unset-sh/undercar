@@ -260,14 +260,12 @@ pub fn wait(limit: Duration) -> Result<Option<bool>> {
     wait_in(&folder?, limit)
 }
 
-/// The file whose lock says whose turn it is, and whether it is new.
-fn turn(folder: &Path) -> Option<(File, bool)> {
+/// The file whose lock says whose turn it is. It is empty until a first run has begun.
+fn turn(folder: &Path) -> Option<File> {
     fs::create_dir_all(folder).ok()?;
-    let path = folder.join("turn");
-    let new = !path.exists();
     let mut file = File::options();
     let file = file.create(true).truncate(false).write(true);
-    Some((file.open(path).ok()?, new))
+    file.open(folder.join("turn")).ok()
 }
 
 fn wait_in(folder: &Path, limit: Duration) -> Result<Option<bool>> {
@@ -275,7 +273,7 @@ fn wait_in(folder: &Path, limit: Duration) -> Result<Option<bool>> {
     let mut system = system()?;
     // A sandbox can forbid to write there. Then looking is still better than nothing.
     let turn = turn(folder);
-    if let Some((turn, new)) = &turn {
+    if let Some(turn) = &turn {
         while let Err(fs::TryLockError::WouldBlock) = turn.try_lock() {
             if Instant::now() >= end {
                 return Ok(Some(false));
@@ -283,10 +281,11 @@ fn wait_in(folder: &Path, limit: Duration) -> Result<Option<bool>> {
             thread::sleep(Duration::from_millis(500));
         }
         // The run before may have just begun.
-        let last = turn.metadata().and_then(|m| m.modified()).ok();
+        let last = turn.metadata().ok().filter(|m| m.len() > 0);
+        let last = last.and_then(|m| m.modified().ok());
         let age = last.and_then(|last| last.elapsed().ok());
         let left = age.and_then(|age| BEGIN.checked_sub(age));
-        if let Some(left) = left.filter(|_| !new) {
+        if let Some(left) = left {
             thread::sleep(left.min(end.saturating_duration_since(Instant::now())));
         }
     }
@@ -296,7 +295,8 @@ fn wait_in(folder: &Path, limit: Duration) -> Result<Option<bool>> {
             break free;
         }
     };
-    if let Some((turn, _)) = &turn {
+    if let Some(turn) = &turn {
+        let _ = turn.set_len(1);
         let _ = turn.set_modified(SystemTime::now());
     }
     Ok(free)
