@@ -1482,6 +1482,136 @@ fn a_named_or_repeated_note_says_that_its_code_has_changed_since() {
     assert!(text.contains("cites code that has changed since"), "{text}");
 }
 
+/// What a client hands over after a shell command.
+fn ran(command: &str, response: Value) -> Value {
+    json!({ "tool_name": "Bash", "tool_input": { "command": command }, "tool_response": response })
+}
+
+#[test]
+fn a_command_that_ran_no_test_is_named_once_to_each_agent() {
+    let repo = Repo::new();
+    let quiet = "  0 passing (2ms)\n";
+    let object = |out: &str| json!({ "stdout": out, "stderr": "", "interrupted": false });
+    let after = |input: Value| repo.hook("PostToolUse", input);
+    let text = after(ran("npx mocha -g pump", object(quiet)));
+    assert!(text.contains("ran no test"), "{text}");
+    assert!(text.contains("\"0 passing (2ms)\""), "{text}");
+    assert_eq!(after(ran("npx mocha -g pump", object(quiet))), "", "once");
+    assert!(after(ran("npx mocha -g seal", object(quiet))).contains("no test"));
+    let mut helper = ran("npx mocha -g pump", object(quiet));
+    helper["agent_id"] = "a".into();
+    assert!(after(helper).contains("no test"), "another agent");
+    // Codex hands over a text.
+    assert!(after(ran("npx mocha -g codex", quiet.into())).contains("no test"));
+
+    assert_eq!(after(ran("npx mocha", object("  3 passing (2ms)"))), "");
+    assert_eq!(after(ran("cat log.txt", object(quiet))), "");
+    let mut running = object(quiet);
+    running["backgroundTaskId"] = "b1".into();
+    assert_eq!(after(ran("npx mocha -g later", running)), "");
+    // The end of a long output says less than the file that holds all of it.
+    repo.write("long.txt", "  1 failing\n  0 passing (2ms)\n");
+    let mut long = object(quiet);
+    long["persistedOutputPath"] = json!(repo.0.path().join("long.txt"));
+    assert_eq!(after(ran("npx mocha -g long", long)), "");
+
+    // Words of a command stay out of the log.
+    let logs = repo.0.path().join(".git/home");
+    let found = Command::new("grep")
+        .arg("-rl")
+        .arg("pump\"")
+        .arg(logs)
+        .output();
+    assert!(found.unwrap().stdout.is_empty());
+
+    let off = "name = \"org/water\"\nproduct = \"WA\"\n[hooks]\nfile_open = false\n";
+    repo.write(".undercar.toml", off);
+    assert_eq!(after(ran("npx mocha -g off", object(quiet))), "");
+}
+
+#[test]
+fn a_built_file_is_out_of_date_only_if_its_source_differs_from_the_copy_in_its_map() {
+    let repo = Repo::new();
+    let time = |at: &str, seconds: u64| {
+        let file = fs::File::options().write(true).open(repo.0.path().join(at));
+        let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds);
+        file.unwrap().set_modified(time).unwrap();
+    };
+    let build = |copy: &str, at: u64| {
+        repo.write("dist/a.js", "let a=1\n//# sourceMappingURL=a.js.map\n");
+        let map = json!({ "version": 3, "sources": ["../src/a.ts"], "sourcesContent": [copy], "mappings": "" });
+        repo.write("dist/a.js.map", &map.to_string());
+        time("dist/a.js", at);
+    };
+    let agent = std::cell::Cell::new(0);
+    let empty = json!({ "stdout": "", "stderr": "" });
+    let fresh = |mut input: Value| {
+        agent.set(agent.get() + 1);
+        input["agent_id"] = agent.get().to_string().into();
+        input
+    };
+    let run = || repo.hook("PostToolUse", fresh(ran("node dist/a.js", empty.clone())));
+    let open = || {
+        let file = repo.0.path().join("dist/a.js");
+        let input = json!({ "tool_name": "Read", "tool_input": { "file_path": file } });
+        repo.hook("PreToolUse", fresh(input))
+    };
+    repo.write("src/a.ts", "let a = 1\n");
+    repo.git(&["add", "src/a.ts"]);
+    build("let a = 1\n", 1_000);
+    time("src/a.ts", 2_000);
+    assert_eq!(run(), "", "a checkout only sets a new time");
+    repo.write("src/a.ts", "let a = 1\r\n");
+    assert_eq!(run(), "", "Git can change the ends of lines");
+
+    repo.write("src/a.ts", "let a = 2\n");
+    let text = run();
+    assert!(
+        text.contains("dist/a.js is out of date: it was built before the last change of src/a.ts."),
+        "{text}"
+    );
+    assert!(open().contains("is out of date"));
+    // Once for each build.
+    let same = ran("node dist/a.js", empty.clone());
+    assert!(
+        repo.hook("PostToolUse", same.clone())
+            .contains("out of date")
+    );
+    assert_eq!(repo.hook("PostToolUse", same), "");
+
+    let read = json!({ "tool_name": "Read", "tool_input": { "file_path": repo.0.path().join("dist/a.js") } });
+    assert!(!repo.hook("PreToolUse", read).contains("out of date"));
+    let removed = ran("rm -f dist/a.js", empty.clone());
+    assert_eq!(repo.hook("PostToolUse", fresh(removed)), "");
+    // A checkout sets the time of one that is committed.
+    repo.git(&["add", "dist/a.js"]);
+    assert_eq!(run(), "");
+    repo.git(&["rm", "--quiet", "--cached", "dist/a.js"]);
+    // The map can be left over from an earlier build, or hold a text that the build added to.
+    repo.write("dist/a.js", "let a=1\n");
+    time("dist/a.js", 1_000);
+    assert_eq!(run(), "");
+    build("// added\nlet a = 2\n", 1_000);
+    assert_eq!(run(), "");
+    build("let a = 1\n", 1_000);
+
+    // A build can change a text before it puts the copy into the map.
+    time("src/a.ts", 500);
+    assert_eq!(run(), "");
+    time("src/a.ts", 2_000);
+    build("let a = 2\n", 3_000);
+    assert_eq!(run(), "", "built again");
+    assert!(!open().contains("out of date"));
+    // Without a copy nobody can tell.
+    repo.write(
+        "dist/a.js.map",
+        r#"{"version":3,"sources":["../src/a.ts"],"mappings":""}"#,
+    );
+    repo.write("src/a.ts", "let a = 3\n");
+    time("dist/a.js", 1_000);
+    assert_eq!(run(), "");
+}
+
 #[test]
 fn an_overloaded_computer_is_said_once_to_each_agent_and_not_logged() {
     let repo = Repo::new();

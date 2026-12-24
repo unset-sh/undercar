@@ -5,7 +5,7 @@
 use crate::{
     Result,
     branch::Notes,
-    client,
+    built, client,
     codes::{self, Code, Config},
     computer, finish,
     guides::{self, Guide},
@@ -17,7 +17,7 @@ use crate::{
     marks::{self, Standing},
     named::Said,
     others::{self, Others},
-    procedures, related,
+    procedures, ran, related,
     report::{LEAD, Role, after_label, count, labelled, lead, rejected, requirements, role, short},
     share::{EVERY, start},
     since, skills,
@@ -31,6 +31,7 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
     fmt::Write as _,
     fs,
+    hash::{DefaultHasher, Hash, Hasher},
     path::{Path, PathBuf},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -70,6 +71,8 @@ const CONFLICT: &str = "conflict";
 /// Said once to each agent, below the first notes about a file. Whoever has to look for a way to
 /// object will not do it.
 const OBJECT: &str = "If a note turns out wrong, or useless for this file, tell the next agent: undercar mark CODE wrong \"WHY\", or useless \"WHY\". It is shared at once, so leave out anything personal or secret.\n";
+/// A longer output of a command is not read as a whole, in bytes.
+const OUTPUT: u64 = 4 * 1024 * 1024;
 /// How long tests may run when an agent finishes. The client gives up a little later.
 const TESTS: Duration = Duration::from_secs(120);
 
@@ -1572,6 +1575,19 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
         rows.extend(told.iter().map(|n| row(Event::Shown, n)));
     }
     for path in &new {
+        // After a shell command it is looked at again, because the command can build it.
+        if command.is_none()
+            && let Some((build, words)) = built::outdated(&log.here.root, path)
+            && !mine
+                .iter()
+                .any(|r| said_before(r, Event::Outdated, path, &build))
+        {
+            text += &words;
+            rows.push(Row {
+                detail: build,
+                ..row(Event::Outdated, path)
+            });
+        }
         // A note that another agent changed on disk is still new to this one.
         let own = |r: &&Row| r.agent == agent;
         let known = |note: &str| {
@@ -1641,6 +1657,88 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
         ..row(Event::Shown, &guide)
     }));
     Ok(((!text.is_empty()).then_some(text), rows))
+}
+
+fn said_before(row: &Row, event: Event, target: &str, detail: &str) -> bool {
+    row.event == event && row.target == target && row.detail == detail
+}
+
+/// What a shell command printed, and whether that is all of it. Claude Code hands over an object
+/// and Codex a text. `None` while it still runs in the background.
+fn printed(response: &Value) -> Option<(String, bool)> {
+    if let Some(text) = response.as_str() {
+        return Some((text.to_owned(), !text.contains(" truncated\u{2026}")));
+    }
+    if response["interrupted"] == true || !response["backgroundTaskId"].is_null() {
+        return None;
+    }
+    let field = |name: &str| response[name].as_str().unwrap_or_default();
+    // What is too long is in a file.
+    if let Some(path) = response["persistedOutputPath"].as_str() {
+        let small = fs::metadata(path).is_ok_and(|m| m.len() <= OUTPUT);
+        let whole = small.then(|| fs::read(path).ok()).flatten()?;
+        return Some((String::from_utf8_lossy(&whole).into_owned(), true));
+    }
+    Some((format!("{}\n{}", field("stdout"), field("stderr")), true))
+}
+
+/// What to say about a shell command that has run: that it ran no test, or used a built file that
+/// is out of date. Both look like success, and each is said once.
+fn after(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Row>)> {
+    let agent = input["agent_id"].as_str().unwrap_or_default();
+    let command = input["tool_input"]["command"].as_str().unwrap_or_default();
+    let root = &log.here.root;
+    if !settings(root).is_none_or(|c| c.file_open) {
+        return Ok((None, Vec::new()));
+    }
+    let mut found = Vec::new();
+    // In a workspace, one name can stand for the tests of several packages. And a test can have a
+    // program of its own, which counts nothing.
+    let one_crate = || {
+        let manifest = fs::read_to_string(cwd.join("Cargo.toml"));
+        manifest.is_ok_and(|m| !m.contains("[workspace") && !m.contains("harness"))
+    };
+    if let Some((output, whole)) = printed(&input["tool_response"])
+        && let Some(text) = ran::nothing(command, &output, whole, one_crate())
+    {
+        found.push((Event::Untested, String::new(), hash(command), text));
+    }
+    for path in named(&input["tool_input"], cwd, root) {
+        if ran::uses(command, &path)
+            && let Some((build, text)) = built::outdated(root, &path)
+        {
+            found.push((Event::Outdated, path, build, text));
+        }
+    }
+    if found.is_empty() {
+        return Ok((None, Vec::new()));
+    }
+    let known = log.turn()?;
+    let new = |event: Event, target: &str, detail: &str| {
+        let mut mine = known.iter().filter(|r| r.agent == agent);
+        !mine.any(|r| said_before(r, event, target, detail))
+    };
+    let (mut out, mut rows) = (String::new(), Vec::new());
+    for (event, target, detail, text) in found {
+        if new(event, &target, &detail) {
+            out += &text;
+            rows.push(Row {
+                agent: agent.into(),
+                tool: "Bash".into(),
+                target,
+                detail,
+                ..log.row(event)
+            });
+        }
+    }
+    Ok(((!out.is_empty()).then_some(out), rows))
+}
+
+/// Stands for a text that must not get into the log.
+fn hash(text: &str) -> String {
+    let mut hasher = DefaultHasher::new();
+    text.hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
 }
 
 /// Looks at what this session changed when its agent wants to stop. Returns why it should not yet.
@@ -1929,7 +2027,7 @@ pub fn answer(raw: &str, fallback: Option<&Path>) -> Result<Option<String>> {
     );
     let stops = event == "Stop";
     let known = match event {
-        "PreToolUse" => input["tool_target_is_remote"] != true,
+        "PreToolUse" | "PostToolUse" => input["tool_target_is_remote"] != true,
         "UserPromptSubmit" => true,
         "SessionStart" => input["source"] == "compact",
         "Stop" => true,
@@ -1946,6 +2044,12 @@ pub fn answer(raw: &str, fallback: Option<&Path>) -> Result<Option<String>> {
         return Ok(None);
     };
     let log = Log::open(id, here)?;
+    if event == "PostToolUse" {
+        // It comes after every command, so it does nothing else.
+        let (text, rows) = after(&input, cwd, &log)?;
+        log.add(&rows)?;
+        return Ok(text.map(|text| context(event, &text)));
+    }
     let last = log.rows.last().and_then(|r| r.before(SystemTime::now()));
     let paused = event == "UserPromptSubmit" && last.is_some_and(|age| age > EVERY);
     // Both at once, because a person waits for the agent now.
@@ -2021,7 +2125,12 @@ pub fn answer(raw: &str, fallback: Option<&Path>) -> Result<Option<String>> {
         if stops {
             return json!({ "decision": "block", "reason": text }).to_string();
         }
-        json!({ "hookSpecificOutput": { "hookEventName": event, "additionalContext": text } })
-            .to_string()
+        context(event, &text)
     }))
+}
+
+/// The answer that gives an agent a text.
+fn context(event: &str, text: &str) -> String {
+    json!({ "hookSpecificOutput": { "hookEventName": event, "additionalContext": text } })
+        .to_string()
 }
