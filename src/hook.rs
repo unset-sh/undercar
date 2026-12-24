@@ -1516,6 +1516,7 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
     // A file beyond the first few does not count as seen, so it can still bring up its notes.
     let counts = |p: &&String| seen.contains(p.as_str()) || new.contains(p);
     rows.extend(paths.iter().filter(counts).map(|p| row(event, p)));
+    rows.extend(fresh.iter().map(|p| row(Event::New, p)));
     if new.is_empty() && fresh.is_empty() && guided.is_empty() && !first {
         return Ok((None, rows));
     }
@@ -1732,7 +1733,14 @@ fn stop(input: &Value, log: &Log) -> Result<(Option<String>, Vec<Row>)> {
         return Ok((None, Vec::new()));
     }
     let before = Snapshot::at_in(&log.here.root, &base)?;
-    let all = finish::look(&files, &before, TESTS);
+    // Only the last run of a rule counts, and every test of it has to have passed.
+    let passed = |rule: &str, version: &str| {
+        let ran = |r: &&Row| r.event == Event::Rule && r.target == rule;
+        let rows = log.rows.iter().rev().skip_while(|r| !ran(r));
+        let mut last = rows.take_while(|r| r.event != Event::Finish).filter(ran);
+        last.clone().next().is_some() && last.all(|r| r.tool == version && r.result == "passed")
+    };
+    let all = finish::look_again(&files, &before, TESTS, passed);
     let bad = ["failed", "skipped", "missing"];
     let told = log.rows.iter().filter(|r| r.event == Event::Rule);
     let told = told.filter(|r| bad.contains(&r.result.as_str()));
@@ -1741,6 +1749,7 @@ fn stop(input: &Value, log: &Log) -> Result<(Option<String>, Vec<Row>)> {
     let mut hold = Vec::new();
     for rule in &all.rules {
         let row = |result: &str, detail: String| Row {
+            tool: rule.version.clone(),
             target: rule.path.clone(),
             result: result.into(),
             detail,
@@ -1780,6 +1789,91 @@ fn stop(input: &Value, log: &Log) -> Result<(Option<String>, Vec<Row>)> {
         ..log.row(Event::Finish)
     });
     Ok((text, rows))
+}
+
+/// The code that a helper opened after it had changed, and that changed again after the helper.
+fn repaired<'a>(rows: &[&'a Row]) -> BTreeSet<&'a str> {
+    let code =
+        |r: &Row| matches!(r.event, Event::Change | Event::New) && guides::is_code(&r.target);
+    // A file seen to change on disk is logged for whoever opened it last, so that says nothing
+    // about who did it.
+    let writes = |r: &&&Row| code(r) && r.detail.is_empty();
+    let writers: HashSet<_> = rows.iter().filter(writes).map(|r| &r.agent).collect();
+    let mut changed = HashSet::new();
+    // By helper: where it was last at work, and which changed files it opened.
+    let mut helpers: BTreeMap<&str, (usize, BTreeSet<&str>)> = BTreeMap::new();
+    for (at, row) in rows.iter().enumerate() {
+        if code(row) {
+            changed.insert(row.target.as_str());
+        }
+        let works = matches!(row.event, Event::Open | Event::Run);
+        if works && !row.agent.is_empty() && !writers.contains(&row.agent) {
+            let (last, opened) = helpers.entry(&row.agent).or_default();
+            *last = at;
+            opened.extend(changed.get(row.target.as_str()));
+        }
+    }
+    let after = |(last, opened): (usize, BTreeSet<&'a str>)| {
+        let later = rows[last..].iter().filter(|r| code(r));
+        let later = later.map(|r| r.target.as_str());
+        later.filter(move |t| opened.contains(t))
+    };
+    helpers.into_values().flat_map(after).collect()
+}
+
+/// Asks once in a session to save what broke the change, when the agent commits a file that changed
+/// again after a helper had looked at it. At the start of a task it is forgotten by then, and at
+/// the end it would take the place of the agent's report.
+fn lesson(input: &Value, log: &Log, new: &[Row]) -> Result<Option<(String, Row)>> {
+    let command = input["tool_input"]["command"].as_str();
+    let Some(command) = command.filter(|c| guides::runs(c, "git commit")) else {
+        return Ok(None);
+    };
+    let helper = input["agent_id"].as_str().is_some_and(|a| !a.is_empty());
+    let asked = log.rows.iter().any(|r| r.event == Event::Asked);
+    if helper || asked || guides::runs(command, "undercar save") {
+        return Ok(None);
+    }
+    // What a script changed is found out only with the next call, which can be this one.
+    let rows: Vec<_> = log.rows.iter().chain(new).collect();
+    // The agent knows how, also where notes are part of the code and need no `save`.
+    let finding = |r: &&&Row| {
+        matches!(r.event, Event::Saved | Event::Change | Event::New)
+            && Code::of_file(&r.target).is_some_and(|c| c.kind == "410")
+    };
+    if rows.iter().any(|r| finding(&r)) {
+        return Ok(None);
+    }
+    let files = repaired(&rows);
+    let Some(config) = settings(&log.here.root).filter(|c| c.finish && !files.is_empty()) else {
+        return Ok(None);
+    };
+    let all = Snapshot::worktree_in(&log.here.root)?;
+    let index = Index::build(&all);
+    let about = |path: &&str| {
+        index
+            .about(path)
+            .map(|l| l.from.clone())
+            .collect::<Vec<_>>()
+    };
+    let notes: BTreeSet<_> = files.iter().flat_map(about).collect();
+    let notes = notes.iter().filter(|n| is_finding(&all, n));
+    let codes = notes.filter_map(|n| Some(Header::parse(all.text(n)?).ok()?.0.code));
+    let codes: Vec<_> = codes.take(NOTES).collect();
+    let save = config.branch.map_or("", |_| ", then undercar save");
+    let place = match codes.is_empty() {
+        true => "Make a finding".to_owned(),
+        false => format!(
+            "Add it to a finding that fits ({}), or make one",
+            codes.join(", ")
+        ),
+    };
+    Ok(Some((
+        format!(
+            "Files changed after a helper looked at your work. If it found a situation that broke the change, save it now for the next agent: what to try, not how you repaired it. {place}: undercar new COMPONENT finding \"TITLE\" --file PATH{save}. If nobody else can meet it, save nothing.\n"
+        ),
+        log.row(Event::Asked),
+    )))
 }
 
 /// What the main branch would not take from the commits of this session. Git finds that out for
@@ -2042,7 +2136,11 @@ pub fn answer(raw: &str, fallback: Option<&Path>) -> Result<Option<String>> {
         }),
         "UserPromptSubmit" => asked(&input, cwd, &log),
         "SessionStart" => again(&log),
-        _ => before(&input, cwd, &log),
+        _ => before(&input, cwd, &log).and_then(|(text, mut rows)| {
+            let (more, row) = lesson(&input, &log, &rows)?.unzip();
+            rows.extend(row);
+            Ok((join(text, more), rows))
+        }),
     };
     let (text, mut rows) = match done {
         Ok(done) => done,
