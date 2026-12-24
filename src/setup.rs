@@ -215,7 +215,8 @@ fn part(text: &str) -> Option<(usize, usize)> {
 }
 
 fn marked(body: &str) -> String {
-    format!("{START}{body}{END}")
+    // Formatters of Markdown put these empty lines there, and then the part would look outdated.
+    format!("{START}\n{body}\n{END}")
 }
 
 fn agents_part(config: &Config) -> String {
@@ -284,6 +285,9 @@ fn change(
     let new = tools::write(&raw, &config.tools);
     Config::parse(&new)?;
     plan.set(CONFIG, Some(raw), Some(new));
+    if !plan.changes.is_empty() {
+        plan.says.extend(tools::format(files));
+    }
     if let Some(old) = plan.read("AGENTS.md")?
         && let Some((start, end)) = part(&old)
     {
@@ -401,6 +405,7 @@ pub fn init(
         plan.says
             .push("undercar tools and undercar hooks list what else fits this repository.".into());
     }
+    plan.says.extend(tools::format(files));
     if !tools::on_path("undercar") {
         plan.says.push(
             "The clients start a program named undercar, and none is on your PATH. Install it with cargo install --locked --path FOLDER, from Undercar's own repository.".into(),
@@ -484,7 +489,12 @@ fn hooks_out(plan: &mut Plan, events: &Events) -> Result<()> {
         let new = cut_hooks(&now, &out);
         // Nothing is left of a file that `init` created. The order can differ from its own.
         let own = out == all && add_hooks(None, &all).as_ref() == Some(&now)
-            || new.is_some() && new == add_hooks(None, &[]);
+            || new.is_some() && new == add_hooks(None, &[])
+            // After a formatter, the text can't tell who made the file.
+            || new.as_ref().is_some_and(|n| {
+                serde_json::from_str(n).is_ok_and(|v: serde_json::Value| v == serde_json::json!({}))
+                    && add_hooks(Some(n), &all).as_ref() != Some(&now)
+            });
         match new {
             _ if own => plan.set(path, Some(old), None),
             Some(new) => plan.set(path, Some(old), Some(new)),
@@ -574,25 +584,59 @@ fn add_hooks(old: Option<&str>, events: &Events) -> Option<String> {
 
 /// Takes our hooks out. The largest part that is still as `init` wrote it goes first.
 fn cut_hooks(old: &str, events: &Events) -> Option<String> {
-    let mut new = cut(old, &all_hooks(events)).unwrap_or_else(|| old.to_owned());
-    for (name, line) in events.iter().copied() {
-        for part in [&event(name, line), line] {
-            new = cut(&new, part).unwrap_or(new);
+    let mut new = old.to_owned();
+    let mut left = true;
+    for cut in [cut, cut_formatted] {
+        if !left {
+            break;
         }
+        new = cut(&new, &all_hooks(events)).unwrap_or(new);
+        for (name, line) in events.iter().copied() {
+            for part in [&event(name, line), line] {
+                new = cut(&new, part).unwrap_or(new);
+            }
+        }
+        left = events.iter().any(|e| has_hook(&new, e.0));
     }
-    let left = events.iter().any(|e| has_hook(&new, e.0));
     let good = !left && new != old && serde_json::from_str::<serde_json::Value>(&new).is_ok();
     good.then_some(new)
 }
 
 /// Takes out exactly what `init` put in. `None` if it was changed since.
 fn cut(text: &str, entry: &str) -> Option<String> {
-    let after = format!("{entry},");
-    let before = format!(",{entry}");
-    let with_comma = [&after, &before].into_iter().find(|e| text.contains(*e));
-    let entry = with_comma.map_or(entry, String::as_str);
-    let (before, after) = text.split_once(entry)?;
+    let with_comma = commas(entry).into_iter().find(|e| text.contains(e));
+    let (before, after) = text.split_once(with_comma.as_deref().unwrap_or(entry))?;
     Some(format!("{before}{after}"))
+}
+
+/// The same after a formatter, which only moves spaces and lines.
+fn cut_formatted(text: &str, entry: &str) -> Option<String> {
+    let with_comma = commas(entry).iter().find_map(|e| spaced(text, e));
+    let (start, end) = with_comma.or_else(|| spaced(text, entry))?;
+    Some(format!("{}{}", text[..start].trim_end(), &text[end..]))
+}
+
+fn commas(entry: &str) -> [String; 2] {
+    [format!("{entry},"), format!(",{entry}")]
+}
+
+/// Where some JSON is in a text, whatever the space between its parts.
+fn spaced(text: &str, entry: &str) -> Option<(usize, usize)> {
+    fn parts(text: &str) -> impl Iterator<Item = (usize, char)> {
+        let (mut inside, mut escaped) = (false, false);
+        text.char_indices().filter(move |(_, c)| {
+            let kept = inside || !c.is_whitespace();
+            inside ^= *c == '"' && !escaped;
+            escaped = inside && *c == '\\' && !escaped;
+            kept
+        })
+    }
+    let want: Vec<_> = parts(entry).collect();
+    let all: Vec<_> = parts(text).collect();
+    let same = |w: &&[(usize, char)]| w.iter().map(|p| p.1).eq(want.iter().map(|p| p.1));
+    let found = all.windows(want.len().max(1)).find(same)?;
+    let (last, c) = found.last()?;
+    Some((found[0].0, last + c.len_utf8()))
 }
 
 /// Plans to write the templates that are missing. Those that people changed stay as they are.

@@ -7,6 +7,7 @@ A Rust program that gives coding agents the rules, decisions, guides and skills 
 - **Work on a branch and open a pull request.** Only a person merges. Commits carry no AI attribution, also if your client adds it by itself.
 
 <!-- undercar:start -->
+
 ## Undercar
 
 The rules, decisions, guides and skills of this repository are in `undercar/`.
@@ -15,4 +16,5 @@ The rules, decisions, guides and skills of this repository are in `undercar/`.
 - **If nothing from Undercar appears when you open a file,** run `undercar links PATH` before you change it.
 - **After you change a note,** run `undercar save "WHY"`. It shares notes at once, and says where a person has to approve a rule, decision, design, guide or skill.
 - **If `undercar/` is missing,** run `undercar sync`. Without Undercar, run `git fetch origin "refs/heads/undercar/*:refs/remotes/origin/undercar/*" && mkdir -p undercar && for b in notes rules; do git archive "origin/undercar/$b" | tar -x -C undercar; done`, and read the notes that name your files. If neither works, say that you don't know the rules of this repository.
+
 <!-- undercar:end -->

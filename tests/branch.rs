@@ -6,6 +6,8 @@ use std::{
     process::{Command, Output},
 };
 
+mod template;
+
 const RULE: &str = "notes/00-common/XX-00-04-00-220-001-limits.md";
 const OTHER: &str = "notes/00-common/XX-00-04-00-220-002-speed.md";
 const FREE: &str = "notes/00-common/XX-00-03-00-110-001-build.md";
@@ -25,6 +27,10 @@ fn note(code: &str, id: u8, title: &str, body: &str) -> String {
 impl Place {
     /// A server, and a first clone `a` whose notes have moved to their own branches.
     fn new() -> Self {
+        Self(template::copy(|| Self::make().0))
+    }
+
+    fn make() -> Self {
         let place = Self(tempfile::tempdir().unwrap());
         fs::create_dir(place.at("hub.git")).unwrap();
         place.git("hub.git", &["init", "--quiet", "--bare", "-b", "main"]);
@@ -1715,4 +1721,45 @@ fn a_line_that_looks_like_a_field_needs_a_reason() {
     place.good("a", &["save"]);
     let log = place.git("hub.git", &["log", "-1", "--format=%s", "undercar/notes"]);
     assert_eq!(log, "Archived: Built");
+}
+
+#[test]
+fn a_notes_folder_that_lost_its_repository_is_made_again() {
+    let place = Place::new();
+    for name in ["moved", "pruned"] {
+        place.clone("b");
+        fs::rename(place.at("b"), place.at(name)).unwrap();
+        // Without the record the pointer is dead. The notes must not be read from the code.
+        if name == "pruned" {
+            fs::remove_dir_all(place.at("pruned/.git/worktrees")).unwrap();
+        }
+        let text = place.good(name, &["sync"]);
+        assert!(text.contains("created notes/"), "{text}");
+        assert!(place.exists(name, FREE) && place.exists(name, RULE));
+    }
+}
+
+#[test]
+fn variables_of_a_git_hook_and_a_damaged_commit_graph_change_no_answer() {
+    let place = Place::new();
+    let in_hook = |args: &[&str]| {
+        let mut run = place.command("a", env!("CARGO_BIN_EXE_undercar"));
+        let out = run.args(args).env("GIT_WORK_TREE", ".").output().unwrap();
+        let text = String::from_utf8([out.stdout, out.stderr].concat()).unwrap();
+        assert!(out.status.success(), "{args:?}: {text}");
+        text
+    };
+    let text = in_hook(&["sync"]);
+    assert!(!text.contains("created notes/"), "{text}");
+    place.swap("a", FREE, "Run cargo.", "Run just.");
+    assert!(in_hook(&["status"]).contains("1 note"));
+    in_hook(&["save", "The command changed"]);
+
+    let notes = || place.git("hub.git", &["rev-parse", "undercar/notes"]);
+    let before = notes();
+    fs::create_dir_all(place.at("a/.git/objects/info")).unwrap();
+    place.write("a", ".git/objects/info/commit-graph", "");
+    let text = place.says("a", &["save", "Nothing"]);
+    assert!(!text.contains("Saved for everyone"), "{text}");
+    assert_eq!(before, notes());
 }
