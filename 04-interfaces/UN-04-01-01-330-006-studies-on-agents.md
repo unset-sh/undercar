@@ -26,10 +26,10 @@ A separate reviewer helps a little, and precise findings let a cheaper model rep
 | A checker names each broken rule | A mid-sized model with it repaired 90% of runs, and the largest model alone 45%, at about a fifth of the cost. The smallest model reached 69% with it and 26% without [S2] | The author's company makes the checker |
 | Web search while coding | From 0.7 points worse to 2.6 points better, for eight models [S3] | One large gain came with an instruction to search more |
 | Low-risk changes are approved without a person | Median review time 35% shorter [S4] | Meta measured its own system, without random assignment |
-| Instruction files such as `AGENTS.md` | No significant change in solved tasks and up to 23% more cost. Overviews did not help agents find files. A tool that the file names is used far more often [S5] | ETH Zurich and LogicStar.ai, not Anthropic, to whom the result is often credited |
+| Instruction files such as `AGENTS.md` | No significant change in solved tasks. Up to 23% more cost with files that a model wrote, and up to 19% with those of developers, which did better. Overviews did not help agents find files. A tool that the file names is used far more often [S5] | ETH Zurich and LogicStar.ai, not Anthropic, to whom the result is often credited |
 | The same, on small pull requests | 29% less time and 17% less output at the median [S6] | One agent, and success was not measured |
-| Length, place in the file, a contradiction in a second file | No measurable effect on whether one instruction was followed, from 25 to 500 lines [S7] | One simple instruction, 1,650 runs. The task and the length of the session mattered more |
-| Pull requests before and after a project got such a file | 28% of 148 projects had at least 20% more merged, 26% at least 20% fewer [S8] | Only a before and after |
+| Length, place in the file, a contradiction in a second file | No effect found on whether one instruction was followed, from 25 to 500 lines [S7] | One simple instruction, 1,650 runs. The task and the length of the session mattered more |
+| Pull requests before and after a project got such a file | The share that was merged rose by at least 20% in 28% of 148 projects, and fell by at least 20% in 26% [S8] | Only a before and after |
 
 So Undercar asks for one review by a fresh helper, gives it places and goals but no fix, and leaves web search to the client.
 
