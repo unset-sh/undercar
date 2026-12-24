@@ -5,7 +5,7 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 fn git(folder: &Path, args: &[&str]) -> String {
@@ -75,6 +75,25 @@ impl World {
             &self.at(who),
             &["push", "--quiet", "--force", "origin", &to],
         );
+    }
+
+    /// Pushes a branch whose newest commit is this many hours old, and goes back to the main one.
+    fn push_old(&self, branch: &str, hours: u64) {
+        let other = self.at("other");
+        git(&other, &["add", "."]);
+        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+        let then = now.unwrap().as_secs() - hours * 3600;
+        let done = Command::new("git")
+            .current_dir(&other)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(["commit", "--quiet", "-m", branch])
+            .env("GIT_COMMITTER_DATE", format!("@{then} +0000"))
+            .status();
+        assert!(done.unwrap().success());
+        let to = format!("HEAD:refs/heads/{branch}");
+        git(&other, &["push", "--quiet", "origin", &to]);
+        git(&other, &["reset", "--quiet", "--hard", "origin/main"]);
     }
 
     fn hook(&self, who: &str, session: &str, event: &str, extra: Value) -> Value {
@@ -270,6 +289,133 @@ fn a_shallow_clone_and_a_switch_keep_it_silent() {
     std::thread::sleep(Duration::from_millis(300));
     let own = git(&world.at("me"), &["for-each-ref", "refs/undercar"]);
     assert_eq!(own, "");
+}
+
+#[test]
+fn a_quiet_branch_is_named_once_per_session() {
+    let world = World::new();
+    world.write("other", "pump.rs", "1\ntwo\nthree\nfour\nfive\nsix\n");
+    world.write("other", "valve.rs", "paused\n");
+    world.push_old("paused", 20);
+    world.start("a");
+    let text = world.open("a", "pump.rs");
+    assert!(
+        text.starts_with("pump.rs also changed on the branch paused, 20 hours ago"),
+        "{text}"
+    );
+    assert!(text.contains("may be paused or dropped"), "{text}");
+    // The command for the rest of its files works as it is shown.
+    let command = text.trim().split("All of them: git ").nth(1).unwrap();
+    let words: Vec<_> = command.split(' ').collect();
+    assert!(git(&world.at("me"), &words).contains("valve.rs"));
+    assert_eq!(world.open("a", "valve.rs"), "");
+    // Another session has not heard of it.
+    let text = world.open("b", "valve.rs");
+    assert!(text.contains("the branch paused, "), "{text}");
+}
+
+#[test]
+fn a_quiet_branch_that_gets_a_new_commit_is_named_again() {
+    let world = World::new();
+    world.write("other", "pump.rs", "1\ntwo\nthree\nfour\nfive\nsix\n");
+    world.write("other", "valve.rs", "paused\n");
+    world.write("other", "tank.rs", "paused\n");
+    world.push_old("paused", 20);
+    world.write("me", "tank.rs", "mine\n");
+    world.start("a");
+    assert!(world.open("a", "pump.rs").contains("the branch paused, "));
+    assert_eq!(world.open("a", "valve.rs"), "");
+    let other = world.at("other");
+    git(&other, &["fetch", "--quiet"]);
+    git(&other, &["reset", "--quiet", "--hard", "origin/paused"]);
+    world.write("other", "new.rs", "new\n");
+    world.push("other", "paused", "goes on");
+    // The hook does this itself after some minutes.
+    let copies = "+refs/heads/*:refs/undercar/heads/*";
+    git(&world.at("me"), &["fetch", "--quiet", "origin", copies]);
+    let text = world.open("a", "tank.rs");
+    assert!(text.contains("the branch paused, "), "{text}");
+    assert!(!text.contains("dropped"), "{text}");
+}
+
+#[test]
+fn a_quiet_branch_is_named_again_after_an_older_commit_or_a_shortened_history() {
+    let world = World::new();
+    world.write("other", "pump.rs", "1\ntwo\nthree\nfour\nfive\nsix\n");
+    world.write("other", "valve.rs", "paused\n");
+    world.push_old("paused", 20);
+    let files = ["valve.rs", "one.rs", "two.rs"];
+    for file in &files[1..] {
+        world.write("me", file, "mine\n");
+    }
+    world.start("a");
+    assert!(world.open("a", "pump.rs").contains("the branch paused, "));
+    // It got a commit that was made some time ago.
+    let other = world.at("other");
+    git(&other, &["fetch", "--quiet"]);
+    git(&other, &["reset", "--quiet", "--hard", "origin/paused"]);
+    for file in files {
+        world.write("other", file, "later\n");
+    }
+    world.push_old("paused", 13);
+    let copies = "+refs/heads/*:refs/undercar/heads/*";
+    git(&world.at("me"), &["fetch", "--quiet", "origin", copies]);
+    assert!(world.open("a", "valve.rs").contains("the branch paused, "));
+    assert_eq!(world.open("a", "one.rs"), "");
+    let short = json!({ "source": "compact" });
+    world.hook("me", "a", "SessionStart", short);
+    let text = world.open("a", "two.rs");
+    assert!(text.contains("the branch paused, "), "{text}");
+}
+
+#[test]
+fn a_branch_that_rests_for_a_night_or_goes_on_is_named_at_every_file() {
+    let world = World::new();
+    let pump = "1\ntwo\nthree\nfour\nfive\nsix\n";
+    world.write("other", "pump.rs", pump);
+    world.write("other", "valve.rs", "short\n");
+    world.push_old("short", 11);
+    // These changes are old, but the branch got a new commit in another file.
+    world.write("other", "pump.rs", &pump.replace("six", "6"));
+    world.write("other", "valve.rs", "awake\n");
+    world.push_old("awake", 30);
+    let other = world.at("other");
+    git(&other, &["fetch", "--quiet"]);
+    git(&other, &["reset", "--quiet", "--hard", "origin/awake"]);
+    world.write("other", "new.rs", "new\n");
+    world.push("other", "awake", "goes on");
+    world.start("a");
+    for path in ["pump.rs", "valve.rs"] {
+        let text = world.open("a", path);
+        assert!(text.contains("the branch short, "), "{path}: {text}");
+        assert!(text.contains("the branch awake, "), "{path}: {text}");
+        assert!(!text.contains("paused"), "{path}: {text}");
+    }
+}
+
+#[test]
+fn quiet_branches_do_not_push_work_that_goes_on_out_of_the_list() {
+    let world = World::new();
+    world.write("other", "valve.rs", "1\n");
+    world.push_old("awake", 40);
+    let other = world.at("other");
+    git(&other, &["fetch", "--quiet"]);
+    git(&other, &["reset", "--quiet", "--hard", "origin/awake"]);
+    world.write("other", "new.rs", "new\n");
+    world.push("other", "awake", "goes on");
+    git(&other, &["reset", "--quiet", "--hard", "origin/main"]);
+    for (branch, hours) in [("one", 20), ("two", 25), ("three", 30)] {
+        world.write("other", "valve.rs", &format!("{branch}\n"));
+        world.push_old(branch, hours);
+    }
+    world.start("a");
+    let text = world.open("a", "valve.rs");
+    assert!(
+        text.starts_with("valve.rs also changed on the branch awake, "),
+        "{text}"
+    );
+    assert!(text.contains("the branch one, "), "{text}");
+    assert!(!text.contains("the branch two, "), "{text}");
 }
 
 #[test]

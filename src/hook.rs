@@ -1599,11 +1599,12 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
     if files.config.is_some()
         && let Some(others) = Others::new(&log.here.root)
     {
-        for (path, words, result) in others.about(&code) {
-            text += &words;
+        for told in others.about(&code, others::quiet(mine.iter().copied())) {
+            text += &told.text;
             rows.push(Row {
-                result: result.into(),
-                ..row(Event::Elsewhere, &path)
+                result: told.result.into(),
+                detail: told.branches,
+                ..row(Event::Elsewhere, &told.path)
             });
         }
     }
@@ -2063,10 +2064,12 @@ pub fn answer(raw: &str, fallback: Option<&Path>) -> Result<Option<String>> {
         rows.extend(branch(&log));
     }
     let mut said = join(trouble, text);
-    if let Some(said) = &said {
+    // A shortened history is logged also without a text, because the agent lost what it was told.
+    if said.is_some() || event == "SessionStart" {
+        let length = said.as_deref().unwrap_or_default().chars().count();
         rows.push(Row {
             tool: event.into(),
-            result: said.chars().count().to_string(),
+            result: length.to_string(),
             ..log.row(Event::Told)
         });
     }
