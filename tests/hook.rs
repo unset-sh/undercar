@@ -212,6 +212,11 @@ fn a_command_that_changes_the_folder_is_about_the_files_there() {
         format!(
             "cd {there} && apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: src/pump.rs\n@@\n*** End Patch\nEOF"
         ),
+        format!("git -C {there} commit -m \"fix(pump): stop; now\n\nmore | text\" src/pump.rs"),
+        format!("(cd {there} && echo \"a) b\" && cat src/pump.rs)"),
+        format!("git clone -q URL {there}/new && cd {there}/new && cat src/pump.rs"),
+        format!("git --work-tree {there} diff 2>&1 src/pump.rs"),
+        format!("\\cd {there}; cat src/pump.rs"),
     ] {
         assert_eq!(call(&command), "", "{command}");
     }
@@ -250,7 +255,20 @@ fn a_command_that_changes_the_folder_is_about_the_files_there() {
         format!("cd {there} && git pull -q && cd - && cat src/pump.rs"),
         format!("git -C {there} log -3; git diff src/pump.rs"),
         format!("ls {there}; rsync -a {there}/ . && cat src/pump.rs"),
-        "cd nope 2>/dev/null || true; cat src/pump.rs".into(),
+        "cat docs/no; cat src/pump.rs # isn't it".into(),
+        format!("(cd {there} && grep -n \"fn start(\" src/pump.rs) && cat src/pump.rs"),
+        format!("(cd {there} && rg 'foo\\(' src); cat src/pump.rs"),
+        format!("x=\"$(cd {there} && pwd)\"; cat src/pump.rs"),
+        format!("R=$(pwd); cd {there} && ls; cd \"$R\" && cat src/pump.rs"),
+        format!("cd {there} && ls; cd \"$OLDPWD\" && cat src/pump.rs"),
+        format!("cd {there} && ls; cd \"$SOME_PROJECT\" && cat src/pump.rs"),
+        "rg 'cd ' src/pump.rs".into(),
+        format!("bash -c 'cd {there} && ls'; cat src/pump.rs"),
+        format!("grep -n \"cd {there}\" src/pump.rs"),
+        format!("cd {there} & cat src/pump.rs"),
+        format!("pushd {there} && cd src && ls && popd && cat src/pump.rs"),
+        "python3 -c \"print(open('src/pump.rs').read())\"".into(),
+        "mkdir -p out && cd out && cat ../src/pump.rs".into(),
     ] {
         assert!(call(&command).contains("WA-01"), "{command}");
     }
@@ -665,7 +683,7 @@ fn every_way_to_lay_out_tests_gives_its_command_and_helpers_give_none() {
     let helper = "pub fn help() { water::pump::start(); }\n";
     #[rustfmt::skip]
     #[allow(clippy::type_complexity)]
-    let cases: [(&str, &str, &[(&str, &str)], Option<&str>); 8] = [
+    let cases: [(&str, &str, &[(&str, &str)], Option<&str>); 14] = [
         ("[[test]]\nname = \"zz\"\npath = \"./tests/a.rs\"\n", pump, &[("tests/a.rs", uses)], Some("cargo test --test zz")),
         ("[lib]\npath = \"src/tank.rs\"\n", &own, &[("src/tank.rs", "")], Some("cargo test --lib --bins")),
         ("", pump, &[("tests/it/main.rs", "mod one;\nmod two;\n"), ("tests/it/one.rs", uses), ("tests/it/two.rs", uses)], Some("cargo test --test it")),
@@ -673,6 +691,12 @@ fn every_way_to_lay_out_tests_gives_its_command_and_helpers_give_none() {
         ("", pump, &[("tests/it/main.rs", "mod a;\n"), ("tests/it/a/mod.rs", "mod b;\n"), ("tests/it/a/b.rs", uses)], Some("cargo test --test it")),
         ("", pump, &[("tests/smoke.sh", "water\n")], Some("tests/smoke.sh")),
         ("", pump, &[("tests/common/mod.rs", "pub fn setup_test() { water::pump::start(); }\n")], None),
+        ("", pump, &[("tests/common/mod.rs", "#[allow(dead_code)] // for a test\npub fn help() { water::pump::start();\n    println!(\"a test!\"); }\n")], None),
+        ("", pump, &[("tests/it/main.rs", "mod p;\n"), ("tests/it/p.rs", "#[quickcheck]\nfn a() { water::pump::start(); }\n")], Some("cargo test --test it")),
+        ("", pump, &[("tests/it/main.rs", "mod p;\n"), ("tests/it/p.rs", "use water::pump;\ncases!(a, pump::start());\n")], Some("cargo test --test it")),
+        ("", pump, &[("tests/it/main.rs", "mod p;\n"), ("tests/it/p.rs", "#[cfg_attr(all(), test)]\nfn a() { water::pump::start(); }\n")], Some("cargo test --test it")),
+        ("", pump, &[("tests/suite.rs", "mod api;\n"), ("tests/api/mod.rs", "mod users;\n"), ("tests/api/users.rs", uses)], Some("cargo test --test suite")),
+        ("", pump, &[("tests/pump_test.sql", "water\n")], Some("tests/pump_test.sql")),
         ("", pump, &[("tests/data/x.rs", helper), ("tests/WORDS", "water::pump")], None),
     ];
     for (more, pump, files, want) in cases {

@@ -91,7 +91,17 @@ fn named(input: &Value, cwd: &Path, root: &Path) -> Vec<String> {
     let own = store(root);
     let mut out = Vec::new();
     for (word, at) in words {
-        let there = at.join(&word);
+        // A folder can be new, as after `mkdir out && cd out`, and then only its name can tell.
+        let (word, there) = match at == cwd || at.exists() {
+            true => (word.clone(), at.join(&word)),
+            false => {
+                let there = simple(&at.join(&word));
+                if !there.is_file() {
+                    continue;
+                }
+                (there.to_string_lossy().into_owned(), there)
+            }
+        };
         // The same path can exist in another repository, and the notes here are not about that file.
         // Every worktree of this one has the same notes.
         if at != cwd && there.is_file() && there.parent().and_then(store) != own {
@@ -106,92 +116,230 @@ fn named(input: &Value, cwd: &Path, root: &Path) -> Vec<String> {
 /// What stands between the words of a shell command.
 const GAPS: fn(char) -> bool = |c| c.is_whitespace() || "'\"`;|&<>()".contains(c);
 
+/// A path without `..`, also where nothing exists yet.
+fn simple(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        if part == std::path::Component::ParentDir {
+            out.pop();
+        } else {
+            out.push(part);
+        }
+    }
+    out
+}
+
+/// What a shell knows at one place in a command.
+struct Shell {
+    at: PathBuf,
+    /// Where the whole command began.
+    home: PathBuf,
+    /// Where `cd -` leads.
+    before: PathBuf,
+    /// Where `popd` leads.
+    pushed: Vec<PathBuf>,
+    /// Where the command began, for one that runs beside the shell.
+    start: PathBuf,
+    /// Only for one command, as after `git -C`.
+    once: Option<PathBuf>,
+    quote: Option<char>,
+    word: String,
+    /// The same with a space for each quote, as a word in quotes can be a command itself.
+    parts: String,
+    words: Vec<String>,
+    found: Vec<(String, PathBuf)>,
+}
+
+impl Shell {
+    fn new(at: &Path) -> Self {
+        Self {
+            at: at.to_owned(),
+            home: at.to_owned(),
+            before: at.to_owned(),
+            pushed: Vec::new(),
+            start: at.to_owned(),
+            once: None,
+            quote: None,
+            word: String::new(),
+            parts: String::new(),
+            words: Vec::new(),
+            found: Vec::new(),
+        }
+    }
+
+    fn add(&mut self, c: char) {
+        self.word.push(c);
+        self.parts.push(c);
+    }
+
+    /// The folder that a word names. It can be a new one, and `None` is one that only a shell can
+    /// tell.
+    fn folder(&self, to: &str) -> Option<PathBuf> {
+        let to = match to.strip_prefix('~') {
+            Some(rest) => std::env::home_dir()?.join(rest.trim_start_matches('/')),
+            None if to.contains(['$', '*', '\0']) => return None,
+            None => self.once.as_ref().unwrap_or(&self.at).join(to),
+        };
+        if let Ok(to) = fs::canonicalize(&to) {
+            return Some(to);
+        }
+        Some(simple(&to))
+    }
+
+    fn end_word(&mut self) {
+        let word = std::mem::take(&mut self.word);
+        let parts = std::mem::take(&mut self.parts);
+        if parts.is_empty() {
+            return;
+        }
+        let names = matches!(
+            self.words.last().map(String::as_str),
+            Some("-C" | "--work-tree")
+        );
+        if names || word.starts_with("--work-tree=") {
+            let to = word.strip_prefix("--work-tree=").unwrap_or(&word);
+            // As in `grep -C 3`.
+            let to = self.folder(to).filter(|f| f.is_dir());
+            self.once = to.or(self.once.take());
+        }
+        let at = self.once.as_ref().unwrap_or(&self.at);
+        let more = parts.split(GAPS).filter(|p| !p.is_empty() && *p != word);
+        let all = std::iter::once(word.as_str()).chain(more);
+        self.found
+            .extend(all.map(|w| (w.to_owned(), at.to_owned())));
+        self.words.push(word);
+    }
+
+    /// Ends a command, and hands over the words in it. `beside` is one that changes nothing here,
+    /// as before `&`.
+    fn end(&mut self, beside: bool, out: &mut Vec<(String, PathBuf)>) {
+        self.end_word();
+        let first = |w: &&String| {
+            let given = w.split_once('=').is_some_and(|(name, _)| {
+                let plain = |c: char| c.is_ascii_alphanumeric() || c == '_';
+                !name.is_empty() && name.chars().all(plain)
+            });
+            let opens = [
+                "if", "elif", "while", "until", "then", "else", "do", "{", "!", "time", "command",
+                "builtin",
+            ];
+            !given && !opens.contains(&w.as_str())
+        };
+        let words = std::mem::take(&mut self.words);
+        // As in `timeout 5 bash -lc "cd folder && ls"`.
+        let mut last = words.iter().skip_while(|w| {
+            let name = w.rsplit('/').next().unwrap_or_default();
+            !["sh", "bash", "zsh", "dash"].contains(&name)
+        });
+        let given = last.find(|w| w.starts_with('-') && w.ends_with('c'));
+        if let Some(script) = given.and_then(|_| last.next()) {
+            self.found = walk(script, self.once.as_ref().unwrap_or(&self.at)).0;
+        }
+        let mut words = words.iter().skip_while(|w| !first(w));
+        let name = words.next().map(String::as_str).unwrap_or_default();
+        let mut found = std::mem::take(&mut self.found);
+        self.once = None;
+        if name == "popd" {
+            self.before = self.at.clone();
+            self.at = self.pushed.pop().unwrap_or(self.at.clone());
+        } else if matches!(name, "cd" | "pushd") {
+            found.clear();
+            // As in `cd -P folder`.
+            let option = |w: &&String| w.len() > 1 && w.starts_with('-');
+            let to = words.find(|w| !option(w)).map_or("~", String::as_str);
+            let to = match to {
+                "-" | "$OLDPWD" | "${OLDPWD}" => Some(self.before.clone()),
+                to => self.folder(to),
+            };
+            // One that only a shell can tell is more likely here than where the command was.
+            let to = to.unwrap_or_else(|| self.home.clone());
+            self.before = std::mem::replace(&mut self.at, to);
+            if name == "pushd" {
+                self.pushed.push(self.before.clone());
+            }
+        }
+        out.append(&mut found);
+        if beside {
+            self.at = self.start.clone();
+        }
+        self.start = self.at.clone();
+    }
+}
+
 /// The words of a shell command, each with the folder that the shell is in by then, and the last
-/// of these folders. This is no shell: a folder that only a shell can tell, as in
-/// `cd "$(somewhere)"`, changes nothing, so whoever asks has to see whether a file is there.
+/// of these folders. This is no shell: in a folder that only a shell can tell, as after
+/// `cd "$(somewhere)"`, it takes `cwd`, so whoever asks has to see whether a file is there.
 fn walk(command: &str, cwd: &Path) -> (Vec<(String, PathBuf)>, PathBuf) {
     // Text after << is data, and so is a patch.
     let command = command.split("<<").next().unwrap_or_default();
     let command = command.split("*** Begin Patch").next().unwrap_or_default();
-    // A space after a backslash belongs to the name, and a line can go on after one.
-    let command = command.replace("\\\n", " ").replace("\\ ", "\0");
     let mut command = command.replace("$HOME", "~").replace("${HOME}", "~");
     // As in `X=/other; cd "$X/src"`.
     for (name, value) in assigned(&command).iter().rev() {
         command = command.replace(&format!("${{{name}}}"), value);
         command = command.replace(&format!("${name}"), value);
     }
-    let folder = |at: &Path, to: &str| {
-        let to = to.replace('\0', " ");
-        let to = match to.strip_prefix('~') {
-            Some(rest) => std::env::home_dir()?.join(rest.trim_start_matches('/')),
-            None => at.join(to),
-        };
-        fs::canonicalize(to).ok().filter(|f| f.is_dir())
-    };
     let mut out = Vec::new();
-    let (mut at, mut before) = (cwd.to_owned(), cwd.to_owned());
-    // Only for one command, as after `git -C`.
-    let mut once: Option<PathBuf> = None;
-    // What a subshell changes ends with it.
+    let mut shell = Shell::new(cwd);
+    // What a subshell changes ends with it, and it can stand in double quotes.
     let mut around = Vec::new();
-    let mut last = "";
-    let mut rest = command.as_str();
-    while !rest.is_empty() {
-        let goes = matches!(last, "cd" | "pushd");
-        if goes || last == "-C" {
-            let start = rest.trim_start_matches([' ', '\t']);
-            let to = first_word(start);
-            if !to.is_empty() {
-                rest = &start[to.len()
-                    + if start.starts_with(['\'', '"']) {
-                        2.min(start.len() - to.len())
-                    } else {
-                        0
-                    }..];
-                let new = match to {
-                    "-" if goes => Some(before.clone()),
-                    _ => folder(&at, to),
-                };
-                match new {
-                    Some(new) if goes => before = std::mem::replace(&mut at, new),
-                    Some(new) => once = Some(new),
-                    None => {}
+    let (mut last, mut chars) = (' ', command.chars().peekable());
+    while let Some(c) = chars.next() {
+        let before = std::mem::replace(&mut last, c);
+        match (shell.quote, c) {
+            (Some('\''), '\'') | (Some('"'), '"') => {
+                shell.quote = None;
+                shell.parts.push(' ');
+            }
+            (Some('\''), c) => shell.add(c),
+            (_, '\\') => match chars.next() {
+                Some('\n') | None => {}
+                Some(next) => {
+                    if shell.quote.is_some() && !"\"\\$`".contains(next) {
+                        shell.add('\\');
+                    }
+                    shell.add(next);
+                    // It opens and closes nothing.
+                    last = ' ';
                 }
-                // As in `cd -P folder`.
-                if !(goes && to.len() > 1 && to.starts_with('-')) {
-                    last = "";
-                }
-                continue;
+            },
+            (quote, '(') if quote.is_none() || before == '$' => {
+                let mut inner = Shell::new(&shell.at);
+                inner.before.clone_from(&shell.before);
+                inner.home.clone_from(&shell.home);
+                around.push(std::mem::replace(&mut shell, inner));
             }
-        }
-        let end = rest.find(GAPS).unwrap_or(rest.len());
-        let word = &rest[..end];
-        if !word.is_empty() {
-            if let Some(to) = word.strip_prefix("--work-tree=") {
-                once = folder(&at, to);
+            (None, ')') => {
+                shell.end(false, &mut out);
+                shell = around.pop().unwrap_or(shell);
             }
-            if word == "popd" {
-                at = before.clone();
+            (Some(_), c) => shell.add(c),
+            (None, '\'' | '"') => {
+                shell.quote = Some(c);
+                shell.parts.push(' ');
             }
-            out.push((
-                word.replace('\0', " "),
-                once.as_ref().unwrap_or(&at).clone(),
-            ));
-            last = word;
+            // A comment.
+            (None, '#') if shell.parts.is_empty() => {
+                while chars.next_if(|c| *c != '\n').is_some() {}
+            }
+            (None, ';' | '\n') => shell.end(false, &mut out),
+            // As in `2>&1` and `&>file`.
+            (None, '&') if before == '>' || chars.peek() == Some(&'>') => shell.end_word(),
+            (None, '&' | '|') => {
+                let two = chars.next_if_eq(&c).is_some();
+                shell.end(!two, &mut out);
+            }
+            (None, c) if GAPS(c) => shell.end_word(),
+            (None, c) => shell.add(c),
         }
-        let gap = rest[end..].chars().next();
-        if gap.is_some_and(|c| ";&|()\n".contains(c)) {
-            (once, last) = (None, "");
-        }
-        match gap {
-            Some('(') => around.push(at.clone()),
-            Some(')') => at = around.pop().unwrap_or(at),
-            _ => {}
-        }
-        rest = &rest[end + gap.map_or(0, char::len_utf8)..];
     }
-    (out, at)
+    // One that is not closed, as in text that is no command.
+    while let Some(outer) = around.pop() {
+        shell.end(false, &mut out);
+        shell = outer;
+    }
+    shell.end(false, &mut out);
+    (out, shell.at)
 }
 
 /// The first word of a shell command, which can have spaces in quotes.

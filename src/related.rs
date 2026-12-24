@@ -150,30 +150,76 @@ fn within(folder: &str, name: &str) -> String {
     }
 }
 
-/// Whether a file of Rust holds tests, such as `#[tokio::test]`, or a macro that writes them.
+/// Whether a file of Rust can hold tests: an attribute such as `#[tokio::test]` or `#[quickcheck]`,
+/// or a macro outside a function. Only what surely makes no test counts as none.
 fn has_tests(text: &str) -> bool {
-    text.lines().map(str::trim_start).any(|l| {
-        l.starts_with("#[") && !l.starts_with("#[cfg") && l.contains("test") || l.contains("test!")
+    const PLAIN: [&str; 17] = [
+        "allow",
+        "cfg",
+        "clippy",
+        "deprecated",
+        "derive",
+        "doc",
+        "expect",
+        "global_allocator",
+        "inline",
+        "macro_export",
+        "macro_use",
+        "must_use",
+        "non_exhaustive",
+        "path",
+        "repr",
+        "rustfmt",
+        "warn",
+    ];
+    const OTHER: [&str; 4] = [
+        "macro_rules",
+        "thread_local",
+        "lazy_static",
+        "compile_error",
+    ];
+    let name = |text: &str| {
+        let end = text.find(|c: char| !c.is_alphanumeric() && c != '_');
+        text[..end.unwrap_or(text.len())].to_owned()
+    };
+    text.lines().any(|line| {
+        let code = line.trim_start();
+        if code.starts_with("#[") {
+            // Several can stand in one line.
+            return code.split("#[").skip(1).any(|a| match name(a).as_str() {
+                "cfg_attr" => a.split_once(',').is_some_and(|(_, a)| a.contains("test")),
+                name => !PLAIN.contains(&name),
+            });
+        }
+        let called = code.split_once('!').map(|(path, _)| path);
+        let path = |p: &&str| p.chars().all(|c| c.is_alphanumeric() || "_:".contains(c));
+        called.filter(path).is_some_and(|p| {
+            !p.is_empty() && !OTHER.contains(&p) && (code == line || p.contains("test"))
+        })
     })
 }
 
 /// Whether a file among the tests is none itself: data, or code that only helps others.
 fn helps(files: &Snapshot, path: &str) -> bool {
     const DATA: [&str; 24] = [
-        "bin", "cbor", "crt", "csv", "der", "golden", "hex", "html", "json", "key", "lock", "md",
-        "out", "pem", "png", "snap", "sql", "stderr", "stdout", "svg", "toml", "txt", "xml", "yml",
+        "bin", "cbor", "crt", "csv", "der", "golden", "hex", "html", "json", "key", "lock", "log",
+        "md", "out", "pem", "png", "snap", "stderr", "stdout", "svg", "toml", "txt", "xml", "yml",
     ];
     let name = path.rsplit('/').next().unwrap_or(path);
-    let text = files.text(path).unwrap_or_default();
+    // What has no text is data too.
+    let text = files.text(path);
+    if text.is_none() && files.exists(path) {
+        return true;
+    }
     match name.rsplit_once('.') {
         // Without a manifest nothing says what Cargo would run.
         Some((_, "rs")) => {
             let runs = |p: Package| p.target(files, path).is_some();
-            Package::of(files, path).is_some_and(|p| !runs(p)) && !has_tests(text)
+            Package::of(files, path).is_some_and(|p| !runs(p)) && !has_tests(text.unwrap_or(""))
         }
         Some((start, end)) => start.is_empty() || end == "yaml" || DATA.contains(&end),
         // A script can go without an ending.
-        None => !text.starts_with("#!"),
+        None => !text.is_some_and(|t| t.starts_with("#!")),
     }
 }
 
@@ -242,18 +288,30 @@ impl<'a> Package<'a> {
         if main.is_some() {
             return main;
         }
-        let (folder, name) = path.rsplit_once('/')?;
-        let module = format!(" mod {};", name.strip_suffix(".rs")?);
-        let listed = self
-            .listed("test")
-            .into_iter()
-            .filter_map(|(_, path, _)| path);
-        let mut beside = listed.filter(|p| p.rsplit_once('/').is_some_and(|(f, _)| f == folder));
-        let line = |l: &str| {
-            let code = l.split("//").next().unwrap_or_default();
-            format!(" {}", code.trim()).ends_with(&module)
+        // As in `tests/all.rs` for `tests/a.rs` and `tests/a/b.rs`.
+        let near = |main: &String| {
+            let folder = main.rsplit_once('/').map_or("", |(f, _)| f);
+            let rest = path.strip_prefix(folder)?.strip_prefix('/')?;
+            let first = rest.split('/').next()?;
+            let name = first.strip_suffix(".rs").unwrap_or(first);
+            Some(format!(" mod {name};"))
         };
-        self.program(&beside.find(|p| text(p).is_some_and(|t| t.lines().any(line)))?)
+        let tests = within(self.folder, "tests/");
+        let usual = files.texts().filter_map(|(p, _)| {
+            let name = p.strip_prefix(&tests)?;
+            (name.ends_with(".rs") && !name.contains('/')).then(|| format!("tests/{name}"))
+        });
+        let listed = self.listed("test");
+        let listed = listed.into_iter().filter_map(|(_, path, _)| path);
+        listed.chain(usual).find_map(|main| {
+            let module = near(&main)?;
+            let line = |l: &str| {
+                let code = l.split("//").next().unwrap_or_default();
+                format!(" {}", code.trim()).ends_with(&module)
+            };
+            text(&main).filter(|t| t.lines().any(line))?;
+            self.program(&main)
+        })
     }
 
     fn program(&self, path: &str) -> Option<(String, Vec<String>)> {
