@@ -341,6 +341,17 @@ fn a_new_machine_without_logs_of_its_own_gets_those_of_the_others() {
 }
 
 #[test]
+fn a_new_machine_without_logs_goes_on_when_it_cannot_reach_the_others() {
+    let all = origin("\n[log]\nshare = \"origin\"\n");
+    let new = Machine::clone(all.path(), "new");
+    fs::remove_dir_all(all.path().join("origin.git")).unwrap();
+    let text = new.good(&["sync", "logs", "--yes"]);
+    assert!(text.starts_with("no log of an agent to share yet\ncannot fetch logs from origin"));
+    // Whoever only asks for the logs of the others has to see that it failed.
+    assert!(!new.run(&["sync", "logs", "--fetch"], None, "").0);
+}
+
+#[test]
 fn nothing_is_shared_unless_the_repository_says_where() {
     let all = origin("");
     let here = Machine::clone(all.path(), "here");

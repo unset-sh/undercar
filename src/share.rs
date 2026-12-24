@@ -207,17 +207,19 @@ pub fn sync(root: &Path, place: &str, send: bool) -> Result<String> {
         true => mine(&Snapshot::at_in(root, "HEAD")?, place)?,
         false => BTreeMap::new(),
     };
-    // A new machine has nothing to send, and still wants the logs of the others.
     if files.is_empty() {
-        let there =
-            fetch(root, &url).map_err(|e| format!("cannot fetch logs from {place}: {e}"))?;
-        let none = match send {
-            true => "no log of an agent to share yet\n",
-            false => "",
+        let there = fetch(root, &url).map_err(|e| format!("cannot fetch logs from {place}: {e}"));
+        let text = match there {
+            Ok(true) => format!("fetched the logs of others from {place}\n"),
+            Ok(false) => format!("no logs at {place} yet\n"),
+            // Setup scripts agree on a new machine before it can reach the server. Nothing was
+            // lost there, so they go on.
+            Err(e) if send => format!("{e}. The next undercar sync tries again\n"),
+            Err(e) => return Err(e.into()),
         };
-        return Ok(match there {
-            true => format!("{none}fetched the logs of others from {place}\n"),
-            false => format!("{none}no logs at {place} yet\n"),
+        return Ok(match send {
+            true => format!("no log of an agent to share yet\n{text}"),
+            false => text,
         });
     }
     // Another machine can be faster, and then its lines have to come in first.
