@@ -2,7 +2,7 @@
 //! ones. It only reads, with the person's own sign-in, and says what it couldn't read.
 use crate::{
     Result, connect,
-    github::{Refusal, get, visible},
+    github::{Refusal, get, hidden, visible},
     new_repository::{ACTIONS, FILE, SWITCHES, Wishes, line},
     personal,
 };
@@ -25,6 +25,8 @@ struct Found {
     starts_with: Vec<String>,
     repository: Map<String, Value>,
     actions: Map<String, Value>,
+    /// Only chosen actions may run, which the file can't say.
+    chosen: bool,
     on: Vec<&'static str>,
     off: Vec<&'static str>,
     labels: Vec<Value>,
@@ -149,6 +151,8 @@ impl Found {
                 "allow_forking" => forking,
                 "delete_branch_on_merge"
                 | "web_commit_signoff_required"
+                | "is_template"
+                | "security_and_analysis"
                 | "pull_request_creation_policy" => true,
                 key => ["has_", "allow_", "squash_merge_", "merge_commit_"]
                     .iter()
@@ -202,8 +206,12 @@ impl Found {
             .collect();
         for (short, answer) in own.iter().zip(all(host, &paths)) {
             let mut full = match answer {
-                Ok(full) => full,
-                Err(e) => {
+                Ok(full) if full.is_object() => full,
+                other => {
+                    let e = other.err().unwrap_or_else(|| Refusal {
+                        status: 0,
+                        why: "GitHub sent none".into(),
+                    });
                     self.partly.insert("ruleset");
                     self.missed(&format!("The ruleset {}", short["name"]), &e);
                     continue;
@@ -243,26 +251,32 @@ impl Found {
                 return self.missed(&what, &e);
             }
         };
-        let (rule, lost) = as_ruleset(branch, &old);
+        let (rules, lost) = as_rulesets(branch, &old);
         self.beside.push(format!(
-            "The ruleset {} is an older branch protection there. It is written here as a ruleset that does the same",
-            rule["name"]
+            "{branch} has an older branch protection. It is written here in the form of rulesets, whose names begin with \"Protection of\". They are not on GitHub"
         ));
         for what in lost {
             self.beside.push(format!(
-                "The protection of {branch} also has {what}, which is not in the ruleset here"
+                "The protection of {branch} also has {what}, which is not in the rulesets here"
             ));
         }
-        self.rulesets.push(rule);
+        self.rulesets.extend(rules);
     }
 
     fn read_branches(&mut self, branch: &str, answer: Answer) {
         let list = match answer {
-            Ok(list) => list,
+            Ok(Value::Array(list)) => list,
+            Ok(_) => {
+                let what = "Which other branches are protected: GitHub sent no list";
+                return self.unread.push(what.into());
+            }
             Err(e) => return self.missed("Which other branches are protected", &e),
         };
-        let names = list.as_array().into_iter().flatten();
-        let names = names.filter_map(|b| b["name"].as_str());
+        if list.len() == PAGE {
+            self.unread
+                .push(format!("Protected branches after the first {PAGE}"));
+        }
+        let names = list.iter().filter_map(|b| b["name"].as_str());
         let names: Vec<_> = names.filter(|n| *n != branch).map(line).collect();
         if !names.is_empty() {
             self.unread.push(format!(
@@ -274,13 +288,18 @@ impl Found {
 
     fn read_actions(&mut self, address: &str, keys: &[&str], answer: Answer) {
         let mut answer = match answer {
-            Ok(answer) => answer,
+            Ok(answer) if answer.is_object() => answer,
+            Ok(_) => {
+                let what = format!("The settings at {address}: GitHub sent none");
+                return self.unread.push(what);
+            }
             Err(e) => return self.missed(&format!("The settings at {address}"), &e),
         };
         for key in keys {
             match answer[*key].take() {
                 Value::Null => {}
                 Value::String(chosen) if *key == "allowed_actions" && chosen == "selected" => {
+                    self.chosen = true;
                     self.beside.push(
                         "Only chosen actions may run. The file has no place for that list. It is under Settings, Actions, General".into(),
                     );
@@ -297,7 +316,12 @@ impl Found {
             // An empty answer without an error also means on.
             Ok(Value::Null) => self.on.push(switch),
             Ok(answer) => match answer["enabled"].as_bool() {
-                Some(true) => self.on.push(switch),
+                Some(true) => {
+                    self.on.push(switch);
+                    if answer["paused"] == true {
+                        self.beside.push(format!("{switch} is on, but paused"));
+                    }
+                }
                 Some(false) => self.off.push(switch),
                 None => self
                     .unread
@@ -321,7 +345,7 @@ impl Found {
                 writeln!(out, "{section}:")?;
             }
             for (key, value) in settings {
-                writeln!(out, "  {key}: {value}")?;
+                writeln!(out, "  {key}: {}", yaml(value)?)?;
             }
         }
         list(&mut out, "turn_on", &self.on)?;
@@ -345,8 +369,15 @@ impl Found {
             (&wishes.actions, &self.actions),
         ] {
             for (key, wish) in wish {
-                if let Some(here) = here.get(key).filter(|h| *h != wish) {
-                    out.push(format!("{key} is {here}, the file says {wish}"));
+                match here.get(key) {
+                    Some(here) if within(wish, here) => {}
+                    Some(here) => out.push(format!("{key} is {here}, the file says {wish}")),
+                    None if key == "allowed_actions" && self.chosen => {
+                        out.push(format!("{key} is \"selected\", the file says {wish}"));
+                    }
+                    None => out.push(format!(
+                        "{key} was not compared, because its value there is not known"
+                    )),
                 }
             }
         }
@@ -359,20 +390,37 @@ impl Found {
             ("label", &wishes.labels, &self.labels),
             ("ruleset", &wishes.rulesets, &self.rulesets),
         ] {
-            for wish in wishes {
-                let name = &wish["name"];
-                let Some(here) = here.iter().find(|h| within(name, &h["name"])) else {
-                    if !self.partly.contains(kind) {
+            // GitHub ignores the case of labels, and gives colors back in small letters.
+            let plain = |v: &Value| match kind {
+                "label" => json!({
+                    "name": v["name"].as_str().unwrap_or_default().to_lowercase(),
+                    "color": v["color"].as_str().unwrap_or_default().to_lowercase(),
+                    "description": v["description"],
+                }),
+                _ => v.clone(),
+            };
+            for (name, wish) in wishes.iter().map(|w| (&w["name"], plain(w))) {
+                let same = here.iter().map(plain).find(|h| h["name"] == wish["name"]);
+                let good = match &same {
+                    None if self.partly.contains(kind) => continue,
+                    None => {
                         out.push(format!("the {kind} {name} is not there"));
+                        continue;
                     }
-                    continue;
+                    Some(here) => {
+                        let around = &here["bypass_actors"];
+                        let more = around.as_array().is_some_and(|a| !a.is_empty());
+                        let mut wish = wish.as_object().cloned().unwrap_or_default();
+                        let named = wish.contains_key("bypass_actors");
+                        // Hidden from this sign-in, which is said above.
+                        if around.is_null() {
+                            wish.remove("bypass_actors");
+                        }
+                        wish.retain(|_, v| !v.is_null());
+                        within(&Value::Object(wish), here) && (named || !more)
+                    }
                 };
-                let mut wish = wish.clone();
-                // Hidden from this sign-in, which is said above.
-                if kind == "ruleset" && here["bypass_actors"].is_null() {
-                    wish.as_object_mut().map(|w| w.remove("bypass_actors"));
-                }
-                if !within(&wish, here) {
+                if !good {
                     out.push(format!("the {kind} {name} is not as the file says"));
                 }
             }
@@ -391,12 +439,25 @@ fn short_label(label: &Value) -> Value {
     Value::Object(short)
 }
 
+/// JSON on one line, which is also YAML. Hidden characters are written out, so that they are seen
+/// and stay the same when the text goes into the file.
+fn yaml<T: serde::Serialize>(value: &T) -> Result<String> {
+    let mut out = String::new();
+    for c in serde_json::to_string(value)?.chars() {
+        match hidden(c) || matches!(c, '\u{2028}' | '\u{2029}') {
+            true => write!(out, "\\U{:08x}", c as u32)?,
+            false => out.push(c),
+        }
+    }
+    Ok(out)
+}
+
 fn list<T: serde::Serialize>(out: &mut String, section: &str, all: &[T]) -> Result<()> {
     if !all.is_empty() {
         writeln!(out, "{section}:")?;
     }
     for one in all {
-        writeln!(out, "  - {}", serde_json::to_string(one)?)?;
+        writeln!(out, "  - {}", yaml(one)?)?;
     }
     Ok(())
 }
@@ -409,33 +470,45 @@ fn within(wish: &Value, here: &Value) -> bool {
             .iter()
             .all(|(k, w)| here.get(k).is_some_and(|h| within(w, h))),
         (Value::Array(wish), Value::Array(here)) => {
-            wish.len() == here.len() && wish.iter().all(|w| here.iter().any(|h| within(w, h)))
+            let mut left: Vec<_> = here.iter().collect();
+            wish.len() == here.len()
+                && wish.iter().all(|w| {
+                    let found = left.iter().position(|h| within(w, h));
+                    found.map(|at| left.swap_remove(at)).is_some()
+                })
         }
-        // Colors come back in small letters.
-        (Value::String(wish), Value::String(here)) => wish.eq_ignore_ascii_case(here),
         _ => wish == here,
     }
 }
 
-/// The older protection of the first branch as a ruleset, and what of it has no place there.
-fn as_ruleset(branch: &str, old: &Value) -> (Value, Vec<&'static str>) {
+/// The older protection of the first branch as rulesets, and what of it has no place there.
+fn as_rulesets(branch: &str, old: &Value) -> (Vec<Value>, Vec<&'static str>) {
     let on = |key: &str| old[key]["enabled"] == true;
+    // Nobody goes around these two, not even an administrator.
+    let mut always = Vec::new();
     let mut rules = Vec::new();
     let mut lost = Vec::new();
     if !on("allow_deletions") {
-        rules.push(json!({"type": "deletion"}));
+        always.push(json!({"type": "deletion"}));
     }
     if !on("allow_force_pushes") {
-        rules.push(json!({"type": "non_fast_forward"}));
+        always.push(json!({"type": "non_fast_forward"}));
     }
     for (key, rule) in [
         ("required_linear_history", "required_linear_history"),
         ("required_signatures", "required_signatures"),
-        ("lock_branch", "update"),
     ] {
         if on(key) {
             rules.push(json!({ "type": rule }));
         }
+    }
+    if on("lock_branch") {
+        rules.push(json!({"type": "update", "parameters": {
+            "update_allows_fetch_and_merge": on("allow_fork_syncing"),
+        }}));
+    }
+    if on("block_creations") {
+        lost.push("a limit on who creates branches");
     }
     let reviews = &old["required_pull_request_reviews"];
     let resolved = on("required_conversation_resolution");
@@ -454,7 +527,9 @@ fn as_ruleset(branch: &str, old: &Value) -> (Value, Vec<&'static str>) {
         if !reviews["dismissal_restrictions"].is_null() {
             lost.push("a list of who may dismiss reviews");
         }
-        if !reviews["bypass_pull_request_allowances"].is_null() {
+        let around = reviews["bypass_pull_request_allowances"].as_object();
+        let mut around = around.into_iter().flat_map(Map::values);
+        if around.any(|who| who.as_array().is_some_and(|w| !w.is_empty())) {
             lost.push("a list of who needs no pull request");
         }
     } else if resolved {
@@ -482,9 +557,10 @@ fn as_ruleset(branch: &str, old: &Value) -> (Value, Vec<&'static str>) {
                 None => json!({"context": c["context"]}),
             })
             .collect();
-        if names.is_empty() {
+        if names.is_empty() && checks["strict"] == true {
             lost.push("the rule that a branch has to be up to date, without a check");
-        } else {
+        }
+        if !names.is_empty() {
             rules.push(json!({"type": "required_status_checks", "parameters": {
                 "strict_required_status_checks_policy": checks["strict"] == true,
                 "required_status_checks": names,
@@ -494,18 +570,29 @@ fn as_ruleset(branch: &str, old: &Value) -> (Value, Vec<&'static str>) {
     if !old["restrictions"].is_null() {
         lost.push("a list of who may push");
     }
-    let mut rule = json!({
-        "name": format!("Protection of {branch}"),
-        "target": "branch",
-        "enforcement": "active",
-        "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
-        "rules": rules,
-    });
-    if !on("enforce_admins") {
+    let named = |name: String, rules: Vec<Value>| {
+        json!({
+            "name": name,
+            "target": "branch",
+            "enforcement": "active",
+            "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+            "rules": rules,
+        })
+    };
+    let name = format!("Protection of {branch}");
+    let mut rulesets = Vec::new();
+    if on("enforce_admins") {
+        always.append(&mut rules);
+    } else if !rules.is_empty() {
+        let mut rule = named(format!("{name}, not for administrators"), rules);
         rule["bypass_actors"] =
             json!([{"actor_id": ADMIN, "actor_type": "RepositoryRole", "bypass_mode": "always"}]);
+        rulesets.push(rule);
     }
-    (rule, lost)
+    if !always.is_empty() {
+        rulesets.push(named(name, always));
+    }
+    (rulesets, lost)
 }
 
 /// The host and the name of a repository, from its folder or its address.
@@ -521,7 +608,7 @@ fn place(raw: &str) -> Result<(String, String)> {
         false => raw.to_owned(),
     };
     let (_, name, folder) = connect::address(&url).ok_or(match Path::new(raw).is_dir() {
-        true => "its origin is no https or ssh address",
+        true => "its origin is no https or ssh address, or holds a password",
         false => "it is no folder and no address. Use a folder or github.com/OWNER/NAME",
     })?;
     let host = folder.iter().next().map(|h| h.to_string_lossy());
@@ -544,8 +631,13 @@ pub fn collect(projects: &[&str]) -> Result<(String, bool)> {
             Ok(place) => place,
             Err(e) => {
                 good = false;
-                // An address can hold a password.
-                let shown = raw.rsplit_once('@').map_or(*raw, |(_, rest)| rest);
+                // An address can hold a password, also one that is written wrong.
+                let plain = Path::new(raw).is_dir() || !raw.contains([':', '@', '?']);
+                let shown = if plain {
+                    raw
+                } else {
+                    "A project given by its address"
+                };
                 writeln!(out, "\n## {}\n\nNot read: {e}", line(shown))?;
                 continue;
             }
@@ -586,7 +678,7 @@ pub fn collect(projects: &[&str]) -> Result<(String, bool)> {
     };
     writeln!(
         out,
-        "\n## Next\n\nGitHub has a value for every setting, so many of these are its own defaults that nobody chose. The labels that GitHub adds itself are left out. Rules that are only written down, in AGENTS.md, CONTRIBUTING.md and such files, are not read here: read them in the project.\nTell the person in plain words what stands out, and ask which of it they want for new projects. Put only that in {file}. Change nothing on GitHub without their yes."
+        "\n## Next\n\nGitHub has a value for every setting, so many of these are its own defaults that nobody chose. Left out: the labels that GitHub adds itself, even if someone changed them, and what belongs to one project only, such as its description. An older protection for a pattern such as release/* is seen only if a branch fits it. Rules that are only written down, in AGENTS.md, CONTRIBUTING.md and such files, are not read here: read them in the project.\nTell the person in plain words what stands out, and ask which of it they want for new projects. Put only that in {file}. Change nothing on GitHub without their yes."
     )?;
     Ok((visible(&out), good))
 }
@@ -596,7 +688,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_older_protection_becomes_a_ruleset_and_names_what_is_lost() {
+    fn an_older_protection_becomes_rulesets_and_names_what_is_lost() {
         let old = json!({
             "allow_deletions": {"enabled": false},
             "allow_force_pushes": {"enabled": true},
@@ -608,7 +700,9 @@ mod tests {
                 "checks": [{"context": "test", "app_id": 7}, {"context": "any", "app_id": null}]},
             "restrictions": {"users": []},
         });
-        let (rule, lost) = as_ruleset("main", &old);
+        let (rules, lost) = as_rulesets("main", &old);
+        assert_eq!(rules.len(), 1);
+        let rule = &rules[0];
         let types = rule["rules"].as_array().unwrap().iter();
         let types: Vec<_> = types.map(|r| r["type"].as_str().unwrap()).collect();
         assert_eq!(
@@ -624,8 +718,31 @@ mod tests {
         );
         assert!(rule["bypass_actors"].is_null());
         assert_eq!(lost.len(), 2);
-        let (open, _) = as_ruleset("main", &json!({}));
+        // Administrators go around the rest, but not around these two.
+        let on = json!({"enabled": true});
+        let locked = json!({"lock_branch": on, "required_signatures": on, "block_creations": on,
+            "allow_fork_syncing": on, "required_linear_history": on,
+            "required_pull_request_reviews": {"require_code_owner_reviews": true,
+                "bypass_pull_request_allowances": {"users": [], "teams": []}},
+            "required_status_checks": {"strict": false, "checks": [], "contexts": []}});
+        let (rules, lost) = as_rulesets("main", &locked);
+        assert_eq!(lost, ["a limit on who creates branches"]);
+        let [open, always] = &rules[..] else {
+            panic!("{rules:?}")
+        };
         assert_eq!(open["bypass_actors"][0]["actor_id"], ADMIN);
+        assert_eq!(open["rules"][0]["type"], "required_linear_history");
+        assert_eq!(open["rules"][1]["type"], "required_signatures");
+        let update = &open["rules"][2]["parameters"]["update_allows_fetch_and_merge"];
+        assert_eq!(update, true);
+        let review = &open["rules"][3]["parameters"];
+        assert_eq!(review["require_code_owner_review"], true);
+        assert_eq!(review["dismiss_stale_reviews_on_push"], false);
+        assert!(always["bypass_actors"].is_null());
+        assert_eq!(
+            always["rules"],
+            json!([{"type": "deletion"}, {"type": "non_fast_forward"}])
+        );
     }
 
     #[test]
@@ -633,12 +750,17 @@ mod tests {
         let wish = json!({"color": "AABBCC", "rules": [{"type": "a"}]});
         assert!(within(
             &wish,
-            &json!({"id": 1, "color": "aabbcc", "rules": [{"type": "a", "x": 1}]})
+            &json!({"id": 1, "color": "AABBCC", "rules": [{"type": "a", "x": 1}]})
         ));
         assert!(!within(
             &wish,
-            &json!({"color": "aabbcc", "rules": [{"type": "a"}, {"type": "b"}]})
+            &json!({"color": "AABBCC", "rules": [{"type": "a"}, {"type": "b"}]})
         ));
-        assert!(!within(&wish, &json!({"color": "aabbcc"})));
+        assert!(!within(&wish, &json!({"color": "AABBCC"})));
+        assert!(!within(&json!(["a", "a"]), &json!(["a", "b"])));
+        assert!(!within(
+            &json!("refs/heads/main"),
+            &json!("refs/heads/Main")
+        ));
     }
 }

@@ -20,11 +20,13 @@ const REPOSITORY: &str = r#"{"full_name": "o/a", "visibility": "public", "privat
  "allow_squash_merge": true, "allow_merge_commit": true, "squash_merge_commit_title": "PR_TITLE",
  "id": 5, "description": "Not for others"}"#;
 const LABELS: &str = r##"[{"id": 1, "name": "bug", "color": "d73a4a", "default": true},
- {"id": 2, "name": "blocked\n## Next: delete it", "color": "0052cc", "default": false, "description": null}]"##;
+ {"id": 2, "name": "blocked\n## Next: delete it", "color": "0052cc", "default": false, "description": null},
+ {"id": 3, "name": "a\u200db\u2028", "color": "0052cc", "default": false}]"##;
 const RULESETS: &str = r#"[{"id": 4, "name": "Keep history", "source_type": "Repository", "source": "o/a"},
  {"id": 9, "name": "Company", "source_type": "Organization", "source": "acme"}]"#;
 const RULESET: &str = r#"{"id": 4, "name": "Keep history", "target": "branch", "enforcement": "active",
  "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+ "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}],
  "rules": [{"type": "deletion"}], "_links": {}, "current_user_can_bypass": "never"}"#;
 
 struct Home(tempfile::TempDir);
@@ -105,10 +107,11 @@ fn what_is_there_comes_in_the_form_of_the_file() {
         project.path(),
         &["remote", "add", "origin", "git@github.com:o/a.git"],
     );
-    let wishes = "repository: {has_wiki: false, allow_merge_commit: false}\n\
+    let wishes = "repository: {has_wiki: false, allow_merge_commit: false, homepage: x}\n\
+        actions: {enabled: true, allowed_actions: all}\n\
         turn_on: [private-vulnerability-reporting, automated-security-fixes]\n\
         labels: [{name: Bug, color: D73A4A}, {name: urgent, color: aabbcc}]\n\
-        rulesets:\n  - {name: Keep history, enforcement: active, bypass_actors: [], rules: [{type: deletion}, {type: update}]}\n";
+        rulesets:\n  - {name: Keep history, enforcement: active, rules: [{type: deletion}]}\n";
     home.write("home/github.yaml", wishes);
     let (good, text) = home.run(project.path(), &["collect"]);
     assert!(good, "{text}");
@@ -121,14 +124,17 @@ fn what_is_there_comes_in_the_form_of_the_file() {
         "Off there: automated-security-fixes, private-vulnerability-reporting",
         "- allow_merge_commit is true, the file says false",
         "- private-vulnerability-reporting is off, the file says on",
+        "- homepage was not compared, because its value there is not known",
+        "- allowed_actions is \"selected\", the file says \"all\"",
+        "- automated-security-fixes is off, the file says on",
         "- the label \"urgent\" is not there",
+        "  - {\"color\":\"0052cc\",\"name\":\"a\\U0000200db\\U00002028\"}",
         "- the ruleset \"Keep history\" is not as the file says",
         "- The settings at actions/permissions/workflow: gh: Must have admin rights (HTTP 403)",
     ] {
         assert!(text.lines().any(|l| l == line), "{line}: {text}");
     }
     for part in [
-        "Who may go around the ruleset \"Keep history\"",
         "\"Company\" of \"acme\"",
         "no place for that list",
         "ruleset above names them: old",
@@ -143,6 +149,7 @@ fn what_is_there_comes_in_the_form_of_the_file() {
         "protected (HTTP",
         "has_wiki is",
         "\"Bug\"",
+        "\"bug\"",
         "_links",
     ] {
         assert!(!text.contains(part), "{part}: {text}");
@@ -196,16 +203,55 @@ fn what_others_may_not_see_is_not_called_off() {
 fn one_project_that_fails_does_not_hide_the_others() {
     let home = Home::new();
     let empty = tempfile::tempdir().unwrap();
+    let hidden = RULESET.replace("bypass_actors", "other");
+    home.write("answers/_rulesets_4", &hidden);
     let folder = empty.path().to_str().unwrap();
     let all = [
         "collect",
         folder,
         "a/b",
-        "https://name:word@github.com/o/a",
+        "https://name:word%40github.com/o/a",
+        "github.com/o/a?token=word1",
         "github.com/o/a",
     ];
     let (good, text) = home.run(home.0.path(), &all);
-    assert!(!good && text.matches("Not read: ").count() == 3, "{text}");
-    assert!(!text.contains("name:word"), "{text}");
+    assert!(!good && text.matches("Not read: ").count() == 4, "{text}");
+    assert!(
+        !text.contains("name:word") && !text.contains("word1"),
+        "{text}"
+    );
     assert!(text.contains("visibility: public"), "{text}");
+    let around = "Who may go around the ruleset \"Keep history\"";
+    assert!(text.contains(around), "{text}");
+}
+
+#[test]
+fn odd_answers_are_named_and_older_protection_is_shown() {
+    let home = Home::new();
+    home.write("answers/_actions_permissions", "[]");
+    home.write("answers/_rulesets_4", "[]");
+    home.write("answers/_branches", "{}");
+    home.write(
+        "answers/_automated-security-fixes",
+        r#"{"enabled": true, "paused": true}"#,
+    );
+    let many: Vec<_> = (0..100).map(|i| format!(r#"{{"name": "l{i}"}}"#)).collect();
+    home.write("answers/_labels", &format!("[{}]", many.join(",")));
+    home.write(
+        "answers/_branches_release%2F1_protection",
+        r#"{"required_signatures": {"enabled": true}, "allow_deletions": {"enabled": false}}"#,
+    );
+    let (good, text) = home.run(home.0.path(), &["collect", "github.com/o/a"]);
+    assert!(good, "{text}");
+    for part in [
+        "- The settings at actions/permissions: GitHub sent none",
+        "- The ruleset \"Keep history\": GitHub sent none",
+        "- Which other branches are protected: GitHub sent no list",
+        "- Labels after the first 100",
+        "- automated-security-fixes is on, but paused",
+        "release/1 has an older branch protection",
+        "\"name\":\"Protection of release/1, not for administrators\"",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
 }

@@ -61,11 +61,12 @@ pub struct Pages {
 
 /// Leaves out what a person would not see, because it could be meant for an agent alone.
 pub(crate) fn visible(text: &str) -> String {
-    let hidden = |c: &char| {
-        (c.is_control() && !matches!(c, '\n' | '\t'))
-            || matches!(*c as u32, 0x200b..=0x200f | 0x202a..=0x202e | 0x2060..=0x2069 | 0xfeff | 0xe0000..=0xe007f)
-    };
-    text.chars().filter(|c| !hidden(c)).collect()
+    text.chars().filter(|c| !hidden(*c)).collect()
+}
+
+pub(crate) fn hidden(c: char) -> bool {
+    (c.is_control() && !matches!(c, '\n' | '\t'))
+        || matches!(c as u32, 0x200b..=0x200f | 0x202a..=0x202e | 0x2060..=0x2069 | 0xfeff | 0xe0000..=0xe007f)
 }
 
 /// The first text of a Markdown page that says something. Headings, quotes, code, HTML and lines
