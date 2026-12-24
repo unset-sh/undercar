@@ -13,7 +13,7 @@ pub(crate) fn path(file: &str) -> Result<PathBuf> {
 }
 
 /// `None` if there is no such file.
-pub(crate) fn read<T>(file: &str, parse: fn(&str) -> Result<T>) -> Result<Option<T>> {
+pub(crate) fn read<T>(file: &str, parse: impl Fn(&str) -> Result<T>) -> Result<Option<T>> {
     let path = path(file)?;
     let wrong = |why: String| format!("cannot read {}: {why}", path.display());
     match fs::read_to_string(&path) {
