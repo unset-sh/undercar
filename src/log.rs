@@ -34,6 +34,7 @@ pub enum Event {
     /// The agent called Undercar itself. `tool` is the call.
     Call,
     /// A test that names the rule `target` ran, or should have. `detail` names the test.
+    /// `tool` stands for the version of what the rule names.
     Rule,
     /// The agent wanted to finish. `result` says whether it was held back, `detail` stands for the
     /// version of the files.
@@ -65,6 +66,10 @@ pub enum Event {
     /// The agent saved the note `target`. `detail` stands for its words, so that it is no news to
     /// this agent later.
     Saved,
+    /// The agent wrote the file `target`, which did not exist. It has not seen any note about it.
+    New,
+    /// The agent was asked to save what broke its change, after a helper had looked at it.
+    Asked,
     /// The agent heard that a command ran no test. `detail` stands for the command.
     Untested,
     /// The agent heard that the built file `target` is older than its source. `detail` stands for

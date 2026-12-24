@@ -1657,3 +1657,162 @@ fn the_computer_is_described() {
     // Not even that it was asked, because the time it took would tell how busy the computer was.
     assert!(!home.path().join("log").exists());
 }
+
+#[test]
+fn a_lesson_is_asked_for_once_at_the_commit_after_a_review_led_to_repairs() {
+    const ASK: &str = "Files changed after a helper looked at your work";
+    let act = |repo: &Repo, agent: &str, tool: &str, file: &str| {
+        let input = json!({ "file_path": file });
+        let call = json!({ "agent_id": agent, "tool_name": tool, "tool_input": input });
+        repo.hook("PreToolUse", call)
+    };
+    let new = |more: &str| {
+        let repo = Repo::new();
+        repo.write(".undercar.toml", &format!("name = \"org/water\"\nproduct = \"WA\"\n{more}\n[systems]\n01 = \"pumps\"\n\n[components]\n01-01-01 = {{ name = \"Pump\", holds = \"the pump\" }}\n"));
+        repo.write("README.md", "Pumps.\n");
+        repo.cite(4, "current", "410");
+        repo
+    };
+    let run = |repo: &Repo, command: &str| repo.tool(json!({ "command": command }));
+    let commit = |repo: &Repo| run(repo, "git add . && git commit -m x");
+    let (pump, valve) = ("src/pump.rs", "src/valve.rs");
+
+    let repo = new("");
+    act(&repo, "explorer", "Read", valve);
+    act(&repo, "", "Edit", pump);
+    assert!(!commit(&repo).contains(ASK), "no review yet");
+    act(&repo, "a", "Read", pump);
+    assert!(!commit(&repo).contains(ASK), "no repair yet");
+    act(&repo, "", "Edit", pump);
+    let sub = json!({ "agent_id": "a2", "tool_input": { "command": "git commit -m x" } });
+    assert!(!repo.hook("PreToolUse", sub).contains(ASK), "a helper");
+    for other in [
+        "git log --grep commit",
+        "git status && echo \"git commit\"",
+        "undercar save \"x\" && git commit -m x",
+    ] {
+        assert!(!run(&repo, other).contains(ASK), "{other}");
+    }
+    let text = commit(&repo);
+    assert!(
+        text.contains(ASK) && text.contains("(WA-01-01-01-410-004)"),
+        "{text}"
+    );
+    // Notes are part of the code here, so there is nothing to save.
+    assert!(!text.contains("undercar save"), "{text}");
+    act(&repo, "", "Edit", pump);
+    assert!(!commit(&repo).contains(ASK), "only once");
+
+    // Agent, tool and file of each call, and whether the commit after them brings the text.
+    let finding = "undercar/WA-01-01-01-410-004-slow.md";
+    type Calls<'a> = &'a [(&'a str, &'a str, &'a str)];
+    let cases: [(&str, bool, Calls); 6] = [
+        (
+            "explored only",
+            false,
+            &[("a", "Read", valve), ("", "Edit", valve)],
+        ),
+        (
+            "a clean second review",
+            true,
+            &[
+                ("", "Edit", pump),
+                ("a", "Read", pump),
+                ("", "Edit", pump),
+                ("b", "Read", pump),
+            ],
+        ),
+        (
+            "looked at another file",
+            false,
+            &[("", "Edit", pump), ("a", "Read", valve), ("", "Edit", pump)],
+        ),
+        (
+            "the helper wrote it",
+            false,
+            &[
+                ("", "Edit", pump),
+                ("a", "Read", pump),
+                ("a", "Edit", pump),
+                ("", "Edit", pump),
+            ],
+        ),
+        (
+            "only a text changed",
+            false,
+            &[
+                ("", "Edit", "README.md"),
+                ("a", "Read", "README.md"),
+                ("", "Edit", "README.md"),
+            ],
+        ),
+        (
+            "a finding was written",
+            false,
+            &[
+                ("", "Edit", pump),
+                ("a", "Read", pump),
+                ("", "Edit", pump),
+                ("", "Edit", finding),
+            ],
+        ),
+    ];
+    for (name, asks, calls) in cases {
+        let repo = new("branch = \"undercar\"\n");
+        for (agent, tool, file) in calls {
+            act(&repo, agent, tool, file);
+        }
+        let text = commit(&repo);
+        assert_eq!(text.contains(ASK), asks, "{name}: {text}");
+        assert_eq!(text.contains("then undercar save"), asks, "{name}: {text}");
+    }
+
+    // Who writes a new file, and whether a helper's look at it counts as a review.
+    let fresh = "src/fresh.rs";
+    for (writer, asks) in [("", true), ("a", false)] {
+        let repo = new("");
+        act(&repo, writer, "Write", fresh);
+        repo.write(fresh, "fn a() {}\n");
+        act(&repo, "a", "Read", fresh);
+        act(&repo, "", "Edit", fresh);
+        assert_eq!(commit(&repo).contains(ASK), asks, "{writer}");
+    }
+
+    // A pull or another branch brought the file, and nobody here changed it before the helper.
+    let repo = new("");
+    act(&repo, "", "Read", valve);
+    repo.write(fresh, "fn a() {}\n");
+    act(&repo, "a", "Read", fresh);
+    act(&repo, "", "Edit", fresh);
+    assert!(!commit(&repo).contains(ASK));
+
+    // The agent wrote a finding with its tool, or with a script.
+    for script in [false, true] {
+        let repo = new("");
+        act(&repo, "", "Edit", pump);
+        act(&repo, "a", "Read", pump);
+        act(&repo, "", "Edit", pump);
+        let more = "undercar/WA-01-01-01-410-005-more.md";
+        act(
+            &repo,
+            "",
+            if script { "Read" } else { "Write" },
+            if script { finding } else { more },
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        if script {
+            let text = fs::read_to_string(repo.0.path().join(finding)).unwrap();
+            repo.write(finding, &format!("{text}\nMore.\n"));
+        }
+        assert!(!commit(&repo).contains(ASK), "{script}");
+    }
+
+    // A script changed the file, and the commit is the first call after it.
+    let repo = new("");
+    act(&repo, "", "Edit", pump);
+    act(&repo, "a", "Read", pump);
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    repo.write(pump, "// pump\nfn start() { run(6) }\n");
+    let text = commit(&repo);
+    assert!(text.contains(ASK) && text.contains("410-004"), "{text}");
+}

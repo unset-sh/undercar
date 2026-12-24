@@ -420,6 +420,52 @@ fn work_in_a_rebase_or_beside_a_merge_counts_and_what_was_only_brought_does_not(
 }
 
 #[test]
+fn what_git_brought_is_neither_a_repair_nor_a_saved_lesson() {
+    let all = origin("");
+    let (here, other) = (
+        Machine::clone(all.path(), "here"),
+        Machine::clone(all.path(), "other"),
+    );
+    let finding = NOTE.replace("220", "410");
+    let note = fs::read_to_string(here.folder.join(NOTE)).unwrap();
+    let note = note.replace("220", "410").replace("0001\n", "0002\n");
+    let call = |agent: &str, tool: &str, input: Value| {
+        let input = json!({
+            "hook_event_name": "PreToolUse", "session_id": "s1", "cwd": here.folder,
+            "agent_id": agent, "tool_name": tool, "tool_input": input,
+        });
+        here.run(&["hook"], None, &input.to_string()).1
+    };
+    let file = |path: &str| json!({ "file_path": path });
+    let asked = || {
+        let commit = json!({ "command": "git commit -m x" });
+        call("", "Bash", commit).contains("Files changed after a helper looked at your work")
+    };
+    let write = |at: &Machine, path: &str, text: &str| {
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        fs::write(at.folder.join(path), text).unwrap();
+        git(&at.folder, &["add", "."]);
+        git(&at.folder, &["commit", "--quiet", "-m", "x"]);
+        git(&at.folder, &["push", "--quiet", "origin", "HEAD:main"]);
+    };
+    write(&here, &finding, &note);
+    call("", "Read", file(&finding));
+    call("", "Edit", file("src/pump.rs"));
+    write(&here, "src/pump.rs", "fn own() {}\n");
+    call("a", "Read", file("src/pump.rs"));
+
+    git(&other.folder, &["pull", "--quiet"]);
+    write(&other, "src/pump.rs", "fn far() {}\n");
+    write(&other, &finding, &format!("{note}\nMore.\n"));
+    git(&here.folder, &["pull", "--quiet"]);
+    assert!(!asked(), "only Git changed the file");
+    let csv = here.csv();
+    assert_eq!(news(&csv, &finding), ["renewed"], "{csv}");
+    call("", "Edit", file("src/pump.rs"));
+    assert!(asked(), "the agent wrote no finding");
+}
+
+#[test]
 fn only_calls_of_an_agent_are_logged_and_failures_keep_their_reason() {
     let all = origin("");
     let here = Machine::clone(all.path(), "here");

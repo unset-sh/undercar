@@ -92,7 +92,7 @@ fn apart(root: &Path, path: &str) -> bool {
 
 fn known(log: &Log, path: &str) -> bool {
     let mut rows = log.rows.iter();
-    rows.any(|r| r.event == Event::Change && r.target == path)
+    rows.any(|r| matches!(r.event, Event::Change | Event::New) && r.target == path)
 }
 
 /// Whether the agent saved the note since it was written. Then it is no edit any more.
