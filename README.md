@@ -94,6 +94,19 @@ secretspec run --reason "Run the shop's tests" -- npm test
 
 The hook passes on only the names, and Undercar never starts SecretSpec, so it never gets a value from your store. A value written into `secretspec.toml` itself, as a default, is as public as the file. Version 0.22 or later also hides whole values in what the command prints. That stops accidents and not intent: in a trial with invented secrets, a password cut out of an address and an encoded key came through, and `secretspec get` prints a value to any program of yours, an agent too. So give agents keys that can do little, and keep those for production in a store that asks you before it opens. In a cloud container there is no keychain. Set the values as variables of that environment and add `--provider env`. That doesn't work for a secret whose `ref` names a field of a store.
 
+### New repositories the way you want them
+
+Write down once how a new repository on GitHub should be: its settings, the rules for branches, what the first commit holds and how agents work there. An agent then sets each one up without asking for it all again:
+
+```sh
+undercar github --new                 # makes the file from a template with instructions
+undercar github acme/shop             # prints the commands for a new repository, and runs none
+```
+
+[The template](src/templates/github.txt) explains each part. The settings and rules have GitHub's own names, so a rule exported from a repository you like fits in. The agent shows you what it will do, runs the commands with `gh` after your yes, and reads every setting back, because GitHub accepts some without applying them. Visibility is only used to create a repository, and Undercar leaves it out of the settings, so that the commands can't publish one that exists already.
+
+The file is `github.yaml`, in the same folder as the list of machines. An agent in the cloud doesn't have it, so give it a copy.
+
 ### What nobody has decided yet
 
 Some things only a person can decide. An agent that had to guess writes the question down with `undercar new COMPONENT question "TITLE"`. The next agent that opens one of its files sees "not decided yet" and does not take the guess for a decision.

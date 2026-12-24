@@ -27,7 +27,7 @@ use std::{
 // The general skills, and the kinds of task with what a good result is. build.rs lists the files.
 include!(concat!(env!("OUT_DIR"), "/texts.rs"));
 /// How to do here what a general text leaves open, because it fits any repository.
-const HERE: [(&str, &str); 3] = [
+const HERE: [(&str, &str); 4] = [
     (
         "explore-repository",
         "Here, undercar new 00-03-00 runbook \"Title as a question\" --name two-to-four-words starts the note on building and testing. If there is one already, improve it. Name the folders of the code, the test settings and the automatic checks under files, so that it appears when an agent opens one of them, but leave out the folder of the tests. Put the day and commit under verified. A pointer to a rule that stands elsewhere goes into guides/start.md in the folder of the notes, which appears with every first task. An answer is kept as undercar skill interview says. For a question that stays open, run undercar new COMPONENT question \"Title as a question\" --name two-to-four-words. Until the person has agreed, the notes stay files on this machine. Then commit them like the code, or run undercar save \"WHY\" if the notes have branches of their own. There, a person also has to approve start.md.",
@@ -39,6 +39,10 @@ const HERE: [(&str, &str); 3] = [
     (
         "interview",
         "Here, undercar interview CODE \"ANSWER\" --by WHO keeps an answer, and --later one that has to wait. Then write the decision into the note that covers it, or a new one, and run undercar archive CODE --replaced-by NOTE. For what is still open, run undercar new COMPONENT question \"Title as a question\" --name two-to-four-words. undercar save shares it all.",
+    ),
+    (
+        "set-up-repository",
+        "Here, undercar github OWNER/NAME prints what the person wrote down for a new repository on GitHub, as commands to show them and then run. If there is no file yet, undercar github --new makes one with instructions. Afterwards undercar init adds Undercar to the repository, if they want it there.",
     ),
 ];
 /// What a skill can ask to see when it is printed. A fixed list, because a skill must not be

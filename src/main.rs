@@ -9,8 +9,8 @@ use undercar::{
     checkout::{Checkout, New},
     codes, computer, connect, environment, find,
     finish::Verdict,
-    graph, guides, hook, hooks, import, install, interview, log, marks, page, report, review,
-    setup, skills,
+    graph, guides, hook, hooks, import, install, interview, log, marks, new_repository, page,
+    report, review, setup, skills,
     snapshot::{self, Snapshot},
     sync, tools, usage,
 };
@@ -391,6 +391,12 @@ fn checkout_command() -> Command {
                 .arg(arg!(--new "Make the file, a template with instructions").conflicts_with("NAME")),
         )
         .subcommand(
+            Command::new("github")
+                .about("Print the commands that set up a new GitHub repository as you wrote down once: settings, branches, rules and what agents do there. Runs none of them")
+                .arg(arg!([REPOSITORY] "The new one, as OWNER/NAME"))
+                .arg(arg!(--new "Make the file for it, a template with instructions").conflicts_with("REPOSITORY")),
+        )
+        .subcommand(
             Command::new("log")
                 .about("Show how agents used Undercar here, and what that says about the notes")
                 .arg(arg!(--csv "Print every event instead, as CSV"))
@@ -506,7 +512,12 @@ fn logged(args: &clap::ArgMatches) -> Result<Verdict> {
     let done = run(args);
     // The hook writes its own lines, and reading the log is not using Undercar.
     let own = name == "sync" && asks(words).parts == ["logs"];
-    if !own && !matches!(name, "hook" | "log" | "watch" | "computer" | "environment") {
+    if !own
+        && !matches!(
+            name,
+            "hook" | "log" | "watch" | "computer" | "environment" | "github"
+        )
+    {
         let target = words.try_get_one::<String>("TARGET").ok().flatten();
         let target = target.map_or("", String::as_str);
         let why = done.as_ref().err().map(ToString::to_string);
@@ -568,6 +579,16 @@ fn command(args: &clap::ArgMatches) -> Result<bool> {
         let text = match args.get_flag("new") {
             true => environment::new()?,
             false => environment::look(args.get_one::<String>("NAME").map(String::as_str))?,
+        };
+        print!("{text}");
+        return Ok(true);
+    }
+    if name == "github" {
+        let text = match args.get_flag("new") {
+            true => new_repository::new()?,
+            false => {
+                new_repository::plan(args.get_one::<String>("REPOSITORY").map(String::as_str))?
+            }
         };
         print!("{text}");
         return Ok(true);

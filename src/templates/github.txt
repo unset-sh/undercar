@@ -1,0 +1,96 @@
+# How a new repository on GitHub should be, for every project you start. An agent reads this when
+# it sets one up with you, so that you don't have to say it again.
+#
+# This file stays on this computer. It holds wishes and no secrets, so you can also keep a copy
+# where your agents in the cloud find it. Never write a password or token here.
+#
+# HOW TO FILL IT IN
+# - Everything is optional. What you leave out stays as GitHub has it.
+# - Below, lines that begin with "#  " are examples. Remove the "#" in front, and change what follows.
+# - See what comes of it: undercar github OWNER/NAME prints the commands and runs none of them.
+#
+# FOR AN AGENT THAT FILLS IT IN WITH A PERSON
+# - Look first at one or two of their repositories, if they agree, and at what they have said. Show
+#   what you found, and ask only about the rest, one question at a time and in everyday words.
+# - Write down only what they want. What they haven't decided goes under ask:, not a guess.
+# - Say what a rule will stop. A rule that wants another person's review locks out someone who
+#   works alone.
+
+# Who can see a new one: private, public or internal. A private one can be made public later, but
+# what was public once may have been copied.
+visibility:
+
+# What is in the first commit, before anything else is built.
+starts_with:
+#  - "The first branch is called main"
+#  - "LICENSE: MIT"
+#  - "README.md: what it is and how to try it, in ten lines"
+#  - "AGENTS.md: how to build and test, and what agents may do"
+#  - "A check on every pull request that runs the tests"
+
+# Settings of the repository, with GitHub's own names. All of them, under "Update a repository":
+# https://docs.github.com/en/rest/repos/repos#update-a-repository
+repository:
+#  has_wiki: false
+#  has_projects: false
+#  allow_merge_commit: false          # keeps every commit of a branch
+#  allow_squash_merge: true           # makes one commit of a branch
+#  allow_rebase_merge: false          # puts the commits on top, without a merge
+#  squash_merge_commit_title: PR_TITLE
+#  squash_merge_commit_message: PR_BODY
+#  delete_branch_on_merge: true       # the branch goes away after the merge
+#  allow_auto_merge: true             # merges by itself once all checks pass
+
+# What automatic jobs may do unless they ask for more.
+# Also known: enabled, and with it allowed_actions and sha_pinning_required.
+# https://docs.github.com/en/rest/actions/permissions
+actions:
+#  default_workflow_permissions: read
+#  can_approve_pull_request_reviews: false
+
+# Security help from GitHub. These three are known here.
+turn_on:
+#  - vulnerability-alerts              # warns about packages with known holes
+#  - automated-security-fixes          # opens pull requests that update them
+#  - private-vulnerability-reporting   # others can report a hole in secret, only if it is public
+
+# Labels beside those that GitHub adds itself. Put the color in quotes, without a # in front.
+labels:
+#  - {name: blocked, color: "d93f0b", description: "Waits for something else"}
+
+# Rules for branches, which GitHub enforces. Each is a "ruleset" as GitHub knows it, so you can
+# also take one from a repository that you like: Settings, Rules, Rulesets, Export.
+# On the free plan they only work in public repositories.
+# https://docs.github.com/en/rest/repos/rules
+rulesets:
+#  # Nobody deletes the main branch or rewrites its history.
+#  - name: Keep history
+#    target: branch
+#    enforcement: active
+#    conditions: {ref_name: {include: ["~DEFAULT_BRANCH"], exclude: []}}
+#    rules:
+#      - type: deletion
+#      - type: non_fast_forward
+#  # Changes to the main branch need a pull request, but nobody else's review.
+#  - name: Pull requests
+#    target: branch
+#    enforcement: active
+#    conditions: {ref_name: {include: ["~DEFAULT_BRANCH"], exclude: []}}
+#    rules:
+#      - type: pull_request
+#        parameters:
+#          required_approving_review_count: 0
+#          dismiss_stale_reviews_on_push: false
+#          require_code_owner_review: false
+#          require_last_push_approval: false
+#          required_review_thread_resolution: false
+
+# How agents work there, for what no setting can enforce. The agent writes it into the repository.
+agents:
+#  - "Name a branch after its purpose, such as fix/login-timeout"
+#  - "One task per pull request"
+#  - "Merge main into a branch that is pushed, instead of rebasing it"
+
+# What to ask you each time, because it differs or isn't decided yet.
+ask:
+#  - "What is it for, in one sentence? That becomes its description"
