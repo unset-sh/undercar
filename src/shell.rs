@@ -4,20 +4,26 @@
 /// command inside of it or of another one stands alone, as in `"$(cat x)"`. Left out are comments
 /// and the text after `<<`, which is data and can be a script.
 pub(crate) fn commands(text: &str) -> Vec<String> {
-    let text = text.replace("\\\n", " ");
     let mut out = vec![String::new()];
     // The quote around this place, and where the text goes.
     let (mut quote, mut at) = (None, 0);
     // The same for what is around each open bracket. Without a place, a new command follows it.
     let mut around: Vec<(Option<char>, Option<usize>)> = Vec::new();
     let (mut last, mut end) = (' ', None);
-    let mut rest = text.as_str();
+    let mut rest = text;
     while let Some(c) = rest.chars().next() {
         rest = &rest[c.len_utf8()..];
         let before = std::mem::replace(&mut last, c);
         let mut next = None;
         match (quote, c) {
             (None | Some('"'), '\\') => {
+                // It joins two lines.
+                if let Some(below) = rest.strip_prefix('\n') {
+                    out[at].push(' ');
+                    rest = below;
+                    last = ' ';
+                    continue;
+                }
                 out[at].push(c);
                 if let Some(c) = rest.chars().next() {
                     out[at].push(c);
@@ -100,6 +106,8 @@ mod tests {
                 &["cat <<'E' > m", "ls", "pwd"],
             ),
             ("cat <<A-1\nx\nA-1\npwd", &["cat <<A-1", "pwd"]),
+            ("# a \\\nls \\\n -a", &["ls   -a"]),
+            ("cat <<'E'\na \\\nE\nls", &["cat <<'E'", "ls"]),
             ("say \"a << b\"\nls", &["say \"a << b\"", "ls"]),
             ("cat <<< b\nls", &["cat <<< b", "ls"]),
             ("grep \"class A(\" x; ls", &["grep \"class A(\" x", "ls"]),

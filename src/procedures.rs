@@ -113,6 +113,8 @@ fn of_part(part: &str) -> BTreeSet<String> {
     let mut words = words.skip_while(|w| {
         BEFORE.contains(w)
             || w.is_empty()
+            // What another command names, as in `$(which python3) a.py`.
+            || *w == "$"
             || w.contains('=')
             || w.starts_with(|c: char| c == '-' || c.is_ascii_digit())
     });
@@ -237,6 +239,7 @@ mod tests {
             "echo \"use << here\"\npython3 stand-in.py",
             "bash -lc \"cd a; python3 stand-in.py\"",
             "uv run stand-in.py",
+            "\"$(which python3)\" stand-in.py",
             "sudo -E python3 -W ignore stand-in.py>out.log",
         ] {
             assert_eq!(runs(command), ["stand-in.py"], "{command}");

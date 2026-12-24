@@ -889,8 +889,10 @@ fn watch(
     }
     let all = fs::read(file.path())?;
     let text = String::from_utf8_lossy(&all[all.len().saturating_sub(TAIL)..]);
-    // Without the codes that color a terminal.
-    Ok((status, strip_str(&text).to_string()))
+    // Without the codes that color a terminal. One that never ends would hide all that follows, so
+    // each line begins anew.
+    let lines = text.split('\n').map(|l| strip_str(l).to_string());
+    Ok((status, lines.collect::<Vec<_>>().join("\n")))
 }
 
 /// Sends a signal to a program and all that it started.
@@ -953,9 +955,9 @@ mod unit {
     #[cfg(unix)]
     #[test]
     fn colors_and_links_of_a_terminal_are_left_out() {
-        let print = r"printf '\033[1;31mred\033[0m \033]8;;https://a.b\033\\link\033]8;;\033\\'";
+        let print = r"printf '\033[1;31mred\033[0m \033]8;;https://a.b\033\\link\033]8;;\033\\\n\033]0;open\nred'";
         let (_, said) = watch(Command::new("sh").args(["-c", print]), None, None).unwrap();
-        assert_eq!(said, "red link");
+        assert_eq!(said, "red link\n\nred");
     }
 
     #[test]
