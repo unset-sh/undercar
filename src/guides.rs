@@ -511,7 +511,9 @@ mod tests {
             let (head, body) = split(text).unwrap();
             assert!(head.when.is_some(), "{name}");
             assert!(body.len() <= MAX, "{name}");
-            assert!(body.split_whitespace().count() <= 300, "{name}");
+            // The start guide also says how to read a request, where the costliest mistakes begin.
+            let words = if name == "start" { 350 } else { 300 };
+            assert!(body.split_whitespace().count() <= words, "{name}");
             // Only the one that says how to use Undercar names it.
             let named = body.to_lowercase().contains("undercar");
             assert_eq!(named, name == "start", "{name}");

@@ -1306,8 +1306,9 @@ fn choice(files: &Snapshot) -> (String, Vec<String>) {
     let skills = match kinds.is_empty() {
         true => String::new(),
         false => format!(
-            "For a task of these kinds, undercar skill KIND says what a good result is and which skills help: {}\n",
-            kinds.join(", ")
+            "Skills for a kind of task: undercar skill KIND, such as {}. All {}: undercar skill\n",
+            kinds[..kinds.len().min(3)].join(", "),
+            kinds.len()
         ),
     };
     if !all.is_empty() {

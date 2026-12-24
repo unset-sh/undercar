@@ -95,7 +95,10 @@ impl Work {
     fn cut(&mut self, raw: &str) {
         // `#12` also in `['Close #12','Merge']`.
         let tag = |w: &str| {
-            let rest = w.strip_prefix('#')?;
+            // `'#12` begins a quoted line.
+            let rest = w
+                .trim_start_matches(['\'', '"', '[', '('])
+                .strip_prefix('#')?;
             let end = rest.find(|c: char| !c.is_alphanumeric());
             let name = &rest[..end.unwrap_or(rest.len())];
             (!name.is_empty()).then(|| name.to_owned())
@@ -106,9 +109,22 @@ impl Work {
             .flat_map(|l| l.split_whitespace())
             .filter_map(tag)
             .collect();
+        // How far the line is indented that begins a text of several lines with `>` or `|`.
+        let mut block = None;
         for (at, line) in raw.lines().enumerate() {
-            if line.trim_start().starts_with('#') {
+            let begin = line.trim_start();
+            let indent = line.len() - begin.len();
+            if block.is_some_and(|b| indent <= b && !begin.is_empty()) {
+                block = None;
+            }
+            // In such a text it is no comment.
+            if block.is_none() && begin.starts_with('#') {
                 continue;
+            }
+            if block.is_none() {
+                let last = line.split_whitespace().last().unwrap_or_default();
+                let mark = last.trim_end_matches(|c: char| "+-".contains(c) || c.is_ascii_digit());
+                block = [">", "|"].contains(&mark).then_some(indent);
             }
             // A comment is written with a space, and nothing after it counts.
             let words = line.split_whitespace().take_while(|w| *w != "#");
@@ -280,8 +296,10 @@ fn address(name: &str) -> String {
     let name = name.trim();
     // To Git, `git.acme.example:3000/acme/shop` is a folder that SSH reaches.
     let port = name.split_once(':').is_some_and(|(host, rest)| {
-        let port = rest.split('/').next().unwrap_or_default();
-        !host.contains('@') && port.parse::<u16>().is_ok()
+        // With one name behind it, the number is the owner, as in `gitlab.com:12345/shop`.
+        let (port, path) = rest.split_once('/').unwrap_or_default();
+        let whole = path.trim_matches('/').contains('/');
+        !host.contains('@') && port.parse::<u16>().is_ok() && whole
     });
     let name = &match port {
         true => format!("https://{name}"),
@@ -563,6 +581,7 @@ mod tests {
         for name in ["example.com/acme/shop", "other/shop", "shop", "e/acme/shop"] {
             assert!(!same(name, "github.com/acme/shop"), "{name}");
         }
+        assert!(same("gitlab.com:12345/shop.git", "gitlab.com/12345/shop"));
         assert!(!same("acme/shop", "example.com/evil/acme/shop"));
         assert!(same("evil/acme/shop", "example.com/evil/acme/shop"));
     }
@@ -578,6 +597,13 @@ mod tests {
         assert_eq!(faults("ask:\n  - 'See #12'\n  - Close #12 later"), 1);
         assert_eq!(faults("never: ['Close #12','Merge']"), 0);
         assert_eq!(faults("never:\n#- Close #12\n  - 'Close #12 only'"), 0);
+        assert_eq!(
+            faults("never:\n  - '#12 must stay open'\n  - Close #12 now"),
+            1
+        );
+        let text = "never:\n  - >\n    Close\n    #12 only\n  - Merge";
+        assert_eq!(faults(text), 0);
+        assert_eq!(faults(&format!("{text} #12 now")), 1);
         assert_eq!(
             faults("never:\n  - 'Close #12'\n  - Merge  # assumed in #7"),
             0
