@@ -53,7 +53,7 @@ struct Head {
     replaces: bool,
 }
 
-fn is_code(path: &str) -> bool {
+pub(crate) fn is_code(path: &str) -> bool {
     let ending = Path::new(path).extension().and_then(|e| e.to_str());
     ending.is_some_and(|e| {
         ENDINGS
@@ -263,7 +263,7 @@ fn name(path: &str) -> &str {
 }
 
 /// Whether a shell command runs `want`, such as `git commit`. Options may stand between its words.
-fn runs(command: &str, want: &str) -> bool {
+pub(crate) fn runs(command: &str, want: &str) -> bool {
     /// Words that can stand before a command.
     const BEFORE: [&str; 11] = [
         "if", "then", "elif", "else", "while", "until", "do", "!", "{", "time", "env",

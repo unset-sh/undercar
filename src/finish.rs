@@ -1,9 +1,11 @@
 //! Looks at a finished change: whether the tests of the rules that it touches pass, and which
 //! rules and tests it edited, skipped or removed.
 use crate::{
+    codes::Code,
+    guides::is_code,
     header::Header,
     hook::RULES,
-    links::{Index, Origin, Source},
+    links::{Index, Origin, Source, matching},
     named::{Away, Said, Test, run, skipped_groups, skips, tests},
     report::{LEAD, Role, lead, role},
     snapshot::Snapshot,
@@ -29,6 +31,8 @@ pub struct Rule {
     /// Its first sentences.
     pub text: String,
     pub tests: Vec<(Test, Said)>,
+    /// Stands for the rule, the files that it names, its tests and what the build needs.
+    pub version: String,
     /// Names of tests that named it before and do not now.
     gone: Vec<String>,
 }
@@ -619,8 +623,16 @@ fn by_itself(path: &str) -> bool {
 /// Stands for the content of all files here that Git does not ignore. A commit alone changes
 /// nothing in it. Any file counts, because a test can read any.
 pub fn state(now: &Snapshot) -> String {
+    version(now, |_, _| true)
+}
+
+/// Stands for the content of the files that `counts` picks.
+fn version(now: &Snapshot, counts: impl Fn(&str, &str) -> bool) -> String {
     let mut state = DefaultHasher::new();
     for (path, file) in &now.files {
+        if !counts(path, file.text.as_deref().unwrap_or_default()) {
+            continue;
+        }
         path.hash(&mut state);
         if let Ok(text) = &file.text {
             text.hash(&mut state);
@@ -639,8 +651,28 @@ pub fn state(now: &Snapshot) -> String {
     format!("{:016x}", state.finish())
 }
 
+/// Whether a file can decide how any test is built or run, or what it reads, whatever the rule
+/// names. That is every file but code and text for people. Some settings are written as code.
+fn builds(path: &str) -> bool {
+    const SETTINGS: [&str; 5] = ["build", "conftest", "noxfile", "settings", "setup"];
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let mut parts = name.split('.');
+    let settings = parts.any(|p| p.ends_with("config") || SETTINGS.contains(&p));
+    !explains(path) && Code::of_file(path).is_none() && (settings || !is_code(path))
+}
+
 /// Compares the checkout with an earlier version, and runs the tests of the touched rules.
 pub fn look(now: &Snapshot, before: &Snapshot, limit: Duration) -> Finish {
+    look_again(now, before, limit, |_, _| false)
+}
+
+/// The same, but leaves out each rule whose tests `passed` at this version, by path and version.
+pub fn look_again(
+    now: &Snapshot,
+    before: &Snapshot,
+    limit: Duration,
+    passed: impl Fn(&str, &str) -> bool,
+) -> Finish {
     let all_changed = changed(now, before);
     let changed: BTreeSet<_> = all_changed.iter().map(String::as_str).collect();
     let mut first = Vec::new();
@@ -831,18 +863,40 @@ pub fn look(now: &Snapshot, before: &Snapshot, limit: Duration) -> Finish {
         let gone = was
             .iter()
             .filter(|t| named.iter().all(|n| n.name != t.name));
-        let gone = gone.map(id).collect();
-        found.push((path, header, *text, named, gone));
+        let gone: Vec<_> = gone.map(id).collect();
+        // The index leaves out what is no text, and a function that it cannot find.
+        let entries = header.files.iter().chain(&header.checked_by);
+        let entries = entries.map(|e| e.rsplit_once('#').map_or(e.as_str(), |(file, _)| file));
+        let paths = || now.files.keys().map(|p| p.as_ref());
+        let governed: BTreeSet<&str> = entries
+            .flat_map(|e| matching(e, paths()))
+            // Notes that mention it change nothing in how it is tested.
+            .chain(
+                index
+                    .to(path)
+                    .map(|l| l.from.as_str())
+                    .filter(|p| !explains(p)),
+            )
+            .chain(named.iter().map(|t| t.path.as_str()))
+            .collect();
+        let version = version(now, |p, text| {
+            p == *path || governed.contains(p) || builds(p) || !packages(p, text).is_empty()
+        });
+        if !named.is_empty() && gone.is_empty() && passed(path, &version) {
+            continue;
+        }
+        found.push((path, header, *text, named, gone, version));
     }
     let all: Vec<_> = found.iter().flat_map(|f| f.3.clone()).collect();
     let mut said = run(now, &all, Instant::now() + limit, &Away::default()).into_iter();
     let rules = found
         .into_iter()
-        .map(|(path, header, text, named, gone)| Rule {
+        .map(|(path, header, text, named, gone, version)| Rule {
             path: (*path).to_owned(),
             code: header.code.clone(),
             text: lead(text, LEAD).unwrap_or_else(|| header.title.clone()),
             tests: named.into_iter().zip(said.by_ref()).collect(),
+            version,
             gone,
         });
     Finish {
