@@ -287,7 +287,7 @@ fn add(tests: &mut Tests, words: &[String], one_crate: bool) {
         true => has(word),
         false => next.is_some_and(|w| w == word),
     };
-    let known = known.filter(|(name, words, _)| *name == first && words.iter().any(|w| fits(w)));
+    let known = known.filter(|(name, words, _)| *name == first && words.iter().any(fits));
     if let Some((_, _, alone)) = known.into_iter().next() {
         // Cargo writes one summary for each program that it builds.
         let one = |w: &&String| {
