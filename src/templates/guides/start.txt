@@ -14,8 +14,10 @@ at: task
   rule, ask the person.
 - **Keep notes true.** Correct what your change makes wrong, then run `undercar check`. Doubt
   one? `undercar mark` it.
-- **Save what the next one needs,** with `undercar new`: a decision, a trap or dropped attempt
-  that the code doesn't show, or a handoff if you stop early. Nothing personal or secret.
+- **Save what the next one needs,** with `undercar new`: a decision, a dropped attempt, or a
+  handoff if you stop early. If something cost you time and its error didn't say why, make a
+  `finding` with the file where it happens. Explain only what the code can't show. Nothing
+  personal or secret.
 - **If the person corrects you,** fix that first. If it can recur, offer to save it.
 - **Before a pull request that changes code,** read how to get it reviewed: `undercar guide start`.
 
