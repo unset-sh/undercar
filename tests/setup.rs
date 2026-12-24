@@ -145,10 +145,6 @@ fn init_and_remove_leave_no_trace() {
         let out = repo.good(&["init", "--yes"]);
         assert_eq!(out.matches(EXPLORE).count(), 1, "{out}");
         assert!(
-            repo.good(&["skill", "explore-repository"])
-                .contains("00-03-00 runbook")
-        );
-        assert!(
             repo.read(".undercar.toml")
                 .contains("name = \"org/water-works\"\nproduct = \"WW\"")
         );
@@ -171,6 +167,23 @@ fn init_and_remove_leave_no_trace() {
         repo.good(&["remove", "--yes"]);
         assert!(before == repo.tree());
         assert!(repo.error(&["remove", "--yes"]).contains("not set up"));
+    }
+}
+
+/// The commands that Undercar adds to the general text must work right after the first setup.
+#[test]
+fn what_an_exploration_saves_can_be_written() {
+    let repo = Repo::new(&[]);
+    repo.good(&["init", "--yes", "--folder", "docs/notes"]);
+    let skill = repo.good(&["skill", "explore-repository"]);
+    for (words, component, kind) in [
+        ("undercar new 00-03-00 runbook", "00-03-00", "runbook"),
+        ("undercar new COMPONENT question", "00-00-00", "question"),
+    ] {
+        assert!(skill.contains(words), "{skill}");
+        let title = "Why does the pump test fail?";
+        let out = repo.good(&["new", component, kind, title, "--name", "pump-test"]);
+        assert!(out.contains("docs/notes/00-common/WW-"), "{out}");
     }
 }
 

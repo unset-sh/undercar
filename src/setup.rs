@@ -415,7 +415,7 @@ pub fn init(
     }
     if fresh {
         plan.says.push(
-            "Next, let an agent explore this repository once: undercar skill explore-repository. It runs the tests on unchanged code, which can take minutes, and shows you what it would save. An agent asks the person first.".into(),
+            "Next, let an agent explore this repository once: undercar skill explore-repository. The agent asks you first, installs what the project needs, runs its tests on unchanged code, which can take minutes, and shows you what it would save.".into(),
         );
     }
     Ok(plan)
