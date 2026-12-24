@@ -518,6 +518,22 @@ fn bun_runs_each_test_with_the_program_it_is_written_for() {
         ("web/page.svelte", "<p>page</p>\n".to_owned()),
         ("web/page.server.ts", "export const load = 1\n".to_owned()),
         ("web/page.server.test.ts", test("vitest")),
+        // The settings of Vitest are at the top of the workspace, or the test needs a setup file.
+        ("apps/vitest.config.ts", String::new()),
+        ("apps/one/package.json", vitest.to_owned()),
+        ("apps/one/e.ts", "export const e = 1\n".to_owned()),
+        (
+            "apps/one/e.test.ts",
+            format!("// not \"bun:test\"\n{}", test("vitest")),
+        ),
+        (
+            "pre/package.json",
+            r#"{"scripts": {"test": "bun test --preload ./up.ts"}}"#.to_owned(),
+        ),
+        ("pre/f.ts", "export const f = 1\n".to_owned()),
+        ("pre/f.test.ts", test("bun:test")),
+        ("web/+error.svelte", "<p>no</p>\n".to_owned()),
+        ("web/error.svelte.test.ts", test("vitest")),
         ("web/[id]/d.ts", "export const d = 1\n".to_owned()),
         ("web/[id]/d.test.ts", test("vitest")),
     ] {
@@ -543,6 +559,15 @@ fn bun_runs_each_test_with_the_program_it_is_written_for() {
             "web/page.server.ts",
             "bun run --cwd web vitest run ./page.server.test.ts",
         ),
+        (
+            "apps/one/e.ts",
+            "bun run --cwd apps vitest run ./one/e.test.ts",
+        ),
+        ("pre/f.ts", "bun run --cwd pre test ./f.test.ts"),
+        (
+            "web/+error.svelte",
+            "bun run --cwd web vitest run ./error.svelte.test.ts",
+        ),
         // Brackets mean something in a shell.
         ("web/[id]/d.ts", "web/[id]/d.test.ts"),
     ] {
@@ -552,6 +577,23 @@ fn bun_runs_each_test_with_the_program_it_is_written_for() {
     }
     // That test is for another file, which has the longer name.
     assert!(!open("web/page.svelte").contains("Tests closest"));
+    repo.write("web/card.ts", "export const card = 1\n");
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "--quiet", "-m", "z"]);
+    assert!(!open("web/card.ts").contains("Tests closest"));
+    // A command that a person chose for single files goes first.
+    repo.write(
+        ".undercar.toml",
+        "name = \"org/water\"\nproduct = \"WA\"\nnotes = \"undercar\"\n[tools]\nchecks = [\"just test FILES\"]\n",
+    );
+    let text = repo.hook(
+        "PreToolUse",
+        json!({ "agent_id": "z", "tool_name": "Read", "tool_input": { "file_path": "api/a.ts" } }),
+    );
+    assert!(
+        text.contains("closest to api/a.ts: just test api/a.ts\n"),
+        "{text}"
+    );
 }
 
 #[test]

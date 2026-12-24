@@ -163,14 +163,17 @@ fn beside<'a>(files: &'a Snapshot, path: &str) -> Vec<&'a str> {
     let near = near.map_while(|(p, _)| Some((p.as_str(), p.strip_prefix(&start)?)));
     let near: Vec<_> = near.filter(|(_, n)| !n.contains('/')).collect();
     let of_other = |own: &str| {
-        let other = |n: &str| !is_test(n) && n.rsplit_once('.').is_some_and(|(s, _)| s == own);
+        let named = |n: &str| n == own || n.rsplit_once('.').is_some_and(|(s, _)| s == own);
+        let other = |n: &str| !is_test(n) && named(n);
         own != name && own != stem && near.iter().any(|(_, n)| other(n))
     };
     let belongs = |n: &str| {
         let own = [".test.", ".spec."].iter().find_map(|m| n.split_once(m));
         match own {
             Some((own, _)) => {
+                // SvelteKit keeps names with a plus for itself, so some tests go without it.
                 let rest = own.strip_prefix(stem);
+                let rest = rest.or_else(|| own.strip_prefix(stem.strip_prefix('+')?));
                 rest.is_some_and(|r| r.is_empty() || r.starts_with('.')) && !of_other(own)
             }
             None => n == format!("test_{stem}.{end}") || n == format!("{stem}_test.{end}"),
@@ -201,43 +204,77 @@ fn within(folder: &str, name: &str) -> String {
     }
 }
 
+/// Whether code imports a package. Its name can also be in a comment.
+fn imports_from(text: &str, name: &str) -> bool {
+    text.lines().map(str::trim).any(|line| {
+        let quoted = line.split_once(&format!("'{name}'"));
+        let quoted = quoted.or_else(|| line.split_once(&format!("\"{name}\"")));
+        quoted.is_some_and(|(before, _)| {
+            let ends = ["from", "import", "require(", "import("];
+            !line.starts_with(['/', '*']) && ends.iter().any(|e| before.trim_end().ends_with(e))
+        })
+    })
+}
+
 /// How Bun runs a test, as the words before its path, and the path. The test itself says which
 /// program it is for, so this holds also where a repository uses several.
 fn bun(files: &Snapshot, test: &str) -> Option<(String, String)> {
     let text = files.text(test).filter(|_| family(test) == "javascript")?;
-    let imports =
-        |name: &str| [format!("'{name}'"), format!("\"{name}\"")].map(|n| text.contains(&n));
     let has = |folder: &str, name: &str| files.files.contains_key(&within(folder, name));
-    let (folder, words) = if imports("bun:test").contains(&true) {
-        // Bun reads its settings only in the folder where it runs.
-        let folder = above(test, |f| has(f, "bunfig.toml")).unwrap_or("");
-        let at = if folder.is_empty() {
-            String::new()
+    let at = |folder: &str| match folder {
+        "" => String::new(),
+        _ => format!(" --cwd {folder}"),
+    };
+    let (folder, words) = if imports_from(text, "bun:test") {
+        let package = above(test, |f| has(f, "package.json")).unwrap_or("");
+        let manifest = files.text(&within(package, "package.json"));
+        let script = manifest.and_then(|m| tools::script_in(m, "test"));
+        let script = script.unwrap_or_default();
+        // Without what these load or set, the test would fail.
+        let needs = [
+            "--preload",
+            "-r",
+            "--require",
+            "--env-file",
+            "--conditions",
+            "--define",
+        ];
+        let mut flags = script.split_whitespace().map(|w| w.split('=').next());
+        if flags.any(|w| w.is_some_and(|w| needs.contains(&w))) {
+            if !script.starts_with("bun test") || script.contains(['&', '|', ';']) {
+                return None;
+            }
+            (package, format!("bun run{} test", at(package)))
         } else {
-            format!(" --cwd {folder}")
+            // Bun reads its settings only in the folder where it runs.
+            let folder = above(test, |f| has(f, "bunfig.toml")).unwrap_or("");
+            (folder, format!("bun test{}", at(folder)))
+        }
+    } else if imports_from(text, "vitest") {
+        above(test, |f| has(f, "bun.lock") || has(f, "bun.lockb"))?;
+        // The settings can be further up than a package that names Vitest.
+        let settings = |f: &str| {
+            let names = ["vitest.config", "vitest.workspace", "vite.config"];
+            let ends = ["ts", "js", "mts", "mjs", "cts", "cjs", "json"];
+            let mut all = names.iter().flat_map(|n| ends.map(|e| format!("{n}.{e}")));
+            all.any(|name| has(f, &name))
         };
-        (folder, format!("bun test{at}"))
-    } else if imports("vitest").contains(&true) {
         let uses = |f: &str| {
             let manifest = files.text(&within(f, "package.json"));
             manifest.is_some_and(|m| tools::uses(m, "vitest"))
         };
-        let folder = above(test, uses)?;
-        above(test, |f| has(f, "bun.lock") || has(f, "bun.lockb"))?;
+        let named = above(test, uses)?;
+        let folder = above(test, settings).unwrap_or(named);
         // At the root, the command that the settings or manifests give covers more.
         if folder.is_empty() {
             return None;
         }
-        (folder, format!("bun run --cwd {folder} vitest run"))
+        (folder, format!("bun run{} vitest run", at(folder)))
     } else {
         return None;
     };
-    argument(folder).then(|| {
-        (
-            words,
-            format!("./{}", test[folder.len()..].trim_start_matches('/')),
-        )
-    })
+    let path = test[folder.len()..].trim_start_matches('/');
+    argument(folder).then(|| (words, format!("./{path}")))
 }
 
 /// The name under which Cargo runs a file with tests. A file such as `tests/common/mod.rs` only
@@ -265,7 +302,10 @@ fn command(
     units: bool,
 ) -> Option<String> {
     let tests: Vec<_> = tests.iter().copied().filter(|t| argument(t)).collect();
-    if family(place.path) == "javascript" {
+    let own = files.config.as_ref().and_then(|c| c.tools.get("checks"));
+    // A person's own command for single files knows better than the import in a test.
+    let own = own.is_some_and(|all| all.iter().any(|c| c.contains(" FILES")));
+    if family(place.path) == "javascript" && !own {
         // One command can't run tests of two programs, so those of the closest one stay.
         let mut known = tests.iter().filter_map(|t| bun(files, t));
         if let Some((words, first)) = known.next() {
@@ -299,6 +339,12 @@ fn command(
             None
         }
     })
+}
+
+/// Whether a command for single tests of JavaScript has no place for this one.
+fn bun_leaves(command: &str, test: &str) -> bool {
+    let mut paths = command.split(' ').filter_map(|w| w.strip_prefix("./"));
+    command.starts_with("bun ") && !paths.any(|p| test.ends_with(p))
 }
 
 /// The closest tests of a file and the command that runs only them.
@@ -428,6 +474,10 @@ pub fn section(files: &Snapshot, index: &Index, place: &Place, into: &[&Link]) -
     let paths: Vec<_> = shown.iter().map(|(p, _)| p.as_str()).collect();
     if let Some(command) = command(files, &checks(files), place, &paths, false) {
         out += &format!("  to run them: {command}\n");
+        let left: Vec<_> = paths.iter().filter(|p| bun_leaves(&command, p)).collect();
+        for path in left {
+            out += &format!("  not in that command: {path}\n");
+        }
     }
     out
 }

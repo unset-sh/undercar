@@ -188,10 +188,15 @@ pub(crate) fn uses(manifest: &str, name: &str) -> bool {
     lists.iter().any(|list| manifest[list].get(name).is_some())
 }
 
+/// What a script in a manifest of npm does.
+pub(crate) fn script_in(manifest: &str, name: &str) -> Option<String> {
+    let manifest: serde_json::Value = serde_json::from_str(manifest).ok()?;
+    Some(manifest["scripts"][name].as_str()?.to_owned())
+}
+
 /// The command for one of the scripts in the manifest at the root, and what the script does.
 fn script(files: &Snapshot, name: &str) -> Option<(String, String)> {
-    let manifest: serde_json::Value = serde_json::from_str(files.text("package.json")?).ok()?;
-    let does = manifest["scripts"][name].as_str()?;
+    let does = script_in(files.text("package.json")?, name)?;
     let has = |name: &str| files.files.contains_key(name);
     let program = match () {
         () if has("pnpm-lock.yaml") => "pnpm",
@@ -199,7 +204,7 @@ fn script(files: &Snapshot, name: &str) -> Option<(String, String)> {
         () if has("bun.lock") || has("bun.lockb") => "bun",
         () => "npm",
     };
-    Some((format!("{program} run {name}"), does.to_owned()))
+    Some((format!("{program} run {name}"), does))
 }
 
 /// What a person runs once after Undercar wrote files, so that the repository's own check of the
@@ -211,20 +216,41 @@ pub fn format(files: &Snapshot) -> Option<String> {
     ))
 }
 
-/// The commands for a complete change. A repository that has one for everything knows best.
+/// Whether a script starts a program that runs tests. A folder can be called `tests` too.
+fn runs_tests(does: &str) -> bool {
+    does.split(['&', '|', ';']).any(|part| {
+        let words: Vec<_> = part.split_whitespace().collect();
+        let test = |w: &str| w == "test" || w.starts_with("test:");
+        let runner = |w: &str| {
+            matches!(
+                w,
+                "bun" | "npm" | "pnpm" | "yarn" | "deno" | "run" | "node" | "turbo" | "nx"
+            )
+        };
+        let program = |w: &&str| !matches!(*w, "npx" | "bunx" | "pnpm" | "yarn" | "exec" | "bun");
+        let first = words.iter().copied().find(|w| program(w));
+        matches!(first, Some("vitest" | "jest"))
+            || words
+                .windows(2)
+                .any(|w| runner(w[0]) && test(w[1].trim_start_matches("--")))
+    })
+}
+
+/// The commands for a complete change. If JavaScript has a script for all of that here, it
+/// replaces the guesses about JavaScript.
 fn whole(files: &Snapshot) -> Vec<String> {
-    let tests = |does: &str| {
-        let mut words = does.split(|c: char| !c.is_alphanumeric());
-        words.any(|w| matches!(w, "test" | "tests" | "vitest" | "jest"))
-    };
     match script(files, "check") {
-        Some((command, does)) if tests(&does) && mainly_javascript(files) => vec![command],
+        Some((command, does)) if runs_tests(&does) => guesses(files, Some(command)),
         _ => checks(files),
     }
 }
 
 /// The commands that check a change, as far as the manifests give them away.
 pub(crate) fn checks(files: &Snapshot) -> Vec<String> {
+    guesses(files, None)
+}
+
+fn guesses(files: &Snapshot, javascript: Option<String>) -> Vec<String> {
     let mut all = Vec::new();
     let mut add = |folder: &str, command: String| {
         all.push(match folder {
@@ -251,7 +277,9 @@ pub(crate) fn checks(files: &Snapshot) -> Vec<String> {
         add(folder, format!("cargo {lint}{all} {targets}"));
         add(folder, format!("cargo test{test}"));
     }
-    if let Some((folder, manifest)) = nearest(files, &["package.json"]) {
+    if let Some(command) = javascript {
+        add("", command);
+    } else if let Some((folder, manifest)) = nearest(files, &["package.json"]) {
         let has = |name: &str| there(folder, name);
         let run = match () {
             () if has("pnpm-lock.yaml") => "pnpm exec",

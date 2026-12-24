@@ -559,7 +559,7 @@ const RUST: &str = "[package]\nname = \"a\"\n";
 fn tools_fit_what_the_repository_holds() {
     const CLIPPY: &str = "run: cargo clippy\n";
     const NODE: &str = r#"{"devDependencies": {"typescript": "5", "vitest": "5"}}"#;
-    let cases: [(Files, &[&str]); 13] = [
+    let cases: [(Files, &[&str]); 14] = [
         (
             &[("Cargo.toml", RUST)],
             &["cargo check --tests", "cargo test"],
@@ -608,7 +608,7 @@ fn tools_fit_what_the_repository_holds() {
             ],
             &["bun run test"],
         ),
-        // One command for everything replaces the guesses, also those for a side part.
+        // One command for everything replaces the guesses about the same language.
         (
             &[
                 (
@@ -618,7 +618,19 @@ fn tools_fit_what_the_repository_holds() {
                 ("bun.lock", "{}"),
                 ("deploy/go.mod", "module x\n"),
             ],
-            &["bun run check"],
+            &[
+                "bun run check",
+                "(cd deploy && go vet ./...)",
+                "(cd deploy && go test ./...)",
+            ],
+        ),
+        // A folder of tests is no run of them.
+        (
+            &[(
+                "package.json",
+                r#"{"scripts": {"test": "x", "check": "eslint src tests"}}"#,
+            )],
+            &["npm test"],
         ),
         // This one runs no tests.
         (
@@ -749,4 +761,17 @@ fn files_that_a_formatter_changed_are_not_out_of_date() {
         assert!(end == 0 || text[..end].ends_with("\n\n"), "{path}: {text}");
     }
     assert!(repo.good(&["upgrade"]).contains("already up to date"));
+    // Undercar still knows its hooks, and takes them out again.
+    for path in [".claude/settings.json", ".codex/hooks.json"] {
+        let text = repo.read(path).replace("[{ ", "[\n  {\n");
+        repo.write(path, &text.replace(", \"", ",\n    \""));
+    }
+    let said = repo.good(&["remove", "--yes"]);
+    assert!(!said.contains("by hand"), "{said}");
+    assert!(
+        !repo
+            .tree()
+            .iter()
+            .any(|(path, _)| path.to_string().contains("hooks.json"))
+    );
 }
