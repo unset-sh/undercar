@@ -612,11 +612,15 @@ fn an_address_from_the_private_list_is_not_shared() {
     }
     // One in a field that is left out counts too, and a refused mark leaves nothing behind.
     place.write("a", FREE, &good);
-    let hidden = "places:\n  nas:\n    adress: 10.0.0.5\n";
+    let hidden = "places:\n  nas:\n    adress: 10.0.0.5\n    address: {lan: 203.0.113.5, name: box.example.net}\n";
     fs::write(place.at("home/environment.yaml"), hidden).unwrap();
     let text = place.says("a", &["mark", FREE, "wrong", "It fails at\n10.0.0.5"]);
     assert!(text.contains("nothing was marked"), "{text}");
     assert!(!place.at("a/notes/marks").exists());
+    for bad in ["box.example.net", "203.0.113.5"] {
+        let text = place.says("a", &["mark", FREE, "wrong", bad]);
+        assert!(text.contains("nothing was marked"), "{text}");
+    }
     place.write("a", FREE, &format!("{good}\nMore.\n"));
     // Nobody can tell what is private then.
     fs::write(place.at("home/environment.yaml"), "places: [").unwrap();
