@@ -1,4 +1,5 @@
 pub mod branch;
+mod built;
 pub mod checkout;
 mod client;
 pub mod codes;
@@ -27,6 +28,7 @@ pub mod page;
 mod passages;
 mod procedures;
 mod proof;
+mod ran;
 mod related;
 pub mod report;
 pub mod reports;

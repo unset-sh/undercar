@@ -14,7 +14,7 @@ pub const MOMENTS: [(&str, Option<&str>, &str); 6] = [
     (
         "file_open",
         None,
-        "when an agent opens a file or runs a command, it sees the notes about that file and the guide that names it",
+        "when an agent opens a file or runs a command, it sees the notes about that file and the guide that names it, and it hears when a command ran no test or used a built file that is out of date",
     ),
     (
         "finish",
