@@ -736,7 +736,11 @@ pub fn section(files: &Snapshot, index: &Index, place: &Place, into: &[&Link]) -
         return String::new();
     }
     let (checks, total) = (checks(files), all.len());
-    let shown = first(files, &checks, place, all, |(path, _)| path);
+    // Here every close test of JavaScript has its place, and the end says which the command leaves.
+    let shown = match family(place.path) {
+        "javascript" => all.into_iter().take(SHOWN).collect(),
+        _ => first(files, &checks, place, all, |(path, _)| path),
+    };
     let mut out = match total > shown.len() {
         true => format!("TESTS (the closest {} of {total})\n", shown.len()),
         false => format!("TESTS ({total})\n"),
