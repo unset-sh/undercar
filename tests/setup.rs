@@ -559,7 +559,7 @@ const RUST: &str = "[package]\nname = \"a\"\n";
 fn tools_fit_what_the_repository_holds() {
     const CLIPPY: &str = "run: cargo clippy\n";
     const NODE: &str = r#"{"devDependencies": {"typescript": "5", "vitest": "5"}}"#;
-    let cases: [(Files, &[&str]); 10] = [
+    let cases: [(Files, &[&str]); 21] = [
         (
             &[("Cargo.toml", RUST)],
             &["cargo check --tests", "cargo test"],
@@ -599,6 +599,99 @@ fn tools_fit_what_the_repository_holds() {
         (
             &[("package.json", r#"{"scripts": {"test": "node --test"}}"#)],
             &["npm test"],
+        ),
+        // Bun has tests of its own, which are not the script.
+        (
+            &[
+                ("package.json", r#"{"scripts": {"test": "bun all.ts"}}"#),
+                ("bun.lock", "{}"),
+            ],
+            &["bun run test"],
+        ),
+        // One command for everything replaces the guesses about the same language.
+        (
+            &[
+                (
+                    "package.json",
+                    r#"{"scripts": {"test": "x", "check": "tsc && bun run test"}}"#,
+                ),
+                ("bun.lock", "{}"),
+                ("deploy/go.mod", "module x\n"),
+            ],
+            &[
+                "bun run check",
+                "(cd deploy && go vet ./...)",
+                "(cd deploy && go test ./...)",
+            ],
+        ),
+        // A folder of tests is no run of them.
+        (
+            &[(
+                "package.json",
+                r#"{"scripts": {"test": "x", "check": "eslint src tests"}}"#,
+            )],
+            &["npm test"],
+        ),
+        // Not this script either, although its name starts with `test`.
+        (
+            &[(
+                "package.json",
+                r#"{"scripts": {"test": "x", "test:types": "tsc", "check": "npm run test:types"}}"#,
+            )],
+            &["npm test"],
+        ),
+        (
+            &[(
+                "package.json",
+                r#"{"scripts": {"test:all": "jest", "check": "turbo run lint test"}}"#,
+            )],
+            &["npm run check"],
+        ),
+        (
+            &[(
+                "package.json",
+                r#"{"scripts": {"test:all": "jest", "check": "CI=1 vitest run"}}"#,
+            )],
+            &["npm run check"],
+        ),
+        (
+            &[(
+                "package.json",
+                r#"{"scripts": {"test:all": "jest", "check": "pnpm -r test"}}"#,
+            )],
+            &["npm run check"],
+        ),
+        (
+            &[(
+                "package.json",
+                r#"{"scripts": {"test:all": "jest", "check": "npm run test:all"}}"#,
+            )],
+            &["npm run check"],
+        ),
+        // This one runs no tests.
+        (
+            &[(
+                "package.json",
+                r#"{"scripts": {"test": "x", "check": "svelte-check"}}"#,
+            )],
+            &["npm test"],
+        ),
+        (
+            &[
+                (
+                    "package.json",
+                    r#"{"scripts": {"test": "echo 'not from the root' && exit 1"}}"#,
+                ),
+                ("bun.lock", "{}"),
+            ],
+            &[],
+        ),
+        (
+            &[(
+                "package.json",
+                r#"{"scripts": {"test": "echo \"no test specified\" && exit 0"}}"#,
+            )],
+            &[],
         ),
         // What `npm init` writes always fails.
         (
@@ -704,4 +797,34 @@ fn removing_undercar_takes_the_tools_along() {
     repo.good(&["tools", "checks", "ast-grep", "--yes"]);
     repo.good(&["remove", "--yes"]);
     assert!(before == repo.tree());
+}
+
+#[test]
+fn files_that_a_formatter_changed_are_not_out_of_date() {
+    let manifest = r#"{"scripts": {"format": "prettier -w ."}}"#;
+    let repo = Repo::new(&[("package.json", manifest)]);
+    let said = repo.good(&["init", "--yes"]);
+    assert!(said.contains("Run npm run format once"), "{said}");
+    // What formatters of Markdown insist on: empty lines around HTML, and never two in a row.
+    for path in ["AGENTS.md", "CLAUDE.md", "undercar/CODES.md"] {
+        let text = repo.read(path);
+        assert!(!text.contains("\n\n\n"), "{path}: {text}");
+        assert!(!text.contains("start -->\n#") && !text.contains("start -->\n@"));
+        let end = text.find("<!-- undercar:end").unwrap_or(0);
+        assert!(end == 0 || text[..end].ends_with("\n\n"), "{path}: {text}");
+    }
+    assert!(repo.good(&["upgrade"]).contains("already up to date"));
+    // Undercar still knows its hooks, and takes them out again.
+    for path in [".claude/settings.json", ".codex/hooks.json"] {
+        let text = repo.read(path).replace("[{ ", "[\n  {\n");
+        repo.write(path, &text.replace(", \"", ",\n    \""));
+    }
+    let said = repo.good(&["remove", "--yes"]);
+    assert!(!said.contains("by hand"), "{said}");
+    assert!(
+        !repo
+            .tree()
+            .iter()
+            .any(|(path, _)| path.to_string().contains("hooks.json"))
+    );
 }

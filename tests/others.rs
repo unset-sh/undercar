@@ -271,3 +271,23 @@ fn a_shallow_clone_and_a_switch_keep_it_silent() {
     let own = git(&world.at("me"), &["for-each-ref", "refs/undercar"]);
     assert_eq!(own, "");
 }
+
+#[test]
+fn the_main_branch_is_found_behind_old_names_and_dead_references() {
+    let world = World::new();
+    world.write("other", "pump.rs", "ONE\ntwo\nthree\nfour\nfive\nsix\n");
+    world.push("other", "main", "Start the pump faster");
+    let me = world.at("me");
+    git(&me, &["fetch", "--quiet", "origin"]);
+    world.start("a");
+    git(&me, &["update-ref", "-d", "refs/undercar/heads/main"]);
+    for (name, to) in [
+        ("refs/undercar/heads/main", "refs/undercar/heads/gone"),
+        ("refs/remotes/origin/trunk", "refs/remotes/origin/main"),
+        ("refs/remotes/origin/HEAD", "refs/remotes/origin/trunk"),
+    ] {
+        git(&me, &["symbolic-ref", name, to]);
+    }
+    let text = world.open("a", "pump.rs");
+    assert!(text.starts_with("pump.rs is newer on main, "), "{text}");
+}
