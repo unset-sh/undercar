@@ -5,9 +5,9 @@ use undercar::{
     Result, branch,
     checkout::{Checkout, New},
     codes, connect, find,
-    finish::{self, Verdict},
-    graph, guides, hook, hooks, import, install, interview, log, marks, report, review, setup,
-    skills,
+    finish::Verdict,
+    graph, guides, hook, hooks, import, install, interview, log, marks, page, report, review,
+    setup, skills,
     snapshot::{self, Snapshot},
     sync, tools, usage,
 };
@@ -305,8 +305,12 @@ fn checkout_command() -> Command {
                 .arg(arg!(--since <COMMIT> "Report only what is new since that commit"))
                 .arg(arg!(--at <COMMIT> "Read that commit instead of the checkout"))
                 .arg(
-                    arg!(--summary "Run the tests that name a touched rule, and print one page for the review. Compares with the main branch, or with --since. Ends with 3 if a test could not run")
+                    arg!(--summary "Print how the pull request should begin. Runs the tests that name a touched rule, and new or changed tests on the old and the new code. Compares with the main branch, or with --since. Ends with 3 if a test of a rule could not run")
                         .conflicts_with("at"),
+                )
+                .arg(
+                    arg!(--reviewed <COMMIT> "With --summary: the commit that a second agent reviewed, to name what changed after it")
+                        .requires("summary"),
                 )
                 .arg(
                     arg!(--review "Print what a helper with a fresh view needs to review this change. Compares like --summary")
@@ -509,7 +513,8 @@ fn run(args: &clap::ArgMatches) -> Result<Verdict> {
         && args.get_flag("summary")
     {
         let since = args.get_one::<String>("since").map(String::as_str);
-        let (text, verdict) = finish::summary(&Snapshot::worktree()?, since, SUMMARY)?;
+        let reviewed = args.get_one::<String>("reviewed").map(String::as_str);
+        let (text, verdict) = page::summary(&Snapshot::worktree()?, since, reviewed, SUMMARY)?;
         print!("{text}");
         return Ok(verdict);
     }
