@@ -25,6 +25,7 @@ What an earlier agent left unfinished, the rules and requirements that its task 
 | Before a file is read or changed | Up to 3 notes that name the file under `files`, best first, each with [how sure it is](../01-notes/UN-01-02-01-010-002-marks-on-notes.md#how-sure-a-note-is), its title and first sentences, any doubt that another agent left, and the options that a decision rejected (`**Instead of:**`). Then one line with [its runbook and what was dropped there](#its-runbook-and-what-was-dropped-there). Then one line with the number of findings about the file, the title of the newest and how to open it. For code, then [its closest tests](#its-closest-tests). Then the newest change of the file that was taken back within 12 months. For code without any of these notes, one line that says so. Last, whether the file is newer on the main branch, and up to 2 other branches that changed it |
 | Before a command that a guide names, such as `git add` | [The guide](UN-04-01-01-010-004-task-guides.md) for that kind of task, once. Guides that no command or file brings up are named with the first task |
 | Before `git commit`, after a review led to repairs | [A text that asks for the lesson](#the-lesson-after-a-review), once |
+| Before `git commit`, after at least 20 lines of repairs | [A text that asks for a second look](#a-second-look-at-repairs), once |
 | Before a command or a file, while the computer is overloaded | [One line](#an-overloaded-computer) with the load, and how to let a large run wait |
 | After a command | That it [ran no test, or used a built file that is out of date](#a-check-that-proves-nothing) |
 | After the client shortened its history | Up to 5 rules that the agent saw, first those for files that it changed, and what its task still has to meet |
@@ -91,6 +92,17 @@ If the last line of the log is more than 10 minutes old, the hook first fetches 
 - **Silent** once the session saved or wrote a finding, and with `finish = false`.
 - **It misses** a reviewer that opened none of the changed files, such as after only `git diff`, a reviewer that wrote or changed a code file itself, a new file that was written only through a shell command, and a fault that only a late test found.
 - **It comes without need** if a helper only read a file that an earlier, committed task of the session had changed, or changed a file with a script.
+
+No agent has used it in real work yet.
+
+## A second look at repairs
+
+`second_look` in [hook.rs](../../src/hook.rs) asks for a second look when the agent commits at least 20 changed lines in code that a helper had looked at. It names the files and gives `undercar check --review --since COMMIT`. It comes once per session and holds nothing back, so repairs of repairs can't go round in circles.
+
+- **Each file is compared with the last look at it.** `edited` in [others.rs](../../src/others.rs) counts the lines, without what merges and the main branch brought and without what was taken back.
+- **A helper that opens one repaired file counts as having seen all of them,** because it may have read the others with `git diff`.
+- **Silent** for work that was not committed when the helper opened it, with `--amend`, during a merge, after history was rewritten, and with `finish = false`. If Git fails, only this text is missing.
+- **It comes without need** if the helper only searched, or if another branch than the main one brought the lines without a merge commit.
 
 No agent has used it in real work yet.
 
