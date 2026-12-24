@@ -55,6 +55,10 @@ impl Tags {
         self.0.is_empty()
     }
 
+    pub fn names(&self, tag: &str) -> bool {
+        self.0.iter().any(|t| t == tag)
+    }
+
     pub fn admit(&self, tags: [&str; 3]) -> bool {
         [&KINDS[..], &SOURCES, &STATES]
             .iter()

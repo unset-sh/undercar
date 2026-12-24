@@ -60,6 +60,21 @@ fn list<T>(out: &mut String, head: &str, items: &[T], line: impl Fn(&T) -> Strin
     }
 }
 
+/// Whether the row still names its file or branch. Sharing a log takes out names that others may
+/// not know, so rows without one can be about different files and must not be counted as one.
+fn named(row: &Row) -> bool {
+    !row.target.is_empty()
+}
+
+/// Whether the report lists such rows by the name of their file or branch.
+fn lists_names(event: Event) -> bool {
+    use Event::*;
+    matches!(
+        event,
+        Open | Change | Shown | Lesson | Followed | Skill | Branch
+    )
+}
+
 fn middle(mut times: Vec<u64>) -> u64 {
     times.sort_unstable();
     times.get(times.len() / 2).copied().unwrap_or_default()
@@ -88,7 +103,8 @@ fn told(out: &mut String, rows: &[Row]) {
         let sessions = count(sessions.len(), "session");
         format!("{version}: {sum} characters in {sessions}, {each} in each")
     });
-    let lessons: Vec<_> = rows.iter().filter(|r| r.event == Event::Lesson).collect();
+    let lessons = rows.iter().filter(|r| r.event == Event::Lesson && named(r));
+    let lessons: Vec<_> = lessons.collect();
     list(out, "Corrections that agents saved:", &lessons, |r| {
         let times = r.result.parse().unwrap_or_default();
         format!(
@@ -112,7 +128,7 @@ fn procedures(out: &mut String, rows: &[Row]) {
     };
     let mut show = |head: &str, wanted: &dyn Fn(&Row) -> bool| {
         let mut used: BTreeMap<&str, (BTreeSet<&str>, BTreeSet<&str>)> = BTreeMap::new();
-        for row in rows.iter().filter(|r| !r.target.is_empty() && wanted(r)) {
+        for row in rows.iter().filter(|r| named(r) && wanted(r)) {
             let (sessions, days) = used.entry(&row.target).or_default();
             sessions.insert(&row.session);
             days.insert(row.time.get(..10).unwrap_or_default());
@@ -144,8 +160,7 @@ fn procedures(out: &mut String, rows: &[Row]) {
 fn outcomes(out: &mut String, here: &Snapshot, rows: &[Row]) {
     // The newest line of a session and branch has its newest commit.
     let mut newest: BTreeMap<(&str, &str), &Row> = BTreeMap::new();
-    let named = |r: &&Row| r.event == Event::Branch && !r.target.is_empty();
-    for row in rows.iter().filter(named) {
+    for row in rows.iter().filter(|r| r.event == Event::Branch && named(r)) {
         newest.insert((&row.session, &row.target), row);
     }
     if newest.is_empty() {
@@ -234,6 +249,15 @@ pub fn report(here: &Snapshot, rows: &[Row], bad: usize) -> String {
     if bad > 0 {
         let _ = writeln!(out, "{} could not be read", count(bad, "line"));
     }
+    let nameless = rows.iter().filter(|r| !named(r) && lists_names(r.event));
+    let nameless = nameless.count();
+    if nameless > 0 {
+        let _ = writeln!(
+            out,
+            "Left out of the lists by name: {} without the name of its file or branch. Sharing a log takes out the names of files that the last commit there did not have, and of branches that are not on the server.",
+            count(nameless, "line")
+        );
+    }
     if let Some(why) = share::failure() {
         let _ = writeln!(out, "The last sharing of logs failed: {why}");
     }
@@ -251,7 +275,7 @@ pub fn report(here: &Snapshot, rows: &[Row], bad: usize) -> String {
 
     // In how many sessions each file was opened or changed, and changed.
     let mut used: BTreeMap<&str, (BTreeSet<&str>, BTreeSet<&str>)> = BTreeMap::new();
-    for row in rows {
+    for row in rows.iter().filter(|r| named(r)) {
         if matches!(row.event, Event::Open | Event::Change) && Code::of_file(&row.target).is_none()
         {
             let (opened, changed) = used.entry(&row.target).or_default();
@@ -265,7 +289,7 @@ pub fn report(here: &Snapshot, rows: &[Row], bad: usize) -> String {
         |file: &str, session: &str| used.get(file).is_some_and(|(_, c)| c.contains(session));
 
     let mut shown: BTreeMap<&str, Vec<&Row>> = BTreeMap::new();
-    for row in of(Event::Shown) {
+    for row in of(Event::Shown).filter(|r| named(r)) {
         shown.entry(&row.target).or_default().push(row);
     }
     let mut notes: Vec<_> = shown
@@ -275,22 +299,36 @@ pub fn report(here: &Snapshot, rows: &[Row], bad: usize) -> String {
             let hits = rows.iter().filter(|r| changed(&r.detail, &r.session));
             let hits: BTreeSet<_> = hits.map(|r| &*r.session).collect();
             let old = rows.iter().any(|r| r.result == "outdated");
-            (*note, sessions.len(), hits.len(), old)
+            // Without the file's name nobody can tell whether it changed.
+            let blank = rows.iter().filter(|r| r.detail.is_empty());
+            let blank: BTreeSet<_> = blank.map(|r| &*r.session).collect();
+            let unknown = blank.difference(&hits).count();
+            (*note, sessions.len(), hits.len(), unknown, old)
         })
         .collect();
     notes.sort_by_key(|n| (std::cmp::Reverse(n.1), n.0));
     let head = "Notes shown, and in how many of those sessions the agent then or already changed the file:";
-    list(&mut out, head, &notes, |(note, sessions, hits, old)| {
-        let old = if *old {
-            ", cited code that had changed"
-        } else {
-            ""
-        };
-        format!(
-            "{note}: shown in {}, file changed in {hits}{old}",
-            count(*sessions, "session")
-        )
-    });
+    list(
+        &mut out,
+        head,
+        &notes,
+        |(note, sessions, hits, unknown, old)| {
+            let old = if *old {
+                ", cited code that had changed"
+            } else {
+                ""
+            };
+            let known = match unknown {
+                0 => format!("file changed in {hits}"),
+                n if n == sessions => "file not known".to_owned(),
+                n => format!("file changed in {hits}, not known in {n}"),
+            };
+            format!(
+                "{note}: shown in {}, {known}{old}",
+                count(*sessions, "session")
+            )
+        },
+    );
 
     let guidance = here.texts().filter(|(p, _)| hook::guidance(here, p));
     let mut guidance: Vec<_> = guidance
