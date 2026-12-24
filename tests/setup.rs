@@ -559,7 +559,7 @@ const RUST: &str = "[package]\nname = \"a\"\n";
 fn tools_fit_what_the_repository_holds() {
     const CLIPPY: &str = "run: cargo clippy\n";
     const NODE: &str = r#"{"devDependencies": {"typescript": "5", "vitest": "5"}}"#;
-    let cases: [(Files, &[&str]); 14] = [
+    let cases: [(Files, &[&str]); 19] = [
         (
             &[("Cargo.toml", RUST)],
             &["cargo check --tests", "cargo test"],
@@ -631,6 +631,42 @@ fn tools_fit_what_the_repository_holds() {
                 r#"{"scripts": {"test": "x", "check": "eslint src tests"}}"#,
             )],
             &["npm test"],
+        ),
+        // Not this script either, although its name starts with `test`.
+        (
+            &[(
+                "package.json",
+                r#"{"scripts": {"test": "x", "test:types": "tsc", "check": "npm run test:types"}}"#,
+            )],
+            &["npm test"],
+        ),
+        (
+            &[(
+                "package.json",
+                r#"{"scripts": {"test:all": "jest", "check": "turbo run lint test"}}"#,
+            )],
+            &["npm run check"],
+        ),
+        (
+            &[(
+                "package.json",
+                r#"{"scripts": {"test:all": "jest", "check": "CI=1 vitest run"}}"#,
+            )],
+            &["npm run check"],
+        ),
+        (
+            &[(
+                "package.json",
+                r#"{"scripts": {"test:all": "jest", "check": "pnpm -r test"}}"#,
+            )],
+            &["npm run check"],
+        ),
+        (
+            &[(
+                "package.json",
+                r#"{"scripts": {"test:all": "jest", "check": "npm run test:all"}}"#,
+            )],
+            &["npm run check"],
         ),
         // This one runs no tests.
         (

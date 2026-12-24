@@ -172,9 +172,11 @@ fn beside<'a>(files: &'a Snapshot, path: &str) -> Vec<&'a str> {
         match own {
             Some((own, _)) => {
                 // SvelteKit keeps names with a plus for itself, so some tests go without it.
-                let rest = own.strip_prefix(stem);
-                let rest = rest.or_else(|| own.strip_prefix(stem.strip_prefix('+')?));
-                rest.is_some_and(|r| r.is_empty() || r.starts_with('.')) && !of_other(own)
+                let short = stem.strip_prefix('+').filter(|s| own.starts_with(s));
+                let full = short.map_or(own.to_owned(), |_| format!("+{own}"));
+                let rest = full.strip_prefix(stem);
+                let fits = rest.is_some_and(|r| r.is_empty() || r.starts_with('.'));
+                fits && !of_other(own) && !of_other(&full)
             }
             None => n == format!("test_{stem}.{end}") || n == format!("{stem}_test.{end}"),
         }
@@ -226,10 +228,6 @@ fn bun(files: &Snapshot, test: &str) -> Option<(String, String)> {
         _ => format!(" --cwd {folder}"),
     };
     let (folder, words) = if imports_from(text, "bun:test") {
-        let package = above(test, |f| has(f, "package.json")).unwrap_or("");
-        let manifest = files.text(&within(package, "package.json"));
-        let script = manifest.and_then(|m| tools::script_in(m, "test"));
-        let script = script.unwrap_or_default();
         // Without what these load or set, the test would fail.
         let needs = [
             "--preload",
@@ -239,8 +237,19 @@ fn bun(files: &Snapshot, test: &str) -> Option<(String, String)> {
             "--conditions",
             "--define",
         ];
-        let mut flags = script.split_whitespace().map(|w| w.split('=').next());
-        if flags.any(|w| w.is_some_and(|w| needs.contains(&w))) {
+        let loads = |script: &str| {
+            let mut flags = script.split_whitespace().map(|w| w.split('=').next());
+            flags.any(|w| w.is_some_and(|w| needs.contains(&w)))
+        };
+        let script = |folder: &str| {
+            let manifest = files.text(&within(folder, "package.json"))?;
+            tools::script_in(manifest, "test")
+        };
+        // A package can leave this to a script further up, unless it runs Bun's tests itself.
+        let decides = |f: &str| script(f).is_some_and(|s| loads(&s) || s.starts_with("bun test"));
+        let package = above(test, decides).unwrap_or("");
+        let script = script(package).unwrap_or_default();
+        if loads(&script) {
             if !script.starts_with("bun test") || script.contains(['&', '|', ';']) {
                 return None;
             }
@@ -265,6 +274,8 @@ fn bun(files: &Snapshot, test: &str) -> Option<(String, String)> {
         };
         let named = above(test, uses)?;
         let folder = above(test, settings).unwrap_or(named);
+        // Bun finds a program in the folder where it runs or further up, never further down.
+        above(&within(folder, "package.json"), uses)?;
         // At the root, the command that the settings or manifests give covers more.
         if folder.is_empty() {
             return None;
@@ -303,8 +314,11 @@ fn command(
 ) -> Option<String> {
     let tests: Vec<_> = tests.iter().copied().filter(|t| argument(t)).collect();
     let own = files.config.as_ref().and_then(|c| c.tools.get("checks"));
-    // A person's own command for single files knows better than the import in a test.
-    let own = own.is_some_and(|all| all.iter().any(|c| c.contains(" FILES")));
+    // A person's own command for single files knows better than the import in a test. The settings
+    // can also hold what `undercar tools` guessed.
+    let single = |c: &&String| c.contains(" FILES") && !c.starts_with("(cd");
+    let chosen = |c: &String| !tools::checks(files).contains(c);
+    let own = own.is_some_and(|all| all.iter().filter(single).any(chosen));
     if family(place.path) == "javascript" && !own {
         // One command can't run tests of two programs, so those of the closest one stay.
         let mut known = tests.iter().filter_map(|t| bun(files, t));
@@ -343,8 +357,10 @@ fn command(
 
 /// Whether a command for single tests of JavaScript has no place for this one.
 fn bun_leaves(command: &str, test: &str) -> bool {
+    let mut words = command.split(' ').skip_while(|w| *w != "--cwd").skip(1);
+    let folder = words.next().unwrap_or("");
     let mut paths = command.split(' ').filter_map(|w| w.strip_prefix("./"));
-    command.starts_with("bun ") && !paths.any(|p| test.ends_with(p))
+    command.starts_with("bun ") && !paths.any(|p| within(folder, p) == test)
 }
 
 /// The closest tests of a file and the command that runs only them.

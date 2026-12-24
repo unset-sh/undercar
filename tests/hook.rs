@@ -520,6 +520,12 @@ fn bun_runs_each_test_with_the_program_it_is_written_for() {
         ("web/page.server.test.ts", test("vitest")),
         // The settings of Vitest are at the top of the workspace, or the test needs a setup file.
         ("apps/vitest.config.ts", String::new()),
+        ("apps/package.json", vitest.to_owned()),
+        // Bun wouldn't find Vitest at these settings.
+        ("low/vitest.config.ts", String::new()),
+        ("low/one/package.json", vitest.to_owned()),
+        ("low/one/g.ts", "export const g = 1\n".to_owned()),
+        ("low/one/g.test.ts", test("vitest")),
         ("apps/one/package.json", vitest.to_owned()),
         ("apps/one/e.ts", "export const e = 1\n".to_owned()),
         (
@@ -532,6 +538,12 @@ fn bun_runs_each_test_with_the_program_it_is_written_for() {
         ),
         ("pre/f.ts", "export const f = 1\n".to_owned()),
         ("pre/f.test.ts", test("bun:test")),
+        ("pre/sub/package.json", "{}".to_owned()),
+        ("pre/sub/h.ts", "export const h = 1\n".to_owned()),
+        ("pre/sub/h.test.ts", test("bun:test")),
+        ("web/kit/+page.ts", "export const load = 1\n".to_owned()),
+        ("web/kit/+page.svelte", "<p>kit</p>\n".to_owned()),
+        ("web/kit/page.svelte.test.ts", test("vitest")),
         ("web/+error.svelte", "<p>no</p>\n".to_owned()),
         ("web/error.svelte.test.ts", test("vitest")),
         ("web/[id]/d.ts", "export const d = 1\n".to_owned()),
@@ -564,6 +576,12 @@ fn bun_runs_each_test_with_the_program_it_is_written_for() {
             "bun run --cwd apps vitest run ./one/e.test.ts",
         ),
         ("pre/f.ts", "bun run --cwd pre test ./f.test.ts"),
+        ("pre/sub/h.ts", "bun run --cwd pre test ./sub/h.test.ts"),
+        ("low/one/g.ts", "low/one/g.test.ts"),
+        (
+            "web/kit/+page.svelte",
+            "bun run --cwd web vitest run ./kit/page.svelte.test.ts",
+        ),
         (
             "web/+error.svelte",
             "bun run --cwd web vitest run ./error.svelte.test.ts",
@@ -577,10 +595,23 @@ fn bun_runs_each_test_with_the_program_it_is_written_for() {
     }
     // That test is for another file, which has the longer name.
     assert!(!open("web/page.svelte").contains("Tests closest"));
+    assert!(!open("web/kit/+page.ts").contains("Tests closest"));
     repo.write("web/card.ts", "export const card = 1\n");
     repo.git(&["add", "."]);
     repo.git(&["commit", "--quiet", "-m", "z"]);
     assert!(!open("web/card.ts").contains("Tests closest"));
+    // What `undercar tools` guessed and stored is not a person's choice.
+    let settings = "name = \"org/water\"\nproduct = \"WA\"\nnotes = \"undercar\"\n[tools]\n";
+    let guess = "(cd low/one && npx --no-install vitest related --run FILES)";
+    repo.write(
+        ".undercar.toml",
+        &format!("{settings}checks = [\"{guess}\"]\n"),
+    );
+    let text = repo.hook(
+        "PreToolUse",
+        json!({ "agent_id": "y", "tool_name": "Read", "tool_input": { "file_path": "api/a.ts" } }),
+    );
+    assert!(text.contains("bun test ./api/a.test.ts"), "{text}");
     // A command that a person chose for single files goes first.
     repo.write(
         ".undercar.toml",

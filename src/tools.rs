@@ -216,31 +216,51 @@ pub fn format(files: &Snapshot) -> Option<String> {
     ))
 }
 
-/// Whether a script starts a program that runs tests. A folder can be called `tests` too.
-fn runs_tests(does: &str) -> bool {
+/// Whether a script starts a program that runs tests. A folder can be called `tests` too, and a
+/// script such as `test:types` may only check types, so `script` gives what another one does.
+fn runs_tests(does: &str, script: &dyn Fn(&str) -> Option<String>, deep: usize) -> bool {
     does.split(['&', '|', ';']).any(|part| {
-        let words: Vec<_> = part.split_whitespace().collect();
-        let test = |w: &str| w == "test" || w.starts_with("test:");
-        let runner = |w: &str| {
-            matches!(
-                w,
-                "bun" | "npm" | "pnpm" | "yarn" | "deno" | "run" | "node" | "turbo" | "nx"
-            )
-        };
-        let program = |w: &&str| !matches!(*w, "npx" | "bunx" | "pnpm" | "yarn" | "exec" | "bun");
-        let first = words.iter().copied().find(|w| program(w));
-        matches!(first, Some("vitest" | "jest"))
-            || words
-                .windows(2)
-                .any(|w| runner(w[0]) && test(w[1].trim_start_matches("--")))
+        // Variables can stand before a program.
+        let mut words = part
+            .split_whitespace()
+            .skip_while(|w| w.contains('=') || *w == "cross-env");
+        let mut first = words.next();
+        if matches!(first, Some("npx" | "bunx")) {
+            first = words.find(|w| !w.starts_with('-'));
+        }
+        let first = first.unwrap_or_default();
+        match first {
+            "vitest" | "jest" => return true,
+            "node" => return words.any(|w| w == "--test"),
+            "turbo" | "nx" => return words.any(|w| w == "test"),
+            "bun" | "npm" | "pnpm" | "yarn" | "deno" => {}
+            _ => return false,
+        }
+        // The name of the script comes after options, some of which have a value.
+        while let Some(word) = words.next() {
+            match word {
+                "--filter" | "-F" | "--cwd" | "-C" | "--dir" | "--workspace" => {
+                    words.next();
+                }
+                "run" | "exec" => {}
+                _ if word.starts_with('-') => {}
+                "test" | "vitest" | "jest" => return true,
+                _ => {
+                    let other = script(word).filter(|_| deep > 0);
+                    return other.is_some_and(|does| runs_tests(&does, script, deep - 1));
+                }
+            }
+        }
+        false
     })
 }
 
 /// The commands for a complete change. If JavaScript has a script for all of that here, it
 /// replaces the guesses about JavaScript.
 fn whole(files: &Snapshot) -> Vec<String> {
+    let other = |name: &str| script_in(files.text("package.json")?, name);
     match script(files, "check") {
-        Some((command, does)) if runs_tests(&does) => guesses(files, Some(command)),
+        Some((command, does)) if runs_tests(&does, &other, 5) => guesses(files, Some(command)),
         _ => checks(files),
     }
 }
