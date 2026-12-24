@@ -84,6 +84,16 @@ undercar environment media-vm         # how to reach one, what runs in it, when 
 
 The list is `environment.yaml` in Undercar's folder on your computer, `~/.local/share/undercar` unless you moved it. It is not part of any repository, and nothing about it goes into the log. It says where a key is kept and must never hold one. If a value looks like a password in one of the common forms, Undercar leaves it out of its answer and says so. It can't know every form. `undercar save` and `undercar mark` refuse a text that holds an address from the list: every IP address of a private network, and any IP address or host name with a dot under `address`, or IP address under `reach`. They don't notice an address that only lies in a listed range. Undercar can't check what goes into code, commits or pull requests by other ways. It never connects to a machine. An agent in the cloud can't see the list.
 
+### Secrets that agents can use
+
+[SecretSpec](https://github.com/cachix/secretspec) is a free program that works like a lockfile for secrets. `secretspec.toml` lists what a project needs and belongs in the repository. The values stay in your keychain, 1Password, Bitwarden or another safe place, and `extends` lets several projects share a list. If a project has this file, the hook tells an agent once, with its first task, which names there are and how a command gets them:
+
+```sh
+secretspec run --reason "Run the shop's tests" -- npm test
+```
+
+The hook passes on only the names, and Undercar never starts SecretSpec, so it never gets a value from your store. A value written into `secretspec.toml` itself, as a default, is as public as the file. Version 0.22 or later also hides whole values in what the command prints. That stops accidents and not intent: in a trial with invented secrets, a password cut out of an address and an encoded key came through, and `secretspec get` prints a value to any program of yours, an agent too. So give agents keys that can do little, and keep those for production in a store that asks you before it opens. In a cloud container there is no keychain. Set the values as variables of that environment and add `--provider env`. That doesn't work for a secret whose `ref` names a field of a store.
+
 ### New repositories the way you want them
 
 Write down once how a new repository on GitHub should be: its settings, the rules for branches, what the first commit holds and how agents work there. An agent then sets each one up without asking for it all again:
@@ -109,16 +119,6 @@ undercar work                         # what holds in this project
 [The template](src/templates/work.txt) explains each field. The file is `work.yaml`, beside the list of machines, and nothing about it goes into the log. In a repository that uses Undercar, the hook shows each part at its moment: what an agent may do alone once in each project, and again after you changed the file or the client shortened its history, what finished means at the first commit, push or pull request, and what to do on a busy computer together with the warning about it. The numbers for helpers and heavy runs come at the first task and with that warning. A helper hears only the limits, and nothing if all it does is read files. If a line can't be read or the text gets too long, what you allow is left out first, and the agent is told.
 
 This is guidance. It stops no agent, and it tells each one that it gives no permission: if the client or a rule of the repository is stricter, that holds. For a real limit, use the permission settings of Claude Code or Codex, or protect the branch on the server. Undercar changes neither. A project is known by the `origin` address of its clone, so a repository can't claim in its own files to be another. Write the host too, as in `github.com/acme/shop`, if a project of the same name on another host should not count. An agent in the cloud can't see the file.
-
-### Secrets that agents can use
-
-[SecretSpec](https://github.com/cachix/secretspec) is a free program that works like a lockfile for secrets. `secretspec.toml` lists what a project needs and belongs in the repository. The values stay in your keychain, 1Password, Bitwarden or another safe place, and `extends` lets several projects share a list. If a project has this file, the hook tells an agent once, with its first task, which names there are and how a command gets them:
-
-```sh
-secretspec run --reason "Run the shop's tests" -- npm test
-```
-
-The hook passes on only the names, and Undercar never starts SecretSpec, so it never gets a value from your store. A value written into `secretspec.toml` itself, as a default, is as public as the file. Version 0.22 or later also hides whole values in what the command prints. That stops accidents and not intent: in a trial with invented secrets, a password cut out of an address and an encoded key came through, and `secretspec get` prints a value to any program of yours, an agent too. So give agents keys that can do little, and keep those for production in a store that asks you before it opens. In a cloud container there is no keychain. Set the values as variables of that environment and add `--provider env`. That doesn't work for a secret whose `ref` names a field of a store.
 
 ### What nobody has decided yet
 

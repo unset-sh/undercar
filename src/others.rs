@@ -360,21 +360,20 @@ impl Others {
                     "{path} also changed on the branch {}, {}: \"{}\".",
                     c.branch, c.ago, c.subject
                 );
-                let command = format!("{main}...{} -- {path}", self.reference(&c.branch));
-                if plain(&command) {
-                    let _ = write!(text, " See it: git diff {command}");
-                }
-                if let Some(mark) = quiet {
-                    let hours = QUIET.as_secs() / 3600;
-                    let _ = write!(
-                        text,
-                        "\nThat branch had no commit for over {hours} hours, so it may be paused or dropped. It won't be named again for other files unless it gets a new commit."
-                    );
-                    let command = format!("{main}...{}", self.reference(&c.branch));
-                    if plain(&command) {
-                        let _ = write!(text, " All of them: git diff --stat {command}");
+                let theirs = format!("{main}...{}", self.reference(&c.branch));
+                // One that rests is named only here, so its command has to show all of its files.
+                let (said, words, command) = match quiet {
+                    Some(mark) => {
+                        told.insert(mark.clone());
+                        let said =
+                            " It is quiet, maybe dropped, and not named again for other files.";
+                        (said, "All its files", format!("--stat {theirs}"))
                     }
-                    told.insert(mark.clone());
+                    None => ("", "See it", format!("{theirs} -- {path}")),
+                };
+                text.push_str(said);
+                if plain(&command) {
+                    let _ = write!(text, " {words}: git diff {command}");
                 }
                 names.push(match quiet {
                     Some(mark) => format!("{ASLEEP}{mark}"),
