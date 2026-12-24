@@ -66,6 +66,8 @@ const REQUIREMENTS: usize = 12;
 const AGAIN: usize = 5;
 /// How the log calls a change that no tool named.
 const ON_DISK: &str = "seen on disk";
+/// The same if the file is as in the last commit, so that Git and not the agent wrote it.
+const BY_GIT: &str = "as committed";
 /// How the log calls a file that the main branch would not take.
 const CONFLICT: &str = "conflict";
 /// Said once to each agent, below the first notes about a file. Whoever has to look for a way to
@@ -573,7 +575,6 @@ fn testing(
     files: &Snapshot,
     index: &Index,
     path: &str,
-    first: bool,
     seen: impl Fn(&str) -> bool,
 ) -> Option<(String, Option<(String, bool)>)> {
     if Code::of_file(path).is_some() {
@@ -581,15 +582,14 @@ fn testing(
     }
     let (tests, command) = related::to_run(files, index, path);
     let mut out = String::new();
-    if !tests.is_empty() {
-        // An agent may run what it reads.
-        let command = command.filter(|c| others::plain(c));
+    // An agent may run what it reads.
+    let command = command.filter(|c| others::plain(c));
+    if command.is_some() || !tests.is_empty() {
         let how = command.unwrap_or_else(|| tests.join(", "));
-        let _ = write!(out, "Tests closest to {path}: {how}");
-        if first {
-            out += ". Run them while you work, and all tests once at the end";
-        }
-        out.push('\n');
+        let _ = writeln!(
+            out,
+            "While you work on {path}, run its closest tests: {how}\nRun all tests only once, at the end."
+        );
     }
     let runbook = related::runbook(files, path, |_, text, h| {
         let known = Standing::of(files, text, h);
@@ -1148,13 +1148,10 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
     let own = paths.iter().filter(|_| changes(tool));
     let changed = |all: &[Row], path: &str| {
         let mut mine = all.iter().filter(|r| r.agent == agent);
-        mine.any(|r| r.event == Event::Change && r.target == path)
+        mine.any(|r| r.event == Event::Change && r.target == path && r.detail != BY_GIT)
     };
-    let mut touched: Vec<_> = own
-        .chain(&disk)
-        .filter(|p| !changed(&log.rows, p))
-        .collect();
-    touched.dedup();
+    let own = own.chain(disk.iter().filter(|p| !paths.contains(p) || !changes(tool)));
+    let touched: Vec<_> = own.filter(|p| !changed(&log.rows, p)).collect();
     let quiet = new.is_empty() && fresh.is_empty() && guided.is_empty();
     if quiet && touched.is_empty() && !first {
         return Ok((None, rows));
@@ -1194,18 +1191,20 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
         }
     }
     // Git can have brought a newer version of a file, and then nobody here has to test it.
-    let edited = |p: &&&String| {
-        let file = files.files.get(p.as_str());
-        !disk.contains(p) || file.is_some_and(|f| f.uncommitted)
-    };
-    let mut before = mine.iter().any(|r| r.event == Event::Change);
+    let same = |p: &str| files.files.get(p).is_none_or(|f| !f.uncommitted);
+    for row in rows.iter_mut().filter(|r| r.detail == ON_DISK) {
+        if same(&row.target) {
+            row.detail = BY_GIT.into();
+        }
+    }
+    let edited = |p: &&&String| changed(&rows, p);
     let touched = touched.iter().filter(|p| !changed(&now, p));
-    for path in touched.filter(edited).take(FILES) {
+    let touched: Vec<_> = touched.filter(edited).take(FILES).collect();
+    for path in touched {
         let known = |note: &str| seen.contains(note) || rows.iter().any(|r| r.file() == Some(note));
-        let Some((words, told)) = testing(&files, &index, path, !before, known) else {
+        let Some((words, told)) = testing(&files, &index, path, known) else {
             continue;
         };
-        before = true;
         text += &words;
         rows.extend(told.map(|(note, old)| Row {
             result: age(old).into(),

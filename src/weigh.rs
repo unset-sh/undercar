@@ -126,19 +126,17 @@ pub(crate) fn asks_for_a_note(question: &str) -> bool {
     const FIRST: [&str; 9] = [
         "why", "may", "can", "must", "should", "does", "do", "is", "are",
     ];
-    const BOTH: [&str; 5] = [
-        "how do i",
-        "how to",
-        "how can i",
-        "what should",
-        "what must",
-    ];
-    let question = question.trim_start().to_lowercase();
-    let starts = |words: &str| {
-        let rest = question.strip_prefix(words);
-        rest.is_some_and(|r| r.starts_with(char::is_whitespace))
-    };
-    FIRST.into_iter().chain(BOTH).any(starts)
+    const DUTY: [&str; 4] = ["should", "must", "may", "allowed"];
+    let question = question.to_lowercase();
+    let words = question.split(|c: char| !c.is_alphanumeric());
+    let words: Vec<_> = words.filter(|w| !w.is_empty()).collect();
+    match words[..] {
+        ["how", "to" | "can" | "should" | "must", ..] => true,
+        ["how", "do", "i" | "we" | "you", ..] => true,
+        ["what" | "which" | "when", ..] => words.iter().any(|w| DUTY.contains(w)),
+        [first, _, ..] => FIRST.contains(&first),
+        _ => false,
+    }
 }
 
 /// A better order for the paths of a list: tests and examples move down unless `tests` are asked
@@ -223,8 +221,23 @@ mod tests {
         let paths = ["a.rs", "b.rs", note, "c.rs"];
         assert_eq!(spread(&paths, false, false), [0, 1, 2, 3]);
         assert_eq!(spread(&paths, false, true), [2, 0, 1, 3]);
-        assert!(asks_for_a_note("How do I run it") && asks_for_a_note("why is it slow"));
-        for other in ["where is it", "island", "how does it run", "cancel a job"] {
+        for asked in [
+            "How do I run it",
+            "how should we run it?",
+            "why is it slow",
+            "what is allowed here",
+            "which tests should I run",
+        ] {
+            assert!(asks_for_a_note(asked), "{asked}");
+        }
+        for other in [
+            "where is it",
+            "how does it run",
+            "how do lists get merged",
+            "cancel a job",
+            "which function reads it",
+            "is",
+        ] {
             assert!(!asks_for_a_note(other), "{other}");
         }
     }

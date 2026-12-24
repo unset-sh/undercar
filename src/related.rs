@@ -6,6 +6,7 @@ use crate::{
     header::Header,
     history,
     links::{Index, Link, Origin, Source},
+    others,
     report::{Role, count, role},
     reports::{self, Place, some},
     snapshot::Snapshot,
@@ -128,8 +129,24 @@ pub fn tests(
     out
 }
 
-/// The command that runs these tests, if the repository shows how it runs tests.
-fn command(files: &Snapshot, place: &Place, tests: &[&str]) -> Option<String> {
+/// Whether a program gets this path as one argument, and never as an option. An agent may run the
+/// command that it reads, and a file can have any name.
+fn argument(path: &str) -> bool {
+    others::plain(path) && !path.contains(' ') && !path.starts_with('-')
+}
+
+/// The name under which Cargo runs a file with tests. A file such as `tests/common/mod.rs` only
+/// helps others.
+fn target(path: &str) -> Option<&str> {
+    let name = path.strip_prefix("tests/")?.strip_suffix(".rs")?;
+    let name = name.strip_suffix("/main").unwrap_or(name);
+    (!name.contains('/')).then_some(name)
+}
+
+/// The command that runs these tests, if the repository shows how it runs tests. It leaves out
+/// those that its program can't run. `units` adds the tests inside a file of Rust.
+fn command(files: &Snapshot, place: &Place, tests: &[&str], units: bool) -> Option<String> {
+    let tests: Vec<_> = tests.iter().copied().filter(|t| argument(t)).collect();
     let own = files.config.as_ref().and_then(|c| c.tools.get("checks"));
     let guessed = tools::checks(files);
     let mut all = own.into_iter().flatten().chain(&guessed);
@@ -138,18 +155,22 @@ fn command(files: &Snapshot, place: &Place, tests: &[&str]) -> Option<String> {
         if c.starts_with("(cd") {
             None
         } else if c.contains("pytest") && family(place.path) == "python" {
-            Some(format!("{c} {}", tests.join(" ")))
+            let tests = tests.iter().filter(|t| family(t) == "python").copied();
+            let tests: Vec<_> = tests.collect();
+            (!tests.is_empty()).then(|| format!("{c} {}", tests.join(" ")))
         } else if c.contains(" FILES") && family(place.path) == "javascript" {
-            Some(c.replace("FILES", place.path))
+            argument(place.path).then(|| c.replace("FILES", place.path))
         } else if c == "cargo test" && family(place.path) == "rust" {
-            let name = |t: &&str| {
-                t.strip_prefix("tests/")?
-                    .strip_suffix(".rs")
-                    .map(str::to_owned)
-            };
-            let names: Option<Vec<_>> = tests.iter().map(name).collect();
-            let names = names?.into_iter().map(|n| format!(" --test {n}"));
-            Some(format!("cargo test{}", names.collect::<String>()))
+            let mut out = String::new();
+            if units {
+                // Cargo fails if it shall test a library that is not there.
+                let lib = files.files.contains_key("src/lib.rs");
+                out += if lib { " --lib --bins" } else { " --bins" };
+            }
+            for name in tests.iter().filter_map(|t| target(t)) {
+                out += &format!(" --test {name}");
+            }
+            (!out.is_empty()).then(|| format!("cargo test{out}"))
         } else {
             None
         }
@@ -163,20 +184,33 @@ pub(crate) fn to_run(files: &Snapshot, index: &Index, path: &str) -> (Vec<String
         lines: None,
         name: None,
     };
-    let known = names(path, "").is_some();
-    let all = match is_test(path) && known {
-        true => vec![path.to_owned()],
-        false => {
-            let into: Vec<_> = index.to(path).collect();
-            let all = tests(files, index, &place, &into).into_iter();
-            all.take(SHOWN).map(|(test, _)| test).collect()
-        }
-    };
+    if is_test(path) {
+        let known = names(path, "").is_some();
+        let command = command(files, &place, &[path], false).filter(|_| known);
+        return (
+            Vec::from_iter(command.is_some().then(|| path.to_owned())),
+            command,
+        );
+    }
+    let into: Vec<_> = index.to(path).collect();
+    let all = tests(files, index, &place, &into).into_iter();
+    let mut all: Vec<_> = all.map(|(test, _)| test).collect();
+    // A helper of tests, or a test in another language, takes no place from one that can run.
+    let runs = |t: &String| command(files, &place, &[t], false).is_some();
+    let good: Vec<_> = all
+        .iter()
+        .filter(|t| runs(t))
+        .take(SHOWN)
+        .cloned()
+        .collect();
+    if !good.is_empty() {
+        all = good;
+    }
+    all.truncate(SHOWN);
     let words: Vec<_> = all.iter().map(String::as_str).collect();
-    let command = match words.is_empty() {
-        true => None,
-        false => command(files, &place, &words),
-    };
+    let text = files.text(path).unwrap_or_default();
+    let own = path.starts_with("src/") && text.contains("#[cfg(test)]");
+    let command = command(files, &place, &words, own);
     (all, command)
 }
 
@@ -266,7 +300,7 @@ pub fn section(files: &Snapshot, index: &Index, place: &Place, into: &[&Link]) -
         out += &format!("  {path}: {}\n", why.join("; "));
     }
     let paths: Vec<_> = shown.iter().map(|(p, _)| p.as_str()).collect();
-    if let Some(command) = command(files, place, &paths) {
+    if let Some(command) = command(files, place, &paths, false) {
         out += &format!("  to run them: {command}\n");
     }
     out
