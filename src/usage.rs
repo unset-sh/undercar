@@ -254,7 +254,7 @@ pub fn report(here: &Snapshot, rows: &[Row], bad: usize) -> String {
     if nameless > 0 {
         let _ = writeln!(
             out,
-            "Left out of the lists by name: {} without the name of its file or branch. Sharing a log takes out names that are not on the server yet.",
+            "Left out of the lists by name: {} without the name of its file or branch. Sharing a log takes out the names of files that the last commit there did not have, and of branches that are not on the server.",
             count(nameless, "line")
         );
     }
@@ -299,22 +299,36 @@ pub fn report(here: &Snapshot, rows: &[Row], bad: usize) -> String {
             let hits = rows.iter().filter(|r| changed(&r.detail, &r.session));
             let hits: BTreeSet<_> = hits.map(|r| &*r.session).collect();
             let old = rows.iter().any(|r| r.result == "outdated");
-            (*note, sessions.len(), hits.len(), old)
+            // Without the file's name nobody can tell whether it changed.
+            let blank = rows.iter().filter(|r| r.detail.is_empty());
+            let blank: BTreeSet<_> = blank.map(|r| &*r.session).collect();
+            let unknown = blank.difference(&hits).count();
+            (*note, sessions.len(), hits.len(), unknown, old)
         })
         .collect();
     notes.sort_by_key(|n| (std::cmp::Reverse(n.1), n.0));
     let head = "Notes shown, and in how many of those sessions the agent then or already changed the file:";
-    list(&mut out, head, &notes, |(note, sessions, hits, old)| {
-        let old = if *old {
-            ", cited code that had changed"
-        } else {
-            ""
-        };
-        format!(
-            "{note}: shown in {}, file changed in {hits}{old}",
-            count(*sessions, "session")
-        )
-    });
+    list(
+        &mut out,
+        head,
+        &notes,
+        |(note, sessions, hits, unknown, old)| {
+            let old = if *old {
+                ", cited code that had changed"
+            } else {
+                ""
+            };
+            let known = match unknown {
+                0 => format!("file changed in {hits}"),
+                n if n == sessions => "file not known".to_owned(),
+                n => format!("file changed in {hits}, not known in {n}"),
+            };
+            format!(
+                "{note}: shown in {}, {known}{old}",
+                count(*sessions, "session")
+            )
+        },
+    );
 
     let guidance = here.texts().filter(|(p, _)| hook::guidance(here, p));
     let mut guidance: Vec<_> = guidance

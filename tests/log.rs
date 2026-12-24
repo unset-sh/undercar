@@ -273,8 +273,19 @@ fn files_whose_names_were_not_shared_are_not_counted_as_one() {
         .replace("-220-001", "-220-002")
         .replace("001\ncode", "002\ncode");
     fs::write(a.folder.join(&note), text).unwrap();
+    // A note that others have, about a file that they don't.
+    let known = NOTE.replace("-220-001", "-220-003");
+    let text = fs::read_to_string(a.folder.join(NOTE)).unwrap();
+    let text = text
+        .replace("-220-001", "-220-003")
+        .replace("001\ncode", "003\ncode")
+        .replace("src/pump.rs", "late.rs");
+    fs::write(a.folder.join("late.rs"), "").unwrap();
+    fs::write(a.folder.join(&known), text).unwrap();
+    git(&a.folder, &["add", &known]);
+    git(&a.folder, &["commit", "-qm", "note"]);
     for session in ["s1", "s2"] {
-        for file in ["new.rs", "src/valve.rs", "src/pump.rs"] {
+        for file in ["new.rs", "late.rs", "src/valve.rs", "src/pump.rs"] {
             a.tool(session, "Edit", json!({ "file_path": file }));
         }
     }
@@ -292,6 +303,8 @@ fn files_whose_names_were_not_shared_are_not_counted_as_one() {
     let line = "- src/valve.rs: changed in 2 sessions";
     assert!(report.contains(line), "{report}");
     assert!(!report.contains("\n- :"), "{report}");
+    let line = format!("- {known}: shown in 2 sessions, file not known");
+    assert!(report.contains(&line), "{report}");
     // The report says what it leaves out: the change of the new file and its note, in both sessions.
     let lines = csv.lines().filter(|l| l.contains(",Edit,,")).count();
     let left = format!("Left out of the lists by name: {lines} lines without");

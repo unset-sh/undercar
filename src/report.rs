@@ -460,6 +460,8 @@ pub fn links(here: &Snapshot, asked: &str, tags: &Tags) -> Result<String> {
         .partition(|l| lines.is_none_or(|want| overlap(want, (l.line, l.line))));
     // Every link from an archived note has the tag `outdated`, so that tag shows them.
     let all = tags.names("outdated");
+    // A test guards the file, whatever became of the note that names it.
+    let naming = into.clone();
     let mut archived = if all {
         0
     } else {
@@ -500,7 +502,7 @@ pub fn links(here: &Snapshot, asked: &str, tags: &Tags) -> Result<String> {
         omitted.push(count(more, "more file") + " this links to");
     }
     if tags.is_empty() {
-        out += &related::section(files, &index, &target.place(), &into);
+        out += &related::section(files, &index, &target.place(), &naming);
     }
     let (mut facts, pulls) = past(files, &target);
     // Reports are about the files in this checkout, not about a commit or another repository.
@@ -516,12 +518,19 @@ pub fn links(here: &Snapshot, asked: &str, tags: &Tags) -> Result<String> {
     if let Some(pages) = &files.github {
         out += &pages.about(&pulls, path, target.name(), lines.is_none());
     }
+    // The commands below have to read the same commit.
+    let at = match here.worktree {
+        true => String::new(),
+        false => format!(" --at {}", &here.commit.to_string()[..12]),
+    };
     if archived > 0 {
         let what = count(archived, "archived note");
-        omitted.push(format!("{what}, see undercar links {asked} --tag outdated"));
+        omitted.push(format!(
+            "{what}, see undercar links {asked} --tag outdated{at}"
+        ));
     }
     if !away && symbols(path, "").is_some() {
-        omitted.push(format!("calls, see undercar links {raw} --dot"));
+        omitted.push(format!("calls, see undercar links {raw} --dot{at}"));
     }
     if hidden > 0 {
         omitted.push(count(hidden, "link") + " without these tags");

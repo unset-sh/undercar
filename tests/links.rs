@@ -503,16 +503,26 @@ fn archived_notes_are_left_out_of_links_and_counted() {
     )
     .unwrap();
     fs::write(dir.join("old.md"), format!("---\n{old}{twice}")).unwrap();
-    commit(dir);
+    let had = commit(dir);
     let hint = "omitted: 1 archived note, see undercar links a.rs --tag outdated; calls,";
     for args in [&["links", "a.rs"][..], &["links", "a.rs", "--tag", "cites"]] {
         let out = ok(dir, args);
         assert!(out.contains("IN (1)\n") && out.contains(hint), "{out}");
-        assert!(out.contains("new.md") && !out.contains("old."), "{out}");
+        assert!(out.contains("new.md") && !out.contains("old.md"), "{out}");
     }
+    // A test stays, also when only an archived note names it.
+    assert!(ok(dir, &["links", "a.rs"]).contains("TESTS (1)\n  tests/old.rs"));
     let out = ok(dir, &["links", "a.rs", "--tag", "outdated"]);
     assert!(
         out.contains("old.md") && !out.contains("archived note"),
         "{out}"
     );
+    // The hint reads the same commit, also after the note is gone.
+    fs::remove_file(dir.join("old.md")).unwrap();
+    let out = ok(dir, &["links", "a.rs", "--at", had.trim()]);
+    let hint = format!(
+        "undercar links a.rs --tag outdated --at {}",
+        &had.trim()[..12]
+    );
+    assert!(out.contains(&hint), "{out}");
 }
