@@ -1,4 +1,6 @@
 # Tests run Undercar many times. Without this, an agent that runs them would fill its own log.
 [env]
+# What an agent hears must not depend on what else runs while the tests do.
+UNDERCAR_LOAD = "0/1"
 CLAUDE_CODE_SESSION_ID = { value = "", force = true }
 CODEX_THREAD_ID = { value = "", force = true }
