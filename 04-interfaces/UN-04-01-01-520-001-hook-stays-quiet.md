@@ -4,7 +4,7 @@ code: UN-04-01-01-520-001
 title: "Why does the hook show so little, and almost nothing at the end?"
 status: current
 by: [owner, agent]
-files: [src/hook.rs, src/finish.rs, src/computer.rs]
+files: [src/hook.rs, src/finish.rs, src/computer.rs, src/work.rs]
 checked_by: [tests/hook.rs, tests/finish.rs]
 based_on: [UN-04-01-01-010-002]
 ---
@@ -47,6 +47,8 @@ based_on: [UN-04-01-01-010-002]
 Both are facts and cost nothing in a repository or on a computer without such a file. No agent has used them in real work yet.
 
 **On the same day an agent proposed a fourteenth addition, which takes effect when a person merges it or lets an agent merge it:** once in a session, when an agent commits and at least 20 lines have changed since a helper looked at that code, one text asks for a second look at what changed since then. The command it gives can also show other changes from that time. In pull requests 143 to 231, a second look at the repairs of a review found new faults in at least 10 of 14 cases, and at least 13 more were finished without one. Riskier changes were probably the ones looked at twice. Applied to the logs of 29 sessions, a simpler form came in 14, and in 3 of them it was clearly not needed. Once is the limit, because each look can lead to a next repair. No agent has used it yet.
+
+**On the same day the owner agreed to another addition:** [how the person wants agents to work](UN-04-01-01-010-002-what-agents-see.md#how-the-person-wants-agents-to-work), from a private file of their own. No repository can say these things, so an agent guesses or asks. Each part comes only at its moment, and nothing comes without the file. It is guidance: holding a command back was rejected, because the clients have their own permissions for that. No agent has used it in real work yet.
 
 [Eight sessions with agents](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/05-evaluation/UN-05-01-01-320-002-did-8-agent-sessions-hook.md) used a hook that said more. It did not help, and most of what it showed was in the way:
 
