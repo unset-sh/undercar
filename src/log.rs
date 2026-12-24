@@ -70,6 +70,8 @@ pub enum Event {
     New,
     /// The agent was asked to save what broke its change, after a helper had looked at it.
     Asked,
+    /// The agent was asked for a second look at its repairs. `result` is how many lines changed.
+    Unreviewed,
     /// The agent heard that a command ran no test. `detail` stands for the command.
     Untested,
     /// The agent heard that the built file `target` is older than its source. `detail` stands for

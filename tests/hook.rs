@@ -1708,6 +1708,176 @@ fn the_computer_is_described() {
 }
 
 #[test]
+fn a_second_look_is_asked_for_once_when_a_review_led_to_more_than_a_small_repair() {
+    let (pump, valve) = ("src/pump.rs", "src/valve.rs");
+    let act = |repo: &Repo, agent: &str, tool: &str, file: &str| {
+        let input = json!({ "file_path": file });
+        let call = json!({ "agent_id": agent, "tool_name": tool, "tool_input": input });
+        repo.hook("PreToolUse", call)
+    };
+    let commit = |repo: &Repo| {
+        let text = repo.tool(json!({ "command": "git add . && git commit -m x" }));
+        repo.git(&["add", "."]);
+        repo.git(&["commit", "--quiet", "--allow-empty", "-m", "x"]);
+        match text.contains("after a helper had looked there") {
+            true => text,
+            false => String::new(),
+        }
+    };
+    let edit = |repo: &Repo, file: &str, lines: usize| {
+        act(repo, "", "Edit", file);
+        let old = fs::read_to_string(repo.0.path().join(file)).unwrap();
+        repo.write(file, &(old + &"// more\n".repeat(lines)));
+    };
+    // Work that is committed, and that a helper has then looked at.
+    let reviewed = |more: &str| {
+        let repo = Repo::new();
+        repo.write(".undercar.toml", &format!("name = \"org/water\"\nproduct = \"WA\"\n{more}\n[systems]\n01 = \"pumps\"\n\n[components]\n01-01-01 = {{ name = \"Pump\", holds = \"the pump\" }}\n"));
+        edit(&repo, pump, 50);
+        assert_eq!(commit(&repo), "", "no review yet");
+        act(&repo, "a", "Read", pump);
+        repo
+    };
+
+    // Small repairs add up, and the commit is the one that the helper saw.
+    let repo = reviewed("");
+    let seen = repo.git(&["rev-parse", "--short=10", "HEAD"]);
+    edit(&repo, pump, 12);
+    assert_eq!(commit(&repo), "", "a small repair");
+    edit(&repo, pump, 8);
+    let text = commit(&repo);
+    assert!(text.contains("Up to 20 lines"), "{text}");
+    let command = format!("undercar check --review --since {}\n", seen.trim());
+    assert!(text.contains(&command), "{text}");
+    edit(&repo, pump, 50);
+    act(&repo, "b", "Read", pump);
+    edit(&repo, pump, 50);
+    assert_eq!(commit(&repo), "", "only once");
+
+    // A second look that the agent asked for by itself.
+    let repo = reviewed("");
+    edit(&repo, pump, 50);
+    repo.git(&["commit", "--quiet", "-am", "x"]);
+    act(&repo, "b", "Read", pump);
+    assert_eq!(commit(&repo), "");
+
+    // A file that no helper has opened is new work and no repair.
+    let repo = reviewed("");
+    edit(&repo, valve, 50);
+    assert_eq!(commit(&repo), "");
+
+    let repo = reviewed("\n[hooks]\nfinish = false\n");
+    edit(&repo, pump, 50);
+    assert_eq!(commit(&repo), "", "turned off");
+
+    // What a merge brings is no repair, neither while it is open nor afterwards.
+    let repo = reviewed("");
+    let main = repo.git(&["branch", "--show-current"]);
+    repo.git(&["checkout", "--quiet", "-b", "other"]);
+    let old = fs::read_to_string(repo.0.path().join(pump)).unwrap();
+    repo.write(pump, &("// theirs\n".repeat(60) + &old));
+    repo.git(&["commit", "--quiet", "-am", "x"]);
+    repo.git(&["checkout", "--quiet", main.trim()]);
+    edit(&repo, pump, 5);
+    assert_eq!(commit(&repo), "");
+    repo.git(&["merge", "--quiet", "--no-commit", "other"]);
+    assert_eq!(commit(&repo), "", "while it merges");
+    edit(&repo, pump, 5);
+    assert_eq!(commit(&repo), "", "after the merge");
+    edit(&repo, pump, 10);
+    assert!(commit(&repo).contains("Up to 20 lines"));
+
+    // The commit that the helper saw is gone or goes now, so nothing can be compared.
+    let repo = reviewed("");
+    edit(&repo, pump, 50);
+    let amend = json!({ "command": "git commit --amend -am x" });
+    assert!(!repo.tool(amend).contains("had looked there"));
+    repo.git(&["commit", "--quiet", "--amend", "-am", "x"]);
+    assert_eq!(commit(&repo), "");
+
+    // What was not committed when the helper saw it cannot be told from the repair, whether Git
+    // knows the file or not.
+    for file in [pump, "src/new.rs"] {
+        let repo = reviewed("");
+        if file != pump {
+            repo.write(file, "");
+        }
+        edit(&repo, file, 50);
+        act(&repo, "b", "Read", file);
+        edit(&repo, file, 1);
+        assert_eq!(commit(&repo), "", "{file}");
+        // Once a helper has seen it committed, it counts again.
+        act(&repo, "c", "Read", file);
+        edit(&repo, file, 20);
+        assert!(commit(&repo).contains(&format!("Up to 20 lines changed in {file} after")));
+    }
+
+    // Another helper that opened only another file has not seen the repair.
+    let repo = reviewed("");
+    edit(&repo, valve, 1);
+    commit(&repo);
+    edit(&repo, pump, 50);
+    act(&repo, "b", "Read", valve);
+    assert!(commit(&repo).contains("Up to 50 lines changed in src/pump.rs after"));
+
+    // A helper that opens one repaired file was sent to look at all of the repair.
+    let both = || {
+        let repo = reviewed("");
+        edit(&repo, valve, 1);
+        commit(&repo);
+        act(&repo, "a", "Read", valve);
+        edit(&repo, pump, 15);
+        edit(&repo, valve, 15);
+        repo
+    };
+    let repo = both();
+    assert!(commit(&repo).contains("Up to 30 lines changed in src/pump.rs, src/valve.rs after"));
+    let repo = both();
+    repo.git(&["commit", "--quiet", "-am", "x"]);
+    act(&repo, "b", "Read", pump);
+    edit(&repo, pump, 1);
+    assert_eq!(commit(&repo), "");
+
+    // A message that only speaks of amending.
+    let repo = reviewed("");
+    edit(&repo, pump, 50);
+    let says = json!({ "command": "git commit -am 'Support --amend here'" });
+    assert!(repo.tool(says).contains("had looked there"));
+
+    // A script changed the file, and the first call after it is the helper's.
+    let repo = reviewed("");
+    act(&repo, "", "Read", valve);
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    repo.write(valve, &"// script\n".repeat(50));
+    act(&repo, "b", "Read", valve);
+    edit(&repo, valve, 1);
+    assert_eq!(commit(&repo), "", "a script");
+
+    // Lines that were taken back, and lines that came with the main branch.
+    let repo = reviewed("");
+    let old = fs::read_to_string(repo.0.path().join(pump)).unwrap();
+    edit(&repo, pump, 30);
+    assert_eq!(repo.git(&["commit", "--quiet", "-am", "x"]), "");
+    act(&repo, "", "Edit", pump);
+    repo.write(pump, &old);
+    assert_eq!(commit(&repo), "", "taken back");
+    let repo = reviewed("");
+    edit(&repo, pump, 60);
+    repo.git(&["commit", "--quiet", "-am", "theirs"]);
+    repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    edit(&repo, pump, 1);
+    assert_eq!(commit(&repo), "", "from the main branch");
+
+    // If Git fails, the rest of the text still comes.
+    let repo = reviewed("");
+    edit(&repo, pump, 50);
+    repo.git(&["config", "extensions.partialClone", "origin"]);
+    repo.git(&["config", "core.repositoryFormatVersion", "1"]);
+    let text = repo.tool(json!({ "command": "git commit -am x" }));
+    assert!(text.contains("a helper looked at your work"), "{text}");
+}
+
+#[test]
 fn a_lesson_is_asked_for_once_at_the_commit_after_a_review_led_to_repairs() {
     const ASK: &str = "Files changed after a helper looked at your work";
     let act = |repo: &Repo, agent: &str, tool: &str, file: &str| {
