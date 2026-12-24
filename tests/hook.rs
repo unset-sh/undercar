@@ -571,6 +571,7 @@ fn bun_runs_each_test_with_the_program_it_is_written_for() {
         ),
         ("env/s.ts", "export const s = 1\n".to_owned()),
         ("env/s.test.ts", test("bun:test")),
+        ("vite.config.ts", "export default {}\n".to_owned()),
         // Vite only builds this package.
         ("apps/two/vite.config.ts", "export default {}\n".to_owned()),
         ("apps/two/package.json", vitest.to_owned()),

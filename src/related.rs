@@ -308,7 +308,7 @@ fn bun(files: &Snapshot, test: &str) -> Option<(String, String)> {
             manifest.is_some_and(|m| tools::uses(m, "vitest"))
         };
         let named = above(test, uses)?;
-        let vite = |f: &str| any(f, "vite.config").is_some();
+        let vite = |f: &str| f.len() >= named.len() && any(f, "vite.config").is_some();
         let folder = above(test, settings).or_else(|| above(test, vite));
         let folder = folder.unwrap_or(named);
         // Bun finds a program in the folder where it runs or further up, never further down.
