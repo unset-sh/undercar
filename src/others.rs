@@ -165,6 +165,12 @@ pub struct Others {
     main: String,
 }
 
+/// Why the work of a branch looks finished.
+pub(crate) enum Left {
+    Gone,
+    Merged,
+}
+
 /// What an agent should know about a file before it changes it.
 pub struct Told {
     pub path: String,
@@ -196,6 +202,16 @@ struct Change {
     branch: String,
     ago: String,
     subject: String,
+}
+
+/// Whether the subject of a merge commit says that it took in this branch, as Git, GitHub and
+/// GitLab write it.
+fn took_in(subject: &str, branch: &str) -> bool {
+    let quoted = subject.split('\'').nth(1);
+    let quoted = quoted.is_some_and(|q| q == branch || q.strip_prefix("origin/") == Some(branch));
+    let asked = subject.strip_prefix("Merge pull request #");
+    let from = asked.and_then(|s| s.split_once(" from ")?.1.split_once('/'));
+    subject.starts_with("Merge ") && (quoted || from.is_some_and(|(_, b)| b == branch))
 }
 
 impl Others {
@@ -283,6 +299,43 @@ impl Others {
             && self
                 .git(&["diff", "--quiet", &main, &tree, "--", path])
                 .is_ok()
+    }
+
+    /// Whether the work of a branch is over, as far as its commits tell. `None` if it goes on or if
+    /// nobody can tell. Only a merge commit names the branch. Without one, a branch whose commits
+    /// are all on the main branch can as well be a new one.
+    pub(crate) fn state(&self, branch: &str) -> Option<Left> {
+        if self.own_branch() == branch {
+            return None;
+        }
+        let names = ["refs/heads/", COPIES, CLONED].map(|p| format!("{p}{branch}^{{commit}}"));
+        let tip = |name: &String| self.git(&["rev-parse", "--verify", "--quiet", name]).ok();
+        let tips: Vec<_> = names.iter().filter_map(tip).collect();
+        if tips.is_empty() {
+            let all = self.git(&["for-each-ref", "--format=%(refname)", "refs/remotes"]);
+            let elsewhere = format!("/{branch}");
+            if all.is_ok_and(|a| a.lines().any(|l| l.ends_with(&elsewhere))) {
+                return None;
+            }
+            // A clone of only some branches does not know the others.
+            let asked = self.git(&["config", "--get-all", "remote.origin.fetch"]);
+            let all = asked.is_ok_and(|a| a.lines().any(|l| l.contains("refs/heads/*:")));
+            return (all || self.prefix == COPIES).then_some(Left::Gone);
+        }
+        let main = self.main_reference();
+        let merged = |tip: &String| {
+            let tip = tip.trim();
+            let without = format!("^{tip}");
+            let format = "--format=%P%x09%s";
+            let all = self.git(&["log", "--first-parent", "--merges", format, &main, &without]);
+            let took = |line: &str| {
+                line.split_once('\t').is_some_and(|(parents, subject)| {
+                    parents.split(' ').skip(1).any(|p| p == tip) && took_in(subject, branch)
+                })
+            };
+            self.has(tip) && all.is_ok_and(|a| a.lines().any(took))
+        };
+        tips.iter().all(merged).then_some(Left::Merged)
     }
 
     /// The branches whose newest commit is old, whatever file it changed, with `COMMIT:NAME`.

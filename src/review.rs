@@ -7,6 +7,7 @@ use crate::{
     finish::{Finish, explains, list, look, plain},
     hook::{RELATED, binding, guidance, related},
     links::{Index, Origin, Source, Trust},
+    need,
     report::{LEAD, count, lead, rejected},
     snapshot::Snapshot,
     symbols::{is_test, symbols},
@@ -165,7 +166,15 @@ fn page(now: &Snapshot, before: &Snapshot, all: &Finish) -> String {
         format!("{} ({}, {tests})", plain(&rule.text), rule.path)
     });
     let source: Vec<_> = changed.iter().copied().filter(|p| !explains(p)).collect();
+    let need = need::here(now).map(|(path, text)| {
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        format!("{} ({path})", plain(&text))
+    });
     let parts = [
+        (
+            "The need behind this branch, as its agent wrote it down",
+            need.into_iter().collect(),
+        ),
         ("What already looks wrong or needs a reason", all.first()),
         (
             "No longer defined in these files. Did the task ask for that?",

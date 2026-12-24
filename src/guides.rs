@@ -4,19 +4,24 @@
 use crate::{
     Result,
     codes::Config,
-    header::yaml,
+    header::{STATUSES, yaml},
     links::{Source, matching},
+    need::{self, Scope},
     report::{count, short},
     shell::commands,
-    snapshot::Snapshot,
+    snapshot::{self, Snapshot},
 };
 use serde::{Deserialize, de::IgnoredAny};
 use std::{
+    cell::OnceCell,
     collections::BTreeMap,
     fmt::Write,
     fs,
     path::{Path, PathBuf},
 };
+
+/// Stands above a text that no person has agreed to yet.
+const SUGGESTED: &str = "(Suggested, not confirmed by a person.)\n";
 
 const GENERAL: [(&str, &str); 4] = [
     ("code", include_str!("templates/guides/code.txt")),
@@ -31,8 +36,8 @@ pub(crate) const CODE: &str = "code";
 const ENDINGS: &str = "astro bash bat c cc cjs clj cljs cpp cs css cts cxx dart erl ex exs fs fsx go \
     gradle groovy h hh hpp hrl hs htm html hxx java jl js jsx kt kts less lua m mjs ml mli mm mts nim \
     php pl pm proto ps1 py pyi r rb rs sass scala scss sh sol sql svelte swift tf ts tsx vb vue zig zsh";
-const FIELDS: [&str; 8] = [
-    "title", "status", "when", "at", "files", "commands", "tags", "replaces",
+const FIELDS: [&str; 10] = [
+    "title", "status", "by", "scope", "when", "at", "files", "commands", "tags", "replaces",
 ];
 
 /// The header of one layer. Each field that it has goes before that of the layer below.
@@ -42,6 +47,8 @@ struct Head {
     #[serde(rename = "title")]
     _title: Option<String>,
     status: Option<String>,
+    /// The organization or repository that it is for, in a file of the person. Without it, all.
+    scope: Option<String>,
     when: Option<String>,
     files: Option<Vec<String>>,
     commands: Option<Vec<String>>,
@@ -71,9 +78,16 @@ fn split(text: &str) -> Result<(Head, &str)> {
             let head: Head = serde_saphyr::from_str(raw).map_err(
                 |_| "the header is not valid. files, commands and tags take lists, and replaces takes true or false",
             )?;
-            let known = |s: &str| ["current", "archived"].contains(&s);
+            let known = |s: &str| STATUSES.contains(&s);
+            if let Some(scope) = &head.scope
+                && Scope::parse(scope)?.branch.is_some()
+            {
+                return Err(
+                    "only a task can be about a branch. Make one with undercar new --branch".into(),
+                );
+            }
             if !head.status.as_deref().is_none_or(known) {
-                return Err("status must be current or archived".into());
+                return Err("status must be proposed, current or archived".into());
             }
             if head.at.as_deref().is_some_and(|at| at != "task") {
                 return Err("at must be task".into());
@@ -136,6 +150,14 @@ impl Guide {
         })
     }
 
+    /// Stands behind its line in a list if a part of it still waits for a yes.
+    pub fn mark(&self) -> &str {
+        match self.parts.iter().any(|(_, t)| t.starts_with(SUGGESTED)) {
+            true => " (suggested, not confirmed)",
+            false => "",
+        }
+    }
+
     /// What an agent gets without asking: of each layer only what stands above its first section,
     /// because a long text that nobody asked for is not read.
     pub fn brief(&self, files: &Snapshot) -> String {
@@ -182,12 +204,16 @@ impl Guide {
     /// Puts a layer on top. An error says why it is left out.
     fn add(&mut self, from: From, text: &str) -> Result<()> {
         let (head, body) = split(text)?;
+        // A shared text waits for its yes in a pull request, so its status can't say it.
+        if from != From::Person && head.status.as_deref() == Some("proposed") {
+            return Err("status must be current or archived".into());
+        }
         let first = self.when.is_empty();
         if first && head.when.as_ref().is_none_or(|w| w.trim().is_empty()) {
             return Err("no general text has this name, so its header needs when".into());
         }
         if let Some(status) = &head.status {
-            self.on = self.on && status == "current";
+            self.on = self.on && status != "archived";
         }
         if let Some(when) = head.when.filter(|w| !w.trim().is_empty()) {
             self.when = when;
@@ -200,7 +226,10 @@ impl Guide {
             self.parts.retain(|(from, _)| *from != From::Program);
         }
         if !body.is_empty() {
-            self.parts.push((from, body.to_owned()));
+            self.parts.push(match head.status.as_deref() {
+                Some("proposed") => (from, format!("{SUGGESTED}{body}")),
+                _ => (from, body.to_owned()),
+            });
         }
         Ok(())
     }
@@ -319,6 +348,7 @@ pub(crate) fn join(
     folder: &str,
     general: &[(&str, &str)],
     here: Vec<(String, String)>,
+    holds: impl Fn(&str) -> bool,
 ) -> (Vec<Guide>, Vec<String>) {
     let general = general.iter();
     let general = general.map(|(name, text)| ((*name).to_owned(), (*text).to_owned()));
@@ -332,6 +362,11 @@ pub(crate) fn join(
         (From::Person, own),
     ] {
         for (name, text) in layer {
+            // It is for other repositories, so it is no mistake here.
+            let elsewhere = |head: Head| head.scope.is_some_and(|s| !holds(&s));
+            if from == From::Person && split(&text).is_ok_and(|(head, _)| elsewhere(head)) {
+                continue;
+            }
             let mut guide = all.remove(&name).unwrap_or_else(|| Guide {
                 path: format!("{}/{folder}/{name}.md", config.notes),
                 name: name.clone(),
@@ -363,7 +398,21 @@ fn load(files: &Snapshot) -> (Vec<Guide>, Vec<String>) {
     };
     let here = files.texts().filter(|(p, _)| config.is_guide(p));
     let here = here.map(|(p, text)| (name(p).to_owned(), text.to_owned()));
-    join(config, "guides", &GENERAL, here.collect())
+    // Only the person's own Git settings say where a checkout came from. Few guides ask for it.
+    let origin = OnceCell::new();
+    let holds = |scope: &str| {
+        let origin = origin.get_or_init(|| snapshot::origin(files.root()));
+        fits(scope, origin.as_deref())
+    };
+    join(config, "guides", &GENERAL, here.collect(), holds)
+}
+
+/// Whether a guide with this scope counts in a checkout from this address. One that nobody can
+/// read counts here, so that it is left out with a reason.
+fn fits(scope: &str, origin: Option<&str>) -> bool {
+    Scope::parse(scope).map_or(true, |s| {
+        s.branch.is_some() || origin.is_some_and(|o| s.holds(o))
+    })
 }
 
 /// The guides that count in these files, without those that are switched off.
@@ -381,7 +430,7 @@ pub fn called(root: &Path, command: &str) -> Vec<String> {
         return Vec::new();
     };
     let here = in_folder(&root.join(&config.notes).join("guides"));
-    let (all, _) = join(&config, "guides", &GENERAL, here);
+    let (all, _) = join(&config, "guides", &GENERAL, here, |_| true);
     let named = all.into_iter().filter(|g| g.called(command).is_some());
     named.map(|g| g.path).collect()
 }
@@ -407,7 +456,13 @@ pub fn read(files: &Snapshot, wanted: Option<&str>) -> Result<String> {
     }
     let mut out = String::new();
     for guide in &all {
-        let _ = writeln!(out, "{}: when {}", guide.name, short(&guide.when, 240));
+        let _ = writeln!(
+            out,
+            "{}: when {}{}",
+            guide.name,
+            short(&guide.when, 240),
+            guide.mark()
+        );
         let mut comes = Vec::new();
         if guide.at_task {
             comes.push("the first task".to_owned());
@@ -433,6 +488,23 @@ pub fn read(files: &Snapshot, wanted: Option<&str>) -> Result<String> {
     for why in &bad {
         let _ = writeln!(out, "left out: {why}");
     }
+    let origin = snapshot::origin(files.root());
+    let own = own_folder("guides").map(|f| in_folder(&f));
+    for (name, text) in own.unwrap_or_default() {
+        for field in unknown(&text) {
+            let _ = writeln!(out, "your own {name}.md: a guide has no field {field:?}");
+        }
+        let scope = split(&text).ok().and_then(|(head, _)| head.scope);
+        if let Some(scope) = scope.filter(|s| !fits(s, origin.as_deref())) {
+            let from = origin
+                .as_deref()
+                .unwrap_or("nowhere that Git names as origin");
+            let _ = writeln!(
+                out,
+                "your own {name}.md is not for this repository: its scope is {scope}, and this one comes from {from}"
+            );
+        }
+    }
     let folder = own_folder("guides").map_or(String::new(), |f| {
         format!(" Lines only for you go in {}.", f.display())
     });
@@ -445,6 +517,14 @@ pub fn read(files: &Snapshot, wanted: Option<&str>) -> Result<String> {
     Ok(out)
 }
 
+/// The fields of a header that no guide has, such as one with a slip of the pen.
+fn unknown(text: &str) -> Vec<String> {
+    let raw = yaml(text).unwrap_or_default();
+    let all: BTreeMap<String, IgnoredAny> = serde_saphyr::from_str(raw).unwrap_or_default();
+    let all = all.into_keys();
+    all.filter(|f| !FIELDS.contains(&f.as_str())).collect()
+}
+
 /// What is wrong with the guides of this repository.
 pub fn problems(files: &Snapshot) -> Vec<String> {
     let Some(config) = &files.config else {
@@ -455,11 +535,12 @@ pub fn problems(files: &Snapshot) -> Vec<String> {
     // What a person keeps for themselves is not for others to fix.
     let mut out: Vec<_> = bad.into_iter().filter(|b| b.starts_with(&inside)).collect();
     for (path, text) in files.texts().filter(|(p, _)| config.is_guide(p)) {
-        let raw = yaml(text).unwrap_or_default();
-        let all: BTreeMap<String, IgnoredAny> = serde_saphyr::from_str(raw).unwrap_or_default();
-        for field in all.keys().filter(|f| !FIELDS.contains(&f.as_str())) {
+        for field in unknown(text) {
             out.push(format!("{path}: a guide has no field {field:?}"));
         }
+        let scope = split(text).ok().and_then(|(head, _)| head.scope);
+        let wrong = scope.and_then(|s| need::misplaced(&s, &config.name));
+        out.extend(wrong.map(|w| format!("{path}: {w}")));
         let general = GENERAL.iter().any(|(general, _)| *general == name(path));
         if !general && split(text).is_ok_and(|(head, _)| head.replaces) {
             out.push(format!(

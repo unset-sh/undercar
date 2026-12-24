@@ -16,6 +16,7 @@ use crate::{
     log::{Event, Log, Row},
     marks::{self, Standing},
     named::Said,
+    need,
     others::{self, Others},
     procedures, ran, related,
     report::{LEAD, Role, after_label, count, labelled, lead, rejected, requirements, role, short},
@@ -1315,7 +1316,13 @@ fn choice(files: &Snapshot) -> (String, Vec<String>) {
         out += "Guides for a kind of task. Read the one that fits before you start, with undercar guide NAME:\n";
     }
     for guide in all.iter().take(CHOICE) {
-        let _ = writeln!(out, "- {}: when {}", guide.name, short(&guide.when, LEAD));
+        let _ = writeln!(
+            out,
+            "- {}: when {}{}",
+            guide.name,
+            short(&guide.when, LEAD),
+            guide.mark()
+        );
     }
     if all.len() > CHOICE {
         let _ = writeln!(out, "{} more: undercar guide", all.len() - CHOICE);
@@ -1369,7 +1376,11 @@ fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
     let mut rows = Vec::new();
     if first {
         rows.push(start_row(input, log));
-    } else if !moved && names(prompt).is_empty() && codes::find(prompt).next().is_none() {
+    } else if !moved
+        && names(prompt).is_empty()
+        && codes::find(prompt).next().is_none()
+        && !taken_over(log, "")
+    {
         // An answer such as "yes" names nothing.
         return Ok((None, rows));
     }
@@ -1392,6 +1403,13 @@ fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
     }
     let mine = log.rows.iter().filter(|r| r.agent.is_empty());
     let seen: HashSet<&str> = mine.filter_map(Row::file).collect();
+    // The agent can have gone over to another branch since the last time.
+    if let Some((words, path)) = need::told(&files).filter(|(_, p)| !seen.contains(p.as_str())) {
+        text += &words;
+        rows.push(shown(log, TOOL, &path, "", ""));
+    } else if first {
+        text += &unrecorded(&files, log, &log.rows, false, &mut rows);
+    }
     let named = mentioned(prompt, cwd, &files, &log.here.root);
     let (notes, paths): (Vec<_>, Vec<_>) = named.iter().partition(|p| Code::of_file(p).is_some());
     let mut last = String::new();
@@ -1452,6 +1470,36 @@ fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
     Ok(((!text.is_empty()).then_some(text), rows))
 }
 
+/// Whether the branch has a record that this agent does not know, as after a change of branch.
+fn taken_over(log: &Log, agent: &str) -> bool {
+    let known = |path: &str| {
+        let mut mine = log.rows.iter().filter(|r| r.agent == agent);
+        mine.any(|r| r.file() == Some(path))
+    };
+    need::waiting(&log.here.root).is_some_and(|path| !known(&path))
+}
+
+/// Asks for the record that the branch lacks, once in a session.
+fn unrecorded(
+    files: &Snapshot,
+    log: &Log,
+    said: &[Row],
+    late: bool,
+    rows: &mut Vec<Row>,
+) -> String {
+    if said.iter().any(|r| r.event == Event::Unrecorded) {
+        return String::new();
+    }
+    let Some((words, target)) = need::missing(files, late) else {
+        return String::new();
+    };
+    rows.push(Row {
+        target,
+        ..log.row(Event::Unrecorded)
+    });
+    words
+}
+
 /// What to say again after the client shortened its history: the rules that the agent was shown,
 /// first those for files that it changed, and what its task still has to meet.
 fn again(log: &Log) -> Result<(Option<String>, Vec<Row>)> {
@@ -1469,9 +1517,6 @@ fn again(log: &Log) -> Result<(Option<String>, Vec<Row>)> {
     // The task itself was named, so no file brought it up.
     let tasks = others.iter().filter(|r| r.detail.is_empty());
     let tasks: BTreeSet<_> = tasks.map(|r| r.target.as_str()).collect();
-    if rules.is_empty() && tasks.is_empty() && guides.is_empty() {
-        return Ok((None, Vec::new()));
-    }
     let files = Snapshot::worktree_in(&log.here.root)?;
     if off(&files) {
         return Ok((None, Vec::new()));
@@ -1500,6 +1545,13 @@ fn again(log: &Log) -> Result<(Option<String>, Vec<Row>)> {
     }
     for task in tasks {
         text += &open_requirements(&files, task).unwrap_or_default();
+    }
+    // Work that outlasts one history is work that somebody may have to take over.
+    if let Some((words, path)) = need::told(&files) {
+        text += &words;
+        rows.push(shown(log, TOOL, &path, "", ""));
+    } else {
+        text += &unrecorded(&files, log, &log.rows, true, &mut rows);
     }
     for guide in guides {
         let name = guide.trim_end_matches(".md");
@@ -1566,7 +1618,8 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
     let known = paths.iter().filter(counts).filter(judged);
     rows.extend(known.map(|p| row(event, p)));
     rows.extend(fresh.iter().map(|p| row(Event::New, p)));
-    if new.is_empty() && fresh.is_empty() && guided.is_empty() && !first {
+    let nothing = new.is_empty() && fresh.is_empty() && guided.is_empty();
+    if nothing && !first && !taken_over(log, agent) {
         return Ok((None, rows));
     }
     let files = Snapshot::worktree_in(&log.here.root)?;
@@ -1590,6 +1643,13 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
     if first && let Some((words, told)) = handoffs(&files, &index) {
         text += &words;
         rows.extend(told.iter().map(|n| row(Event::Shown, n)));
+    }
+    // The agent can have gone over to another branch since the last time.
+    if let Some((words, path)) = need::told(&files).filter(|(_, p)| !seen.contains(p.as_str())) {
+        text += &words;
+        rows.push(row(Event::Shown, &path));
+    } else if first {
+        text += &unrecorded(&files, log, &now, false, &mut rows);
     }
     for path in &new {
         // After a shell command it is looked at again, because the command can build it.
@@ -2278,6 +2338,10 @@ pub fn answer(raw: &str, fallback: Option<&Path>) -> Result<Option<String>> {
         // An agent can work in a folder without Git.
         return Ok(None);
     };
+    // Before the first commit there is nothing to compare with.
+    if here.commit.is_empty() {
+        return Ok(None);
+    }
     let log = Log::open(id, here)?;
     if event == "PostToolUse" {
         // It comes after every command, so it does nothing else.

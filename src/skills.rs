@@ -183,7 +183,7 @@ fn load(files: &Snapshot, config: &Config) -> All {
             _ => {}
         }
     }
-    let (kinds, mut bad) = guides::join(config, "skills", KINDS, texts);
+    let (kinds, mut bad) = guides::join(config, "skills", KINDS, texts, |_| true);
     let own = own_folder("skills").and_then(|f| fs::read_dir(f).ok());
     let own = own.into_iter().flatten().flatten().filter_map(|f| {
         let text = fs::read_to_string(f.path().join(FILE)).ok()?;

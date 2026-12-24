@@ -168,6 +168,23 @@ status: archived                 # switches the guide off
 
 Lines only for you go in `~/.config/undercar/guides/git.md`. They hold in every repository on your machine and are never shared.
 
+If you work for several organizations, say in the header which one a file is for. `status: proposed` tells agents that you have not agreed to it yet:
+
+```yaml
+---
+status: proposed
+scope: acme          # or acme/shop for one repository, with its host if you use several
+when: you begin any task
+at: task
+---
+```
+
+Undercar compares `scope` with the address that Git has for `origin`, not with what a repository calls itself. A shared guide whose `scope` names a whole organization fails `undercar check`, because others may read that repository.
+
+### The need behind a branch
+
+Whoever goes on with the work of a branch should know why it exists. `undercar new 00-00-00 task "Why does the login wait?" --branch` makes a note with a few lines for that: the need, when the result is good, and what must stay. Its `scope` names the branch, as in `acme/shop@fix/login`. The next agent on that branch gets it with its first task, a reviewer with `undercar check --review`, and `undercar check` names those whose branch is merged with a merge commit or is not here, so that `undercar archive` can put them away. After a squash, that shows only once the branch is deleted. Undercar asks an agent for one only when work goes on over several sessions or a long one.
+
 ### Skills for kinds of tasks
 
 A skill is a longer instruction for one way of working, such as finding the cause of a bug. An agent names the kind of its task and gets a short list, so it reads only what it needs.
@@ -299,7 +316,7 @@ undercar move UN-02-03-01-040-001 02-00-00
 undercar codes --write
 ```
 
-- `new` creates a note with the next free number from the template of its type in [undercar/templates](https://github.com/unset-sh/undercar/tree/undercar/rules/templates), which you can change. `--name` gives two to four words for its file name. Without it they come from the title. `--file` names what the note is about: a path, a folder, a pattern or `PATH#NAME`. `--based-on` needs the code of an existing note. `--by` names who decided, if not whoever runs the command.
+- `new` creates a note with the next free number from the template of its type in [undercar/templates](https://github.com/unset-sh/undercar/tree/undercar/rules/templates), which you can change. `--name` gives two to four words for its file name. Without it they come from the title. `--file` names what the note is about: a path, a folder, a pattern or `PATH#NAME`. `--based-on` needs the code of an existing note. `--by` names who decided, if not whoever runs the command. `--branch` makes a task about [the branch you are on](#the-need-behind-a-branch).
 - `move` gives a note a new code, renames its files and updates every mention. Links to old commits and recorded CSV or JSON data stay as they are, and the command lists what it left.
 - `mark CODE wrong "WHY"` tells the next agent that a note may be wrong, before anyone has corrected it. `useless "WHY" --file PATH` says that it doesn't help with this file, and `right "HOW YOU CHECKED"` ends a doubt. A mark counts until the words of the note change. Shared notes carry it to everyone at once.
 - `list` prints the notes, and `list --tag security` or `--type 220` only some of them. A new tag needs one line under `[tags]` in `.undercar.toml`.

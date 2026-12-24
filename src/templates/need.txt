@@ -1,0 +1,16 @@
+---
+id: # filled in by undercar new
+code: # filled in by undercar new
+title: # filled in by undercar new
+status: current
+by: # who asked for the work, and agent if an agent wrote this
+scope: # OWNER/NAME@BRANCH, filled in by undercar new
+issue: # the pull request or issue of the work, if there is one
+based_on: [] # the decision, design or finding that it carries out
+---
+
+# 
+
+- **Need:** <!-- why the work is done, and for whom. "Not known, ask" is an answer too -->
+- **Good when:** <!-- what the person will accept, and whether a test or their eye judges it -->
+- **Must stay:** <!-- what the work must not change, and earlier decisions that bind it -->

@@ -6,7 +6,9 @@ use crate::{
     git,
     header::{Header, declared},
     links::{decode, join, matching},
-    log, report,
+    log,
+    need::{self, Scope},
+    report,
 };
 use pulldown_cmark::{Event, Parser, Tag};
 use std::{
@@ -193,6 +195,8 @@ pub struct New<'a> {
     pub based_on: Vec<&'a str>,
     /// Empty for whoever runs this.
     pub by: Vec<&'a str>,
+    /// Whether it holds the need behind the branch that is checked out.
+    pub branch: bool,
 }
 
 /// Puts these fields and the title into a template. A field that the template lacks comes last.
@@ -388,7 +392,7 @@ impl Checkout {
         let own = own.ok_or("this type has no template")?;
         let path = self.config.template_path(own);
         let template = self.read(&path);
-        let template = template.as_deref().unwrap_or(own.template);
+        let mut template = template.as_deref().unwrap_or(own.template);
         // A JSON value is also YAML, so punctuation is safe.
         let mut fields = vec![
             ("id", uuid::Uuid::now_v7().to_string()),
@@ -407,6 +411,31 @@ impl Checkout {
         }
         if !note.based_on.is_empty() {
             fields.push(("based_on", format!("[{}]", note.based_on.join(", "))));
+        }
+        if note.branch {
+            if kind != need::KIND {
+                return Err("only a task can be about a branch".into());
+            }
+            let branch = git(&["branch", "--show-current"])?;
+            let branch = branch.trim();
+            if branch.is_empty() {
+                return Err("no branch is checked out".into());
+            }
+            let main = need::main_branch(&self.root);
+            if main.as_deref() == Some(branch) {
+                return Err(format!("{branch} is the main branch, and a record is for the work on another one. A text for the whole repository is a guide").into());
+            }
+            let scope = format!("{}@{branch}", self.config.name);
+            Scope::parse(&scope)?;
+            let notes = self.notes().0;
+            let old = notes
+                .iter()
+                .find(|n| need::names(&n.header, &self.config.name, branch));
+            if let Some(old) = old {
+                return Err(format!("{} is the record of this branch already", old.path).into());
+            }
+            fields.push(("scope", serde_json::to_string(&scope)?));
+            template = need::TEMPLATE;
         }
         let text = fill(template, title, &fields)
             .filter(|t| Header::parse(t).is_ok_and(|(h, _)| h.code == code.to_string()))
