@@ -22,6 +22,8 @@ pub enum Event {
     Open,
     /// A tool was about to change `target`.
     Change,
+    /// Something else than the agent wrote `target`, such as a merge, a build or a sync of the notes.
+    Renewed,
     /// A shell command. `target` holds the names of its programs.
     Run,
     /// The agent was shown the note `target`, because of the file in `detail`.

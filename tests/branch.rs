@@ -1705,6 +1705,40 @@ fn a_reason_from_an_editor_waits_for_the_server() {
 }
 
 #[test]
+fn a_note_that_a_sync_brings_is_no_change_of_the_agent() {
+    let place = Place::new();
+    place.clone("b");
+    let open = format!("{{\"file_path\":\"{FREE}\"}}");
+    let news = || {
+        place.hook("a", "s", "{\"command\":\"true\"}");
+        let csv = place.good("a", &["log", "--csv"]);
+        let lines = csv.lines().filter(|l| l.contains(FREE));
+        let words = lines.filter_map(|l| l.split(',').nth(5));
+        let words = words.filter(|w| ["change", "renewed"].contains(w));
+        words.map(str::to_owned).collect::<Vec<_>>()
+    };
+    place.hook("a", "s", &open);
+    place.swap("b", FREE, "cargo", "just");
+    place.good("b", &["save", "Use just"]);
+    place.good("a", &["sync"]);
+    assert_eq!(news(), ["renewed"]);
+    place.swap("a", FREE, "just", "make");
+    assert_eq!(news(), ["renewed", "change"]);
+    // Edited and saved in one call.
+    place.swap("a", FREE, "make", "ninja");
+    let mut save = place.command("a", env!("CARGO_BIN_EXE_undercar"));
+    save.env("CLAUDE_CODE_SESSION_ID", "s");
+    assert!(
+        save.args(["save", "Ninja"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    assert_eq!(news(), ["renewed", "change", "change"]);
+}
+
+#[test]
 fn a_line_that_looks_like_a_field_needs_a_reason() {
     let place = Place::new();
     place.swap("a", FREE, "Run cargo.", "Run cargo.\n\ncode: retries 3");

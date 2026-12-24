@@ -23,6 +23,7 @@ use crate::{
     since, skills,
     snapshot::{self, Snapshot},
     symbols, sync,
+    touched::{self, Written},
 };
 use serde_json::{Value, json};
 use std::{
@@ -1187,28 +1188,37 @@ fn programs(command: &str) -> Vec<&str> {
 }
 
 /// Files that changed since their last line in the log. A shell command can change a file in any
-/// way, so only the disk tells. It does not tell who did it.
+/// way, so only the disk tells, and Git says whether it was the agent.
 fn changed_on_disk(log: &Log) -> Vec<Row> {
+    let about = |r: &&Row| r.file().is_some() || r.event == Event::Renewed;
     let last: BTreeMap<_, _> = log
         .rows
         .iter()
-        .filter_map(|r| Some((r.file()?, r)))
+        .filter(about)
+        .map(|r| (&*r.target, r))
         .collect();
-    let later = |(path, row): &(&str, &Row)| {
+    let mut files = Vec::new();
+    for (path, last) in last {
         let time = fs::metadata(log.here.root.join(path)).and_then(|m| m.modified());
-        let after = time.ok().and_then(|time| row.before(time));
+        let Ok(time) = time else { continue };
         // A tool that was logged as changing the file did so a moment after its line.
-        let own = Duration::from_secs(if row.event == Event::Change { 60 } else { 0 });
-        after.is_some_and(|after| after > own)
-    };
-    let rows = last.into_iter().filter(later);
-    rows.map(|(path, row)| Row {
-        agent: row.agent.clone(),
-        target: path.into(),
+        let tool = last.event == Event::Change && !last.tool.is_empty();
+        let own = Duration::from_secs(if tool { 60 } else { 0 });
+        if last.before(time).is_some_and(|after| after > own) {
+            files.push(Written { path, last, time });
+        }
+    }
+    let own = touched::by_agent(log, &files);
+    let rows = files.iter().map(|file| Row {
+        agent: file.last.agent.clone(),
+        target: file.path.into(),
         detail: "seen on disk".into(),
-        ..log.row(Event::Change)
-    })
-    .collect()
+        ..log.row(match own.contains(file.path) {
+            true => Event::Change,
+            false => Event::Renewed,
+        })
+    });
+    rows.collect()
 }
 
 /// The first line of a session.
