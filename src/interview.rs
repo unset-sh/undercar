@@ -282,7 +282,7 @@ fn sentences(body: &str) -> Vec<String> {
     out
 }
 
-fn today() -> jiff::civil::Date {
+pub(crate) fn today() -> jiff::civil::Date {
     jiff::Timestamp::now()
         .to_zoned_datetime(jiff::tz::TimeZone::system())
         .date()

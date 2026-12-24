@@ -355,7 +355,7 @@ pub fn mark(
         files: places.clone(),
     };
     let text = serde_json::to_string_pretty(&mark)? + "\n";
-    if let Some(what) = branch::secret(&text) {
+    if let Some(what) = branch::private(why).or_else(|| branch::private(&text)) {
         return Err(format!("nothing was marked. The reason looks as if it holds {what}").into());
     }
     let folder = at.parent().ok_or("expected a folder")?;

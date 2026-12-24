@@ -1643,6 +1643,48 @@ fn an_overloaded_computer_is_said_once_to_each_agent_and_not_logged() {
 }
 
 #[test]
+fn a_place_that_the_person_names_is_known_and_not_logged() {
+    let repo = Repo::new();
+    repo.write(".undercar.toml", "name = \"org/water\"\nproduct = \"WA\"\n");
+    let list = "places:\n  homelab:\n    what: A server\n    address: 192.0.2.7\n    inside:\n      media-vm: {what: Films}\n";
+    let ask = |prompt: &str| repo.hook("UserPromptSubmit", json!({ "prompt": prompt }));
+    const KNOWS: &str = "private list of machines";
+    assert!(!ask("What runs in the homelab?").contains(KNOWS));
+    repo.write(".git/home/environment.yaml", list);
+    let text = ask("What runs in the Homelab?");
+    assert!(
+        text.contains("services has homelab. ") && text.contains("undercar environment NAME"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("192.0") && !text.contains("A server"),
+        "{text}"
+    );
+    assert!(!ask("And the homelab?").contains(KNOWS), "only once");
+    assert!(ask("Look at homelab/media-vm").contains("has media-vm."));
+    // Neither the line nor the command that it leads to leaves a trace, because logs can be shared.
+    let command = json!({ "command": "undercar environment homelab; ssh me@192.0.2.7" });
+    repo.tool(command.clone());
+    let done = json!({ "tool_name": "Bash", "tool_input": command, "tool_response": "address: 192.0.2.7" });
+    repo.hook("PostToolUse", done);
+    for file in fs::read_dir(repo.0.path().join(".git/home/log"))
+        .unwrap()
+        .flatten()
+    {
+        let text = fs::read_to_string(file.path()).unwrap();
+        for word in ["homelab", "192.0", "environment"] {
+            assert!(!text.contains(word), "{text}");
+        }
+    }
+    // A repository can turn the texts at a task off.
+    repo.write(
+        ".undercar.toml",
+        "name = \"org/water\"\nproduct = \"WA\"\n[hooks]\ntask = false\n",
+    );
+    assert!(!ask("What runs in the homelab?").contains(KNOWS));
+}
+
+#[test]
 fn the_computer_is_described() {
     let home = tempfile::tempdir().unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_undercar"));

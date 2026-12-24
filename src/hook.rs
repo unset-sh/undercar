@@ -7,7 +7,7 @@ use crate::{
     branch::Notes,
     built, client,
     codes::{self, Code, Config},
-    computer, finish,
+    computer, environment, finish,
     guides::{self, Guide},
     header::Header,
     history::{self, Revert},
@@ -2211,7 +2211,11 @@ pub fn answer(raw: &str, fallback: Option<&Path>) -> Result<Option<String>> {
             ..log.row(Event::Told)
         });
     }
-    // Below the line that counts what was said, because the log can be public.
+    // Both below the line that counts what was said, because the log can be public.
+    if event == "UserPromptSubmit" && settings(&log.here.root).is_some_and(|c| c.task) {
+        let prompt = input["prompt"].as_str().unwrap_or_default();
+        said = join(said, environment::named(id, prompt));
+    }
     if event == "PreToolUse" && settings(&log.here.root).is_some_and(|c| c.file_open) {
         let agent = input["agent_id"].as_str().unwrap_or_default();
         said = join(said, computer::warning((id, agent)));

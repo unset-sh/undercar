@@ -70,6 +70,33 @@ undercar computer --wait; COMMAND     # begins once there is room, or after 10 m
 
 Those that wait begin one after the other as room appears. If the computer stays busy, they go on after 10 minutes anyway. There is room when less than 75% of the processor and 95% of the memory is in use. Load and processor are always those of the whole computer, so neither notices a container that only reached its own limit. The hook stays silent on Windows, which has no such load.
 
+### Your machines and services
+
+No repository says where your homelab is, how to get into the cloud account or what runs in which virtual machine. Write it down once, and agents in all your projects on this computer can ask:
+
+```sh
+undercar environment --new            # makes the file from a template with instructions
+undercar environment                  # every place in one line, with what to be careful with
+undercar environment media-vm         # how to reach one, what runs in it, when that was last checked
+```
+
+[The template](src/templates/environment.txt) explains each field, for you or for an agent that fills it in with you. When a message of yours names a place on the list, the hook tells the agent once that the list knows it, and nothing more.
+
+The list is `environment.yaml` in Undercar's folder on your computer, `~/.local/share/undercar` unless you moved it. It is not part of any repository, and nothing about it goes into the log. It says where a key is kept and must never hold one. If a value looks like a password in one of the common forms, Undercar leaves it out of its answer and says so. It can't know every form. `undercar save` and `undercar mark` refuse a text that holds an address from the list: every IP address of a private network, and any IP address or host name under `address`, or IP address under `reach`. They don't notice an address that only lies in a listed range. Undercar can't check what goes into code, commits or pull requests by other ways. It never connects to a machine. An agent in the cloud can't see the list.
+
+### New repositories the way you want them
+
+Write down once how a new repository on GitHub should be: its settings, the rules for branches, what the first commit holds and how agents work there. An agent then sets each one up without asking for it all again:
+
+```sh
+undercar github --new                 # makes the file from a template with instructions
+undercar github acme/shop             # prints the commands for a new repository, and runs none
+```
+
+[The template](src/templates/github.txt) explains each part. The settings and rules have GitHub's own names, so a rule exported from a repository you like fits in. The agent shows you what it will do, runs the commands with `gh` after your yes, and reads every setting back, because GitHub accepts some without applying them. Visibility is only used to create a repository, and Undercar leaves it out of the settings, so that the commands can't publish one that exists already.
+
+The file is `github.yaml`, in the same folder as the list of machines. An agent in the cloud doesn't have it, so give it a copy.
+
 ### What nobody has decided yet
 
 Some things only a person can decide. An agent that had to guess writes the question down with `undercar new COMPONENT question "TITLE"`. The next agent that opens one of its files sees "not decided yet" and does not take the guess for a decision.
