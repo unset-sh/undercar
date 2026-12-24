@@ -1711,3 +1711,28 @@ fn a_notes_folder_that_lost_its_repository_is_made_again() {
         assert!(place.exists(name, FREE) && place.exists(name, RULE));
     }
 }
+
+#[test]
+fn variables_of_a_git_hook_and_a_damaged_commit_graph_change_no_answer() {
+    let place = Place::new();
+    let in_hook = |args: &[&str]| {
+        let mut run = place.command("a", env!("CARGO_BIN_EXE_undercar"));
+        let out = run.args(args).env("GIT_WORK_TREE", ".").output().unwrap();
+        let text = String::from_utf8([out.stdout, out.stderr].concat()).unwrap();
+        assert!(out.status.success(), "{args:?}: {text}");
+        text
+    };
+    let text = in_hook(&["sync"]);
+    assert!(!text.contains("created notes/"), "{text}");
+    place.swap("a", FREE, "Run cargo.", "Run just.");
+    assert!(in_hook(&["status"]).contains("1 note"));
+    in_hook(&["save", "The command changed"]);
+
+    let notes = || place.git("hub.git", &["rev-parse", "undercar/notes"]);
+    let before = notes();
+    fs::create_dir_all(place.at("a/.git/objects/info")).unwrap();
+    place.write("a", ".git/objects/info/commit-graph", "");
+    let text = place.says("a", &["save", "Nothing"]);
+    assert!(!text.contains("Saved for everyone"), "{text}");
+    assert_eq!(before, notes());
+}

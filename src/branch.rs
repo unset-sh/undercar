@@ -10,7 +10,7 @@ use crate::{
     links::Source,
     report,
     report::learned,
-    snapshot::{Snapshot, open},
+    snapshot::{Snapshot, open_here},
     sync,
 };
 use std::{
@@ -125,7 +125,7 @@ impl Git<'_> {
     /// The repository of the folder. If its own `.git` leads nowhere, the search goes on above, and
     /// the code would answer for the notes. Git stops there, and then the folder is made again.
     fn open(&self) -> Result<gix::Repository> {
-        let repo = open(self.folder)?;
+        let repo = open_here(self.folder)?;
         let top = repo.workdir().map(fs::canonicalize).transpose()?;
         if self.folder.join(".git").exists() && top != Some(fs::canonicalize(self.folder)?) {
             return Err("its .git leads to no repository".into());
@@ -143,12 +143,14 @@ impl Git<'_> {
         let known = || -> Result<bool> {
             let repo = self.open()?;
             let commit = |name: &str| repo.rev_parse_single(&*format!("{name}^{{commit}}"));
-            let (old, new) = (commit(old)?.detach(), commit(new)?.detach());
-            Ok(repo
-                .merge_base(old, new)?
-                .is_some_and(|b| b.detach() == old))
+            Ok(repo.is_ancestor(commit(old)?, commit(new)?)?)
         };
-        known().unwrap_or(false)
+        // Git also reads a repository whose commit-graph file is damaged. A wrong no would share
+        // the notes again.
+        known().unwrap_or_else(|_| {
+            let ask = ["merge-base", "--is-ancestor", old, new];
+            self.run(&ask).is_ok()
+        })
     }
 
     /// Paths and blobs of a commit. One save asks for this many times, and a process for each

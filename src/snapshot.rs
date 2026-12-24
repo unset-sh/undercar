@@ -65,8 +65,22 @@ pub struct Notes {
 }
 
 pub(crate) fn open(folder: &Path) -> Result<gix::Repository> {
-    let open =
-        |options: gix::open::Options, _| options.config_overrides(["core.useReplaceRefs=false"]);
+    open_with(folder, gix::open::Permissions::default())
+}
+
+/// Reads the repository at the folder, also inside a Git hook, whose variables name another one.
+pub(crate) fn open_here(folder: &Path) -> Result<gix::Repository> {
+    let mut may = gix::open::Permissions::default();
+    may.env.git_prefix = gix::sec::Permission::Deny;
+    may.env.objects = gix::sec::Permission::Deny;
+    open_with(folder, may)
+}
+
+fn open_with(folder: &Path, may: gix::open::Permissions) -> Result<gix::Repository> {
+    let open = |options: gix::open::Options, _| {
+        let options = options.permissions(may);
+        options.config_overrides(["core.useReplaceRefs=false"])
+    };
     let repo = gix::ThreadSafeRepository::discover_opts(folder, Default::default(), open)?;
     Ok(repo.to_thread_local())
 }
