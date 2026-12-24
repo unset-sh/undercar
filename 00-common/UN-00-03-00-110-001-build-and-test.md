@@ -1,14 +1,25 @@
 ---
 id: 01a29fac-8bd6-72be-a785-6ca2280dcb93
 code: UN-00-03-00-110-001
-title: "How do I build Undercar and prove that a change works?"
+title: "How do I build Undercar and test a change without waiting 5 minutes?"
 status: current
 by: agent
-files: [.github/workflows/ci.yml, rust-toolchain.toml]
+files: [src, .github/workflows/ci.yml, rust-toolchain.toml]
 based_on: [UN-00-01-00-230-001]
 ---
 
-# How do I build Undercar and prove that a change works?
+# How do I build Undercar and test a change without waiting 5 minutes?
+
+While you work, run only the test files that `undercar links FILE` names for the code you changed. Run everything once, at the end, because it takes about 5 minutes in a cloud container.
+
+```sh
+cargo test --locked --test log      # tests/log.rs, seconds
+cargo test --locked --lib           # tests inside src/
+```
+
+- **Two files take nearly all the time:** `tests/branch.rs` 3 minutes and `tests/feedback.rs` 1 minute, on 24 December 2026. They start Git very often. All others together take less than one. So leave these two for the end, unless you changed what they test.
+- **Run a new test alone first.** A mistake in it would otherwise cost a whole run.
+- **Let the last run work in the background** while you write the commit or the pull request.
 
 ## Prerequisites
 
@@ -18,7 +29,7 @@ based_on: [UN-00-01-00-230-001]
 
 ## Procedure
 
-Run these from the repository root. `undercar sync` brings the notes, which the tests read. All of them must pass.
+Before a pull request, run these once from the repository root. `undercar sync` brings the notes, which the tests read. All of them must pass.
 
 ```sh
 undercar sync
@@ -32,10 +43,9 @@ cargo test --locked
 - After a change to `.undercar.toml` or to the types, run `cargo run -- codes --write`.
 - To see whether tests notice a broken line, run [cargo-mutants](https://mutants.rs) with `--copy-vcs true`, because tests here read the Git history.
 
-## If it fails or takes long
+## If it fails
 
 - **Many unrelated tests fail at once:** look at the free space first with `df -h .`. A full disk looks like broken tests, because each test writes a repository of its own. `cargo clean` frees the most.
-- **`tests/branch.rs` takes minutes** in a debug build, 4 of them on 23 December 2026, because it starts Git very often. While you work, run only the tests of what you changed, such as `cargo test --locked --test hook`, and everything once at the end.
 
 ## In CI
 
