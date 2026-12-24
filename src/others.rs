@@ -77,45 +77,62 @@ pub fn after(root: &Path, row: &Row) -> bool {
         .is_some_and(|(t, s)| t.as_second() >= s.as_second())
 }
 
-/// Whether a file differs from the last commit, or is not in it. Also true if Git cannot tell.
-pub fn uncommitted(root: &Path, path: &str) -> bool {
+/// Which of these files differ from the last commit, or are not in it. `None` if Git cannot tell.
+pub fn uncommitted(root: &Path, paths: &[&str]) -> Option<BTreeSet<String>> {
     let root = root.to_string_lossy();
-    let status = ["--no-optional-locks", "status", "--porcelain", "--", path];
-    !git(&[&["-C", &*root][..], &status].concat()).is_ok_and(|out| out.is_empty())
+    let status = ["--no-optional-locks", "-C", &root, "status", "--porcelain"];
+    let how = ["-z", "--no-renames", "--untracked-files=all", "--"];
+    let out = git(&[&status[..], &how, paths].concat()).ok()?;
+    let paths = out.split('\0').filter_map(|l| l.get(3..));
+    Some(paths.map(str::to_owned).collect())
 }
 
-/// How many lines of these files were added or removed here since a commit, at most. What merges
-/// and the main branch brought does not count, nor what was taken back. 0 if it cannot be told:
-/// during a merge, or once history was rewritten.
-pub fn edited(root: &Path, since: &str, files: &[&str]) -> Result<usize> {
+/// How many lines of each of these files were added or removed here since a commit, at most. What
+/// merges and the main branch brought does not count, nor what was taken back. Empty if it cannot
+/// be told: during a merge, or once history was rewritten.
+pub fn edited(root: &Path, since: &str, files: &[&str]) -> Result<BTreeMap<String, usize>> {
     let merging = snapshot::open(root)?.git_dir().join("MERGE_HEAD").exists();
     let main = Others::new(root).map(|o| format!("^{}", o.main_reference()));
     let root = root.to_string_lossy();
     let run = |args: &[&str]| git_output(&[&["-C", &*root], args].concat());
     let kept = ["merge-base", "--is-ancestor", since, "HEAD"];
     if merging || !run(&kept)?.status.success() {
-        return Ok(0);
+        return Ok(BTreeMap::new());
     }
-    let count = |what: &[&str]| -> Result<usize> {
-        let how = ["--no-ext-diff", "--no-renames", "--numstat"];
+    let counts = |what: &[&str], all: &mut BTreeMap<String, usize>| -> Result<()> {
+        let how = ["--no-ext-diff", "--no-renames", "--numstat", "-z"];
         let (name, more) = what.split_first().ok_or("expected a command")?;
         let out = run(&[&[*name], &how[..], more, &["--"], files].concat())?;
         if !out.status.success() {
             return Err(String::from_utf8_lossy(&out.stderr).into_owned().into());
         }
         let text = String::from_utf8_lossy(&out.stdout);
-        // Added, removed and the name. A binary file has no numbers.
-        let numbers = text.lines().flat_map(|l| l.split('\t').take(2));
-        Ok(numbers.filter_map(|n| n.parse::<usize>().ok()).sum())
+        for line in text.split('\0') {
+            let parts: Vec<_> = line.trim_start().splitn(3, '\t').collect();
+            // A binary file has no numbers.
+            if let [added, removed, path] = parts[..]
+                && let (Ok(added), Ok(removed)) = (added.parse::<usize>(), removed.parse::<usize>())
+            {
+                *all.entry(path.to_owned()).or_default() += added + removed;
+            }
+        }
+        Ok(())
     };
-    let whole = count(&["diff", since])?;
-    if whole == 0 {
-        return Ok(0);
+    let (mut whole, mut own) = (BTreeMap::new(), BTreeMap::new());
+    counts(&["diff", since], &mut whole)?;
+    if whole.is_empty() {
+        return Ok(whole);
     }
     let range = format!("{since}..HEAD");
-    let mut own = vec!["log", "--no-merges", "--first-parent", "--format=", &range];
-    own.extend(main.as_deref());
-    Ok(whole.min(count(&own)? + count(&["diff", "HEAD"])?))
+    let mut log = vec!["log", "--no-merges", "--first-parent", "--format=", &range];
+    log.extend(main.as_deref());
+    counts(&log, &mut own)?;
+    counts(&["diff", "HEAD"], &mut own)?;
+    let least = |(path, n): (String, usize)| {
+        let n = n.min(own.get(&path).copied().unwrap_or_default());
+        (n > 0).then_some((path, n))
+    };
+    Ok(whole.into_iter().filter_map(least).collect())
 }
 
 /// Whether a shell takes these words as they are. A branch name can hold `$(...)` or `;`, and an

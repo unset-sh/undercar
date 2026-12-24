@@ -1771,6 +1771,39 @@ fn a_second_look_is_asked_for_once_when_a_review_led_to_more_than_a_small_repair
     act(&repo, "b", "Read", valve);
     assert!(commit(&repo).contains("Up to 50 lines changed in src/pump.rs after"));
 
+    // A helper that opens one repaired file was sent to look at all of the repair.
+    let both = || {
+        let repo = reviewed("");
+        edit(&repo, valve, 1);
+        commit(&repo);
+        act(&repo, "a", "Read", valve);
+        edit(&repo, pump, 15);
+        edit(&repo, valve, 15);
+        repo
+    };
+    let repo = both();
+    assert!(commit(&repo).contains("Up to 30 lines changed in src/pump.rs, src/valve.rs after"));
+    let repo = both();
+    repo.git(&["commit", "--quiet", "-am", "x"]);
+    act(&repo, "b", "Read", pump);
+    edit(&repo, pump, 1);
+    assert_eq!(commit(&repo), "");
+
+    // A message that only speaks of amending.
+    let repo = reviewed("");
+    edit(&repo, pump, 50);
+    let says = json!({ "command": "git commit -am 'Support --amend here'" });
+    assert!(repo.tool(says).contains("had looked there"));
+
+    // A script changed the file, and the first call after it is the helper's.
+    let repo = reviewed("");
+    act(&repo, "", "Read", valve);
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    repo.write(valve, &"// script\n".repeat(50));
+    act(&repo, "b", "Read", valve);
+    edit(&repo, valve, 1);
+    assert_eq!(commit(&repo), "", "a script");
+
     // Lines that were taken back, and lines that came with the main branch.
     let repo = reviewed("");
     let old = fs::read_to_string(repo.0.path().join(pump)).unwrap();

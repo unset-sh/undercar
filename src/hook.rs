@@ -1868,17 +1868,46 @@ fn repaired<'a>(rows: &[&'a Row]) -> BTreeSet<&'a str> {
 /// Notes which files a helper opens before the agent has committed its change to them. What the
 /// helper saw is then in no commit, so later nobody can tell what changed after it.
 fn mark_open_work(log: &Log, rows: &mut [Row]) {
-    let changed = |path: &str| {
-        let mut all = log.rows.iter();
-        all.any(|r| matches!(r.event, Event::Change | Event::New) && r.target == path)
+    // What a script changed is in the new lines, if this call is the first after it.
+    let written = |r: &&Row| matches!(r.event, Event::Change | Event::New);
+    let all = log.rows.iter().chain(rows.iter()).filter(written);
+    let changed: HashSet<_> = all.map(|r| r.target.clone()).collect();
+    let look = |r: &Row| {
+        r.event == Event::Open
+            && !r.agent.is_empty()
+            && guides::is_code(&r.target)
+            && changed.contains(&r.target)
     };
-    for row in rows {
-        let look = row.event == Event::Open && !row.agent.is_empty();
-        if look && guides::is_code(&row.target) && changed(&row.target) {
-            let open = others::uncommitted(&log.here.root, &row.target);
-            row.result = if open { UNCOMMITTED } else { "" }.into();
+    let paths: Vec<_> = rows
+        .iter()
+        .filter(|r| look(r))
+        .map(|r| &*r.target)
+        .collect();
+    if paths.is_empty() {
+        return;
+    }
+    let open = others::uncommitted(&log.here.root, &paths);
+    for row in rows.iter_mut().filter(|r| look(r)) {
+        // If Git cannot tell, nobody can later.
+        if open.as_ref().is_none_or(|open| open.contains(&row.target)) {
+            row.result = UNCOMMITTED.into();
         }
     }
+}
+
+/// Whether a command amends a commit. A message that only speaks of it does not count.
+fn amends(command: &str) -> bool {
+    let mut quote = None;
+    let bare = command.chars().filter(|c| {
+        match quote {
+            Some(open) if open == *c => quote = None,
+            None if matches!(c, '"' | '\'') => quote = Some(*c),
+            _ => return quote.is_none(),
+        }
+        false
+    });
+    let bare: String = bare.collect();
+    bare.split_whitespace().any(|w| w == "--amend")
 }
 
 /// Asks once in a session for a second look, when the agent commits more than a small repair of
@@ -1886,7 +1915,7 @@ fn mark_open_work(log: &Log, rows: &mut [Row]) {
 fn second_look(input: &Value, log: &Log, new: &[Row]) -> Result<Option<(String, Row)>> {
     let command = input["tool_input"]["command"].as_str().unwrap_or_default();
     // An amended commit takes the place of the one that the helper saw.
-    let commits = guides::runs(command, "git commit") && !command.contains("--amend");
+    let commits = guides::runs(command, "git commit") && !amends(command);
     let helper = input["agent_id"].as_str().is_some_and(|a| !a.is_empty());
     let asked = log.rows.iter().any(|r| r.event == Event::Unreviewed);
     let root = &log.here.root;
@@ -1913,6 +1942,13 @@ fn second_look(input: &Value, log: &Log, new: &[Row]) -> Result<Option<(String, 
             && !writers.contains(&row.agent)
             && changed.contains(path)
         {
+            // Whoever looks at one repaired file was sent to look at the repair, and may have read
+            // the others with `git diff`, which names no file.
+            if looks.get(path).is_some_and(|(_, again)| *again) {
+                for look in looks.values_mut().filter(|(_, again)| *again) {
+                    *look = (row, false);
+                }
+            }
             looks.insert(path, (row, false));
         }
     }
@@ -1923,22 +1959,24 @@ fn second_look(input: &Value, log: &Log, new: &[Row]) -> Result<Option<(String, 
     for (path, (look, _)) in &looks {
         commits.entry(&look.commit).or_default().push(path);
     }
-    let mut lines = 0;
+    let mut edited = BTreeMap::new();
     for (commit, files) in &commits {
-        lines += others::edited(root, commit, files)?;
+        edited.extend(others::edited(root, commit, files)?);
     }
+    looks.retain(|path, _| edited.contains_key(*path));
+    let lines: usize = edited.values().sum();
     let first = looks.values().map(|(look, _)| look);
     let Some(first) = first.min_by_key(|r| &r.time).filter(|_| lines >= SMALL) else {
         return Ok(None);
     };
     let short = first.commit.get(..10).unwrap_or(&first.commit);
-    let names: Vec<_> = looks.keys().copied().take(FILES).collect();
-    let mut names = names.join(", ");
-    if !others::plain(&names) {
-        names = "files".into();
-    } else if looks.len() > FILES {
-        let _ = write!(names, " and {} more", looks.len() - FILES);
-    }
+    let names = looks.keys().copied().filter(|p| others::plain(p));
+    let names: Vec<_> = names.take(FILES).collect();
+    let names = match (names.len(), looks.len() - names.len()) {
+        (0, n) => count(n, "file"),
+        (_, 0) => names.join(", "),
+        (_, n) => format!("{} and {n} more", names.join(", ")),
+    };
     Ok(Some((
         format!(
             "Up to {lines} lines changed in {names} after a helper had looked there. If these are repairs, they often bring faults of their own. Once they are committed, give a fresh helper what this prints, which can include other changes since then:\nundercar check --review --since {short}\nOne more look is enough, unless it finds something serious.\n"
