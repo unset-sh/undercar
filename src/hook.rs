@@ -1213,7 +1213,9 @@ fn programs(command: &str) -> Vec<&str> {
 
 /// Files that changed since their last line in the log. A shell command can change a file in any
 /// way, so only the disk tells, and Git says whether it was the agent.
-fn changed_on_disk(log: &Log) -> Vec<Row> {
+///
+/// Also returns the files that nobody can judge yet. A line about them now would hide the change.
+fn changed_on_disk(log: &Log) -> (Vec<Row>, BTreeSet<String>) {
     let about = |r: &&Row| r.file().is_some() || r.event == Event::Renewed;
     let last: BTreeMap<_, _> = log
         .rows
@@ -1233,7 +1235,8 @@ fn changed_on_disk(log: &Log) -> Vec<Row> {
         }
     }
     let Some(own) = touched::by_agent(log, &files) else {
-        return Vec::new();
+        let later = files.iter().map(|f| f.path.to_owned());
+        return (Vec::new(), later.collect());
     };
     let rows = files.iter().map(|file| Row {
         agent: file.last.agent.clone(),
@@ -1244,7 +1247,7 @@ fn changed_on_disk(log: &Log) -> Vec<Row> {
             false => Event::Renewed,
         })
     });
-    rows.collect()
+    (rows.collect(), BTreeSet::new())
 }
 
 /// The first line of a session.
@@ -1518,7 +1521,7 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
         true => created(&input["tool_input"], cwd, &log.here.root),
         false => Vec::new(),
     };
-    let mut rows = changed_on_disk(log);
+    let (mut rows, later) = changed_on_disk(log);
     let mut first = log.starts();
     if first {
         rows.push(Row {
@@ -1548,7 +1551,9 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
     };
     // A file beyond the first few does not count as seen, so it can still bring up its notes.
     let counts = |p: &&String| seen.contains(p.as_str()) || new.contains(p);
-    rows.extend(paths.iter().filter(counts).map(|p| row(event, p)));
+    let judged = |p: &&String| event == Event::Change || !later.contains(*p);
+    let known = paths.iter().filter(counts).filter(judged);
+    rows.extend(known.map(|p| row(event, p)));
     if new.is_empty() && fresh.is_empty() && guided.is_empty() && !first {
         return Ok((None, rows));
     }

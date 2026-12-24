@@ -329,7 +329,7 @@ fn work_in_a_rebase_or_beside_a_merge_counts_and_what_was_only_brought_does_not(
     fs::write(here.folder.join("new"), "1").unwrap();
     git(&here.folder, &["update-index", "--refresh"]);
 
-    // The state of the main branch, open and then committed, as after a squash.
+    // The state of the main branch, open, as after a squash.
     publish("fn one() {}\n");
     open("squash");
     std::thread::sleep(std::time::Duration::from_millis(1100));
@@ -338,15 +338,6 @@ fn work_in_a_rebase_or_beside_a_merge_counts_and_what_was_only_brought_does_not(
         &["merge", "--quiet", "--squash", "origin/main"],
     );
     assert_eq!(seen("squash", "src/pump.rs"), ["renewed"]);
-    git(&here.folder, &["reset", "--quiet", "--hard"]);
-    open("commit");
-    std::thread::sleep(std::time::Duration::from_millis(1100));
-    git(
-        &here.folder,
-        &["merge", "--quiet", "--squash", "origin/main"],
-    );
-    git(&here.folder, &["commit", "--quiet", "-m", "x"]);
-    assert_eq!(seen("commit", "src/pump.rs"), ["renewed"]);
     git(&here.folder, &["reset", "--quiet", "--hard", "origin/main"]);
 
     // An agent resolves a conflict and goes on with the rebase, without a commit of its own.
@@ -384,6 +375,27 @@ fn work_in_a_rebase_or_beside_a_merge_counts_and_what_was_only_brought_does_not(
     assert_eq!(seen("sub", "sub/x.rs"), ["change"]);
     assert_eq!(seen("sub", "src/valve.rs"), ["renewed"]);
 
+    // What the agent commits is its own, also once main has it in another form.
+    open("push");
+    edit(&here, "src/pump.rs", "fn own() {}\n");
+    git(&here.folder, &["commit", "--quiet", "-am", "x"]);
+    edit(&other, "src/valve.rs", "fn far() {}\n");
+    commit(&other);
+    git(&other.folder, &["push", "--quiet", "origin", "main"]);
+    git(&here.folder, &["pull", "--quiet", "--rebase"]);
+    git(&here.folder, &["push", "--quiet", "origin", "HEAD:main"]);
+    assert_eq!(seen("push", "src/pump.rs"), ["change"]);
+    assert_eq!(seen("push", "src/valve.rs"), ["renewed"]);
+    // The main branch as the agent fetched it, which can be newer than Undercar's copy.
+    git(&other.folder, &["pull", "--quiet", "--rebase"]);
+    publish("fn late() {}\n");
+    git(
+        &here.folder,
+        &["checkout", "--quiet", "origin/main", "--", "src/valve.rs"],
+    );
+    assert_eq!(seen("push", "src/valve.rs"), ["renewed", "renewed"]);
+    git(&here.folder, &["reset", "--quiet", "--hard", "origin/main"]);
+
     // Nothing is said while Git writes. Without its record, the agent gets the change.
     open("lock");
     edit(&here, "src/pump.rs", "fn four() {}\n");
@@ -391,6 +403,7 @@ fn work_in_a_rebase_or_beside_a_merge_counts_and_what_was_only_brought_does_not(
     let lock = here.folder.join(".git/index.lock");
     fs::write(&lock, "").unwrap();
     assert!(seen("lock", "src/pump.rs").is_empty());
+    open("lock");
     fs::remove_file(lock).unwrap();
     git(&here.folder, &["reflog", "expire", "--expire=now", "--all"]);
     assert_eq!(seen("lock", "src/pump.rs"), ["change"]);

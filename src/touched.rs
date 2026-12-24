@@ -129,12 +129,8 @@ fn in_code<'a>(root: &Path, log: &Log, files: &[&Written<'a>]) -> Result<BTreeSe
     let (new, open): (Vec<_>, Vec<_>) = open.partition(|l| l.starts_with("??"));
     let mut open: BTreeSet<_> = open.iter().filter_map(|l| l.get(3..)).collect();
     let repo = snapshot::open(root)?;
-    let main = others::Others::new(root).and_then(|o| {
-        let id = repo.rev_parse_single(&*o.main_reference()).ok()?;
-        Some(id.detach())
-    });
     if !open.is_empty() {
-        let brought = brought(&repo, root, &open, main);
+        let brought = brought(&repo, root, &open);
         open.retain(|p| !brought.contains(*p));
     }
     open.extend(new.iter().filter_map(|l| l.get(3..)));
@@ -154,7 +150,7 @@ fn in_code<'a>(root: &Path, log: &Log, files: &[&Written<'a>]) -> Result<BTreeSe
         };
         let known = known(log, f.path);
         for commit in commits.0.iter().filter(|c| f.held(c.second, known)) {
-            if commit.changed(&repo, root, f.path, main, &mut resolved)? {
+            if commit.changed(&repo, root, f.path, &mut resolved)? {
                 return Ok(true);
             }
         }
@@ -170,13 +166,9 @@ fn in_code<'a>(root: &Path, log: &Log, files: &[&Written<'a>]) -> Result<BTreeSe
 
 /// The files with open changes that are as another commit has them, or as Git left them when it
 /// stopped at a conflict. Other ways to bring in changes leave no trace that can be told from an
-/// edit, such as a file that `git merge --squash` joined from both sides.
-fn brought(
-    repo: &gix::Repository,
-    root: &Path,
-    open: &BTreeSet<&str>,
-    main: Option<ObjectId>,
-) -> BTreeSet<String> {
+/// edit, such as a file that `git merge --squash` joined from both sides. Once it is committed, it counts too: a commit
+/// that main has in another form can as well be the agent's own.
+fn brought(repo: &gix::Repository, root: &Path, open: &BTreeSet<&str>) -> BTreeSet<String> {
     let folder = repo.git_dir();
     if folder.join("MERGE_HEAD").exists() {
         // A Git before 2.38 cannot tell.
@@ -194,7 +186,18 @@ fn brought(
     let Ok(head) = repo.head_id() else {
         return out;
     };
-    for commit in picks.into_iter().chain(main) {
+    // The agent may have fetched after Undercar did.
+    let mains = others::Others::new(root).map_or(Vec::new(), |o| {
+        let names = [
+            o.main_reference(),
+            format!("refs/remotes/origin/{}", o.main_name()),
+        ];
+        let ids = names
+            .iter()
+            .map(|n| Some(repo.rev_parse_single(&**n).ok()?.detach()));
+        ids.flatten().collect::<BTreeSet<_>>().into_iter().collect()
+    });
+    for commit in picks.into_iter().chain(mains) {
         let of = |id, path| version(repo, id, path).ok().flatten();
         let mut paths: Vec<_> = open.iter().copied().collect();
         // Only what differs there can have come from there.
@@ -295,18 +298,12 @@ impl Commits {
 }
 
 impl Commit {
-    fn within(&self, repo: &gix::Repository, main: ObjectId) -> bool {
-        let base = repo.merge_base(self.id, main);
-        base.is_ok_and(|base| base.is_some_and(|b| b.detach() == self.id))
-    }
-
     /// Whether the agent changed the file in it. `resolved` keeps what is known about merges.
     fn changed(
         &self,
         repo: &gix::Repository,
         root: &Path,
         path: &str,
-        main: Option<ObjectId>,
         resolved: &mut BTreeMap<ObjectId, Option<BTreeSet<String>>>,
     ) -> Result<bool> {
         let now = version(repo, self.id, path)?;
@@ -321,12 +318,7 @@ impl Commit {
             }
         }
         if parents.len() < 2 {
-            // As after `git merge --squash`. Once this commit is on the main branch, both are the same.
-            let same = match main {
-                Some(main) => now == version(repo, main, path)? && !self.within(repo, main),
-                None => false,
-            };
-            return Ok(!same);
+            return Ok(true);
         }
         // Git may have joined both sides by itself.
         let by_hand = resolved.entry(self.id).or_insert_with(|| {
