@@ -45,15 +45,14 @@ const WITH_WORD: [(&str, &[&str], bool); 13] = [
 const STARTERS: [&str; 5] = ["npm", "pnpm", "yarn", "bun", "deno"];
 /// Other commands that may stand beside the tests. Any other one could run tests too, and say so in
 /// words that are not known here.
-const BESIDE: [&str; 39] = [
-    "cd", "pushd", "popd", "export", "unset", "set", "source", ".", "echo", "printf", "cat", "tee",
-    "true", ":", "exit", "sleep", "pwd", "date", "which", "ls", "mkdir", "rm", "cp", "mv", "touch",
-    "chmod", "git", "tsc", "eslint", "prettier", "jq", "wc", "diff", "[", "[[", "ruff", "mypy",
-    "gofmt", "rustfmt",
+const BESIDE: [&str; 36] = [
+    "cd", "pushd", "popd", "export", "unset", "set", "echo", "printf", "cat", "tee", "true", ":",
+    "exit", "sleep", "pwd", "date", "which", "ls", "mkdir", "rm", "cp", "mv", "touch", "chmod",
+    "tsc", "eslint", "prettier", "jq", "wc", "diff", "[", "[[", "ruff", "mypy", "gofmt", "rustfmt",
 ];
-/// Words with which these only prepare or check something.
-const PREPARE: [&str; 11] = [
-    "build", "check", "clippy", "fmt", "vet", "install", "ci", "i", "add", "clean", "lint",
+/// Words with which Cargo and Go only prepare or check something.
+const PREPARE: [&str; 8] = [
+    "build", "check", "clippy", "fmt", "vet", "install", "add", "clean",
 ];
 /// Words before the program that is meant, and options of these that have a value.
 const BEFORE: [&str; 22] = [
@@ -173,7 +172,12 @@ fn parts(command: &str) -> Vec<Part> {
     });
     let mut all = Vec::new();
     let mut loops = 0_usize;
+    static QUOTED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"'[^']*'").unwrap());
     for text in commands(&command) {
+        // A command in backticks is not told apart.
+        if QUOTED.replace_all(&text, "").contains('`') {
+            return Vec::new();
+        }
         let Some(split) = shlex::split(&text) else {
             return Vec::new();
         };
@@ -189,25 +193,26 @@ fn parts(command: &str) -> Vec<Part> {
                 None => words.push(word),
             }
         }
-        while let Some(first) = words.first() {
-            match first.as_str() {
+        let mut before = 0;
+        for word in &words {
+            match word.as_str() {
+                "while" | "until" => loops += 1,
+                "do" | "if" | "then" | "else" | "elif" | "fi" | "{" | "}" | "!" => {}
                 "for" | "select" => {
                     loops += 1;
-                    words.clear();
-                }
-                "while" | "until" => loops += 1,
-                "done" => {
-                    loops = loops.saturating_sub(1);
-                    words.clear();
+                    before = words.len();
                     break;
                 }
-                "do" | "if" | "then" | "else" | "elif" | "fi" | "{" | "}" | "!" => {}
+                "done" => {
+                    loops = loops.saturating_sub(1);
+                    before = words.len();
+                    break;
+                }
                 _ => break,
             }
-            if !words.is_empty() {
-                words.remove(0);
-            }
+            before += 1;
         }
+        words.drain(..before);
         if !words.is_empty() {
             let inside = loops > 0;
             all.push(Part { words, inside });
@@ -275,7 +280,14 @@ fn add(tests: &mut Tests, words: &[String], one_crate: bool) {
     let manage = rest.first().is_some_and(|w| base(w) == "manage.py");
     let first = if python && manage { "manage.py" } else { first };
     let known = WITH_WORD.iter();
-    let known = known.filter(|(name, words, _)| *name == first && words.iter().any(|w| has(w)));
+    // For most, another word before it makes it a name, as in `bun run test`.
+    let loose = ["cargo", "node", "mvn", "mvnw", "manage.py"].contains(&first);
+    let next = rest.iter().find(|w| !w.starts_with('-'));
+    let fits = |word: &&str| match loose {
+        true => has(word),
+        false => next.is_some_and(|w| w == word),
+    };
+    let known = known.filter(|(name, words, _)| *name == first && words.iter().any(|w| fits(w)));
     if let Some((_, _, alone)) = known.into_iter().next() {
         // Cargo writes one summary for each program that it builds.
         let one = |w: &&String| {
@@ -331,9 +343,10 @@ fn seen(all: &[Part], lines: usize) -> Seen {
     if !["tail", "head"].contains(&base(&words[0])) {
         // All summaries of Cargo, which is all that counts.
         let sums = |w: &String| w.trim_matches(['^', ':']) == "test result";
-        let first = words
-            .iter()
-            .any(|w| w.starts_with("-m") || w.starts_with("--max-count"));
+        let first = words.iter().any(|w| {
+            w.starts_with('-') && !w.starts_with("--") && w.contains('m')
+                || w.starts_with("--max-count")
+        });
         return match base(&words[0]) == "grep" && !first && words.iter().any(sums) {
             true => Seen::Whole,
             false => Seen::Lines,
@@ -343,6 +356,13 @@ fn seen(all: &[Part], lines: usize) -> Seen {
     let mut most = Some(10);
     let mut before = "";
     for word in &words[1..] {
+        // Counted from the other end, as in `tail -n +5` and `head -n -5`.
+        let value = word.strip_prefix("--lines=").or(word.strip_prefix("-n"));
+        let value = value.filter(|v| !v.is_empty());
+        let value = value.or((before == "-n").then_some(word));
+        if value.is_some_and(|v| v.starts_with(['+', '-'])) || word.starts_with('+') {
+            return Seen::Lines;
+        }
         let digits = word.trim_start_matches("--lines=").trim_start_matches("-n");
         let digits = digits.strip_prefix('-').unwrap_or(digits);
         if word.starts_with('-') || before == "-n" {
@@ -429,12 +449,8 @@ const NONE: [&str; 20] = [
     "testing: warning: no tests to run",
     "incomplete: no specs found",
 ];
-/// The same from programs that also run other things than tests.
-const NO_PROJECT: [&str; 3] = [
-    "no projects matched the filters",
-    "no tasks were executed as part of this run",
-    "no tasks were run",
-];
+/// The same from pnpm, which then started nothing at all.
+const NO_PROJECT: &str = "no projects matched the filters";
 
 /// Other ways to say that some ran.
 static RAN: LazyLock<Regex> = LazyLock::new(|| {
@@ -605,14 +621,27 @@ fn beside(words: &[String]) -> bool {
         return true;
     };
     let first = base(first);
-    let tool = ["cargo", "go"].contains(&first) || STARTERS.contains(&first);
+    let has = |names: &[&str]| rest.iter().any(|w| names.contains(&w.as_str()));
+    // These start other commands, and a script can do anything.
+    match first {
+        "git" => return !has(&["bisect", "rebase", "submodule"]),
+        "source" | "." => {
+            let file = rest.first().map(|w| base(w)).unwrap_or_default();
+            return file.starts_with("activate") || file.starts_with(".env");
+        }
+        "cargo" | "go" => {
+            let word = rest.iter().find(|w| !w.starts_with(['-', '+']));
+            return word.is_some_and(|w| PREPARE.contains(&w.as_str()));
+        }
+        _ if STARTERS.contains(&first) => {
+            let word = rest.first().map(String::as_str);
+            return matches!(word, Some("install" | "ci" | "i" | "add"));
+        }
+        _ => {}
+    }
     // An agent often changes a file with a short script before it runs the tests.
     let short = first.starts_with("python") && rest.iter().all(|w| w == "-");
-    let word = rest.iter().find(|w| !w.starts_with('-') && *w != "run");
-    BESIDE.contains(&first)
-        || PARTS.contains(&first)
-        || short
-        || tool && word.is_some_and(|w| PREPARE.contains(&w.as_str()))
+    BESIDE.contains(&first) || PARTS.contains(&first) || short
 }
 
 /// Whether the script that a package manager printed runs tests with one known program and nothing
@@ -727,7 +756,7 @@ pub(crate) fn nothing(command: &str, output: &str, whole: bool, one_crate: bool)
             Says::None => none = Some(line),
             Says::Skipped => skipped = Some(line),
             Says::Zero => zero = Some(line),
-            Says::Nothing if NO_PROJECT.iter().any(|s| low.contains(s)) => nowhere = Some(line),
+            Says::Nothing if low.contains(NO_PROJECT) => nowhere = Some(line),
             Says::Nothing => {}
         }
     }
@@ -813,6 +842,11 @@ mod tests {
             (
                 "for f in a b; do cat $f; done; if true; then npx mocha &> x; fi",
                 "  0 passing (2ms)",
+            ),
+            ("bun run test", "$ mocha\n\n  0 passing (2ms)"),
+            (
+                ". .venv/bin/activate && npm ci && pytest -k 'z`'",
+                "2 deselected in 0.00s",
             ),
             ("yarn test", "$ mocha\n\n  0 passing (2ms)"),
             (
@@ -908,6 +942,25 @@ mod tests {
                 "npx vitest run --changed=main",
                 "No test files found, exiting with code 0",
             ),
+            (
+                "bun run test",
+                "$ node --test && node check.js\n# tests 0\nall good",
+            ),
+            (
+                "npm run ci > /dev/null && pytest -k z",
+                "2 deselected in 0.00s",
+            ),
+            ("source ./all.sh; pytest -k z", "2 deselected in 0.00s"),
+            (
+                "git bisect run pytest; pytest -k z",
+                "2 deselected in 0.00s",
+            ),
+            (
+                "echo `pytest -q > /dev/null`; pytest -k z",
+                "2 deselected in 0.00s",
+            ),
+            ("go test ./... | tail -n +6", "?   \tx/b\t[no test files]"),
+            ("cargo test | grep -Em1 'test result'", cargo),
             // An example that is pending did run, and had to fail.
             ("rspec", "1 example, 0 failures, 1 pending"),
             (
