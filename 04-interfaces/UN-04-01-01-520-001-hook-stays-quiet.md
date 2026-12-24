@@ -39,6 +39,13 @@ based_on: [UN-04-01-01-010-002]
 
 **On 24 December an agent proposed an eleventh addition, which takes effect when a person merges it:** the line about the runbook also names the note (010 or 030) that explains how the file works, again only by its title. Of 11 logged sessions that changed the hook, one had opened the note that describes it, and later agents had to repair that note several times. One agent that worked on slow notes was not told of the note that covers them, wrote down there what it had cost, and the next one would have missed that too. If several notes explain a file, the one about the fewest files is named. The log records each time it is shown, so that the line can go again if nobody opens what it names.
 
+**On the same day an agent proposed a twelfth and a thirteenth addition, which take effect when a person merges them or lets an agent merge them:**
+
+- [A line that the private list knows a place](UN-04-01-01-010-007-persons-machines.md), when the person's message names it, once a day in each session. The owner had asked for the list. Without the line an agent would have to guess that a word such as `homelab` stands in it.
+- [The names of the project's secrets](UN-04-01-01-010-008-project-secrets.md) and how a command gets them, once with the first task, only where `secretspec.toml` exists. The owner had asked that agents can reuse secrets. An agent that hears of this only after it has searched `.env` files hears it too late.
+
+Both are facts and cost nothing in a repository or on a computer without such a file. No agent has used them in real work yet.
+
 [Eight sessions with agents](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/05-evaluation/UN-05-01-01-320-002-did-8-agent-sessions-hook.md) used a hook that said more. It did not help, and most of what it showed was in the way:
 
 - It showed 38 notes, 10 of them repeats, and most had nothing to do with the task. Applied to the same sessions, the present rules leave 7.
