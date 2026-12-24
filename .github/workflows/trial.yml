@@ -1,0 +1,36 @@
+name: Trial on other systems, not kept
+on:
+  push:
+    branches: [claude/project-thread-ss4zg3]
+permissions:
+  contents: read
+jobs:
+  trial:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: cargo build --locked
+      - run: cargo test --locked --lib computer
+      - name: Idle, busy and waiting
+        run: |
+          U=$PWD/target/debug/undercar
+          export UNDERCAR_HOME=$PWD/target/uh
+          sleep 20
+          echo "== idle"; time $U computer
+          [ "$(uname)" = Darwin ] && { sysctl hw.ncpu hw.memsize vm.loadavg; vm_stat; df -g .; }
+          time $U computer --wait
+          echo "== busy for 100 seconds"
+          for i in $(seq 1 12); do (end=$((SECONDS+100)); while [ $SECONDS -lt $end ]; do :; done) & done
+          sleep 60; $U computer; uptime || true
+          ask() { echo '{"hook_event_name":"PreToolUse","session_id":"s","cwd":"'"$(pwd -W 2>/dev/null || pwd)"'","tool_name":"Bash","tool_input":{"command":"echo"}}' | $U hook | grep -o 'This computer.*' || echo "(says nothing)"; }
+          echo "== hook, twice"; ask; ask
+          echo "== three wait"; for i in 1 2 3; do (time $U computer --wait) & done; wait
