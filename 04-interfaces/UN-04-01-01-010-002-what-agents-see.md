@@ -23,6 +23,7 @@ What an earlier agent left unfinished, the rules and requirements that its task 
 | A person writes again and something changed | [What changed since](#what-changed-since-it-last-looked) among the files and notes that the agent saw |
 | Before a file is read or changed | Up to 3 notes that name the file under `files`, best first, each with [how sure it is](../01-notes/UN-01-02-01-010-002-marks-on-notes.md#how-sure-a-note-is), its title and first sentences, any doubt that another agent left, and the options that a decision rejected (`**Instead of:**`). Then one line with [its runbook and what was dropped there](#its-runbook-and-what-was-dropped-there). Then one line with the number of findings about the file, the title of the newest and how to open it. For code, then [its closest tests](#its-closest-tests). Then the newest change of the file that was taken back within 12 months. For code without any of these notes, one line that says so. Last, whether the file is newer on the main branch, and up to 2 other branches that changed it |
 | Before a command that a guide names, such as `git add` | [The guide](UN-04-01-01-010-004-task-guides.md) for that kind of task, once. Guides that no command or file brings up are named with the first task |
+| Before a command or a file, while the computer is overloaded | [One line](#an-overloaded-computer) with the load, and how to let a large run wait |
 | After the client shortened its history | Up to 5 rules that the agent saw, first those for files that it changed, and what its task still has to meet |
 | The agent finishes | Nothing, unless a test that names a touched rule did not pass, or its commits conflict with the main branch |
 
@@ -113,6 +114,19 @@ An agent hears that a file also changed elsewhere before it writes its own versi
 It knows only what somebody pushed, as of the last fetch. A change that arrives after the file was opened is noticed only at the end, and only if it is on the main branch. In a shallow clone all of this is silent, because Git would fetch each branch there with its whole history. The check at the end is silent with a Git before 2.38. Asking Git adds about a quarter of a second to the first opening of a file, measured here with Git 2.43.
 
 Replayed on the branches of this repository from 22 and 23 December 2026, 111 of 855 changed files would have brought up a line, and in 57 of them the two versions conflicted. That replay did not leave out closed or forgotten branches. No agent has worked with these lines yet.
+
+## An overloaded computer
+
+Several agents on one computer don't see each other's test runs. [computer.rs](../../src/computer.rs) compares the load of the last minute with the number of processor cores. If it is at least twice as high, the hook tells the agent to run only the tests for its change, and to put `undercar computer --wait;` in front of a large run.
+
+- **Once for each agent,** and again after 15 minutes. It blocks nothing.
+- **The line arrives with the result of the call,** and nothing reaches an agent while a command runs. So it helps with the next command, not with this one.
+- **`undercar computer --wait; COMMAND`** ends once less than 75% of the processor and 95% of the memory is in use, or after 10 minutes. Those that wait go on one after the other. `undercar computer` alone shows load, processor, memory, disk and the busiest programs.
+- **None of it goes into the log,** because the log can be public. A value that the system does not give is left out.
+- **Silent on Windows,** which has no such load. A container that only reached its own processor limit is not noticed either.
+- **What it brings:** six runs of the tests of date-fns took about 110 seconds in total on 4 cores, all at once or two at a time. Two at a time, a run ended after 74 seconds on average instead of 109. No test timed out in either case, so whether false time-outs become rarer is not known. One agent has been watched with it, under a pretended load, and it followed the line.
+
+`file_open = false` under `[hooks]` turns the line off too.
 
 ## Corrections
 
