@@ -18,20 +18,38 @@ const SECTIONS: [&str; 9] = [
     "agents",
     "ask",
 ];
-/// What a repository can have that GitHub turns on by an address of its own, without a body.
+/// The settings under `actions:`. GitHub keeps them at two addresses.
+const ACTIONS: [(&str, &[&str]); 2] = [
+    (
+        "actions/permissions",
+        &["enabled", "allowed_actions", "sha_pinning_required"],
+    ),
+    (
+        "actions/permissions/workflow",
+        &[
+            "default_workflow_permissions",
+            "can_approve_pull_request_reviews",
+        ],
+    ),
+];
+/// What a repository can have that GitHub turns on by an address of its own, without a body. The
+/// second needs the first.
 const SWITCHES: [&str; 3] = [
     "vulnerability-alerts",
     "automated-security-fixes",
     "private-vulnerability-reporting",
 ];
-/// Settings that publish, hide or rename a repository. Someone may use the commands on one that
-/// exists already, so these never come from a file.
-const NEVER: [&str; 5] = [
-    "private",
-    "visibility",
-    "archived",
-    "name",
-    "default_branch",
+/// Settings that publish, hide or rename a repository, and what to do instead. Someone may use the
+/// commands on one that exists already, so these never come from a file.
+const NEVER: [(&str, &str); 5] = [
+    ("private", "Say it with visibility: at the top"),
+    ("visibility", "Say it with visibility: at the top"),
+    ("archived", "A new repository is never archived"),
+    ("name", "It is given with undercar github OWNER/NAME"),
+    (
+        "default_branch",
+        "It is the first branch that is pushed. Name it under starts_with:",
+    ),
 ];
 
 #[derive(Default)]
@@ -77,29 +95,80 @@ impl Wishes {
         wishes.agents = wishes.texts("agents", get("agents"));
         wishes.ask = wishes.texts("ask", get("ask"));
         wishes.repository = wishes.settings("repository", get("repository"));
-        for key in NEVER {
+        for (key, instead) in NEVER {
             if wishes.repository.remove(key).is_some() {
                 wishes.faults.push(format!(
-                    "{key} under repository: could publish, hide or rename a repository that exists already. For a new one there is visibility: at the top"
+                    "{key} under repository: could change a repository that exists already in a way nobody expects. {instead}"
                 ));
             }
         }
         wishes.actions = wishes.settings("actions", get("actions"));
+        wishes.check_actions();
         wishes.turn_on = wishes.texts("turn_on", get("turn_on"));
-        let (known, unknown): (Vec<_>, Vec<_>) = wishes
-            .turn_on
-            .drain(..)
-            .partition(|s| SWITCHES.contains(&s.as_str()));
-        wishes.turn_on = known;
-        for one in unknown {
-            wishes.faults.push(format!(
-                "{one:?} under turn_on: is not known. There are {}",
-                SWITCHES.join(", ")
-            ));
+        for one in &wishes.turn_on {
+            if !SWITCHES.contains(&one.as_str()) {
+                wishes.faults.push(format!(
+                    "{one:?} under turn_on: is not known. There are {}",
+                    SWITCHES.join(", ")
+                ));
+            }
         }
         wishes.labels = wishes.named("labels", get("labels"));
+        wishes.check_colors();
         wishes.rulesets = wishes.named("rulesets", get("rulesets"));
         Ok(wishes)
+    }
+
+    /// What GitHub would ignore or refuse without saying what is wrong.
+    fn check_actions(&mut self) {
+        let known = || ACTIONS.iter().flat_map(|(_, keys)| keys.iter().copied());
+        let faults = &mut self.faults;
+        self.actions.retain(|key, _| {
+            let good = known().any(|k| k == key);
+            if !good {
+                let all = known().collect::<Vec<_>>().join(", ");
+                faults.push(format!(
+                    "{key} under actions: is not known. There are {all}"
+                ));
+            }
+            good
+        });
+        if self
+            .actions
+            .get("allowed_actions")
+            .is_some_and(|v| v == "selected")
+        {
+            self.actions.remove("allowed_actions");
+            self.faults.push(
+                "allowed_actions: selected under actions: needs a list that has no place in this file, and without it the checks can stop. Choose them on GitHub: Settings, Actions, General".into(),
+            );
+        }
+        if !self.actions.contains_key("enabled") {
+            for key in ["allowed_actions", "sha_pinning_required"] {
+                if self.actions.remove(key).is_some() {
+                    self.faults.push(format!(
+                        "{key} under actions: works only with enabled: true beside it"
+                    ));
+                }
+            }
+        }
+    }
+
+    /// Without quotes, YAML takes 000000 and 5319e7 for numbers, and what was written is lost.
+    fn check_colors(&mut self) {
+        let faults = &mut self.faults;
+        self.labels.retain(|label| {
+            let good = label["color"].as_str().is_some_and(|color| {
+                color.len() == 6 && color.bytes().all(|b| b.is_ascii_hexdigit())
+            });
+            if !good {
+                faults.push(format!(
+                    "the label {} needs a color of six digits in quotes and without #, such as \"0052cc\"",
+                    label["name"]
+                ));
+            }
+            good
+        });
     }
 
     /// A list of texts. A single text is a list of one.
@@ -112,14 +181,17 @@ impl Wishes {
         let mut texts = Vec::new();
         for one in all {
             match one {
-                Value::String(text) => texts.push(text.trim().replace('\n', "\n  ")),
+                Value::String(text) => texts.push(line(text)),
                 // `- License: MIT` without quotes is no text in YAML, but means the same.
                 Value::Object(pair) if pair.len() == 1 && pair.values().all(Value::is_string) => {
                     let one = pair.iter().next();
-                    texts.extend(one.map(|(k, v)| format!("{k}: {}", v.as_str().unwrap_or(""))));
+                    texts.extend(
+                        one.map(|(k, v)| line(&format!("{k}: {}", v.as_str().unwrap_or("")))),
+                    );
                 }
                 _ => self.faults.push(format!(
-                    "{section}: takes a list of texts. Put one in quotes if it holds a colon"
+                    "{} under {section}: is no text. Put it in quotes",
+                    line(&one.to_string())
                 )),
             }
         }
@@ -161,12 +233,20 @@ impl Wishes {
             }
         };
         let (good, bad): (Vec<_>, Vec<_>) = all.into_iter().partition(|v| v["name"].is_string());
-        if !bad.is_empty() {
-            let fault = format!("{} under {section}: without a name:", bad.len());
-            self.faults.push(fault);
+        for one in bad {
+            self.faults.push(format!(
+                "{} under {section}: has no name: that is a text. Put it in quotes",
+                line(&one.to_string())
+            ));
         }
         good
     }
+}
+
+/// A text on one line, so that none can pass for a heading or a command of this answer.
+fn line(text: &str) -> String {
+    let plain = text.replace(char::is_control, " ");
+    plain.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// A command that sends this to GitHub. In a heredoc with quotes, a shell reads nothing in it, and
@@ -181,7 +261,7 @@ fn send(method: &str, address: &str, body: &Value) -> Result<String> {
 fn name(repository: &str) -> Result<&str> {
     let part = |p: &str| {
         let fits = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.');
-        !p.is_empty() && !p.starts_with(['-', '.']) && p.chars().all(fits)
+        !matches!(p, "" | "." | "..") && !p.starts_with('-') && p.chars().all(fits)
     };
     match repository.split_once('/') {
         Some((owner, name)) if part(owner) && part(name) => Ok(repository),
@@ -214,7 +294,7 @@ fn print(wishes: &Wishes, to: &str, path: &str) -> Result<String> {
     if wishes.visibility.is_none() {
         writeln!(
             out,
-            "The file doesn't say who may see it. It begins private, because what was public once can't be taken back.\n"
+            "The file doesn't say who may see it, or not in a way that is known. It begins private, because what was public once can't be taken back.\n"
         )?;
     }
     let visibility = wishes.visibility.as_deref().unwrap_or("private");
@@ -247,14 +327,23 @@ fn print(wishes: &Wishes, to: &str, path: &str) -> Result<String> {
             Ok(())
         };
         all("PATCH", at.clone(), &wishes.repository)?;
-        all(
-            "PUT",
-            format!("{at}/actions/permissions/workflow"),
-            &wishes.actions,
-        )?;
-        for switch in &wishes.turn_on {
+        for (address, keys) in ACTIONS {
+            let of = wishes.actions.iter();
+            let of = of.filter(|(k, _)| keys.contains(&k.as_str()));
+            let body = of.map(|(k, v)| (k.clone(), v.clone())).collect();
+            all("PUT", format!("{at}/{address}"), &body)?;
+        }
+        for switch in SWITCHES {
+            if !wishes.turn_on.iter().any(|t| t == switch) {
+                continue;
+            }
             writeln!(out, "gh api --method PUT {at}/{switch}")?;
-            check.push(format!("gh api {at}/{switch} --include"));
+            check.push(match switch {
+                "vulnerability-alerts" => {
+                    format!("gh api {at}/{switch} --include")
+                }
+                _ => format!("gh api {at}/{switch} --jq .enabled"),
+            });
         }
     }
     if !wishes.labels.is_empty() {
@@ -265,7 +354,9 @@ fn print(wishes: &Wishes, to: &str, path: &str) -> Result<String> {
         for label in &wishes.labels {
             out += &send("POST", &format!("{at}/labels"), label)?;
         }
-        check.push(format!("gh api {at}/labels --paginate --jq '.[].name'"));
+        check.push(format!(
+            "gh api {at}/labels --paginate --jq '.[] | {{name, color, description}}'"
+        ));
     }
     if !wishes.rulesets.is_empty() {
         writeln!(
@@ -276,13 +367,13 @@ fn print(wishes: &Wishes, to: &str, path: &str) -> Result<String> {
             out += &send("POST", &format!("{at}/rulesets"), ruleset)?;
         }
         check.push(format!(
-            "gh api {at}/rulesets --jq '.[] | {{id, name, enforcement}}'"
+            "gh api '{at}/rulesets?includes_parents=false&per_page=100' --jq '.[].id' | while read -r id; do gh api {at}/rulesets/$id --jq '{{name, target, enforcement, conditions, rules, bypass_actors}}'; done"
         ));
     }
     if !check.is_empty() {
         writeln!(
             out,
-            "\n## Compare with what GitHub has now\n\nGitHub accepts some settings without applying them, such as auto-merge in a private repository on the free plan. It ignores a misspelled name. So read them back, and tell the person what differs:\n\n{}\n\nIf GitHub refuses with 403 or 404, your sign-in may not change settings, or the plan lacks it: rules need a public repository or a paid plan. Don't look for a way around. Give the person the JSON of a rule as a file. They import it under Settings, Rules, Rulesets, New ruleset, Import a ruleset. For a setting, give them https://github.com/{to}/settings.",
+            "\n## Compare with what GitHub has now\n\nGitHub accepts some settings without applying them, such as auto-merge in a private repository on the free plan. It ignores a misspelled name. So read them back, and tell the person what differs. For what is turned on, 204 or true means on, and 404 or false means off:\n\n{}\n\nIf GitHub refuses to change something with 403 or 404, your sign-in may not change settings, or the plan lacks it: rules need a public repository or a paid plan, and private reports of security holes a public one. Don't look for a way around. Give the person the JSON of a rule as a file. They import it under Settings, Rules, Rulesets, New ruleset, Import a ruleset. For a setting, give them https://github.com/{to}/settings.",
             check.join("\n")
         )?;
     }
@@ -307,6 +398,14 @@ pub fn new() -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_choice_of_actions_without_its_list_is_left_out() {
+        let raw = "actions: {enabled: true, allowed_actions: selected}";
+        let wishes = Wishes::parse(raw).unwrap();
+        assert!(!wishes.actions.contains_key("allowed_actions"));
+        assert!(wishes.faults[0].contains("needs a list"));
+    }
 
     #[test]
     fn the_examples_of_the_template_are_right_and_not_taken_for_real() {
