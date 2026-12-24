@@ -3,6 +3,7 @@ mod built;
 pub mod checkout;
 mod client;
 pub mod codes;
+pub mod collect;
 pub mod computer;
 pub mod connect;
 pub mod environment;
