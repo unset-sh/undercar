@@ -110,6 +110,16 @@ undercar work                         # what holds in this project
 
 This is guidance. It stops no agent, and it tells each one that it gives no permission: if the client or a rule of the repository is stricter, that holds. For a real limit, use the permission settings of Claude Code or Codex, or protect the branch on the server. Undercar changes neither. A project is known by the `origin` address of its clone, so a repository can't claim in its own files to be another. Write the host too, as in `github.com/acme/shop`, if a project of the same name on another host should not count. An agent in the cloud can't see the file.
 
+### Secrets that agents can use
+
+[SecretSpec](https://github.com/cachix/secretspec) is a free program that works like a lockfile for secrets. `secretspec.toml` lists what a project needs and belongs in the repository. The values stay in your keychain, 1Password, Bitwarden or another safe place, and `extends` lets several projects share a list. If a project has this file, the hook tells an agent once, with its first task, which names there are and how a command gets them:
+
+```sh
+secretspec run --reason "Run the shop's tests" -- npm test
+```
+
+The hook passes on only the names, and Undercar never starts SecretSpec, so it never gets a value from your store. A value written into `secretspec.toml` itself, as a default, is as public as the file. Version 0.22 or later also hides whole values in what the command prints. That stops accidents and not intent: in a trial with invented secrets, a password cut out of an address and an encoded key came through, and `secretspec get` prints a value to any program of yours, an agent too. So give agents keys that can do little, and keep those for production in a store that asks you before it opens. In a cloud container there is no keychain. Set the values as variables of that environment and add `--provider env`. That doesn't work for a secret whose `ref` names a field of a store.
+
 ### What nobody has decided yet
 
 Some things only a person can decide. An agent that had to guess writes the question down with `undercar new COMPONENT question "TITLE"`. The next agent that opens one of its files sees "not decided yet" and does not take the guess for a decision.

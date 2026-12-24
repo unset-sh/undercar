@@ -31,7 +31,7 @@
 #   reach       The exact command or page that gets in, such as: ssh pve
 #   needs       What has to be on first, such as a VPN.
 #   key_in      WHERE the key or password is kept, such as: 1Password, entry "Proxmox".
-#               Never the key itself.
+#               Never the key itself. If a project keeps it with SecretSpec, name the secret there.
 #   runs        What runs there: [caddy, postgres 16]
 #   note        Anything else that would surprise someone.
 #   checked     The day on which someone last saw that this is true, such as 2026-12-24. Agents see

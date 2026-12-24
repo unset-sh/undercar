@@ -19,6 +19,7 @@ use crate::{
     others::{self, Others},
     procedures, ran, related,
     report::{LEAD, Role, after_label, count, labelled, lead, rejected, requirements, role, short},
+    secrets,
     share::{EVERY, start},
     since, skills,
     snapshot::{self, Snapshot},
@@ -1441,6 +1442,10 @@ fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
     }
     if first && !off(&files) {
         text += &no_search(&files, &index).unwrap_or_default();
+    }
+    if first {
+        let folder = secrets::folder(&log.here.root, cwd);
+        text += &secrets::brief(&files, &folder).unwrap_or_default();
     }
     text += &last;
     Ok(((!text.is_empty()).then_some(text), rows))
