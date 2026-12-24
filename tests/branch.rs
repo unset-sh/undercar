@@ -591,6 +591,49 @@ fn unsafe_notes_are_not_saved() {
 }
 
 #[test]
+fn an_address_from_the_private_list_is_not_shared() {
+    let place = Place::new();
+    let good = place.read("a", FREE);
+    let list = "places:\n  nas:\n    what: Files\n    address: [nas.example.net, 192.0.2.7]\n    reach: https://page.example.org\n";
+    fs::create_dir_all(place.at("home")).unwrap();
+    fs::write(place.at("home/environment.yaml"), list).unwrap();
+    for bad in [
+        "at nas.example.net.",
+        "ssh me@192.0.2.7",
+        "http://192.0.2.7:80/",
+    ] {
+        place.write("a", FREE, &format!("{good}\n{bad}\n"));
+        let text = place.says("a", &["save", "Bad"]);
+        let refused = text.contains("nothing was saved") && text.contains("private list");
+        // The message itself can reach a log.
+        assert!(refused && !text.contains("192.0"), "{text}");
+        let text = place.says("a", &["save", &format!("Because {bad}")]);
+        assert!(text.contains("nothing was saved"), "{text}");
+    }
+    // One in a field that is left out counts too, and a refused mark leaves nothing behind.
+    place.write("a", FREE, &good);
+    let hidden = "places:\n  nas:\n    adress: 10.0.0.5\n    address: {lan: 203.0.113.5, name: box.example.net}\n";
+    fs::write(place.at("home/environment.yaml"), hidden).unwrap();
+    let text = place.says("a", &["mark", FREE, "wrong", "It fails at\n10.0.0.5"]);
+    assert!(text.contains("nothing was marked"), "{text}");
+    assert!(!place.at("a/notes/marks").exists());
+    for bad in ["box.example.net", "203.0.113.5"] {
+        let text = place.says("a", &["mark", FREE, "wrong", bad]);
+        assert!(text.contains("nothing was marked"), "{text}");
+    }
+    place.write("a", FREE, &format!("{good}\nMore.\n"));
+    // Nobody can tell what is private then.
+    fs::write(place.at("home/environment.yaml"), "places: [").unwrap();
+    let text = place.says("a", &["save", "Bad"]);
+    assert!(text.contains("nothing was saved"), "{text}");
+    // Names, and pages that anyone can know, are no secret.
+    fs::write(place.at("home/environment.yaml"), list).unwrap();
+    let text = format!("{good}\nThe nas is at https://page.example.org\n");
+    place.write("a", FREE, &text);
+    place.good("a", &["save", "Good"]);
+}
+
+#[test]
 fn a_rewritten_history_is_not_taken_over() {
     let place = Place::new();
     place.clone("b");

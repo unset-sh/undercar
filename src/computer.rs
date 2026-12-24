@@ -67,27 +67,32 @@ fn overloaded((load, cores): (f64, usize)) -> bool {
     load >= OVERLOADED * cores
 }
 
-/// What an agent hears before its next command if the computer is overloaded. `who` is the
-/// session and the agent. It hears it again only after a while.
-pub(crate) fn warning(who: (&str, &str)) -> Option<String> {
-    let (load, cores) = load(true).filter(|l| overloaded(*l))?;
+/// Notes that something is said now. `None` if it was said less than `again` ago, or if that
+/// cannot be noted, because then it would come every time. The names of the files tell nothing.
+pub(crate) fn untold(kind: &str, what: impl Hash, again: Duration) -> Option<()> {
     let mut hasher = DefaultHasher::new();
-    who.hash(&mut hasher);
+    what.hash(&mut hasher);
     let folder = home().ok()?.join("computer");
-    let told = folder.join(format!("told-{:016x}", hasher.finish()));
+    let told = folder.join(format!("{kind}{:016x}", hasher.finish()));
     let age = |path: &Path| fs::metadata(path).ok()?.modified().ok()?.elapsed().ok();
-    if age(&told).is_some_and(|age| age < AGAIN) {
+    if age(&told).is_some_and(|age| age < again) {
         return None;
     }
     fs::create_dir_all(&folder).ok()?;
     for old in fs::read_dir(&folder).ok()?.flatten() {
-        let mine = old.file_name().to_string_lossy().starts_with("told-");
-        if mine && age(&old.path()).is_some_and(|age| age >= AGAIN) {
+        let mine = old.file_name().to_string_lossy().starts_with(kind);
+        if mine && age(&old.path()).is_some_and(|age| age >= again) {
             let _ = fs::remove_file(old.path());
         }
     }
-    // Without the file it would come before every command.
-    fs::write(&told, "").ok()?;
+    fs::write(&told, "").ok()
+}
+
+/// What an agent hears before its next command if the computer is overloaded. `who` is the
+/// session and the agent. It hears it again only after a while.
+pub(crate) fn warning(who: (&str, &str)) -> Option<String> {
+    let (load, cores) = load(true).filter(|l| overloaded(*l))?;
+    untold("told-", who, AGAIN)?;
     Some(format!(
         "This computer is overloaded: load {load:.0} on {cores} cores. Run only the tests for what you change. Before a run of all tests or a large build, wait for room: undercar computer --wait; COMMAND. It waits up to 10 minutes, so run it in the background or allow the time. If a test only timed out, run it alone before you look for a fault in the code.\n"
     ))
