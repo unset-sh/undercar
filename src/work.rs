@@ -4,13 +4,18 @@
 //! that it gives no permission.
 use crate::{
     Result,
-    computer::{told, untold},
+    computer::{happened, told, untold},
     environment::password,
     guides::runs,
     personal, snapshot,
 };
 use serde_json::{Map, Value};
-use std::{fmt::Write as _, path::Path, time::Duration};
+use std::{
+    fmt::Write as _,
+    fs,
+    path::Path,
+    time::{Duration, SystemTime},
+};
 
 const FILE: &str = "work.yaml";
 const TEMPLATE: &str = include_str!("templates/work.txt");
@@ -90,16 +95,31 @@ impl Work {
     fn cut(&mut self, raw: &str) {
         let parts = self.projects.iter().map(|p| &p.1).chain([&self.all]);
         let kept: Vec<_> = parts.flat_map(|p| p.lines.iter().map(|l| &l.1)).collect();
+        let plain = |w: &str| {
+            w.trim_end_matches(|c: char| !c.is_alphanumeric())
+                .to_owned()
+        };
+        let mut kept: Vec<_> = kept
+            .iter()
+            .flat_map(|k| k.split_whitespace())
+            .map(plain)
+            .collect();
         for (at, line) in raw.lines().enumerate() {
-            if line.trim_start().starts_with('#') {
-                continue;
+            // A comment is written with a space, and nothing after it counts.
+            let words = line.split_whitespace().take_while(|w| *w != "#");
+            let tag = |w: &&str| {
+                let rest = w.strip_prefix('#');
+                rest.is_some_and(|r| r.starts_with(char::is_alphanumeric))
+            };
+            let mut lost = false;
+            for word in words.filter(tag).map(plain) {
+                // The same word can be whole in one line and cut in another.
+                match kept.iter().position(|k| *k == word) {
+                    Some(found) => drop(kept.swap_remove(found)),
+                    None => lost = true,
+                }
             }
-            let mut words = line.split_whitespace();
-            // A comment is written with a space.
-            let tag = words.find(|w| w.starts_with('#'));
-            let tag = tag.filter(|w| w[1..].starts_with(char::is_alphanumeric));
-            let word = tag.map(|w| w.trim_end_matches(|c: char| !c.is_alphanumeric()));
-            if word.is_some_and(|w| !kept.iter().any(|k| k.contains(w))) {
+            if lost && !line.trim_start().starts_with('#') {
                 self.faults.push(format!(
                     "line {} of the file ends before its #, because YAML takes the rest for a comment. Put the sentence in quotes",
                     at + 1
@@ -253,43 +273,31 @@ fn many(n: u64, what: &str) -> String {
     }
 }
 
-/// The host and path of an address in one form, as in `github.com/acme/shop`, or only the path if
-/// the person wrote no host.
-fn address(text: &str) -> String {
-    let text = text.trim();
-    let (url, rest) = match text.split_once("://") {
-        Some((_, rest)) => (true, rest),
-        None => (false, text),
-    };
-    let (host, path) = match rest.find(['/', ':']) {
-        Some(at) => (&rest[..at], &rest[at + 1..]),
-        None => (rest, ""),
-    };
-    let host = host.rsplit('@').next().unwrap_or_default();
-    // As in `ssh://git@example.com:2222/acme/shop`.
-    let port = path
-        .split('/')
-        .next()
-        .filter(|_| url && rest[..].contains(':'));
-    let port = port.filter(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()));
-    let path = port.map_or(path, |p| &path[p.len()..]).trim_matches('/');
-    let path = path.strip_suffix(".git").unwrap_or(path);
-    let both = format!("{host}/{path}");
-    both.trim_matches('/').to_lowercase()
+/// The name of a project in one form: `github.com/acme/shop`, or `acme/shop` if the person wrote no
+/// host.
+fn address(name: &str) -> String {
+    let name = name.trim();
+    if name.contains([':', '@']) {
+        let url = gix::url::parse(name);
+        return url
+            .ok()
+            .and_then(|url| snapshot::address(&url))
+            .unwrap_or_default();
+    }
+    let name = name.trim_matches('/');
+    name.strip_suffix(".git").unwrap_or(name).to_lowercase()
 }
 
 /// Whether the name of a project in the file means the repository of this address. Without a
 /// host it holds on every host, but only for the whole path, or `evil/acme/shop` would do.
 fn same(name: &str, origin: &str) -> bool {
-    let (name, origin) = (address(name), address(origin));
-    name == origin || origin.split_once('/').is_some_and(|(_, path)| path == name)
+    let name = address(name);
+    name == origin || name == short(origin)
 }
 
 /// The path of an address, which is what people call a project.
-fn short(origin: &str) -> String {
-    let all = address(origin);
-    all.split_once('/')
-        .map_or(all.clone(), |(_, path)| path.into())
+fn short(origin: &str) -> &str {
+    origin.split_once('/').map_or(origin, |(_, path)| path)
 }
 
 /// A name for a text: short, and without a key that stands in its place.
@@ -335,7 +343,7 @@ pub fn look(folder: &Path) -> Result<String> {
     let others = others.filter(|p| !project.is_some_and(|here| same(p, here)));
     let others: Vec<_> = others.map(named).collect();
     if !others.is_empty() {
-        let here = project.map_or("a folder without an address".into(), short);
+        let here = project.map_or("a folder without an address", short);
         writeln!(
             out,
             "This is {here}. Other projects with lines of their own: {}",
@@ -386,12 +394,39 @@ fn checkout(folder: &Path) -> &Path {
     all.find(|f| f.join(".git").exists()).unwrap_or(folder)
 }
 
+/// What names one thing that was said. If the person changes the file, or the client shortens the
+/// history, all of it is said again.
+type Said<'a> = (
+    (&'a str, &'a str),
+    &'a Path,
+    &'static str,
+    SystemTime,
+    Option<SystemTime>,
+);
+const KIND: &str = "work-";
+
+/// `None` without a file.
+fn said<'a>(who: (&'a str, &'a str), folder: &'a Path, what: &'static str) -> Option<Said<'a>> {
+    let changed = fs::metadata(personal::path(FILE).ok()?).ok()?;
+    // Only the history of the agent that the person talks to is known to be shorter.
+    let shortened = who.1.is_empty().then(|| happened(KIND, who.0, false));
+    Some((
+        who,
+        checkout(folder),
+        what,
+        changed.modified().ok()?,
+        shortened.flatten(),
+    ))
+}
+
 /// What an agent hears once in each project: what it may do alone, and the numbers, because it
 /// decides about helpers before the computer is busy. A helper hears only the limits. What the
 /// person allows is for the agent that they talk to.
 pub(crate) fn begin(who: (&str, &str), folder: &Path, moment: Moment) -> Option<String> {
-    const KIND: &str = "work-";
-    let mark = (who, checkout(folder), "begin");
+    if moment == Moment::Again {
+        happened(KIND, who.0, true);
+    }
+    let mark = said(who, folder, "begin")?;
     // It comes before most tools, so the file is not read again for it.
     if moment != Moment::Again && told(KIND, mark, AGAIN) {
         return None;
@@ -429,7 +464,7 @@ pub(crate) fn end(who: (&str, &str), folder: &Path, command: &str) -> Option<Str
     }
     let work = read().ok()??;
     let out = work.say(snapshot::origin(folder).as_deref(), &[FINISHED])?;
-    untold("work-", (who, checkout(folder), "end"), AGAIN)?;
+    untold(KIND, said(who, folder, "end")?, AGAIN)?;
     Some(format!(
         "Before you tell the person that it is done, from their private file:\n{out}"
     ))
@@ -496,31 +531,38 @@ mod tests {
 
     #[test]
     fn a_project_is_known_however_its_address_is_written() {
-        for origin in [
+        for url in [
             "https://github.com/Acme/shop.git",
             "https://me@github.com/acme/shop/",
+            "https://me:hunter2@github.com/acme/shop.git",
             "git@github.com:acme/shop.git",
             "ssh://git@github.com:22/acme/shop",
         ] {
-            assert_eq!(address(origin), "github.com/acme/shop", "{origin}");
-            for name in ["acme/shop", "github.com/acme/shop", "acme/shop.git", origin] {
-                assert!(same(name, origin), "{name} {origin}");
-            }
-            for name in ["example.com/acme/shop", "other/shop", "shop", "e/acme/shop"] {
-                assert!(!same(name, origin), "{name} {origin}");
+            let origin = snapshot::address(&gix::url::parse(url).unwrap());
+            assert_eq!(origin.as_deref(), Some("github.com/acme/shop"), "{url}");
+            for name in ["acme/shop", "github.com/Acme/shop", "acme/shop.git", url] {
+                assert!(same(name, "github.com/acme/shop"), "{name}");
             }
         }
-        assert!(!same("acme/shop", "https://example.com/evil/acme/shop.git"));
-        assert!(same(
-            "evil/acme/shop",
-            "https://example.com/evil/acme/shop.git"
-        ));
+        for name in ["example.com/acme/shop", "other/shop", "shop", "e/acme/shop"] {
+            assert!(!same(name, "github.com/acme/shop"), "{name}");
+        }
+        assert!(!same("acme/shop", "example.com/evil/acme/shop"));
+        assert!(same("evil/acme/shop", "example.com/evil/acme/shop"));
     }
 
     #[test]
     fn a_line_that_a_hash_cuts_is_named_and_a_comment_is_not() {
         let faults = |raw: &str| Work::parse(raw).unwrap().faults.len();
         assert_eq!(faults("never:\n  - Close #12 or delete a branch"), 1);
-        assert_eq!(faults("never:\n  - 'Close #12'\n  - Merge  # assumed"), 0);
+        assert_eq!(
+            faults("ask:\n  - 'See #12'\nnever:\n  - Close #1 or #12"),
+            1
+        );
+        assert_eq!(faults("ask:\n  - 'See #12'\n  - Close #12 later"), 1);
+        assert_eq!(
+            faults("never:\n  - 'Close #12'\n  - Merge  # assumed in #7"),
+            0
+        );
     }
 }

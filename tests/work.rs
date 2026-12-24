@@ -37,6 +37,14 @@ fn a_project_of_its_own_comes_first_and_only_there() {
     let begin = "In acme/shop, before what holds everywhere:\n- Without asking: Merge\nEverywhere:\n- Ask first: Before a merge\nAt the same time, start at most 5 helpers and run at most 1 full test run or large build, counting";
     assert!(text.starts_with(begin), "{text}");
     assert!(text.contains("It gives no permission"), "{text}");
+    // Who signs in at the server is nobody's business.
+    let (_, text) = run(home.path(), "https://me:hunter2@example.com/acme/shop", &[]);
+    assert!(text.contains("- Without asking: Merge"), "{text}");
+    let (_, text) = run(home.path(), "https://me:hunter2@example.com/a/b", &[]);
+    assert!(
+        text.contains("This is a/b.") && !text.contains("hunter2"),
+        "{text}"
+    );
     // Another repository can't get at what one project allows.
     let (_, text) = run(home.path(), "https://example.com/more/acme/shop", &[]);
     assert!(

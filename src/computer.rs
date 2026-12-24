@@ -85,6 +85,16 @@ pub(crate) fn told(kind: &str, what: impl Hash, again: Duration) -> bool {
     age.is_some_and(|age| age < again)
 }
 
+/// Writes down that something happened now, and returns when it did, or did last.
+pub(crate) fn happened(kind: &str, what: impl Hash, now: bool) -> Option<SystemTime> {
+    let mark = mark(kind, what)?;
+    if now {
+        fs::create_dir_all(mark.parent()?).ok()?;
+        fs::write(&mark, "").ok()?;
+    }
+    fs::metadata(&mark).ok()?.modified().ok()
+}
+
 /// Notes that something is said now. `None` if it was said less than `again` ago, or if that
 /// cannot be noted, because then it would come every time.
 pub(crate) fn untold(kind: &str, what: impl Hash, again: Duration) -> Option<()> {

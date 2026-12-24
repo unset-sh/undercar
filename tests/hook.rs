@@ -1771,7 +1771,11 @@ fn how_the_person_wants_work_done_comes_at_its_moment_and_is_not_logged() {
     )
     .unwrap();
     let there = json!({ "tool_name": "Bash", "tool_input": { "command": "ls" }, "cwd": other });
-    assert!(repo.hook("PreToolUse", there).contains("Never: Newt"));
+    let there = || repo.hook("PreToolUse", there.clone());
+    assert!(there().contains("Never: Newt") && !there().contains("Newt"));
+    // The history that was shortened held the lines of both projects.
+    assert!(again().contains("Zebra"));
+    assert!(there().contains("Never: Newt"));
     // Limits that nobody can read are not the same as none.
     repo.write(file, "never: [Zebra");
     assert!(again().contains("near line 1") && again().contains("near line 1"));
@@ -1783,6 +1787,8 @@ fn how_the_person_wants_work_done_comes_at_its_moment_and_is_not_logged() {
         text.contains("near line 1") && text.contains("ask before") && !text.contains("Zebra"),
         "{text}"
     );
+    repo.write(file, "never: [Zebra]");
+    assert!(ask().contains("Never: Zebra"), "it is repaired");
     for file in fs::read_dir(repo.0.path().join(".git/home/log"))
         .unwrap()
         .flatten()

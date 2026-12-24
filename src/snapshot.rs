@@ -171,11 +171,22 @@ fn remote_name(repo: &gix::Repository) -> Option<String> {
     (!name.is_empty() && !owner.is_empty()).then(|| format!("{owner}/{name}"))
 }
 
-/// The address that a checkout came from. The person's own Git settings say it. A repository can
-/// call itself anything in its files.
+/// The host and path of a Git address, as in `github.com/acme/shop`, however it is written. It
+/// leaves out who signs in and with what. `None` for a folder and for what is no address.
+pub(crate) fn address(url: &gix::Url) -> Option<String> {
+    let path = url.path.to_string();
+    let path = path.trim_matches('/');
+    let path = path.strip_suffix(".git").unwrap_or(path);
+    let host = url.host().filter(|h| !h.is_empty() && !path.is_empty())?;
+    Some(format!("{host}/{path}").to_lowercase())
+}
+
+/// The address that a checkout came from. The person's own Git settings say it, also with
+/// `insteadOf`. A repository can call itself anything in its files.
 pub(crate) fn origin(folder: &Path) -> Option<String> {
-    let config = open(folder).ok()?.config_snapshot().clone();
-    Some(config.string("remote.origin.url")?.to_string())
+    let repo = open(folder).ok()?;
+    let origin = repo.try_find_remote("origin")?.ok()?;
+    address(origin.url(gix::remote::Direction::Fetch)?)
 }
 
 impl Snapshot {
