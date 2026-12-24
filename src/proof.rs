@@ -23,6 +23,9 @@ use std::{
 pub struct Proof {
     /// They fail on the old code, with what they said there, and pass on the new.
     pub good: Vec<(Test, String)>,
+    /// They stop on the old code before an assertion fails, with what they said there, and pass on
+    /// the new. That can be the bug or something that the old code lacks.
+    pub stopped: Vec<(Test, String)>,
     /// They pass on the old code too.
     pub none: Vec<Test>,
     /// They call something that the old code does not have, so they say nothing about it.
@@ -38,12 +41,16 @@ fn missing(why: &str) -> bool {
     let signs = [
         "the code does not compile",
         UNLOADED,
-        UNSURE,
         "No such file",
         "cannot find the file",
-        "`Option::unwrap()`",
-        "`Result::unwrap()`",
-        "index out of bounds",
+        "is not a function",
+        "is not defined",
+        "is not a constructor",
+        "has no attribute",
+        "unexpected keyword argument",
+        "positional argument",
+        "ModuleNotFoundError",
+        "ImportError",
     ];
     // The marks of code are left out of some answers.
     let bare = |t: &str| t.replace('`', "");
@@ -613,7 +620,12 @@ pub fn prove(
     let said = run(&Snapshot::worktree_at(&copy)?, &all, until, &away);
     for ((test, why), said) in failed.into_iter().zip(said) {
         match said {
-            Said::Passed => out.good.push((test, why)),
+            Said::Passed => match why.strip_prefix(UNSURE) {
+                Some(why) => out
+                    .stopped
+                    .push((test, why.trim_start_matches(": ").into())),
+                None => out.good.push((test, why)),
+            },
             Said::Failed(why) | Said::DidNotRun(why) | Said::Unknown(why) => {
                 let why = format!(
                     "in a copy it does not pass with the new code: {}",

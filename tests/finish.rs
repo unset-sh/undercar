@@ -1169,7 +1169,8 @@ fn python_counts_only_an_assertion_that_failed() {
         &[
             "**2 new or changed tests failed on the old code and passed on the new:** `test_real` (`test_lib.py:2`), `test_same` (`test_lib.py:18`)",
             "`test_lib.py#test_data`: `it passes on the old code once the new files with data are there`",
-            "**3 new or changed tests could not be tried on the old code,**",
+            "**1 new or changed test stopped on the old code before an assertion failed, and passed on the new:** `test_key`",
+            "**2 new or changed tests could not be tried on the old code,**",
         ],
     );
 }
@@ -1390,7 +1391,8 @@ fn rust_and_node_count_only_an_assertion_that_failed() {
         &[
             "**2 new or changed tests failed on the old code and passed on the new:** `panics`",
             "`real`",
-            "**3 new or changed tests could not be tried on the old code,**",
+            "**3 new or changed tests stopped on the old code before an assertion failed, and passed on the new:**",
+            "`tests/it.rs#setting`: `the new setting`",
             "in a copy it does not pass with the new code",
         ],
     );
