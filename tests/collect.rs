@@ -218,7 +218,8 @@ fn one_project_that_fails_does_not_hide_the_others() {
         "github.com/o/a",
     ];
     let (good, text) = home.run(home.0.path(), &all);
-    assert!(!good && text.matches("Not read: ").count() == 4, "{text}");
+    // The first is no repository, so neither its files nor its settings are read.
+    assert!(!good && text.matches("Not read: ").count() == 5, "{text}");
     assert!(
         !text.contains("name:word") && !text.contains("word1"),
         "{text}"
@@ -257,4 +258,25 @@ fn odd_answers_are_named_and_older_protection_is_shown() {
     ] {
         assert!(text.contains(part), "{part}: {text}");
     }
+}
+
+#[test]
+fn a_folder_also_shows_the_rules_in_its_files() {
+    let home = Home::new();
+    let project = tempfile::tempdir().unwrap();
+    fs::write(project.path().join("AGENTS.md"), "Never push to main.\n").unwrap();
+    git(project.path(), &["init", "-q"]);
+    git(project.path(), &["add", "-A"]);
+    // Without a place on GitHub, its files are read all the same.
+    let (good, text) = home.run(project.path(), &["collect"]);
+    assert!(
+        !good && text.contains("AGENTS.md:1 Never push to main."),
+        "{text}"
+    );
+    assert!(
+        text.contains("### Settings on GitHub\n\nNot read: "),
+        "{text}"
+    );
+    let (good, text) = home.run(project.path(), &["collect", "github.com/o/a"]);
+    assert!(good && !text.contains("Never push"), "{text}");
 }
