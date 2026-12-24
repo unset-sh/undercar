@@ -92,17 +92,26 @@ impl Others {
         if !matches!(repo.is_shallow(), Ok(false)) {
             return None;
         }
-        let find = |name: &str| repo.try_find_reference(name).ok().flatten();
-        let head = find("refs/remotes/origin/HEAD").and_then(|head| {
-            let to = head.target().try_name()?.as_bstr().to_string();
-            Some(to.strip_prefix(CLONED)?.to_owned())
-        });
+        // Where a reference to another one leads.
+        let next = |name: &String| {
+            let found = repo.try_find_reference(name.as_str()).ok()??;
+            Some(found.target().try_name()?.as_bstr().to_string())
+        };
+        // Someone may keep an old name of the main branch that leads to the new one. Git follows
+        // five steps, so that a circle has an end.
+        let head = std::iter::successors(next(&format!("{CLONED}HEAD")), next);
+        let head = head.take(5).last();
+        let head = head.and_then(|h| Some(h.strip_prefix(CLONED)?.to_owned()));
         let names = head
             .into_iter()
             .chain(["main", "master"].map(str::to_owned));
         let names: Vec<_> = names.collect();
         let (prefix, main) = [COPIES, CLONED].iter().find_map(|prefix| {
-            let there = |name: &&String| find(&format!("{prefix}{name}")).is_some();
+            // One that leads nowhere does not count.
+            let there = |name: &&String| {
+                let name = format!("{prefix}{name}");
+                repo.rev_parse_single(&*name).is_ok()
+            };
             Some((*prefix, names.iter().find(there)?.clone()))
         })?;
         let root = root.to_string_lossy().into_owned();

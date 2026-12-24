@@ -547,7 +547,8 @@ impl<'a> Notes<'a> {
         for path in files.iter().filter(|p| self.config.needs_yes(p)) {
             let file = self.folder.join(path);
             if file.is_file() {
-                let id = gix::objs::compute_hash(kind, gix::object::Kind::Blob, &fs::read(file)?)?;
+                let text = fs::read(file).map_err(|e| format!("cannot read {path}: {e}"))?;
+                let id = gix::objs::compute_hash(kind, gix::object::Kind::Blob, &text)?;
                 out.insert(path.clone(), id.to_string());
             }
         }
