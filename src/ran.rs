@@ -427,7 +427,13 @@ fn left(all: u64, skipped: u64) -> Says {
 }
 
 /// Sentences with which a program says that there was nothing to run, by their beginning.
-const NONE: [&str; 20] = [
+const NONE: [&str; 26] = [
+    "error: no test files found",
+    "error: no tests found",
+    "error: no test target named",
+    "× couldn’t find any files to test",
+    "could not find '",
+    "the following filters did not match any test files",
     "no affected test files found, exiting with code",
     "no test files found, exiting with code",
     "no tests found, exiting with code",
@@ -490,7 +496,10 @@ fn says(line: &str) -> Says {
     if low.starts_with("all examples were filtered out; ignoring") {
         return Says::Nothing;
     }
-    if NONE.iter().any(|s| low.starts_with(s)) {
+    // Bun, for a path and for a name
+    let bun = low.starts_with("test filter \"") && low.contains("\" had no matches")
+        || low.starts_with("error: regex \"") && low.contains("\" matched 0 tests");
+    if bun || NONE.iter().any(|s| low.starts_with(s)) {
         return Says::None;
     }
     // Rust, by its own harness
@@ -848,6 +857,39 @@ mod tests {
                 ". .venv/bin/activate && npm ci && pytest -k 'z`'",
                 "2 deselected in 0.00s",
             ),
+            // The first program behind a pipe can fail without anybody noticing.
+            (
+                "bun test ./src/add 2>&1 | tail -4",
+                "bun test v1.4.5 (a7733435c)\nTest filter \"./src/add\" had no matches in --cwd=\"/x\"",
+            ),
+            (
+                "bun test src/a | tail",
+                "The following filters did not match any test files in --cwd=\"/x\":\n src/a\n3 files were searched [2.00ms]",
+            ),
+            (
+                "bun test -t zzz | tail",
+                "error: regex \"zzz\" matched 0 tests. Searched 1 file (skipping 1 test) [21.00ms]",
+            ),
+            (
+                "npx mocha nope/ | tail",
+                "\u{1b}[31mError: No test files found: \"nope/\"\u{1b}[39m",
+            ),
+            (
+                "npx playwright test nope | tail",
+                "Error: No tests found.\nMake sure that arguments are regular expressions matching test files.",
+            ),
+            (
+                "npx ava nope.js | tail",
+                "\n  × Couldn’t find any files to test\n",
+            ),
+            (
+                "node --test src/a.test.js | tail",
+                "Could not find 'src/a.test.js'",
+            ),
+            (
+                "cargo test --test nope 2>&1 | head -3",
+                "error: no test target named `nope` in default-run packages",
+            ),
             ("yarn test", "$ mocha\n\n  0 passing (2ms)"),
             (
                 "npx tsc --noEmit && git status -s; npx mocha",
@@ -961,6 +1003,10 @@ mod tests {
             ),
             ("go test ./... | tail -n +6", "?   \tx/b\t[no test files]"),
             ("cargo test | grep -Em1 'test result'", cargo),
+            (
+                "bun test ./a ./b",
+                "Test filter \"./b\" had no matches in --cwd=\"/x\"\n 1 pass\n 0 fail",
+            ),
             // An example that is pending did run, and had to fail.
             ("rspec", "1 example, 0 failures, 1 pending"),
             (
