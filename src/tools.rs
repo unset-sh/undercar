@@ -221,14 +221,31 @@ pub(crate) fn run<'a>(does: &'a str, program: &[&str]) -> Option<Run<'a>> {
         let count = words.iter().take_while(before).count();
         let sets = words[..count].iter().any(|w| w.contains('='));
         words.drain(..count);
-        if words.starts_with(program) {
-            words.drain(..program.len());
+        // Bun also takes options before the word `test`.
+        if words.first() == program.first() {
+            let end = words.iter().skip(1).position(|w| !w.starts_with('-'));
+            if let (Some(end), Some(name)) = (end, program.get(1))
+                && words[end + 1] == *name
+            {
+                words.remove(end + 1);
+            } else if program.len() > 1 {
+                continue;
+            }
+            words.remove(0);
             let here = !words.iter().any(|w| w.split('=').next() == Some("--cwd"));
             let alone = parts.len() == 1;
             return here.then_some(Run { words, alone, sets });
         }
     }
     None
+}
+
+/// Whether a script starts something with a program in its own folder, such as a file that then
+/// runs the tests.
+pub(crate) fn starts_here(does: &str, program: &str) -> bool {
+    let mut words = does.split([' ', '&', '|', ';']);
+    let leaves = |w: &str| w == "cd" || w.starts_with("--cwd") || w == "vitest";
+    does.split([' ', '&', '|', ';']).any(|w| w == program) && !words.any(leaves)
 }
 
 /// The command for one of the scripts in the manifest at the root, and what the script does.

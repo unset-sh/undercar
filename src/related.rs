@@ -274,7 +274,11 @@ fn bun(files: &Snapshot, test: &str) -> Option<(String, String)> {
     let (folder, words) = if imports_from(text, "bun:test") {
         // Bun reads its settings only in the folder where it runs, and tests can need the folder
         // in which the script of their package runs them.
-        let good = |f: &str| has(f, "bunfig.toml") || runs(f, &["bun", "test"]);
+        let good = |f: &str| {
+            has(f, "bunfig.toml")
+                || runs(f, &["bun", "test"])
+                || script(f).is_some_and(|s| tools::starts_here(&s, "bun"))
+        };
         let folder = above(test, good).unwrap_or("");
         let script = script(folder).unwrap_or_default();
         let run = tools::run(&script, &["bun", "test"]);
@@ -304,7 +308,9 @@ fn bun(files: &Snapshot, test: &str) -> Option<(String, String)> {
             manifest.is_some_and(|m| tools::uses(m, "vitest"))
         };
         let named = above(test, uses)?;
-        let folder = above(test, settings).unwrap_or(named);
+        let vite = |f: &str| any(f, "vite.config").is_some();
+        let folder = above(test, settings).or_else(|| above(test, vite));
+        let folder = folder.unwrap_or(named);
         // Bun finds a program in the folder where it runs or further up, never further down.
         above(&within(folder, "package.json"), uses)?;
         let script = script(folder).unwrap_or_default();

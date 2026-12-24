@@ -553,6 +553,24 @@ fn bun_runs_each_test_with_the_program_it_is_written_for() {
         ),
         ("vit/o.ts", "export const o = 1\n".to_owned()),
         ("vit/o.test.ts", test("vitest")),
+        (
+            "file/package.json",
+            r#"{"scripts": {"test": "bun run script/test.ts"}}"#.to_owned(),
+        ),
+        ("file/q.ts", "export const q = 1\n".to_owned()),
+        ("file/q.test.ts", test("bun:test")),
+        (
+            "types/package.json",
+            r#"{"scripts": {"test": "tsc"}}"#.to_owned(),
+        ),
+        ("types/r.ts", "export const r = 1\n".to_owned()),
+        ("types/r.test.ts", test("bun:test")),
+        (
+            "env/package.json",
+            r#"{"scripts": {"test": "bun --env-file=.env.t test"}}"#.to_owned(),
+        ),
+        ("env/s.ts", "export const s = 1\n".to_owned()),
+        ("env/s.test.ts", test("bun:test")),
         // Vite only builds this package.
         ("apps/two/vite.config.ts", "export default {}\n".to_owned()),
         ("apps/two/package.json", vitest.to_owned()),
@@ -617,6 +635,9 @@ fn bun_runs_each_test_with_the_program_it_is_written_for() {
         ("slow/l.ts", "bun run --cwd slow test ./l.test.ts"),
         ("zone/m.ts", "bun run --cwd zone test ./m.test.ts"),
         ("part/n.ts", "part/n.test.ts"),
+        ("file/q.ts", "bun test --cwd file ./q.test.ts"),
+        ("types/r.ts", "bun test ./types/r.test.ts"),
+        ("env/s.ts", "bun run --cwd env test ./s.test.ts"),
         ("vit/o.ts", "vit/o.test.ts"),
         (
             "apps/two/p.ts",
