@@ -1,20 +1,13 @@
 //! The machines and services of a person that agents may need, in one private file on the
 //! computer. No repository can say these things, and none may ever hold them. So nothing here goes
 //! into the log, and `leaks` keeps the addresses out of notes that are shared.
-use crate::{Result, branch, computer, connect::home, interview::today, snapshot};
+use crate::{Result, branch, computer, interview::today, personal, snapshot};
 use jiff::civil::Date;
 use regex::Regex;
 use serde_json::{Map, Value};
-use std::{
-    collections::BTreeSet,
-    fmt::Write as _,
-    fs,
-    io::{ErrorKind, Write as _},
-    net::IpAddr,
-    path::PathBuf,
-    time::Duration,
-};
+use std::{collections::BTreeSet, fmt::Write as _, fs, net::IpAddr, time::Duration};
 
+const FILE: &str = "environment.yaml";
 const TEMPLATE: &str = include_str!("templates/environment.txt");
 /// The fields of an entry that are shown, in this order.
 const FIELDS: [&str; 10] = [
@@ -76,10 +69,6 @@ struct List {
     /// What no shared text may hold.
     ips: BTreeSet<IpAddr>,
     hosts: BTreeSet<String>,
-}
-
-fn path() -> Result<PathBuf> {
-    Ok(home()?.join("environment.yaml"))
 }
 
 /// Whether a value holds a password in one of the forms that are common in commands and settings.
@@ -176,11 +165,7 @@ fn text(value: &Value) -> Option<String> {
 
 impl List {
     fn parse(raw: &str) -> Result<Self> {
-        // The parser's own message shows lines of the file.
-        let all: Value = serde_saphyr::from_str(raw).map_err(|e| {
-            let line = e.location().map(|l| format!(" near line {}", l.line()));
-            format!("it is no valid YAML{}", line.unwrap_or_default())
-        })?;
+        let all = personal::yaml(raw)?;
         // Anywhere, also in a field that is left out and in a comment.
         let mut list = Self {
             ips: ips(raw).into_iter().filter(own).collect(),
@@ -289,18 +274,12 @@ impl List {
 
 /// `None` if there is no file.
 fn read() -> Result<Option<List>> {
-    let path = path()?;
-    let wrong = |why: String| format!("cannot read {}: {why}", path.display());
-    match fs::read_to_string(&path) {
-        Ok(raw) => Ok(Some(List::parse(&raw).map_err(|e| wrong(e.to_string()))?)),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(wrong(e.to_string()).into()),
-    }
+    personal::read(FILE, List::parse)
 }
 
 /// What makes the file less private than it should be.
 fn exposed() -> Result<Vec<String>> {
-    let path = path()?;
+    let path = personal::path(FILE)?;
     let mut all = Vec::new();
     #[cfg(unix)]
     {
@@ -321,7 +300,7 @@ fn exposed() -> Result<Vec<String>> {
 
 /// The answer to `undercar environment`, with a name for one place.
 pub fn look(name: Option<&str>) -> Result<String> {
-    let path = path()?;
+    let path = personal::path(FILE)?;
     let Some(list) = read()? else {
         return Ok(format!(
             "There is no list of machines and services on this computer.\nIt would be {}, and undercar environment --new makes it from a template with instructions.\nIn a cloud container it is always missing, because it never leaves the person's own computer. Ask the person for what you need.\n",
@@ -425,19 +404,7 @@ fn show(out: &mut String, list: &List, place: &Place, today: Date) -> Result<()>
 
 /// Writes the template to fill in. An existing file stays as it is.
 pub fn new() -> Result<String> {
-    let path = path()?;
-    fs::create_dir_all(path.parent().ok_or("expected a folder")?)?;
-    let mut file = fs::File::options();
-    file.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut file, 0o600);
-    match file.open(&path) {
-        Ok(mut file) => file.write_all(TEMPLATE.as_bytes())?,
-        Err(e) if e.kind() == ErrorKind::AlreadyExists => {
-            return Err(format!("{} is already there", path.display()).into());
-        }
-        Err(e) => return Err(format!("cannot write {}: {e}", path.display()).into()),
-    }
+    let path = personal::make(FILE, TEMPLATE)?;
     let mut out = format!(
         "{}\nOnly you can read it. Its first lines say what goes in, and what never does. An agent can fill it in with you.\n",
         path.display()

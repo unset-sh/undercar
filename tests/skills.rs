@@ -3,7 +3,7 @@ use serde::Deserialize;
 use std::{collections::BTreeMap, fs, path::Path};
 
 /// Kinds of task that a skill can be for.
-const TASKS: [&str; 14] = [
+const TASKS: [&str; 15] = [
     "understand",
     "idea",
     "plan",
@@ -18,6 +18,7 @@ const TASKS: [&str; 14] = [
     "docs",
     "continue",
     "improve",
+    "setup",
 ];
 /// What Undercar can show with a skill about the files of the task.
 const CONTEXT: [&str; 8] = [

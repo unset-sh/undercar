@@ -1,0 +1,35 @@
+---
+name: set-up-repository
+description: Set up a new repository the way the person wants all of theirs, from settings and branch rules to the first commit.
+metadata:
+  tasks: setup
+  next: walk-through-setup
+  sources: >-
+    https://github.com/unset-sh/undercar/blob/3fcea8409d9f73dca7abdd108a7eacb92433aefa/src/templates/skills/walk-through-setup.txt
+---
+
+# Set up a repository
+
+1. **Read what they wrote down** about new repositories. If there is nothing, look at one or two
+   of their existing ones, show what those have in common, and ask what should hold from now on.
+2. **Ask what is open,** in one go and in everyday words: what it is for, who may see it, and what
+   they left undecided. Begin private if they aren't sure.
+3. **Check what the account can do.** Some rules need a paid plan or a public repository, and your
+   own sign-in may not be allowed to change settings. Say now what won't work.
+4. **Show the plan** in a few plain sentences: what will be created, what each rule stops, and what
+   you can't do. Then wait for a yes. It covers this repository and nothing else.
+5. **Go in this order:** create it, push the first commit, change the settings, let the automatic
+   checks run once, and only then add the branch rules. A rule set too early blocks the first push,
+   and a required check that never ran blocks every merge.
+6. **If it exists already,** compare first and change only what they agreed to. Never delete
+   labels, rules or branches to make it match, and never change who can see it by the way.
+7. **Read every setting back.** The host can accept one and not apply it, without an error. An
+   answer without an error is no proof.
+8. **Don't get around a refusal.** Give the person the exact page and the value for what
+   only they can do, and check it afterwards.
+9. **Write down for agents** what no setting can enforce, such as how branches are named and who
+   merges, where agents in that repository read it.
+10. **If they decided something new,** offer to add it to what they wrote down.
+
+You are done when you have compared each setting with what they wanted, and they know what is in
+force, what isn't and what they still have to do.

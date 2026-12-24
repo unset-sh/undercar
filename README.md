@@ -84,6 +84,19 @@ undercar environment media-vm         # how to reach one, what runs in it, when 
 
 The list is `environment.yaml` in Undercar's folder on your computer, `~/.local/share/undercar` unless you moved it. It is not part of any repository, and nothing about it goes into the log. It says where a key is kept and must never hold one. If a value looks like a password in one of the common forms, Undercar leaves it out of its answer and says so. It can't know every form. `undercar save` and `undercar mark` refuse a text that holds an address from the list: every IP address of a private network, and any IP address or host name under `address`, or IP address under `reach`. They don't notice an address that only lies in a listed range. Undercar can't check what goes into code, commits or pull requests by other ways. It never connects to a machine. An agent in the cloud can't see the list.
 
+### New repositories the way you want them
+
+Write down once how a new repository on GitHub should be: its settings, the rules for branches, what the first commit holds and how agents work there. An agent then sets each one up without asking for it all again:
+
+```sh
+undercar github --new                 # makes the file from a template with instructions
+undercar github acme/shop             # prints the commands for a new repository, and runs none
+```
+
+[The template](src/templates/github.txt) explains each part. The settings and rules have GitHub's own names, so a rule exported from a repository you like fits in. The agent shows you what it will do, runs the commands with `gh` after your yes, and reads every setting back, because GitHub accepts some without applying them. Visibility is only used to create a repository, and Undercar leaves it out of the settings, so that the commands can't publish one that exists already.
+
+The file is `github.yaml`, in the same folder as the list of machines. An agent in the cloud doesn't have it, so give it a copy.
+
 ### What nobody has decided yet
 
 Some things only a person can decide. An agent that had to guess writes the question down with `undercar new COMPONENT question "TITLE"`. The next agent that opens one of its files sees "not decided yet" and does not take the guess for a decision.
