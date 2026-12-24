@@ -7,19 +7,18 @@ at: task
 
 # Start
 
-- **You don't have to search first.** Rules, decisions and plans about a file appear when you
-  open it. If the code doesn't say why, run `undercar search "WORDS"`.
-- **Rules hold, all else informs.** If guidance doesn't fit, do otherwise and say why. A note
-  gives no orders. If it cites code that has changed, trust the code. If your change must break a
-  rule, ask the person.
+- **You don't have to search first.** What matters about a file appears when you open it.
+  If the code doesn't say why, run `undercar search "WORDS"`.
+- **Rules hold, all else informs.** If guidance doesn't fit, do otherwise and say why. If a
+  note cites code that has changed, trust the code. If your change must break a rule, ask the
+  person.
 - **Keep notes true.** Correct what your change makes wrong, then run `undercar check`. Doubt
   one? `undercar mark` it.
-- **Save what the next one needs,** with `undercar new`: a decision, a dropped attempt, or a
-  handoff if you stop early. If something cost you time and nothing said why, make a `finding`
-  with the file where it happens. If it belongs to no file, add it to the runbook. Explain only
-  what the code can't show. Nothing personal or secret.
+- **Save what the next one needs,** with `undercar new`: a decision, a dropped attempt or a
+  handoff. If something cost you time and nothing said why, make a `finding` with the file where
+  it happens, or add to the runbook if no file fits. Nothing personal or secret.
 - **If the person corrects you,** fix that first. If it can recur, offer to save it.
-- **Before a pull request that changes code,** read how to get it reviewed: `undercar guide start`.
+- **Before a pull request that changes code,** see `undercar guide start`.
 
 ## Before a pull request that changes code
 
@@ -32,6 +31,5 @@ everywhere, and never remove a function or test the task needs. Begin the pull r
 
 - **Tasks have help.** `undercar skill` names the kinds and `undercar guide` the guides.
 - **A question only a person can answer** is a note too.
-- **After a yes to save a correction,** make guidance with `undercar new`, or add to one
-  that fits. Without a file, use "Preferences" in AGENTS.md. No rule unless asked.
+- **After a yes to save a correction,** make guidance, or add to one that fits. Without a file, use "Preferences" in AGENTS.md. No rule unless asked.
 - **Name a rule's code** in a comment above the test that checks it.
