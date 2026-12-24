@@ -194,6 +194,11 @@ pub(crate) fn script_in(manifest: &str, name: &str) -> Option<String> {
     Some(manifest["scripts"][name].as_str()?.to_owned())
 }
 
+/// Whether a script only says that there is nothing to run here, as the one that `npm init` writes.
+pub(crate) fn always_fails(does: &str) -> bool {
+    does.trim_start().starts_with("echo ") && does.trim_end().ends_with("exit 1")
+}
+
 /// The command for one of the scripts in the manifest at the root, and what the script does.
 fn script(files: &Snapshot, name: &str) -> Option<(String, String)> {
     let does = script_in(files.text("package.json")?, name)?;
@@ -317,8 +322,7 @@ fn guesses(files: &Snapshot, javascript: Option<String>) -> Vec<String> {
         } else if uses("jest") {
             add(folder, format!("{run} jest --findRelatedTests FILES"));
         } else if let Some(test) = manifest["scripts"]["test"].as_str()
-            // What `npm init` writes always fails.
-            && !test.contains("no test specified")
+            && !always_fails(test)
             && mainly_javascript(files)
         {
             // `bun test` would start Bun's own tests instead of the script.

@@ -509,6 +509,13 @@ fn bun_runs_each_test_with_the_program_it_is_written_for() {
         ("api/a.test.ts", test("bun:test")),
         ("api/b.ts", "export const b = 1\n".to_owned()),
         ("api/b.test.ts", test("node:test")),
+        // A package that runs its own tests, in its own folder.
+        (
+            "own/package.json",
+            r#"{"scripts": {"test": "tsc && bun test"}}"#.to_owned(),
+        ),
+        ("own/src/i.ts", "export const i = 1\n".to_owned()),
+        ("own/src/i.test.ts", test("bun:test")),
         // A folder with settings of its own.
         ("lib/bunfig.toml", String::new()),
         ("lib/src/c.ts", "export const c = 1\n".to_owned()),
@@ -562,6 +569,7 @@ fn bun_runs_each_test_with_the_program_it_is_written_for() {
     for (file, want) in [
         ("api/a.ts", "bun test ./api/a.test.ts"),
         ("api/b.ts", "api/b.test.ts"),
+        ("own/src/i.ts", "bun test --cwd own ./src/i.test.ts"),
         ("lib/src/c.ts", "bun test --cwd lib ./src/c.test.ts"),
         (
             "web/card.svelte",

@@ -248,15 +248,17 @@ fn bun(files: &Snapshot, test: &str) -> Option<(String, String)> {
         // A package can leave this to a script further up, unless it runs Bun's tests itself.
         let decides = |f: &str| script(f).is_some_and(|s| loads(&s) || s.starts_with("bun test"));
         let package = above(test, decides).unwrap_or("");
-        let script = script(package).unwrap_or_default();
-        if loads(&script) {
-            if !script.starts_with("bun test") || script.contains(['&', '|', ';']) {
+        let own = script(package).unwrap_or_default();
+        if loads(&own) {
+            if !own.starts_with("bun test") || own.contains(['&', '|', ';']) {
                 return None;
             }
             (package, format!("bun run{} test", at(package)))
         } else {
-            // Bun reads its settings only in the folder where it runs.
-            let folder = above(test, |f| has(f, "bunfig.toml")).unwrap_or("");
+            // Bun reads its settings only in the folder where it runs. Tests of a package can
+            // also need its folder, because its own script runs there.
+            let runs = |f: &str| script(f).is_some_and(|s| !tools::always_fails(&s));
+            let folder = above(test, |f| has(f, "bunfig.toml") || runs(f)).unwrap_or("");
             (folder, format!("bun test{}", at(folder)))
         }
     } else if imports_from(text, "vitest") {
