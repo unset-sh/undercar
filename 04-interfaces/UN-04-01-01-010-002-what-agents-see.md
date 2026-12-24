@@ -62,7 +62,7 @@ CODE says: cargo test --locked --test log      # tests/log.rs, seconds
 - **It comes when the file is opened,** once per session, and not at the change. Three watched agents all changed files with a shell script that also ran the tests, so at the change it would have been too late.
 - **The second line** is the line of the runbook that names one of these tests, for example with how long it takes. Each test brings one line, once. If the agent did not see the runbook yet, its title comes first.
 - **With Bun, the import in a test chooses the program,** `bun:test` or `vitest`, and `bun` in [related.rs](../../src/related.rs) the folder: that of the package whose `test` script runs Bun's tests or Vitest, or that has settings for them. If the script loads a file, sets a variable or allows more time, the command goes through the script. If that is not safe, only the names appear.
-- **The command never says what a test needs first,** such as a database or a build. In 20 normal runs from another repository's sessions, such a line would have been needless in 12 to 18.
+- **The command never says what a test needs first,** such as a database or a build. An agent considered such a line and left it out, because it would be needless in most runs.
 - **A note that names more than 3 tests** does not decide which test is close.
 - **Nothing appears** for a test, for a note, or if no test is known.
 - **How good it is:** a right test was among the three for 93 of 112 past changes of this repository. No agent has been watched with it yet, so whether it saves time is not known.
