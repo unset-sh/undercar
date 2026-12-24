@@ -32,6 +32,7 @@ pub enum Event {
     /// The agent called Undercar itself. `tool` is the call.
     Call,
     /// A test that names the rule `target` ran, or should have. `detail` names the test.
+    /// `tool` stands for the version of what the rule names.
     Rule,
     /// The agent wanted to finish. `result` says whether it was held back, `detail` stands for the
     /// version of the files.

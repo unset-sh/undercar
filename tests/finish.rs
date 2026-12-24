@@ -466,14 +466,14 @@ fn a_unit_test_is_found_in_every_place_that_cargo_allows() {
 }
 
 #[test]
-fn a_commit_alone_runs_no_test_again_and_any_change_does() {
+fn a_test_runs_again_only_if_something_its_rule_names_changed() {
     let repo = Repo::new();
     let runs = || {
         let (_, log) = repo.run(&["log", "--csv"], "");
-        log.lines().filter(|l| l.contains(",passed,")).count()
+        let ran = |l: &&str| l.contains(",passed,") || l.contains(",failed,");
+        log.lines().filter(ran).count()
     };
     repo.write("docs/text.md", "good\n");
-    repo.write("run.sh", "#!/bin/sh\n");
     repo.start("s");
     repo.write("src/lib.rs", "pub fn start() -> u8 {\n    2 + 3\n}\n");
     assert_eq!(repo.stop("s"), "");
@@ -482,26 +482,72 @@ fn a_commit_alone_runs_no_test_again_and_any_change_does() {
     repo.git(&["commit", "--quiet", "-m", "y"]);
     assert_eq!(repo.stop("s"), "");
     assert_eq!(runs(), 1);
-    // The rule names none of these files, but its test can read them.
-    let mode = || {
-        let path = repo.0.path().join("run.sh");
-        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
-        fs::set_permissions(path, mode).unwrap();
-    };
-    let changes: [&dyn Fn(); 5] = [
-        &|| repo.write("docs/text.md", "better\n"),
-        &|| repo.write("src/data.bin", "\0"),
-        &|| repo.write("src/data.bin", "\0\0"),
-        &mode,
-        &|| {
-            repo.git(&["init", "--quiet", "inner"]);
-            repo.write("inner/x.txt", "x\n");
-        },
+    // The rule names none of these.
+    repo.write("docs/text.md", "better\n");
+    repo.write("src/valve.rs", "pub fn open() {}\n");
+    assert_eq!(repo.stop("s"), "");
+    assert_eq!(runs(), 1);
+    // Its file, its test, its own text and what builds the test.
+    let note = fs::read_to_string(repo.0.path().join(NOTE)).unwrap();
+    let cargo = "[package]\nname = \"pump\"\nedition = \"2024\"\nversion = \"0.2.0\"\n";
+    let changes = [
+        (
+            "src/lib.rs",
+            "pub fn start() -> u8 {\n    1 + 4\n}\n".into(),
+        ),
+        (TESTS, format!("{GOOD}\n#[test]\nfn more() {{}}\n")),
+        (NOTE, format!("{note}\nMore.\n")),
+        ("Cargo.toml", cargo.into()),
     ];
-    for (n, change) in changes.iter().enumerate() {
-        change();
-        assert_eq!(repo.stop("s"), "");
-        assert_eq!(runs(), n + 2, "change {n}");
+    for (n, (path, text)) in changes.iter().enumerate() {
+        repo.write(path, text);
+        assert_eq!(repo.stop("s"), "", "{path}");
+        assert_eq!(runs(), n + 2, "{path}");
+    }
+    // After a failure, any change can be the repair, and once it holds again the test rests.
+    repo.write("src/lib.rs", "pub fn start() -> u8 {\n    7\n}\n");
+    assert!(repo.stop("s").contains("failed"));
+    repo.write("docs/text.md", "best\n");
+    repo.stop("s");
+    assert_eq!(runs(), 7);
+    repo.write("src/lib.rs", "pub fn start() -> u8 {\n    5\n}\n");
+    repo.stop("s");
+    repo.write("docs/text.md", "last\n");
+    repo.stop("s");
+    assert_eq!(runs(), 8);
+}
+
+#[test]
+fn a_test_runs_again_for_every_kind_of_file_that_its_rule_names() {
+    let repo = Repo::new();
+    let runs = || {
+        let (_, log) = repo.run(&["log", "--csv"], "");
+        log.lines().filter(|l| l.contains(",passed,")).count()
+    };
+    let note = fs::read_to_string(repo.0.path().join(NOTE)).unwrap();
+    let files = "files: [src/lib.rs, docs/text.md, assets, \"src/twice.rs#same\"]";
+    let named = note.replace("files: [src/lib.rs]", files);
+    assert_ne!(named, note);
+    repo.write(NOTE, &named);
+    repo.start("s");
+    repo.write("src/lib.rs", "pub fn start() -> u8 {\n    2 + 3\n}\n");
+    assert_eq!(repo.stop("s"), "");
+    assert_eq!(runs(), 1);
+    let changes = [
+        ("docs/text.md", "better\n"),
+        ("assets/a.bin", "\0\u{1}"),
+        ("assets/a.bin", "\0\u{2}"),
+        ("src/twice.rs", "fn same() {}\nmod a { fn same() {} }\n"),
+        ("src/twice.rs", "fn same() {}\nmod b { fn same() {} }\n"),
+        // Whatever the rule names, these can decide how a test runs.
+        ("vite.config.ts", "export default {}\n"),
+        ("pytest.ini", "[pytest]\n"),
+        ("data/pumps.csv", "1\n"),
+    ];
+    for (n, (path, text)) in changes.iter().enumerate() {
+        repo.write(path, text);
+        repo.stop("s");
+        assert_eq!(runs(), n + 2, "{path}");
     }
 }
 

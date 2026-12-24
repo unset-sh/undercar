@@ -1634,7 +1634,14 @@ fn stop(input: &Value, log: &Log) -> Result<(Option<String>, Vec<Row>)> {
         return Ok((None, Vec::new()));
     }
     let before = Snapshot::at_in(&log.here.root, &base)?;
-    let all = finish::look(&files, &before, TESTS);
+    // Only the last run of a rule counts, and every test of it has to have passed.
+    let passed = |rule: &str, version: &str| {
+        let ran = |r: &&Row| r.event == Event::Rule && r.target == rule;
+        let rows = log.rows.iter().rev().skip_while(|r| !ran(r));
+        let mut last = rows.take_while(|r| r.event != Event::Finish).filter(ran);
+        last.clone().next().is_some() && last.all(|r| r.tool == version && r.result == "passed")
+    };
+    let all = finish::look_again(&files, &before, TESTS, passed);
     let bad = ["failed", "skipped", "missing"];
     let told = log.rows.iter().filter(|r| r.event == Event::Rule);
     let told = told.filter(|r| bad.contains(&r.result.as_str()));
@@ -1643,6 +1650,7 @@ fn stop(input: &Value, log: &Log) -> Result<(Option<String>, Vec<Row>)> {
     let mut hold = Vec::new();
     for rule in &all.rules {
         let row = |result: &str, detail: String| Row {
+            tool: rule.version.clone(),
             target: rule.path.clone(),
             result: result.into(),
             detail,
