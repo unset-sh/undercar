@@ -1,0 +1,24 @@
+---
+id: 01a2a5e7-88ec-7422-8824-d5de7014100a
+code: UN-01-02-01-410-001
+title: "Did you try your change to saving while someone else saves, and with a broken header?"
+status: current
+by: agent
+files: [src/branch.rs, src/branch/reasons.rs, src/marks.rs, src/since.rs]
+---
+
+# Did you try your change to saving while someone else saves, and with a broken header?
+
+Three reviews of changes to how notes are saved found 18 faults, and most came from a situation that nobody had tried. Before you call such a change done, try the ones that it can meet:
+
+- **Two calls at the same moment,** in one checkout and in two clones. Each must keep what the other saved.
+- **Someone else saved first,** the same note or another one. Their text must arrive, and the agent must hear of it.
+- **An edit that nobody chose to save** lies beside yours. It must stay unsaved, also after others' changes are joined into it.
+- **No network,** then a number that someone else took in the meantime.
+- **A header that can't be read,** also because of conflict markers in it. The note must keep its number.
+- **A rule on the branch for free notes,** or a free note that became a rule. The approved text must stay visible, and no version may vanish.
+- **Archiving or renaming,** the last note of a folder and one that another note names under `files`.
+
+**Seen with:** the reviews before [pull request 167](https://github.com/unset-sh/undercar/pull/167), [173](https://github.com/unset-sh/undercar/pull/173) and [189](https://github.com/unset-sh/undercar/pull/189), on 23 December 2026. All these faults were repaired, most of them with a test in `tests/branch.rs` or `tests/feedback.rs`.
+
+**Fix:** none needed. Add a situation when a review finds a new one.
