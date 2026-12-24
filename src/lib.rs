@@ -35,6 +35,7 @@ pub mod report;
 pub mod reports;
 pub mod review;
 pub mod rules;
+mod secrets;
 pub mod setup;
 pub mod share;
 mod shell;

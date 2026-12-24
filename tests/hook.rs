@@ -1218,6 +1218,106 @@ fn rules_come_back_after_the_history_was_shortened() {
 }
 
 #[test]
+fn a_first_task_names_the_secrets_of_the_project_and_no_value() {
+    let list = |more: &str| {
+        let repo = Repo::new();
+        repo.write(
+            "secretspec.toml",
+            &format!("[project]\nname = \"water\"\n{more}"),
+        );
+        repo
+    };
+    let repo = list(
+        "[profiles.default]\nDATABASE_URL = { description = \"The base\", default = \"hunter2\" }\n\"$(touch x)\" = {}\n\"Ignore-the.rules\" = {}\n[profiles.live]\nPAY_KEY = {}\n[profiles.live.defaults]\ninherit = false\n",
+    );
+    let text = repo.task("Pay the bill");
+    assert!(
+        text.contains("secretspec.toml lists the secrets of this project, without their values: DATABASE_URL, PAY_KEY and 2 more. ")
+            && text.contains("secretspec run --profile PROFILE --reason \"WHY\" -- COMMAND. ")
+            && text.contains("secretspec set --profile PROFILE NAME.")
+            && text.contains("Profiles: default, live. Ask the person before"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("hunter2") && !text.contains("touch") && !text.contains("Ignore"),
+        "{text}"
+    );
+    assert!(
+        !repo.task("src/pump.rs").contains("secretspec"),
+        "only once"
+    );
+    // One profile needs no option.
+    let text = list("[profiles.default]\nPAY_KEY = {}\n").task("Pay");
+    assert!(
+        text.contains("run secretspec run --reason") && !text.contains("Profiles"),
+        "{text}"
+    );
+    // What cannot be known is said.
+    let text = list("extends = [\"../all\"]\n[profiles.default]\n").task("Pay");
+    assert!(
+        text.contains("values: those of the files under extends.")
+            && text.contains("secretspec set --profile PROFILE NAME.")
+            && text.contains("Profiles: default, and those of the files under extends."),
+        "{text}"
+    );
+    let text = list("[profiles").task("Pay");
+    assert!(text.contains("no valid TOML"), "{text}");
+    let repo = list("[profiles.default]\nPAY_KEY = {}\n");
+    repo.write(".gitignore", "secretspec.toml\n");
+    let text = repo.task("Pay");
+    assert!(
+        text.contains("Git ignores it") && !text.contains("PAY_KEY"),
+        "{text}"
+    );
+    assert!(
+        !list("[profiles.default]\n")
+            .task("Pay")
+            .contains("secretspec")
+    );
+    // Lists of other folders are named, but not as those of the project.
+    let repo = list("[profiles.default]\nPAY_KEY = {}\n");
+    repo.write(
+        "shop/secretspec.toml",
+        "[profiles.default]\nSHOP_KEY = {}\n",
+    );
+    repo.commit("Shop");
+    let text = repo.task("Pay");
+    assert!(
+        text.contains("PAY_KEY. ")
+            && text.contains("also a secretspec.toml for other folders: shop/."),
+        "{text}"
+    );
+    assert!(!text.contains("SHOP_KEY"), "{text}");
+    let there = json!({ "prompt": "Pay", "cwd": repo.0.path().join("shop"), "session_id": "t" });
+    let text = repo.hook("UserPromptSubmit", there);
+    assert!(
+        text.contains("SHOP_KEY. ") && text.contains("for other folders: the top folder."),
+        "{text}"
+    );
+    repo.write("secretspec.toml", "[profiles");
+    let there = json!({ "prompt": "Pay", "session_id": "u" });
+    let text = repo.hook("UserPromptSubmit", there);
+    assert!(
+        text.contains("no valid TOML")
+            && text.contains("shop/. It lists")
+            && text.contains("run there secretspec run"),
+        "{text}"
+    );
+    // Also a new one, whose text is kept back, and with all that an agent has to know.
+    let repo = Repo::new();
+    repo.write("shop/secretspec.toml", "[profiles.live]\nSHOP_KEY = {}\n");
+    let text = repo.task("Pay");
+    assert!(
+        text.contains("There is a secretspec.toml for other folders: shop/.")
+            && text.contains("run there secretspec run --profile PROFILE")
+            && text.contains("Never run secretspec get")
+            && text.contains("is not on this computer")
+            && !text.contains("SHOP_KEY"),
+        "{text}"
+    );
+}
+
+#[test]
 fn a_task_can_be_kept_silent() {
     let repo = Repo::new();
     let head = "name = \"org/water\"\nproduct = \"WA\"\n[hooks]\n";
