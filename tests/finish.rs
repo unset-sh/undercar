@@ -177,12 +177,12 @@ fn a_test_that_no_longer_checks_its_rule_counts_as_failed() {
     let renamed = GOOD.replace("starts_slowly", "starts_well");
     let weaker = GOOD.replace("5,", "7,").replace("pump::start()", "4");
     for (path, text, reason, summary) in [
-        (TESTS, ignored.as_str(), "is skipped", "` is skipped"),
+        (TESTS, ignored.as_str(), "is skipped", ") is skipped"),
         (
             TESTS,
             gone,
             "no longer names this rule, or is gone",
-            "` no longer names this rule, or is gone",
+            ") no longer names this rule, or is gone",
         ),
         (
             TESTS,
@@ -311,7 +311,7 @@ fn a_unit_test_is_not_taken_for_one_of_the_same_name() {
             &[if good {
                 "tests pass**"
             } else {
-                "#holds` failed"
+                "`holds` (`src/valve/mod.rs:3`) failed"
             }],
         );
     }
@@ -517,7 +517,10 @@ fn a_test_counts_that_only_the_rule_names() {
     repo.git(&["checkout", "--quiet", "-b", "work"]);
     repo.write("src/lib.rs", "pub fn start() -> u8 {\n    12\n}\n");
     let (good, page) = repo.summary();
-    assert!(!good && page.contains("#other` failed"), "{page}");
+    assert!(
+        !good && page.contains("`other` (`tests/pump.rs:6`) failed"),
+        "{page}"
+    );
 }
 
 #[test]
@@ -532,10 +535,13 @@ fn node_runs_one_test_by_its_name() {
     repo.write("package.json", package);
     for (text, said) in [
         (test.to_owned(), "1 test: It starts"),
-        (test.replace("+ 1", "+ 2"), "adds (1) + \"one\"` failed: "),
+        (
+            test.replace("+ 1", "+ 2"),
+            "(`test/add.test.js:3`) failed: ",
+        ),
         (
             test.replace("test('adds", "test.skip('adds"),
-            "adds (1) + \"one\"` is skipped",
+            "(`test/add.test.js:3`) is skipped",
         ),
     ] {
         repo.write(path, &text);
@@ -678,7 +684,7 @@ fn a_new_test_is_a_proof_only_if_the_old_code_fails_it() {
     repo.write("local.txt", "x");
     repo.write(
         "tests/local.rs",
-        "#[test]\nfn reads() {\n    std::fs::read(\"local.txt\").unwrap();\n}\n",
+        "#[test]\nfn reads() {\n    assert!(std::path::Path::new(\"local.txt\").exists());\n}\n",
     );
     let status = || {
         let mut git = Command::new("git");
@@ -699,7 +705,7 @@ fn a_new_test_is_a_proof_only_if_the_old_code_fails_it() {
         &[
             "- **2 new or changed tests failed on the old code and passed on the new:** `opens_wide` (`src/valve.rs:8`), `is_wide` (`tests/wide.rs:1`). Undercar ran both.",
             "- **1 new or changed test passed on the old code too,** which is no proof that this change works: `is_useless` (`tests/wide.rs:5`).",
-            "- **1 new or changed test could not be tried on the old code,** because it lacks what they call: `stops`",
+            "- **1 new or changed test could not be tried on the old code,** because it may lack what they need: `stops`",
             "- `tests/local.rs#reads`: `in a copy it does not pass with the new code: ",
         ],
     );
@@ -738,10 +744,7 @@ fn what_needs_eyes_links_to_its_lines_and_later_changes_are_named() {
 
     // One test is gone, and one only checks more.
     let text = GOOD.split("#[test]\nfn other").next().unwrap();
-    repo.write(
-        TESTS,
-        &text.replace("    assert", "    pump::start();\n    assert"),
-    );
+    repo.write(TESTS, &text.replace(";\n}", ";\n    pump::start();\n}"));
     repo.write(
         "Cargo.toml",
         "[package]\nname = \"pump\"\nedition = \"2024\"\n\n[target.'cfg(windows)'.dependencies]\nwin = \"1\"\n",
@@ -790,19 +793,211 @@ fn what_needs_eyes_links_to_its_lines_and_later_changes_are_named() {
             "- **Reviewed at {short},** and no code changed since."
         )],
     );
+    // Both sides changed a file, and nobody edited it here after the review.
+    repo.git(&["checkout", "--quiet", "-b", "theirs", &base]);
+    repo.write(TESTS, &format!("// Top.\n\n{GOOD}"));
+    repo.git(&["commit", "--quiet", "-am", "theirs"]);
+    repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    repo.git(&["checkout", "--quiet", "main"]);
+    repo.git(&["merge", "--quiet", "-m", "merge", "theirs"]);
+    let page = reviewed(&head);
+    has(
+        &page,
+        &[&format!(
+            "- **1 file changed after the review** of {short} only through a merge: [`tests/pump.rs`]"
+        )],
+    );
+    assert!(!page.contains("edited after the review"), "{page}");
+
     repo.write("README.md", "Words.\n");
     repo.write("db/migrations/1 a.sql", "drop table y;\n");
     has(
         &reviewed(&head),
         &[
-            &format!(
-                "- **1 file changed after the review** of {short}: `db/migrations/1 a.sql`.\n"
-            ),
+            &format!("- **1 file edited after the review** of {short}: `db/migrations/1 a.sql`.\n"),
             "- **2 files not committed,**",
         ],
     );
     assert!(
         reviewed("nothing").is_empty(),
         "an unknown commit is an error"
+    );
+}
+
+#[test]
+fn the_copy_reaches_nothing_outside_and_no_leftover_makes_a_proof() {
+    let repo = Repo::new();
+    let outside = tempfile::tempdir().unwrap();
+    let kept = outside.path().join("kept.rs");
+    fs::write(&kept, "precious").unwrap();
+    fs::create_dir(outside.path().join("folder")).unwrap();
+    let other = outside.path().join("folder/data.rs");
+    fs::write(&other, "precious").unwrap();
+    let link = |to: &std::path::Path, at: &str| {
+        std::os::unix::fs::symlink(to, repo.0.path().join(at)).unwrap();
+    };
+    link(&kept, "src/a.rs");
+    link(&outside.path().join("folder"), "tests/data");
+    link(&outside.path().join("folder"), "src/gone");
+    let two = |value: u8, first: &str, second: &str| {
+        format!(
+            "pub fn wide() -> u8 {{\n    {value}\n}}\n#[cfg(test)]\nmod one {{\n{first}}}\n#[cfg(test)]\nmod two {{\n    #[test]\n    fn second() {{\n        assert!(crate::two::wide() {second});\n    }}\n}}\n"
+        )
+    };
+    repo.write("src/two.rs", &two(1, "", "> 0"));
+    let lib = "pub mod two;\npub fn start() -> u8 {\n    5\n}\n";
+    repo.write("src/lib.rs", lib);
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "--quiet", "-m", "x"]);
+    repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+
+    for at in ["src/a.rs", "tests/data", "src/gone"] {
+        fs::remove_file(repo.0.path().join(at)).unwrap();
+    }
+    repo.write(
+        "src/a.rs",
+        "#[cfg(test)]\nmod tests {\n    #[test]\n    fn in_a() {}\n}\n",
+    );
+    repo.write("tests/data/data.rs", "// New.\n");
+    repo.write("src/gone/data.rs", "// New.\n");
+    repo.write("src/lib.rs", &format!("mod a;\n{lib}"));
+    let first = "    #[test]\n    fn first() {}\n";
+    repo.write("src/two.rs", &two(2, first, "== 2"));
+    // It fails once, whatever the code does.
+    repo.write(".gitignore", "target\nCargo.lock\nmade\n");
+    repo.write(
+        "tests/twice.rs",
+        "#[test]\nfn twice() {\n    let there = std::path::Path::new(\"made\").exists();\n    std::fs::write(\"made\", \"\").unwrap();\n    assert!(there);\n}\n",
+    );
+    // It only needs a file that is new.
+    repo.write("words.txt", "x");
+    repo.write(
+        "tests/words.rs",
+        "#[test]\nfn reads() {\n    std::fs::read(\"words.txt\").unwrap();\n}\n",
+    );
+    let page = repo.summary().1;
+    assert_eq!(fs::read_to_string(&kept).unwrap(), "precious", "{page}");
+    assert_eq!(fs::read_to_string(&other).unwrap(), "precious", "{page}");
+    has(
+        &page,
+        &[
+            "**1 new or changed test failed on the old code and passed on the new:** `second` (",
+            "- `tests/twice.rs#twice`: `in a copy it does not pass with the new code: ",
+            "because it may lack what they need: `reads` (",
+        ],
+    );
+}
+
+#[test]
+fn a_test_that_only_calls_something_new_is_no_proof_in_other_languages() {
+    if Command::new("node").arg("--version").output().is_err() {
+        return;
+    }
+    let repo = Repo::new();
+    repo.write(
+        "package.json",
+        "{ \"type\": \"module\", \"scripts\": { \"test\": \"node --test\" } }\n",
+    );
+    repo.write("wide.js", "export const wide = () => 1;\n");
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "--quiet", "-m", "x"]);
+    repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    repo.write(
+        "wide.js",
+        "export const wide = () => 2;\nexport const more = () => 0;\n",
+    );
+    let head = "import assert from 'node:assert';\nimport { test } from 'node:test';\n";
+    repo.write(
+        "wide.test.js",
+        &format!("{head}import * as all from './wide.js';\ntest('is wide', () => {{\n  assert.equal(all.wide(), 2);\n}});\ntest('calls', () => {{\n  all.more();\n}});\n"),
+    );
+    repo.write(
+        "more.test.js",
+        &format!(
+            "{head}import {{ more }} from './wide.js';\ntest('loads', () => {{\n  more();\n}});\n"
+        ),
+    );
+    has(
+        &repo.summary().1,
+        &[
+            "**1 new or changed test failed on the old code and passed on the new:** `is wide` (",
+            "**2 new or changed tests could not be tried on the old code,** because it may lack what they need: `loads` (`more.test.js:4`), `calls` (`wide.test.js:7`).",
+        ],
+    );
+}
+
+#[test]
+fn nothing_that_weakens_a_check_hides_and_nothing_breaks_the_page() {
+    let repo = Repo::new();
+    repo.git(&["remote", "add", "origin", "git@github.com:org/water.git"]);
+    let note = fs::read_to_string(repo.0.path().join(NOTE)).unwrap();
+    let odd = note.replace(
+        "It starts with 5 steps.",
+        "It writes `</details>` and `<!--` 5 times.",
+    );
+    repo.write(NOTE, &odd);
+    let second = odd
+        .replace("220-001", "220-002")
+        .replace("000001", "000002");
+    repo.write("undercar/WA-01-01-01-220-002-two.md", &second);
+    let both = GOOD.replacen("// ", "// WA-01-01-01-220-002 ", 1);
+    repo.write(TESTS, &both);
+    repo.write("other.rs", "a\n");
+    repo.write("a.bin", "\0a");
+    repo.write(
+        "package.json",
+        "{\n  \"scripts\": {\n    \"eslint\": \"eslint .\"\n  }\n}\n",
+    );
+    repo.write("tsconfig.json", "{\n  \"strict\": true\n}\n");
+    repo.write("go.mod", "module x\n");
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "--quiet", "-m", "x"]);
+    repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+
+    let early = both.replace("    assert_eq", "    if true { return; }\n    assert_eq");
+    repo.write(TESTS, &early);
+    repo.write(
+        "package.json",
+        "{\n  \"scripts\": {\n    \"eslint\": \"eslint .\"\n  },\n  \"devDependencies\": {\n    \"eslint\": \"1\"\n  }\n}\n",
+    );
+    repo.write("tsconfig.json", "{\n  \"strict\": false\n}\n");
+    repo.write(
+        "go.mod",
+        "module x\n\nrequire (\n\texample.org/a v1.2.3\n)\n",
+    );
+    repo.write("other.rs", "b\n");
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "--quiet", "-m", "y"]);
+    let reviewed = repo.head();
+    repo.write("other.rs", "a\n");
+    repo.write("a.bin", "\0b");
+    repo.git(&["commit", "--quiet", "-am", "z"]);
+    let page = repo
+        .run(&["check", "--summary", "--reviewed", &reviewed], "")
+        .1;
+    let (_, folded) = page.split_once("</summary>").unwrap();
+    assert_eq!(folded.matches("</details>").count(), 1, "{page}");
+    assert!(!folded.contains("<!--"), "{page}");
+    has(
+        &page,
+        &[
+            "**An earlier test was changed,** so it may allow what it caught before: [`starts_slowly`](",
+            "/package.json#L6)",
+            "/go.mod#L4)",
+            "**The settings of a check were changed,** so it may let more through: [`tsconfig.json`](",
+            "/tsconfig.json#L2)",
+            "**The tests of the rules it touches pass:** 1 test for 2 rules.",
+            &format!("**2 files edited after the review** of {reviewed}: [`a.bin`]("),
+            "[`other.rs`](",
+        ],
+    );
+
+    repo.write(TESTS, &both.replacen("#[test]", "#[test]\n#[ignore]", 1));
+    repo.git(&["commit", "--quiet", "-am", "w"]);
+    has(
+        &repo.summary().1,
+        &[
+            "- **A test of the rule WA-01-01-01-220-001 is not in order:** [`starts_slowly`](https://github.com/org/water/blob/",
+        ],
     );
 }

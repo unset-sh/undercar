@@ -12,6 +12,7 @@ use crate::{
 };
 use sha2::{Digest, Sha256};
 use std::{
+    collections::BTreeSet,
     fmt::Write,
     time::{Duration, Instant},
 };
@@ -21,8 +22,8 @@ const LINKS: usize = 5;
 
 /// What a second agent looked at, as far as this change goes.
 enum Review {
-    /// The files that changed since.
-    Of(String, Vec<String>),
+    /// The files that somebody edited since, and those that only a merge changed.
+    Of(String, (Vec<String>, Vec<String>)),
     None,
     /// The change needs none.
     Needless,
@@ -106,7 +107,25 @@ impl Page<'_> {
 
     /// One line for each kind of thing that needs eyes, with its places.
     fn look_here(&self) -> Vec<String> {
-        let (mut out, named) = self.all.wrong();
+        let mut out = Vec::new();
+        let mut named = BTreeSet::new();
+        for rule in &self.all.rules {
+            for (name, what) in rule.wrong() {
+                let test = rule.tests.iter().find(|(t, _)| id(t) == name);
+                let gone = self.all.first.iter().find(|p| p.what == name);
+                let link = match (test, gone) {
+                    (Some((test, _)), _) => self.test(test),
+                    (_, Some(p)) => self.link(&name, &p.path, p.lines, p.why.gone()),
+                    _ => format!("`{}`", plain(&name)),
+                };
+                let what = words(&what);
+                out.push(format!(
+                    "**A test of the rule {} is not in order:** {link} {what}",
+                    rule.code
+                ));
+                named.insert(name);
+            }
+        }
         // A failed test that was edited needs both lines.
         let said = |p: &Point| {
             p.why == Why::TestExtended || p.why != Why::TestEdited && named.contains(&p.what)
@@ -136,6 +155,11 @@ fn few(all: impl ExactSizeIterator<Item = String>) -> String {
     out
 }
 
+/// Text from the repository outside of a code span, where a tag would count.
+fn words(text: &str) -> String {
+    plain(text).replace('<', "&lt;")
+}
+
 fn section(out: &mut String, title: &str, lines: &[String], ask: &str) {
     if lines.is_empty() && ask.is_empty() {
         return;
@@ -157,20 +181,23 @@ fn source(path: &str) -> bool {
 fn write(page: &Page, proof: &std::result::Result<Proof, String>, review: &Review) -> String {
     let all = page.all;
     let (mut good, mut open, mut without) = (Vec::new(), Vec::new(), Vec::new());
-    let mut passed = 0;
+    let mut passed = BTreeSet::new();
+    let mut unclear = BTreeSet::new();
     for rule in &all.rules {
         for (test, said) in &rule.tests {
             if let Said::Unknown(why) = said {
+                unclear.insert(id(test));
                 let test = plain(&id(test));
-                open.push(format!("{}: `{test}` ({})", rule.code, plain(why)));
+                open.push(format!("{}: `{test}` ({})", rule.code, words(why)));
             }
         }
-        let text = plain(&rule.text);
+        let text = words(&rule.text);
         if rule.tests.is_empty() && rule.wrong().is_empty() {
             without.push(format!("{}: {text}", rule.code));
         } else if !rule.tests.is_empty() && rule.tests.iter().all(|(_, s)| *s == Said::Passed) {
             let n = rule.tests.len();
-            passed += n;
+            // One test can name several rules.
+            passed.extend(rule.tests.iter().map(|(t, _)| id(t)));
             good.push(format!("{}, {}: {text}", rule.code, count(n, "test")));
         }
     }
@@ -193,13 +220,13 @@ fn write(page: &Page, proof: &std::result::Result<Proof, String>, review: &Revie
             if !proof.new.is_empty() {
                 let tests = page.tests(proof.new.iter());
                 let n = count(proof.new.len(), "new or changed test");
-                doubts.push(format!("**{n} could not be tried on the old code,** because it lacks what they call: {tests}."));
+                doubts.push(format!("**{n} could not be tried on the old code,** because it may lack what they need: {tests}."));
             }
             let line = |(t, why): &(Test, String)| format!("`{}`: `{}`", plain(&id(t)), plain(why));
             old.extend(proof.good.iter().map(line));
             untried.extend(proof.open.iter().map(line));
         }
-        Err(why) => untried.push(plain(why)),
+        Err(why) => untried.push(words(why)),
     }
     if !untried.is_empty() {
         doubts.push("**Not every new or changed test could be tried on the old code.** The reasons are below.".into());
@@ -207,17 +234,17 @@ fn write(page: &Page, proof: &std::result::Result<Proof, String>, review: &Revie
     if all.new.is_empty() && all.edited.is_empty() && all.changed.iter().any(|p| source(p)) {
         doubts.push("**No test is new or changed,** so none shows that this change works.".into());
     }
-    if passed > 0 {
+    if !passed.is_empty() {
         checked.push(format!(
             "**The tests of the rules it touches pass:** {} for {}.",
-            count(passed, "test"),
+            count(passed.len(), "test"),
             count(good.len(), "rule")
         ));
     }
     if !open.is_empty() {
         doubts.push(format!(
             "**Not complete:** {} of touched rules could not run, so nothing is known about them.",
-            count(open.len(), "test")
+            count(unclear.len(), "test")
         ));
     }
     if !without.is_empty() {
@@ -227,13 +254,36 @@ fn write(page: &Page, proof: &std::result::Result<Proof, String>, review: &Revie
             if without.len() == 1 { "has" } else { "have" }
         ));
     }
+    // A folder such as `test-runner` can hold the program itself.
+    let shown = all.shown();
+    let helps =
+        |p: &String| is_test(p) && symbols(p, "").is_some() && !shown.iter().any(|t| t.path == *p);
+    if !shown.is_empty() && !all.changed.iter().any(|p| source(p)) && all.changed.iter().any(helps)
+    {
+        doubts.push("**No new or changed test was tried on the old code,** because all changed code seems to belong to tests.".into());
+    }
     match review {
-        Review::Of(commit, since) if since.is_empty() => {
+        Review::Of(commit, (edited, merged)) if edited.is_empty() && merged.is_empty() => {
             checked.push(format!("**Reviewed at {commit},** and no code changed since."));
         }
-        Review::Of(commit, since) => {
-            let files = few(since.iter().map(|p| page.link(p, p, None, !page.now.exists(p))));
-            doubts.push(format!("**{} changed after the review** of {commit}: {files}.", count(since.len(), "file")));
+        Review::Of(commit, (edited, merged)) => {
+            let files = |all: &[String]| {
+                few(all.iter().map(|p| page.link(p, p, None, !page.now.exists(p))))
+            };
+            if !edited.is_empty() {
+                doubts.push(format!(
+                    "**{} edited after the review** of {commit}: {}.",
+                    count(edited.len(), "file"),
+                    files(edited)
+                ));
+            }
+            if !merged.is_empty() {
+                doubts.push(format!(
+                    "**{} changed after the review** of {commit} only through a merge: {}.",
+                    count(merged.len(), "file"),
+                    files(merged)
+                ));
+            }
         }
         Review::None => doubts.push("**No review is named.** <!-- After one: undercar check --summary --reviewed COMMIT -->".into()),
         Review::Needless => {}
@@ -293,7 +343,7 @@ fn write(page: &Page, proof: &std::result::Result<Proof, String>, review: &Revie
         long |= list(&mut out, title, lines);
     }
     if parts.iter().all(|(_, lines)| lines.is_empty()) {
-        out += "\nNo rule and no test was touched.\n";
+        out += "\nThere is nothing more to say about it.\n";
     }
     if long {
         out += "\nThis is more than fits on one page. Smaller changes are easier to review.\n";
@@ -323,12 +373,13 @@ pub fn summary(
         _ if files.iter().all(|p| explains(p)) => Review::Needless,
         None => Review::None,
         Some(seen) => {
-            let after = changed(now, seen);
-            // What came in from the main branch is not part of this change.
-            let after = after
-                .into_iter()
-                .filter(|p| files.contains(&p.as_str()) && !explains(p));
-            Review::Of(seen.commit.to_string()[..7].to_owned(), after.collect())
+            let after = changed(now, seen).into_iter().filter(|p| !explains(p));
+            let (mut edited, mut merged) = now.edited_since(after.collect(), seen, &before);
+            // A merge also brings in files that this change leaves alone.
+            merged.retain(|p| files.contains(&p.as_str()));
+            let config = now.config.as_ref();
+            edited.retain(|p| config.and_then(|c| c.on_branch(p)).is_none());
+            Review::Of(seen.commit.to_string()[..7].to_owned(), (edited, merged))
         }
     };
     let tests = all.shown();

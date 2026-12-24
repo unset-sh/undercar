@@ -87,6 +87,7 @@ pub(crate) enum Why {
     Data,
     Package,
     Automatic,
+    Checks,
 }
 
 /// Something in the change that a person should see.
@@ -122,6 +123,7 @@ impl Why {
             Self::Data => "**Stored data changes,** which can be hard to undo",
             Self::Package => "**New code from outside** comes in",
             Self::Automatic => "**What runs by itself** was changed",
+            Self::Checks => "**The settings of a check were changed,** so it may let more through",
         }
     }
 }
@@ -149,6 +151,7 @@ impl Point {
             Why::FileGone => format!("A file is deleted: `{what}`"),
             Why::Data => format!("Stored data changes, which can be hard to undo: `{what}`"),
             Why::Package => format!("A new package: `{what}` in `{}`", plain(&self.path)),
+            Why::Checks => format!("The settings of a check were changed: `{what}`"),
             Why::Automatic => format!("What runs by itself was changed: `{what}`"),
         }
     }
@@ -173,11 +176,28 @@ fn code(text: &str) -> Vec<&str> {
     lines.flat_map(str::split_whitespace).collect()
 }
 
-/// Whether a test still holds every line that it had, in the same order.
+/// Whether a test is the same as before up to its end, where only new lines were added. An early
+/// `return` or another mark above it would change what the old lines do.
 fn extends(now: &str, before: &str) -> bool {
-    let mut now = now.lines().map(str::trim);
-    let mut before = before.lines().map(str::trim).filter(|l| !l.is_empty());
-    before.all(|line| now.any(|l| l == line))
+    let mut old: Vec<_> = before.lines().filter(|l| !l.trim().is_empty()).collect();
+    while old.last().is_some_and(|l| l.trim().starts_with(['}', ')'])) {
+        old.pop();
+    }
+    let now = now.lines().filter(|l| !l.trim().is_empty());
+    now.take(old.len()).eq(old)
+}
+
+/// The lines from the first to the last difference, counted from 1. `None` if the file is new.
+fn span(now: &str, before: &str) -> Option<(usize, usize)> {
+    let (now, before): (Vec<_>, Vec<_>) = (now.lines().collect(), before.lines().collect());
+    if before.is_empty() || now.is_empty() {
+        return None;
+    }
+    let same = now.iter().zip(&before).take_while(|(a, b)| a == b).count();
+    let end = now[same..].iter().rev().zip(before[same..].iter().rev());
+    let end = now.len() - end.take_while(|(a, b)| a == b).count();
+    let from = (same + 1).min(now.len());
+    Some((from, end.max(from)))
 }
 
 /// The rules in force, by their path.
@@ -219,7 +239,9 @@ fn guards(files: &Snapshot, rule: &Header, codes: &[&String]) -> Vec<Test> {
 pub(crate) fn changed(now: &Snapshot, before: &Snapshot) -> BTreeSet<String> {
     let paths: BTreeSet<_> = now.files.keys().chain(before.files.keys()).collect();
     let differs = |path: &&String| {
-        now.exists(path) != before.exists(path) || now.text(path) != before.text(path)
+        now.exists(path) != before.exists(path)
+            || now.text(path) != before.text(path)
+            || now.text(path).is_none() && !now.same(before, path)
     };
     paths.into_iter().filter(differs).cloned().collect()
 }
@@ -231,9 +253,72 @@ pub(crate) fn explains(path: &str) -> bool {
     kind.is_some_and(|k| ["md", "rst", "adoc"].contains(&k))
 }
 
+/// The line where a file asks for this package, counted from 1.
+fn listed(path: &str, text: &str, package: &str) -> Option<usize> {
+    let list = |l: &str| l.to_lowercase().contains("dependenc");
+    // The other files hold nothing but packages.
+    let mut inside = !(path.ends_with("package.json") || path.ends_with(".toml"));
+    let mut lines = text.lines().map(str::trim);
+    let found = lines.position(|line| {
+        // A table or an object starts, or a list of packages.
+        if line.starts_with('[') || line.ends_with('{') || list(line) && line.contains('=') {
+            inside = list(line);
+        }
+        inside && names(line, package)
+    });
+    Some(found? + 1)
+}
+
+/// The part of a file that sets what tests, formatters or linters accept.
+fn checks(path: &str, text: &str) -> String {
+    let file = path.rsplit('/').next().unwrap_or(path);
+    let starts = [
+        "tsconfig",
+        ".eslintrc",
+        "eslint.config.",
+        "jest.config.",
+        "vitest.config.",
+        ".prettierrc",
+        "biome.json",
+    ];
+    let whole = [
+        "ruff.toml",
+        ".ruff.toml",
+        "clippy.toml",
+        ".clippy.toml",
+        "rustfmt.toml",
+        ".rustfmt.toml",
+        "mypy.ini",
+        "pytest.ini",
+        "tox.ini",
+        "setup.cfg",
+        "deny.toml",
+        ".flake8",
+    ];
+    if whole.contains(&file) || starts.iter().any(|s| file.starts_with(s)) {
+        return text.to_owned();
+    }
+    let part = match file {
+        "Cargo.toml" => ["[lints", "[workspace.lints"],
+        // Poetry keeps its packages there, which are listed as packages.
+        "pyproject.toml" => ["[tool.", "[[tool."],
+        _ => return String::new(),
+    };
+    let mut inside = false;
+    let lines = text.lines().filter(|line| {
+        if line.starts_with('[') {
+            let ours = part.iter().any(|p| line.starts_with(p));
+            inside = ours && !line.starts_with("[tool.poetry");
+        }
+        inside
+    });
+    lines.collect::<Vec<_>>().join("\n")
+}
+
 /// Whether a line of a file that lists packages is about this one.
 fn names(line: &str, package: &str) -> bool {
-    let line = line.trim_start().trim_start_matches(['"', '\'']);
+    let line = line.trim_start().trim_start_matches("require ");
+    let line = line.trim_start_matches(['"', '\'']);
     let rest = line.strip_prefix(package);
     rest.is_some_and(|r| !r.starts_with(|c: char| c.is_alphanumeric() || "-_./".contains(c)))
 }
@@ -286,7 +371,21 @@ fn packages(path: &str, text: &str) -> BTreeSet<String> {
                 .filter_map(|(_, v)| v.as_object());
             out.extend(all.flat_map(|v| v.keys().cloned()));
         }
-        _ if file.starts_with("requirements") && file.ends_with(".txt") => {
+        "go.mod" => {
+            // `require example.org/a v1.2.3`, alone or in a block.
+            let lines = text
+                .lines()
+                .map(|l| l.trim().trim_start_matches("require "));
+            let words = lines.map(|l| l.split_whitespace().collect::<Vec<_>>());
+            let asks = |w: &Vec<&str>| w.len() > 1 && w[1].starts_with('v') && !w.contains(&"=>");
+            out.extend(words.filter(asks).map(|w| w[0].to_owned()));
+        }
+        _ if file.ends_with(".txt")
+            && path
+                .rsplit('/')
+                .take(2)
+                .any(|f| f.starts_with("requirements")) =>
+        {
             let lines = text.lines().map(str::trim);
             let lines = lines.filter(|l| !l.is_empty() && !l.starts_with(['#', '-']));
             out.extend(lines.map(name));
@@ -302,14 +401,20 @@ fn by_itself(path: &str) -> bool {
     let folders = [
         ".github/workflows/",
         ".github/actions/",
+        ".circleci/",
         ".claude/",
         ".codex/",
+        ".husky/",
     ];
-    folders.iter().any(|f| path.starts_with(f)) && !explains(path)
-        || matches!(
-            path,
-            ".undercar.toml" | ".pre-commit-config.yaml" | "prek.toml"
-        )
+    let files = [
+        ".undercar.toml",
+        ".pre-commit-config.yaml",
+        "prek.toml",
+        ".gitlab-ci.yml",
+        "azure-pipelines.yml",
+        "Jenkinsfile",
+    ];
+    folders.iter().any(|f| path.starts_with(f)) || files.contains(&path)
 }
 
 /// Stands for the content of all files here that Git does not ignore. A commit alone changes
@@ -361,7 +466,7 @@ pub fn look(now: &Snapshot, before: &Snapshot, limit: Duration) -> Finish {
                 Some((path, ..)) => (*path).to_owned(),
                 None => (*was).to_owned(),
             },
-            lines: None,
+            lines: ids.get(&old.id).and_then(|(_, new)| span(new, text)),
         });
     }
 
@@ -431,31 +536,34 @@ pub fn look(now: &Snapshot, before: &Snapshot, limit: Duration) -> Finish {
     }));
     for path in &changed {
         let Some(text) = now.text(path) else { continue };
-        let had = packages(path, before.text(path).unwrap_or_default());
+        let old = before.text(path).unwrap_or_default();
+        let had = packages(path, old);
         let new = packages(path, text)
             .into_iter()
             .filter(|p| !had.contains(p));
-        first.extend(new.map(|name| {
-            Point {
-                why: Why::Package,
-                lines: text
-                    .lines()
-                    .position(|l| names(l, &name))
-                    .map(|n| (n + 1, n + 1)),
-                what: name,
-                path: (*path).to_owned(),
-            }
+        first.extend(new.map(|name| Point {
+            why: Why::Package,
+            lines: listed(path, text, &name).map(|n| (n, n)),
+            what: name,
+            path: (*path).to_owned(),
         }));
         let why = match () {
+            () if explains(path) => continue,
             () if by_itself(path) => Why::Automatic,
-            () if path.split('/').any(|f| f == "migrations") && !explains(path) => Why::Data,
+            () if path
+                .split('/')
+                .any(|f| matches!(f, "migrations" | "migrate")) =>
+            {
+                Why::Data
+            }
+            () if checks(path, text) != checks(path, old) => Why::Checks,
             () => continue,
         };
         first.push(Point {
             why,
             what: (*path).to_owned(),
             path: (*path).to_owned(),
-            lines: None,
+            lines: span(text, old),
         });
     }
     first.sort_by_key(|p| p.why);

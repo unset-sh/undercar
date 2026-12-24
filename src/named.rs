@@ -18,6 +18,9 @@ const TAIL: usize = 64 << 10;
 /// How long a program that was asked to stop may take to end.
 const GRACE: Duration = Duration::from_secs(5);
 
+/// What a test says if its whole file could not be loaded.
+pub(crate) const UNLOADED: &str = "its file could not be loaded";
+
 #[derive(Clone, Debug)]
 pub struct Test {
     pub path: String,
@@ -373,16 +376,21 @@ impl Run<'_> {
         })
     }
 
+    /// `whole` says whether a case stands for the file of a test, which could not be loaded.
     fn cases(
         &self,
         which: &[usize],
         report: &str,
         same: impl Fn(&Test, &reports::Case) -> bool,
+        whole: impl Fn(&Test, &reports::Case) -> bool,
     ) -> std::result::Result<Answers, String> {
         let cases = reports::cases(report).map_err(|e| e.to_string())?;
         Ok(self.answers(which, |test| {
-            let mine = cases.iter().filter(|c| same(test, c));
+            let mine = cases.iter().filter(|c| same(test, c) || whole(test, c));
             mine.map(|c| match () {
+                () if c.failed && !same(test, c) => {
+                    Said::Failed(format!("{UNLOADED}: {}", c.why()))
+                }
                 () if c.failed => Said::Failed(c.why().to_owned()),
                 () if c.skipped => Said::Skipped,
                 () => Said::Passed,
@@ -408,15 +416,18 @@ impl Run<'_> {
             argv.extend(paths);
             argv
         })?;
-        self.cases(which, &report, |test, case| {
+        let stem = |test: &Test| {
             let stem = Path::new(&test.path).file_stem().unwrap_or_default();
-            let stem = stem.to_string_lossy();
-            // A file that cannot be loaded is one failed case with the module as its name.
-            case.name.split('[').next() == Some(&test.name)
-                && case.class.split('.').any(|part| part == stem)
-                || case.failed
-                    && case.class.is_empty()
-                    && case.name.rsplit('.').next() == Some(&stem)
+            stem.to_string_lossy().into_owned()
+        };
+        let same = |test: &Test, case: &reports::Case| {
+            let mut parts = case.class.split('.');
+            case.name.split('[').next() == Some(&test.name) && parts.any(|p| p == stem(test))
+        };
+        self.cases(which, &report, same, |test, case| {
+            // It is one failed case with the module as its name.
+            let name = case.name.rsplit('.').next();
+            case.failed && case.class.is_empty() && name == Some(&stem(test))
         })
     }
 
@@ -474,7 +485,8 @@ impl Run<'_> {
                 argv.push(format!("--outputFile={report}"));
                 argv
             })?;
-            return self.cases(which, &report, |t, c| file(t, &c.class) && same(t, &c.name));
+            let same = |t: &Test, c: &reports::Case| file(t, &c.class) && same(t, &c.name);
+            return self.cases(which, &report, same, |_, _| false);
         }
         if let Some((folder, mut argv)) = runner("jest") {
             let paths = self.paths(folder, which)?;
@@ -498,7 +510,8 @@ impl Run<'_> {
                 for suite in mine {
                     let cases = suite["assertionResults"].as_array();
                     if cases.is_none_or(Vec::is_empty) && suite["status"] == "failed" {
-                        out.push(Said::Failed(first(&suite["message"])));
+                        let why = first(&suite["message"]);
+                        out.push(Said::Failed(format!("{UNLOADED}: {why}")));
                     }
                     for case in cases.into_iter().flatten() {
                         if same(test, case["title"].as_str().unwrap_or_default()) {
@@ -543,11 +556,10 @@ impl Run<'_> {
             argv.extend(paths);
             argv
         })?;
-        self.cases(which, &report, |t, c| {
-            // A file that cannot be loaded fails as a test with the name of the file.
-            // Node 22 writes a quotation mark with two levels of escapes.
-            same(t, &c.name.replace("&quot;", "\"")) || c.failed && file(t, &c.name)
-        })
+        // Node 22 writes a quotation mark with two levels of escapes.
+        let same = |t: &Test, c: &reports::Case| same(t, &c.name.replace("&quot;", "\""));
+        // A file that cannot be loaded fails as a test with the name of the file.
+        self.cases(which, &report, same, |t, c| c.failed && file(t, &c.name))
     }
 }
 

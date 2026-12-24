@@ -5,11 +5,17 @@ use crate::{
     connect::clean_git,
     finish::plain,
     links::Source,
-    named::{Said, Test, above, run},
+    named::{Said, Test, UNLOADED, above, run},
     snapshot::Snapshot,
     symbols::{is_test, symbols},
 };
-use std::{collections::BTreeMap, ffi::OsString, fs, path::Path, time::Instant};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ffi::OsString,
+    fs,
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
 
 #[derive(Default)]
 pub struct Proof {
@@ -23,14 +29,24 @@ pub struct Proof {
     pub open: Vec<(Test, String)>,
 }
 
-/// A failure that only says that a name is missing in the old code.
+/// A failure that may only say that something is missing in the old code, such as a new function
+/// or a new file. A bug can look the same, and then a proof is lost, but none is made up.
 fn missing(why: &str) -> bool {
     let signs = [
         "the code does not compile",
+        UNLOADED,
         "ImportError",
         "ModuleNotFoundError",
-        "does not provide an export",
+        "AttributeError",
+        "NameError",
+        "unexpected keyword argument",
+        "is not a function",
+        "is not defined",
+        "is not a constructor",
         "Cannot find module",
+        "FileNotFoundError",
+        "No such file",
+        "ENOENT",
     ];
     signs.iter().any(|s| why.contains(s))
 }
@@ -60,22 +76,58 @@ fn spliced(path: &str, old: &str, new: &str, test: &Test) -> Option<String> {
     Some(lines.join("\n") + "\n")
 }
 
+/// The place of a file in the copy. A link on the way to it could lead outside, so it goes.
+fn inside(copy: &Path, path: &str) -> Result<PathBuf> {
+    let mut at = copy.to_owned();
+    for part in Path::new(path).components() {
+        at.push(part);
+        // Nor can a file hold others.
+        if at.is_symlink() || at.is_file() && at != copy.join(path) {
+            fs::remove_file(&at)?;
+        }
+    }
+    fs::create_dir_all(at.parent().unwrap_or(&at))?;
+    Ok(at)
+}
+
 /// Makes a file of the copy the same as in the checkout.
-fn bring(from: &Path, to: &Path, path: &str) -> Result<()> {
-    let (from, to) = (from.join(path), to.join(path));
+fn bring(root: &Path, copy: &Path, path: &str) -> Result<()> {
+    let from = root.join(path);
     match from.symlink_metadata() {
         Ok(meta) if meta.is_file() => {
-            fs::create_dir_all(to.parent().unwrap_or(&to))?;
-            // Writing through a link could change a file outside the copy.
-            if to.is_symlink() {
-                fs::remove_file(&to)?;
+            let to = inside(copy, path)?;
+            // A folder that is a file now. Its own files are gone too.
+            if to.is_dir() {
+                fs::remove_dir_all(&to)?;
             }
             fs::copy(from, to)?;
         }
-        Err(_) if to.symlink_metadata().is_ok_and(|m| !m.is_dir()) => fs::remove_file(to)?,
-        _ => {}
+        Ok(_) => {}
+        Err(_) => {
+            let to = inside(copy, path)?;
+            if to.is_file() {
+                fs::remove_file(to)?;
+            }
+        }
     }
     Ok(())
+}
+
+/// A folder for the copy. If a person or client stops Undercar, it stays, so the next call removes
+/// those that no call can still use.
+fn place() -> Result<tempfile::TempDir> {
+    const NAME: &str = "undercar-proof-";
+    const OLD: Duration = Duration::from_secs(60 * 60);
+    for entry in fs::read_dir(std::env::temp_dir())?.flatten() {
+        let ours = entry.file_name().to_string_lossy().starts_with(NAME);
+        let age = entry.metadata().and_then(|m| m.created().or(m.modified()));
+        let age = age.ok().and_then(|t| t.elapsed().ok());
+        if ours && age.is_some_and(|a| a > OLD) {
+            // One of another person stays.
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
+    Ok(tempfile::Builder::new().prefix(NAME).tempdir()?)
 }
 
 /// Runs the tests on the version `before`, and those that fail there also on the current one.
@@ -87,7 +139,7 @@ pub fn prove(
     tests: &[Test],
     until: Instant,
 ) -> Result<Proof> {
-    let place = tempfile::tempdir()?;
+    let place = place()?;
     let root = std::fs::canonicalize(now.root())?;
     // Some tests ask for the name of their folder.
     let copy = place
@@ -110,46 +162,70 @@ pub fn prove(
         &root,
         &["clone", "--quiet", "--shared", "--no-checkout", ".", to],
     )?;
-    git(&copy, &["checkout", "--quiet", "--detach", &base])?;
+    // As it was before the change, without anything that a run left behind.
+    let reset = || -> Result<()> {
+        git(
+            &copy,
+            &["checkout", "--quiet", "--force", "--detach", &base],
+        )?;
+        git(&copy, &["clean", "--quiet", "-ffdx"])?;
+        // Without it Cargo would have to ask the network for versions.
+        let lock = root.join("Cargo.lock");
+        if !now.exists("Cargo.lock") && lock.is_file() {
+            bring(&root, &copy, "Cargo.lock")?;
+        }
+        Ok(())
+    };
 
     // A package that is installed from the checkout would bring the new code.
     let python = std::env::join_paths([copy.clone(), copy.join("src")])?;
-    let env: [(&str, OsString); 4] = [
+    let mut env: Vec<(&str, OsString)> = vec![
         ("CARGO_TARGET_DIR", place.path().join("target").into()),
-        ("CARGO_PROFILE_DEV_DEBUG", "0".into()),
-        ("CARGO_PROFILE_TEST_DEBUG", "0".into()),
         ("PYTHONPATH", python),
     ];
-    let mut files: BTreeMap<(bool, &str), Vec<Test>> = BTreeMap::new();
+    let more = [
+        ("CARGO_PROFILE_DEV_DEBUG", "0"),
+        ("CARGO_PROFILE_TEST_DEBUG", "0"),
+        // Bytecode of the old code could be taken for the new.
+        ("PYTHONDONTWRITEBYTECODE", "1"),
+        // Undercar uses no network here. What is missing cannot be tried.
+        ("CARGO_NET_OFFLINE", "true"),
+        ("UV_OFFLINE", "1"),
+        ("PIP_NO_INDEX", "1"),
+        ("npm_config_offline", "true"),
+        ("GOPROXY", "off"),
+    ];
+    env.extend(more.map(|(name, value)| (name, value.into())));
+
+    // One file or module at a time, because one that does not compile would stop the others.
+    let mut groups: BTreeMap<(&str, &str), Vec<Test>> = BTreeMap::new();
     for test in tests {
-        files
-            .entry((is_test(&test.path), &test.path))
-            .or_default()
-            .push(test.clone());
+        let own = is_test(&test.path);
+        let module = test.inside.split("::").next().filter(|_| !own);
+        let group = groups.entry((&test.path, module.unwrap_or_default()));
+        group.or_default().push(test.clone());
     }
+    let holds: BTreeSet<_> = tests.iter().map(|t| t.path.as_str()).collect();
     let mut out = Proof::default();
     let mut failed = Vec::new();
-    // One file at a time, because one that does not compile would stop the others. Those inside the
-    // code come first, because Cargo builds every other test with them.
-    let mut brought = false;
-    for ((own, path), tests) in files {
-        if own && !brought {
-            brought = true;
-            for path in changed.iter().filter(|p| is_test(p) && now.exists(p)) {
+    for ((path, _), tests) in groups {
+        reset()?;
+        if is_test(path) {
+            // What helps several tests comes with each.
+            let helps = |p: &&&str| is_test(p) && now.exists(p) && !holds.contains(**p);
+            for path in changed.iter().filter(helps) {
                 bring(&root, &copy, path)?;
             }
-        }
-        let old = before.text(path).unwrap_or_default();
-        if !own {
+            bring(&root, &copy, path)?;
+        } else {
+            let old = before.text(path).unwrap_or_default();
             let new = now.text(path).unwrap_or_default();
             let Some(text) = spliced(path, old, new, &tests[0]) else {
                 let why = "it cannot be parted from the code around it";
                 out.open.extend(tests.into_iter().map(|t| (t, why.into())));
                 continue;
             };
-            let at = copy.join(path);
-            fs::create_dir_all(at.parent().unwrap_or(&at))?;
-            fs::write(at, text)?;
+            fs::write(inside(&copy, path)?, text)?;
         }
         let said = run(&Snapshot::worktree_in(&copy)?, &tests, until, &env);
         for (test, said) in tests.into_iter().zip(said) {
@@ -161,18 +237,13 @@ pub fn prove(
                 Said::DidNotRun(why) | Said::Unknown(why) => out.open.push((test, why)),
             }
         }
-        if !own {
-            match before.exists(path) {
-                true => fs::write(copy.join(path), old)?,
-                false => fs::remove_file(copy.join(path))?,
-            }
-        }
     }
     if failed.is_empty() {
         return Ok(out);
     }
     // Something else can be missing in the copy, such as an installed package. Then they fail
     // with the new code too, and that proves nothing.
+    reset()?;
     for path in changed {
         bring(&root, &copy, path)?;
     }

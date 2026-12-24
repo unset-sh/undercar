@@ -27,5 +27,4 @@ at: task
   it the task in the person's words, have it follow `undercar check --review`, and don't praise
   the change. Check each finding, fix the right ones everywhere, and never remove a function or
   test the task needs. Begin the pull request with what
-  `undercar check --summary --reviewed COMMIT` prints, fill in its first two parts, and add the
-  findings and what you did.
+  `undercar check --summary --reviewed COMMIT` prints, and add the findings.

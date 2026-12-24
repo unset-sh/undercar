@@ -435,6 +435,58 @@ impl Snapshot {
         )
     }
 
+    fn version(&self, commit: &gix::ObjectId, path: &str) -> Option<gix::ObjectId> {
+        let tree = self.repo.find_object(*commit).ok()?.peel_to_tree().ok()?;
+        Some(tree.lookup_entry_by_path(path).ok()??.object_id())
+    }
+
+    /// Whether a file whose content was not read is the same in another version.
+    pub fn same(&self, other: &Self, path: &str) -> bool {
+        let loose = |files: &Self| files.files.get(path).is_some_and(|f| f.uncommitted);
+        let config = self.config.as_ref();
+        // Notes on their own branches are in none of these commits.
+        config.and_then(|c| c.on_branch(path)).is_some()
+            || !loose(self)
+                && !loose(other)
+                && self.version(&self.commit, path) == self.version(&other.commit, path)
+    }
+
+    /// Parts these files: those that a commit after `seen` changed, or that no commit holds yet,
+    /// and those that are different only because a merge combined two versions. The history of
+    /// `base` does not count.
+    pub fn edited_since(
+        &self,
+        paths: Vec<String>,
+        seen: &Self,
+        base: &Self,
+    ) -> (Vec<String>, Vec<String>) {
+        let walk = self.repo.rev_walk([self.commit]);
+        let Ok(walk) = walk.with_hidden([seen.commit, base.commit]).all() else {
+            return (paths, Vec::new());
+        };
+        let mut commits = Vec::new();
+        for commit in walk {
+            // Without the whole history every file counts.
+            let Ok(commit) = commit else {
+                return (paths, Vec::new());
+            };
+            let parents: Vec<_> = commit.parent_ids().map(|p| p.detach()).collect();
+            if parents.len() < 2 {
+                commits.push((commit.id, parents));
+            }
+        }
+        paths.into_iter().partition(|path| {
+            let loose = self.files.get(path).is_some_and(|f| f.uncommitted);
+            let gone = !self.files.contains_key(path) && self.committed(path);
+            loose
+                || gone
+                || commits.iter().any(|(commit, parents)| {
+                    let here = self.version(commit, path);
+                    parents.iter().all(|p| self.version(p, path) != here)
+                })
+        })
+    }
+
     fn read_pinned(&self, commit: &str, path: &str) -> Option<Pinned> {
         let id = gix::ObjectId::from_hex(commit.as_bytes()).ok()?;
         let tree = self
