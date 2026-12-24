@@ -182,7 +182,7 @@ fn every_way_to_name_a_file_works_and_the_rest_is_silent() {
 #[test]
 fn only_rules_decisions_and_planned_work_are_shown() {
     let repo = Repo::new();
-    for (n, kind) in (2..).zip(["010", "040", "110", "140", "330"]) {
+    for (n, kind) in (2..).zip(["010", "030", "040", "140", "330"]) {
         repo.cite(n, "current", kind);
     }
     fs::remove_file(repo.0.path().join("undercar/WA-01-01-01-220-001-slow.md")).unwrap();
@@ -267,6 +267,97 @@ fn a_finding_is_named_in_one_line() {
     let text = repo.tool(other);
     assert!(text.starts_with("1 finding about src/valve.rs"), "{text}");
     assert_eq!(text.lines().count(), 2, "{text}");
+}
+
+#[test]
+fn a_file_names_its_runbook_and_what_was_dropped_in_one_line() {
+    let repo = Repo::new();
+    fs::remove_file(repo.0.path().join("undercar/WA-01-01-01-220-001-slow.md")).unwrap();
+    let note = |n: u8, kind: &str, title: &str, header: &str, body: &str| {
+        repo.write(
+            &format!("undercar/WA-01-01-01-{kind}-00{n}-x.md"),
+            &format!(
+                "---\nid: {ID}{n}\ncode: WA-01-01-01-{kind}-00{n}\ntitle: {title}\nby: agent\n{header}\n---\n\n# {title}\n\n{body}\n"
+            ),
+        );
+    };
+    let pump = "status: current\nfiles: [src/pump.rs]";
+    let both =
+        "status: current\nfiles: [src/pump.rs, src/valve.rs]\nverified: 2026-01-02 at 1234567";
+    note(1, "110", "How do I run all of it?", both, "Turn it on.");
+    note(
+        2,
+        "110",
+        "How do I try the pump?",
+        &format!("{pump}\nverified: 2026-01-01 at 1234567"),
+        "Turn it on.",
+    );
+    let sub =
+        |id: &str, file: &str| json!({ "agent_id": id, "tool_input": { "relative_path": file } });
+    let first = |text: String| text.lines().next().unwrap_or_default().to_owned();
+    // The one that is about fewer files comes first.
+    let text = repo.hook("PreToolUse", sub("a", "src/pump.rs"));
+    assert_eq!(
+        first(text.clone()),
+        "For src/pump.rs. Runbook: How do I try the pump? [by an agent, checked 2026-01-01] undercar read WA-01-01-01-110-002"
+    );
+    assert!(!text.contains("Turn it on"), "only titles: {text}");
+    assert_eq!(repo.hook("PreToolUse", sub("a", "src/pump.rs")), "", "once");
+    let text = repo.hook("PreToolUse", sub("a", "src/valve.rs"));
+    assert!(text.contains("How do I run all of it?"), "{text}");
+    // An attempt that was dropped joins the line and is not named a second time as a finding.
+    let dropped = "It got no faster.\n\n**Dropped because:** the seal is the limit.";
+    note(3, "410", "Does a cache help?", pump, dropped);
+    let text = repo.hook("PreToolUse", sub("b", "src/pump.rs"));
+    assert!(
+        first(text.clone()).ends_with(
+            "110-002. Tried before and dropped: Does a cache help? [by an agent, unchecked] undercar read WA-01-01-01-410-003"
+        ),
+        "{text}"
+    );
+    assert_eq!(text.matches("410-003").count(), 1, "{text}");
+    // Another finding keeps its own line, and the count stays true. Its label is still empty, as in
+    // the template.
+    let leak = "The seal.\n\n**Dropped because:** <!-- why -->";
+    note(4, "410", "Why does it leak?", pump, leak);
+    let text = repo.hook("PreToolUse", sub("c", "src/pump.rs"));
+    let lines: Vec<_> = text.lines().collect();
+    assert!(
+        lines[0].contains("410-003") && !lines[0].contains("410-004"),
+        "{text}"
+    );
+    assert!(
+        lines[1].starts_with("2 findings about src/pump.rs") && lines[1].contains("410-004"),
+        "{text}"
+    );
+    // A task that names the file brings the line, and opening the file does not repeat it.
+    let task = json!({ "prompt": "Look at src/pump.rs" });
+    assert!(
+        repo.hook("UserPromptSubmit", task)
+            .contains("Runbook: How do I try the pump?")
+    );
+    let again = repo.tool(json!({ "relative_path": "src/pump.rs" }));
+    assert_eq!(again, "", "the next best does not follow");
+    // What is over is not named.
+    note(
+        2,
+        "110",
+        "How do I try the pump?",
+        &pump.replace("current", "archived"),
+        "No.",
+    );
+    note(
+        3,
+        "410",
+        "Does a cache help?",
+        &pump.replace("current", "archived"),
+        dropped,
+    );
+    let text = repo.hook("PreToolUse", sub("d", "src/pump.rs"));
+    assert!(
+        !text.contains("110-002") && !text.contains("410-003"),
+        "{text}"
+    );
 }
 
 #[test]

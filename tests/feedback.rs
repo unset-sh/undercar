@@ -304,6 +304,23 @@ fn a_doubt_reaches_the_next_agent_until_the_words_change() {
 }
 
 #[test]
+fn a_doubt_about_a_dropped_attempt_comes_with_it() {
+    let place = Place::new();
+    let code = "XX-00-00-00-410-009";
+    let body = "No.\n\n**Dropped because:** the seal is the limit.";
+    let text = note(code, 19, "Does a cache help?", "by: agent\n", body);
+    place.write("b", &at(code), &text);
+    place.good("b", &["save", "Tried a cache"]);
+    place.says("b", "s", &["mark", code, "wrong", "The seal is new."]);
+    let text = place.open("b", "t", "src/pump.rs");
+    let dropped = format!(
+        "Tried before and dropped: Does a cache help? [by an agent, unchecked] undercar read {code}\n  Doubted on "
+    );
+    assert!(text.contains(&dropped), "{text}");
+    assert_eq!(text.matches("The seal is new.").count(), 1, "{text}");
+}
+
+#[test]
 fn a_useless_note_moves_down_and_a_rule_stays_whole() {
     let place = Place::new();
     let decision = "XX-00-04-00-520-002";

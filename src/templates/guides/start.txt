@@ -16,8 +16,8 @@ at: task
   must break a rule, ask the person.
 - **Keep notes true.** Correct what your change makes wrong, then run `undercar check`. Doubt
   one? `undercar mark` it.
-- **Save what the next one needs,** with `undercar new`: a decision, a finding that cost you time
-  and isn't in the code, a question only a person can answer, or a handoff if you
+- **Save what the next one needs,** with `undercar new`: a decision, a trap or dropped attempt
+  that the code doesn't show, a question only a person can answer, or a handoff if you
   stop early. Nothing personal or secret.
 - **If the person corrects you,** fix that first. If it can recur, offer to save it.
   After a yes, make guidance with `undercar new`, or add to "Learned from" in one that fits.
