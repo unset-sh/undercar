@@ -19,7 +19,8 @@ use std::{
 const BRANCH: &str = "refs/heads/undercar/logs";
 /// The copy of it here. As it is not a branch, `git branch` does not list it.
 const COPY: &str = "refs/undercar/logs";
-/// The Git setting that holds the place that a person agreed to, or `NO`.
+/// The Git setting that holds the addresses that a person agreed to, or `NO`. A name such as
+/// `origin` would not do, because it can lead somewhere else later.
 pub const AGREED: &str = "undercar.share";
 pub const NO: &str = "no";
 /// How long a session's newest lines may exist on this machine only.

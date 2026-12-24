@@ -576,6 +576,7 @@ pub fn search(files: &Snapshot, question: &str, filter: &Filter) -> Result<Strin
         chosen.extend(left[at].next().map(|hit| (at, hit)));
     }
     let mut out = format!("{}\nsearch for {question:?}\n", files.headline());
+    let mut indexes = BTreeMap::new();
     for (n, (at, hit)) in chosen.iter().enumerate() {
         let (p, there) = (&hit.passage, places[*at]);
         let lines = excerpt(p, &found[*at].terms);
@@ -585,7 +586,9 @@ pub fn search(files: &Snapshot, question: &str, filter: &Filter) -> Result<Strin
         };
         let _ = write!(out, "\n{}. ", n + 1);
         if let Some(title) = &hit.title {
-            let _ = write!(out, "{title}\n   ");
+            let index = indexes.entry(at).or_insert_with(|| Index::build(there));
+            let old = hook::citations(there, index, &p.path, "");
+            let _ = write!(out, "{title}{old}\n   ");
         }
         out += &place(&path, Some((p.start, p.end)));
         let text = there.text(&p.path).unwrap_or_default();

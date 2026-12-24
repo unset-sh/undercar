@@ -684,7 +684,7 @@ fn guidance_is_shared_at_once_and_a_template_is_not() {
         path,
         &text.replace("by: agent", "by: agent\nfiles: [src/pump.rs]"),
     );
-    let text = place.good("b", &["save", "Alex corrected this"]);
+    let text = place.good("b", &["save", "Kim corrected this"]);
     assert!(
         text.contains("for everyone") && !text.contains("yes"),
         "{text}"
@@ -1613,15 +1613,15 @@ fn a_draft_stays_one_until_someone_saves_it() {
     place.swap("a", RULE, "never leak", "leak a little");
     place.hook("a", "s1", "{\"command\":\"ls\"}");
     // Others change it too, and both are joined. It is still a draft.
-    place.swap("b", FREE, "by: agent", "by: Alex");
-    place.good("b", &["save", "Alex said so"]);
+    place.swap("b", FREE, "by: agent", "by: Kim");
+    place.good("b", &["save", "Kim said so"]);
     for word in ["quick", "swift"] {
         let old = if word == "quick" { "fast" } else { "quick" };
         place.swap("a", PLAN, old, word);
         let (good, text) = save(&["Mine"]);
         assert!(good && text.contains("before you started"), "{text}");
     }
-    assert!(place.read("a", FREE).contains("by: Alex"));
+    assert!(place.read("a", FREE).contains("by: Kim"));
     let path = FREE.strip_prefix("notes/").unwrap();
     let there = place.git("hub.git", &["show", &format!("undercar/notes:{path}")]);
     assert!(!there.contains("A draft."), "{there}");

@@ -1379,8 +1379,9 @@ impl<'a> Notes<'a> {
         }
         Ok(Report {
             text: out,
-            // Whoever only had somebody else's draft here saved nothing.
-            good: good && (left.is_empty() || !now.is_empty()),
+            // Whoever only had somebody else's draft here saved nothing. An edit that is no longer
+            // one was saved by another call while this one waited.
+            good: good && (left.is_empty() || edits.iter().any(|e| e.why.is_some())),
             lessons,
             saved,
         })

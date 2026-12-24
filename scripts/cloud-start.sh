@@ -4,11 +4,7 @@
 # done, the hook does nothing. On a person's machine this script does nothing.
 [ "$CLAUDE_CODE_REMOTE" = true ] || exit 0
 cd "$(dirname "$0")/.." || exit 0
-if command -v undercar >/dev/null; then
-    # A fresh checkout has not agreed yet, and its logs would stay here.
-    undercar sync logs --yes >/dev/null 2>&1 </dev/null &
-    exit 0
-fi
+command -v undercar >/dev/null && exit 0
 cargo=$(command -v cargo) || exit 0
 folder=$(dirname "$cargo")
 log=${TMPDIR:-/tmp}/undercar-cloud-start.log
@@ -24,8 +20,6 @@ place() {
 
 build() {
     cargo build --locked && place target/debug || return
-    # Agrees to share this container's logs where .undercar.toml says. Its disk is deleted later.
-    undercar sync logs --yes
     # A cloud clone can lack the older commits, which some tests and the log's outcomes need.
     [ "$(git rev-parse --is-shallow-repository)" = true ] && git fetch --quiet --unshallow
     # This one answers about 6 times faster but takes minutes to build, so the agent goes first.

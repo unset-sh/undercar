@@ -4,8 +4,10 @@ use std::{path::Path, time::Duration};
 use undercar::{
     Result, branch,
     checkout::{Checkout, New},
-    codes, connect, find, finish, graph, guides, hook, hooks, import, install, interview, log,
-    marks, report, review, setup, skills,
+    codes, connect, find,
+    finish::{self, Verdict},
+    graph, guides, hook, hooks, import, install, interview, log, marks, report, review, setup,
+    skills,
     snapshot::{self, Snapshot},
     sync, tools, usage,
 };
@@ -303,7 +305,7 @@ fn checkout_command() -> Command {
                 .arg(arg!(--since <COMMIT> "Report only what is new since that commit"))
                 .arg(arg!(--at <COMMIT> "Read that commit instead of the checkout"))
                 .arg(
-                    arg!(--summary "Run the tests that name a touched rule, and print one page for the review. Compares with the main branch, or with --since")
+                    arg!(--summary "Run the tests that name a touched rule, and print one page for the review. Compares with the main branch, or with --since. Ends with 3 if a test could not run")
                         .conflicts_with("at"),
                 )
                 .arg(
@@ -476,7 +478,7 @@ fn asks(words: &clap::ArgMatches) -> sync::Call {
 }
 
 /// Runs a command, and writes down which one an agent used.
-fn logged(args: &clap::ArgMatches) -> Result<bool> {
+fn logged(args: &clap::ArgMatches) -> Result<Verdict> {
     let start = std::time::Instant::now();
     let (name, words) = args.subcommand().unwrap();
     let done = run(args);
@@ -492,7 +494,9 @@ fn logged(args: &clap::ArgMatches) -> Result<bool> {
             _ => w,
         });
         let result = match (&done, &why) {
-            (Ok(good), _) => Ok(*good),
+            (Ok(Verdict::Good), _) => Ok("ok"),
+            (Ok(Verdict::Open), _) => Ok("incomplete"),
+            (Ok(Verdict::Bad), _) => Ok("problems"),
             (_, why) => Err(why.as_deref().unwrap_or_default()),
         };
         log::call(name, target, start, result);
@@ -500,8 +504,20 @@ fn logged(args: &clap::ArgMatches) -> Result<bool> {
     done
 }
 
+fn run(args: &clap::ArgMatches) -> Result<Verdict> {
+    if let Some(("check", args)) = args.subcommand()
+        && args.get_flag("summary")
+    {
+        let since = args.get_one::<String>("since").map(String::as_str);
+        let (text, verdict) = finish::summary(&Snapshot::worktree()?, since, SUMMARY)?;
+        print!("{text}");
+        return Ok(verdict);
+    }
+    command(args).map(|good| if good { Verdict::Good } else { Verdict::Bad })
+}
+
 /// Returns whether all was well. A check that found problems worked, but was not.
-fn run(args: &clap::ArgMatches) -> Result<bool> {
+fn command(args: &clap::ArgMatches) -> Result<bool> {
     let (name, args) = args.subcommand().unwrap();
     if name == "watch" {
         usage::watch(&snapshot::here(Path::new("."))?)?;
@@ -779,12 +795,6 @@ fn inspect(name: &str, args: &clap::ArgMatches) -> Result<bool> {
             let paths = args.get_many::<String>("PATH").into_iter().flatten();
             report::repin(&files, &paths.map(String::as_str).collect::<Vec<_>>())?
         }
-        _ if args.get_flag("summary") => {
-            let since = text("since");
-            let (text, good) = finish::summary(&files, since.as_deref(), SUMMARY)?;
-            print!("{text}");
-            return Ok(good);
-        }
         _ if args.get_flag("review") => review::review(&files, text("since").as_deref(), SUMMARY)?,
         _ => {
             let result = report::check_since(&files, text("since").as_deref())?;
@@ -797,8 +807,10 @@ fn inspect(name: &str, args: &clap::ArgMatches) -> Result<bool> {
 }
 
 fn main() -> Result<()> {
-    if !logged(&checkout_command().get_matches())? {
-        std::process::exit(1);
+    match logged(&checkout_command().get_matches())? {
+        Verdict::Good => Ok(()),
+        Verdict::Bad => std::process::exit(1),
+        // 2 stands for a wrong command line.
+        Verdict::Open => std::process::exit(3),
     }
-    Ok(())
 }

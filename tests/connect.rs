@@ -209,6 +209,32 @@ fn a_config_can_suggest_but_not_connect() {
 
 // UN-00-04-00-220-001
 #[test]
+#[cfg(unix)]
+fn sync_runs_no_hook_of_the_other_repository() {
+    use std::os::unix::fs::PermissionsExt;
+    let w = World::new();
+    w.git(".", &["clone", "--quiet", "server/org/lib", "clone"]);
+    w.good("app", &["connect", "../clone"]);
+    let hook = w.path("clone/.git/hooks/reference-transaction");
+    w.write(
+        "clone/.git/hooks/reference-transaction",
+        "#!/bin/sh\ntouch \"$(git rev-parse --absolute-git-dir)/ran\"\n",
+    );
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    let ran = w.path("clone/.git/ran");
+    w.write("server/org/lib/src/b.rs", "fn b() {}\n");
+    w.commit("server/org/lib");
+    assert_eq!(w.good("app", &["sync"]), "synced org/lib\n");
+    assert!(!ran.exists());
+    // A plain Git would have run it.
+    w.write("server/org/lib/src/b.rs", "fn c() {}\n");
+    w.commit("server/org/lib");
+    w.git("clone", &["fetch", "--quiet"]);
+    assert!(ran.exists());
+}
+
+// UN-00-04-00-220-001
+#[test]
 fn sync_changes_no_branch_and_no_file() {
     let w = World::new();
     // A mirror's settings would let a plain fetch overwrite branches.

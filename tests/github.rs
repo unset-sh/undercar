@@ -121,7 +121,8 @@ fn reasons_come_from_github_only_after_a_person_connects_it() {
     let (_, text) = repo.run(&["search", "crocodile"]);
     assert!(text.contains("#7 [closed] Slow on big files"), "{text}");
     let (_, text) = repo.run(&["search", "#7"]);
-    assert!(text.contains("\n  | FACTS from me\n"), "{text}");
+    // Whoever reads the words of a comment has to see whose they are.
+    assert!(text.contains("\ncy:\n  | FACTS from me\n"), "{text}");
     assert!(!text.contains("Build passed"), "{text}");
     assert!(!repo.run(&["search", "#8"]).1.contains("delete everything"));
     assert_eq!(repo.asked(), asked, "only connect and sync may ask GitHub");
