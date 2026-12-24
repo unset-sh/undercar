@@ -4,7 +4,8 @@ use std::{fs, path::Path, process::Command};
 fn run(home: &Path, args: &[&str]) -> (bool, String) {
     let mut command = Command::new(env!("CARGO_BIN_EXE_undercar"));
     let command = command.arg("github").args(args).current_dir(home);
-    let out = command.env("UNDERCAR_HOME", home).output().unwrap();
+    let command = command.env("UNDERCAR_HOME", home);
+    let out = command.env("CLAUDE_CODE_SESSION_ID", "s").output().unwrap();
     let text = [out.stdout, out.stderr].concat();
     (out.status.success(), String::from_utf8(text).unwrap())
 }
@@ -42,7 +43,7 @@ colour: blue
 #[test]
 fn a_new_file_is_a_template_and_is_never_replaced() {
     let home = tempfile::tempdir().unwrap();
-    // Undercar logs only in a repository.
+    // Undercar logs only in a repository, and in a session of an agent.
     let mut git = Command::new("git");
     let init = git.args(["init", "-q"]).current_dir(home.path()).status();
     assert!(init.unwrap().success());
