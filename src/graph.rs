@@ -157,7 +157,7 @@ pub(crate) fn imports(text: &str) -> HashSet<&str> {
 }
 
 /// What code calls a file by, such as `query` for `db/query.py` and `db` for `db/__init__.py`.
-fn module(path: &str) -> &str {
+pub(crate) fn module(path: &str) -> &str {
     let (folder, file) = path.rsplit_once('/').unwrap_or(("", path));
     let stem = file.split('.').next().unwrap_or(file);
     match stem {
