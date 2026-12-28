@@ -1111,6 +1111,73 @@ fn tools_go_in_and_out_without_a_trace() {
 }
 
 #[test]
+fn other_tools_come_from_the_servers_of_a_project_or_a_person() {
+    let servers = r#"{"mcpServers": {"serena": {"command": "serena"}}}"#;
+    let repo = Repo::new(&[("a.rs", ""), (".mcp.json", servers)]);
+    repo.good(&["init", "--yes"]);
+    let before = repo.tree();
+    let text = repo.good(&["tools"]);
+    assert!(text.contains("serena (fits)"), "{text}");
+    for name in ["jscpd", "context7", "graphify", "codegraph"] {
+        let want = format!("{name} (only if you name it)");
+        assert!(text.contains(&want), "{want:?} in {text}");
+    }
+    let said = repo.good(&["tools", "serena", "context7", "--yes"]);
+    assert!(said.contains("No file here names context7"), "{said}");
+    assert!(!said.contains("No file here names serena"), "{said}");
+    let agents = repo.read("AGENTS.md");
+    assert!(agents.contains("ask Serena who uses it"), "{agents}");
+    assert!(agents.contains("ask Context7"), "{agents}");
+    assert!(!agents.contains("Graphify"), "{agents}");
+    assert!(repo.good(&["upgrade"]).contains("already up to date"));
+    repo.good(&["tools", "serena", "context7", "--remove", "--yes"]);
+    assert!(before == repo.tree());
+
+    // A word somewhere is no server, and neither is one that is turned off.
+    for (path, text) in [
+        (
+            ".mcp.json",
+            r#"{"mcpServers": {"x": {"args": ["/home/me/serena"]}}}"#,
+        ),
+        (
+            ".mcp.json",
+            r#"{"mcpServers": {"serena": {"disabled": true}}}"#,
+        ),
+        (
+            ".mcp.json",
+            r#"{"mcpServers": {"serena": {"env": {"A": "1"}, "disabled": true}}}"#,
+        ),
+        (
+            ".vscode/mcp.json",
+            "{\"servers\": {/* \"serena\": {\"command\": \"serena\"}, */}}",
+        ),
+        (
+            ".codex/config.toml",
+            "# serena was here\n[mcp_servers.serena]\nenabled = false\n",
+        ),
+    ] {
+        let repo = Repo::new(&[("a.rs", ""), (path, text)]);
+        repo.good(&["init", "--yes"]);
+        let text = repo.good(&["tools"]);
+        assert!(text.contains("serena (only if you name it)"), "{text}");
+    }
+    // The name can be another one, and editors allow comments and a last comma.
+    let docs = r#"{ // ours, see https://example.org
+        "servers": {"docs": {"command": "npx", "args": ["-y", "@upstash/context7-mcp"],},}
+    }"#;
+    let repo = Repo::new(&[("a.rs", ""), (".vscode/mcp.json", docs)]);
+    repo.good(&["init", "--yes"]);
+    assert!(repo.good(&["tools"]).contains("context7 (fits)"));
+    let codex = "[mcp_servers.serena]\ncommand = \"serena\"\n";
+    let own = ("web/.jscpd.json", "{}");
+    let repo = Repo::new(&[("a.rs", ""), (".codex/config.toml", codex), own]);
+    repo.good(&["init", "--yes"]);
+    assert!(repo.good(&["tools"]).contains("serena (fits)"));
+    repo.good(&["tools", "jscpd", "--yes"]);
+    assert!(!repo.read("AGENTS.md").contains("--ignore"));
+}
+
+#[test]
 fn agents_see_a_pattern_that_works_in_the_main_language() {
     let cases = [
         ("a.py", "run `ast-grep run -p '$X.save($$$)'`", false),

@@ -320,7 +320,10 @@ fn change(
             config.tools.remove(*name);
         } else if tool.chosen(&config).is_none() {
             let given = given.get(*name).cloned();
-            let fits = given.unwrap_or_else(|| tool.fits(files));
+            let mut fits = given.unwrap_or_else(|| tool.fits(files));
+            if fits.is_empty() {
+                fits.extend(tool.asked.map(str::to_owned));
+            }
             if fits.is_empty() {
                 return Err(format!("{name} does not fit: no known project file is here").into());
             }

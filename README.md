@@ -24,7 +24,7 @@ undercar install tools             # once: ripgrep, ast-grep, gh, jq and prek, w
 undercar init                      # in your repository: shows the changes and asks. It commits nothing
 undercar status                    # whether everything works
 undercar upgrade                   # after a new version of Undercar: shows what changes and asks
-undercar tools                     # checks and code search, for agents to use
+undercar tools                     # checks, code search and other tools, with one line for agents on when to use each
 undercar hooks                     # what runs by itself, such as before a commit
 undercar import hooks REPOSITORY   # hooks of another repository, each with your yes
 undercar remove                    # shows what takes it out again, and asks. The notes stay
