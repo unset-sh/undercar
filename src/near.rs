@@ -79,9 +79,13 @@ const OTHER: [&str; 24] = [
     "svelte", "vue", "ex", "exs", "dart", "zig", "lua", "sql", "sh", "clj",
 ];
 
+pub(crate) fn is_code(path: &str) -> bool {
+    names(path, "").is_some() || OTHER.contains(&ending(path))
+}
+
 /// Whether an answer may start from a file or name it. Tests have a list of their own.
-fn counts(path: &str) -> bool {
-    (names(path, "").is_some() || OTHER.contains(&ending(path))) && !is_test(path)
+pub(crate) fn counts(path: &str) -> bool {
+    is_code(path) && !is_test(path)
 }
 
 fn code(files: &Snapshot) -> BTreeMap<&str, &str> {
