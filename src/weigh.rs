@@ -29,6 +29,8 @@ static MEANING: LazyLock<StaticModel> = LazyLock::new(|| {
 const PLACE: f32 = 61.0;
 /// How many places of a list can still change.
 const FIRST: usize = 50;
+/// Characters of a file that are compared.
+const LONG: usize = 60_000;
 
 /// The texts that fit a question, best first, by a name and a body.
 pub(crate) fn order(texts: &[(String, String)], question: &str) -> Result<Vec<usize>> {
@@ -81,6 +83,26 @@ fn by_meaning(texts: &[(String, String)], question: &str) -> Vec<usize> {
     let near = |row: &[f32]| row.iter().zip(&asked).map(|(a, b)| a * b).sum();
     let scores: Vec<_> = rows.chunks(MEANING.dim()).map(near).collect();
     sorted(&scores)
+}
+
+/// The texts that are most like one of some others: the place of each, of the one that it is like,
+/// and how much.
+pub(crate) fn alike(texts: &[&str], to: &[usize], most: usize) -> Vec<(usize, usize, f32)> {
+    // The end of a very long file says little more about it.
+    let short = |text: &&str| text[..text.floor_char_boundary(LONG)].to_owned();
+    let texts: Vec<_> = texts.iter().map(short).collect();
+    let rows = MEANING.encode_flat_with_args(&texts, None, Some(true));
+    let row = |at: usize| &rows[at * MEANING.dim()..(at + 1) * MEANING.dim()];
+    let near = |a: usize, b: usize| row(a).iter().zip(row(b)).map(|(a, b)| a * b).sum::<f32>();
+    let best = |at: usize| {
+        let all = to.iter().map(|other| (*other, near(at, *other)));
+        all.max_by(|a, b| a.1.total_cmp(&b.1))
+    };
+    let all = (0..texts.len()).filter_map(|at| Some((at, best(at)?)));
+    let mut all: Vec<_> = all.map(|(at, (other, score))| (at, other, score)).collect();
+    all.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.0.cmp(&b.0)));
+    all.truncate(most);
+    all
 }
 
 fn by_words(texts: &[(String, String)], question: &str) -> Result<Vec<usize>> {

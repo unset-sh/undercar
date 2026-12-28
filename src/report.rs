@@ -12,7 +12,7 @@ use crate::{
         parse_lines,
     },
     marks::Standing,
-    need, plan, related, reports, rules, skills,
+    near, need, plan, related, reports, rules, size, skills,
     snapshot::Snapshot,
     symbols::symbols,
 };
@@ -494,6 +494,13 @@ pub fn links(here: &Snapshot, asked: &str, tags: &Tags) -> Result<String> {
     }
     if tags.is_empty() {
         out += &related::section(files, &index, &target.place(), &naming);
+        let about = match target.name() {
+            Some(name) => near::one_name(files, path, name),
+            None => near::all_names(files, path),
+        };
+        let seeds = BTreeMap::from([(path.as_str(), about)]);
+        let reach = near::reach(files, &seeds, &files.commit.to_string());
+        out += &near::connected(&reach);
     }
     let (mut facts, pulls) = past(files, &target);
     // Reports are about the files in this checkout, not about a commit or another repository.
@@ -766,6 +773,13 @@ pub fn check_since(files: &Snapshot, since: Option<&str>) -> Result<Check> {
 /// Reports what is wrong now. With `since`, only what was not already wrong there.
 pub fn check(files: &Snapshot, since: Option<&Snapshot>) -> Check {
     let index = Index::build(files);
+    // What others did on the main branch since this work began is not its doing.
+    let base = since.and_then(|then| {
+        let tip = then.commit.to_string();
+        let base = files.base(Some(&tip)).ok().filter(|b| *b != tip)?;
+        Snapshot::at_in(files.root(), &base).ok()
+    });
+    let began = base.as_ref().or(since);
     let mut stop = problems(files, &index);
     let mut known = BTreeSet::new();
     let (mut before, mut records) = (0, 0);
@@ -804,7 +818,20 @@ pub fn check(files: &Snapshot, since: Option<&Snapshot>) -> Check {
             let _ = writeln!(text, "  {hint}");
         }
     }
-    text += &plan::check(files, since);
+    text += &plan::check(files, began);
+    if let Some(then) = began {
+        let size = size::size(files, then);
+        if !size.is_empty() {
+            let _ = writeln!(text, "\nSIZE of your change: {}", size.join("; "));
+        }
+        let left = near::left(files, then);
+        text += &left;
+        let tip = then.commit.to_string();
+        if !left.is_empty() && files.base(Some(&tip)).is_err() {
+            text +=
+                "  the two versions share no commit here, so what others changed counts as yours\n";
+        }
+    }
     if files.notes.is_some() {
         let was = old.as_ref().map(|(then, old)| elsewhere(then, old));
         let (was_gone, was_other) = was.unwrap_or_default();

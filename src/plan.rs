@@ -569,7 +569,7 @@ fn plans(files: &Snapshot) -> impl Iterator<Item = (&str, Header, Vec<Line>)> {
     })
 }
 
-/// What `check` says about all of them. With an older version, only what the change since then
+/// What `check` says about all of them. With the version where the work began, only what the change since then
 /// finished or undid.
 pub(crate) fn check(files: &Snapshot, since: Option<&Snapshot>) -> String {
     let mut plans = plans(files).peekable();
@@ -675,11 +675,6 @@ fn changed<'a>(
     then: &Snapshot,
     plans: impl Iterator<Item = (&'a str, Header, Vec<Line>)>,
 ) -> String {
-    // What others did on the main branch since this work began is not its doing.
-    let tip = then.commit.to_string();
-    let base = files.base(Some(&tip)).ok().filter(|b| *b != tip);
-    let base = base.and_then(|b| Snapshot::at_in(files.root(), &b).ok());
-    let then = base.as_ref().unwrap_or(then);
     let (mut undone, mut done) = (String::new(), String::new());
     for (path, _, lines) in plans {
         for line in lines {
