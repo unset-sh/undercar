@@ -18,6 +18,7 @@ pub mod history;
 pub mod hook;
 pub mod hooks;
 pub mod import;
+mod imports;
 pub mod install;
 pub mod interview;
 pub mod links;

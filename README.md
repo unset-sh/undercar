@@ -81,12 +81,12 @@ Words are found where they stand alone, in upper and lower case as written, and 
 
 `undercar check --since origin/main` names up to eight files that are connected with your change and not part of it. `undercar links FILE` does the same for one file or function. Four sources are joined, and each line says which one speaks:
 
-- **[code]:** a file uses a name that you changed, or the other way round.
+- **[code]:** a file uses a name that you changed or removed, or the other way round.
 - **[git]:** both changed in the same commits.
 - **[record]:** a note, decision or other page in Markdown names both.
 - **[guess]:** their text is alike, or a name could mean two places.
 
-It is a list to look through and no alarm. On 343 past changes of Django, Svelte and Vite, it named a file that had really been forgotten or left out in 6 of 10 cases, and about 1 of 12 names was such a file. The count of files that use something is a lower limit, because Undercar reads names and imports and runs no compiler. Before you delete something, also search for its name. Code is read in Rust, Python, JavaScript and TypeScript. The other three sources work for every language.
+It is a list to look through and no alarm. On 168 past changes of Django, Svelte and Vite, it named a file that had really been forgotten or left out in 6 of 10 cases, and about 1 of 12 names was such a file. For [code], Undercar follows each import to a file of the repository, also through files that pass names on. It runs no compiler and doesn't read the path settings of a project, such as `@/` in TypeScript, so the count of files that use something is a lower limit. Before you delete something, also search for its name. Code is read in Rust, Python, JavaScript and TypeScript. The other three sources work for every language.
 
 `check --since` and `check --summary` also say how large the change is: lines of code and of tests that were added and really removed, new files, names that are gone from the changed files and packages that no list asks for any more. Lines that only went to another place are counted apart. A file that only got another path counts as moved with all its lines, and otherwise a line needs at least 12 letters or digits, because shorter ones are everywhere. Empty lines don't count. A line that was edited counts as one removed and one added.
 

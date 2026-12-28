@@ -495,7 +495,7 @@ pub fn links(here: &Snapshot, asked: &str, tags: &Tags) -> Result<String> {
     if tags.is_empty() {
         out += &related::section(files, &index, &target.place(), &naming);
         let about = match target.name() {
-            Some(name) => BTreeSet::from([name.to_owned()]),
+            Some(name) => near::one_name(files, path, name),
             None => near::all_names(files, path),
         };
         let seeds = BTreeMap::from([(path.as_str(), about)]);
@@ -824,7 +824,13 @@ pub fn check(files: &Snapshot, since: Option<&Snapshot>) -> Check {
         if !size.is_empty() {
             let _ = writeln!(text, "\nSIZE of your change: {}", size.join("; "));
         }
-        text += &near::left(files, then);
+        let left = near::left(files, then);
+        text += &left;
+        let tip = then.commit.to_string();
+        if !left.is_empty() && files.base(Some(&tip)).is_err() {
+            text +=
+                "  the two versions share no commit here, so what others changed counts as yours\n";
+        }
     }
     if files.notes.is_some() {
         let was = old.as_ref().map(|(then, old)| elsewhere(then, old));
