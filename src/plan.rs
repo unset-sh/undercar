@@ -4,25 +4,27 @@ use crate::{
     codes::Code,
     header::Header,
     history,
-    links::{Source, matching},
-    report::{Role, count, items_after, role},
+    links::{Pinned, Source, matching},
+    report::{Role, count, role},
     snapshot::Snapshot,
 };
-use std::fmt::Write;
+use pulldown_cmark::{Event, Parser, Tag, TagEnd};
+use std::{collections::BTreeSet, fmt::Write};
 
 /// Places that an answer names before it only counts them.
 const PLACES: usize = 3;
+const FORM: &str = "Write it like: no text `NAME` in `PATH`";
 
 /// One line of the list.
 pub(crate) struct Line {
     /// As the note has it, without its tick.
-    pub text: String,
-    pub ticked: bool,
+    text: String,
+    ticked: bool,
     /// `None` if only a person or a test can tell. `Err` if it begins like a promise and is none.
-    pub promise: Option<Result<Promise, ()>>,
+    promise: Option<Result<Promise, ()>>,
 }
 
-pub(crate) struct Promise {
+struct Promise {
     /// Whether it has to be there, or gone.
     there: bool,
     what: What,
@@ -37,7 +39,7 @@ enum What {
 
 /// How a promise compares with the files.
 #[derive(PartialEq)]
-pub(crate) enum State {
+enum State {
     Holds,
     /// Why it does not hold.
     Open(String),
@@ -45,75 +47,197 @@ pub(crate) enum State {
     Unsure(String),
 }
 
+/// A path as Git writes it. `None` if it leads out of the repository.
+fn path(raw: &str) -> Option<String> {
+    let parts = raw.trim().split('/');
+    let parts: Vec<_> = parts.filter(|p| !p.is_empty() && *p != ".").collect();
+    (!parts.is_empty() && !parts.contains(&"..")).then(|| parts.join("/"))
+}
+
 /// `` no text `a` in `b` ``, `` text `a` ``, `` no file `a` `` or `` file `a` ``.
 fn promise(line: &str) -> Option<Result<Promise, ()>> {
+    let first = line.chars().next()?;
+    let line = first.to_lowercase().to_string() + &line[first.len_utf8()..];
+    let line = line.trim_end_matches(['.', ',', ';']);
     let (there, rest) = match line.strip_prefix("no ") {
         Some(rest) => (false, rest),
         None => (true, line),
     };
-    let (text, rest) = match (rest.strip_prefix("text `"), rest.strip_prefix("file `")) {
+    let (text, rest) = match (rest.strip_prefix("text "), rest.strip_prefix("file ")) {
         (Some(rest), _) => (true, rest),
         (_, Some(rest)) => (false, rest),
         _ => return None,
     };
-    let rest = rest.strip_suffix('.').unwrap_or(rest);
-    let rest = rest.strip_suffix('`');
+    let Some(rest) = rest.strip_prefix('`') else {
+        // Someone forgot the marks around `old.rs` or `old in src`. All else is a sentence.
+        let words: Vec<_> = rest.split_whitespace().collect();
+        let forgot = matches!(words[..], [_] | [_, "in", _]);
+        return forgot.then_some(Err(()));
+    };
     let words = |w: &str| (!w.trim().is_empty() && !w.contains('`')).then(|| w.to_owned());
-    let what = rest.and_then(|rest| match rest.split_once("` in `") {
-        Some((a, place)) if text => Some(What::Text(words(a)?, Some(words(place)?))),
-        Some(_) => None,
-        None if text => Some(What::Text(words(rest)?, None)),
-        None => Some(What::File(words(rest)?)),
-    });
+    let place = |p: &str| path(&words(p)?);
+    let what = rest
+        .strip_suffix('`')
+        .and_then(|rest| match rest.split_once("` in `") {
+            Some((a, b)) if text => Some(What::Text(words(a)?, Some(place(b)?))),
+            Some(_) => None,
+            None if text => Some(What::Text(words(rest)?, None)),
+            None => Some(What::File(place(rest)?)),
+        });
     Some(what.map(|what| Promise { there, what }).ok_or(()))
 }
 
-/// The list of a note under `**Done when:**`.
-pub(crate) fn lines(note: &str) -> Vec<Line> {
+/// Which part of a note the reader is in.
+#[derive(Clone, Copy, PartialEq)]
+enum Part {
+    Other,
+    /// Right after the label, where each item is something to meet.
+    List,
+    /// After another paragraph below the label. Only promises count there.
+    Later,
+}
+
+/// What a note lists under `**Done when:**`, also in lists inside lists and in several of them.
+fn lines(note: &str) -> Vec<Line> {
     // Most notes have none, and reading Markdown takes time.
     if !note.contains("Done when") {
         return Vec::new();
     }
-    let (_, items) = items_after(note, "Done when", "`").unwrap_or_default();
-    let items = items.into_iter().map(|(_, all)| {
-        let ticked = all.starts_with("[x]") || all.starts_with("[X]");
-        let text = match ticked {
-            true => &all[3..],
-            false => all.trim_start_matches("[ ]"),
-        };
-        let text = text.trim();
+    let Ok((_, header)) = Header::parse(note) else {
+        return Vec::new();
+    };
+    let body = note[header..].strip_prefix("---").unwrap_or_default();
+    let mut part = Part::Other;
+    let mut found = Vec::<Option<String>>::new();
+    // Each open item with its place in `found`.
+    let mut items = Vec::<(usize, String)>::new();
+    let mut events = Parser::new(body).peekable();
+    while let Some(event) = events.next() {
+        match event {
+            Event::Start(Tag::Heading { .. }) if items.is_empty() => part = Part::Other,
+            Event::Start(Tag::Paragraph) if items.is_empty() => {
+                let bold = events.next_if_eq(&Event::Start(Tag::Strong)).is_some();
+                part = match events.peek() {
+                    Some(Event::Text(t)) if bold && t.trim_end_matches(':') == "Done when" => {
+                        Part::List
+                    }
+                    // The next label.
+                    _ if bold => Part::Other,
+                    _ if part == Part::Other => Part::Other,
+                    _ => Part::Later,
+                };
+            }
+            Event::Start(Tag::Item) if part != Part::Other => {
+                items.push((found.len(), String::new()));
+                found.push(None);
+            }
+            Event::End(TagEnd::Item) => {
+                let Some((at, text)) = items.pop() else {
+                    continue;
+                };
+                let text = text.trim();
+                let own = promise(untick(text).1).is_some();
+                match items.last_mut() {
+                    Some((_, parent)) if !own => {
+                        parent.push(' ');
+                        parent.push_str(text);
+                    }
+                    _ if text.is_empty() || part == Part::Later && !own => {}
+                    _ => found[at] = Some(text.to_owned()),
+                }
+            }
+            event => {
+                let Some((_, text)) = items.last_mut() else {
+                    continue;
+                };
+                match event {
+                    Event::Text(t) => text.push_str(&t),
+                    Event::Code(t) => {
+                        let _ = write!(text, "`{t}`");
+                    }
+                    Event::Start(Tag::Paragraph) if text.is_empty() => {}
+                    Event::Start(Tag::Paragraph) | Event::SoftBreak | Event::HardBreak => {
+                        text.push(' ');
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    let found = found.into_iter().flatten().map(|all| {
+        let (ticked, text) = untick(&all);
         Line {
             text: text.to_owned(),
             ticked,
             promise: promise(text),
         }
     });
-    items.collect()
+    found.collect()
+}
+
+/// Whether an item is ticked off, and its text without that.
+fn untick(text: &str) -> (bool, &str) {
+    let ticked = text
+        .strip_prefix("[x]")
+        .or_else(|| text.strip_prefix("[X]"));
+    let rest = ticked.unwrap_or_else(|| text.strip_prefix("[ ]").unwrap_or(text));
+    (ticked.is_some(), rest.trim())
 }
 
 /// The lines where words stand alone, so that `old` is not found in `older`.
 fn found(text: &str, words: &str) -> Vec<usize> {
     let part = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
     let (first, last) = (words.chars().next(), words.chars().next_back());
-    let alone = |at: usize| {
+    let step = first.map_or(1, char::len_utf8);
+    let (mut lines, mut line, mut counted, mut from) = (Vec::new(), 1, 0, 0);
+    // One place can begin inside another, as with `a.a` in `xa.a.a`.
+    while let Some(at) = text[from..].find(words).map(|at| from + at) {
+        from = at + step;
         let before = text[..at].chars().next_back();
         let after = text[at + words.len()..].chars().next();
-        !(part(first) && part(before) || part(last) && part(after))
-    };
-    let mut lines: Vec<_> = text
-        .match_indices(words)
-        .filter(|(at, _)| alone(*at))
-        .map(|(at, _)| at)
-        .collect();
-    // Counts each line break once, however many places there are.
-    let (mut line, mut from) = (1, 0);
-    for at in &mut lines {
-        line += text[from..*at].matches('\n').count();
-        from = *at;
-        *at = line;
+        if part(first) && part(before) || part(last) && part(after) {
+            continue;
+        }
+        line += text[counted..at].matches('\n').count();
+        counted = at;
+        if lines.last() != Some(&line) {
+            lines.push(line);
+        }
     }
-    lines.dedup();
     lines
+}
+
+/// The files that a path of a plan stands for. Only `*` and `?` are wild, because the names of
+/// many frameworks hold brackets, such as `app/[id]/page.tsx`.
+fn files_at<'a>(place: &str, all: impl Iterator<Item = &'a str> + Clone) -> Vec<&'a str> {
+    let exact = format!("{place}/");
+    let found: Vec<_> = all
+        .clone()
+        .filter(|p| *p == place || p.starts_with(&exact))
+        .collect();
+    match found.is_empty() && place.contains(['*', '?']) {
+        true => matching(&place.replace('[', "\\["), all),
+        false => found,
+    }
+}
+
+/// The part of a path before its first wild character, which some commit has to know.
+fn fixed(place: &str) -> Option<&str> {
+    match place.find(['*', '?']) {
+        Some(at) => place[..at].rsplit_once('/').map(|(folder, _)| folder),
+        None => Some(place),
+    }
+}
+
+/// The text of a file that is too large for the other answers.
+fn large(files: &Snapshot, path: &str) -> Option<String> {
+    if files.files.get(path)?.uncommitted {
+        return std::fs::read_to_string(files.root().join(path)).ok();
+    }
+    match files.pinned(&files.commit.to_string(), path) {
+        Pinned::Text(text) => Some(text.to_string()),
+        _ => None,
+    }
 }
 
 /// The first places, and how many more there are.
@@ -126,7 +250,17 @@ fn places(all: &[String]) -> String {
 }
 
 impl Promise {
-    pub fn state(&self, files: &Snapshot) -> State {
+    /// A path that has to be gone, as far as a commit can tell whether it ever was there.
+    fn gone(&self) -> Option<&str> {
+        match &self.what {
+            What::File(place) if !self.there => fixed(place),
+            _ => None,
+        }
+    }
+
+    /// Compares it with the files. Whether a path that is gone ever was there needs the history,
+    /// which only `check` reads.
+    fn state(&self, files: &Snapshot) -> State {
         // A plan names what has to go, so notes never count as a place where it still is.
         let notes = files.config.as_ref().map(|c| format!("{}/", c.notes));
         let notes = |p: &str| {
@@ -134,64 +268,64 @@ impl Promise {
             inside || Code::of_file(p).is_some()
         };
         let all = files.files.keys().map(String::as_str);
-        match &self.what {
-            What::File(path) => {
-                let there = matching(path, all);
-                match (self.there, there.is_empty()) {
-                    (true, false) => State::Holds,
+        let (words, place) = match &self.what {
+            What::Text(words, place) => (words, place.as_deref()),
+            What::File(place) => {
+                let there = files_at(place, all);
+                return match (self.there, there.is_empty()) {
+                    (true, false) | (false, true) => State::Holds,
                     (true, true) => State::Open("no such file".into()),
                     (false, false) => {
                         let there: Vec<_> = there.iter().map(|p| (*p).to_owned()).collect();
                         State::Open(format!("still there: {}", places(&there)))
                     }
-                    (false, true) => match path.contains(['*', '?', '[']) {
-                        // A plan with a slip of the pen must not look finished.
-                        false if !history::had(files, path.trim_end_matches('/')) => {
-                            State::Unsure(match !matches!(files.repository().is_shallow(), Ok(false)) {
-                                true => "this clone lacks older commits, so it may never have been there".into(),
-                                false => "no commit here ever had it. Is the path right?".into(),
-                            })
-                        }
-                        _ => State::Holds,
-                    },
-                }
-            }
-            What::Text(words, place) => {
-                let within: Vec<_> = match place {
-                    Some(place) => matching(place, all),
-                    None => all.filter(|p| !notes(p)).collect(),
                 };
-                if within.is_empty() {
-                    let place = place.as_deref().unwrap_or("this repository");
-                    return match self.there {
-                        true => State::Open(format!("{place} has no file")),
-                        false => State::Unsure(format!(
-                            "{place} has no file, so nothing was searched. Is the path right?"
-                        )),
-                    };
-                }
-                let mut hits = Vec::new();
-                let mut unread = Vec::new();
-                for path in within {
-                    match &files.files[path].text {
-                        Ok(text) => hits.extend(
-                            found(text, words)
-                                .iter()
-                                .map(|line| format!("{path}:{line}")),
-                        ),
-                        // No text can be in there.
-                        Err("binary") => {}
-                        Err(_) => unread.push(path.to_owned()),
-                    }
-                }
-                match (self.there, hits.is_empty(), unread.is_empty()) {
-                    (true, false, _) | (false, true, true) => State::Holds,
-                    (false, false, _) => State::Open(format!("still in {}", places(&hits))),
-                    (true, true, true) => State::Open("not found".into()),
-                    (_, true, false) => {
-                        State::Unsure(format!("not found, but not read: {}", places(&unread)))
-                    }
-                }
+            }
+        };
+        let within: Vec<_> = match place {
+            Some(place) => files_at(place, all),
+            None => all.filter(|p| !notes(p)).collect(),
+        };
+        // New files whose names suggest a secret are not read.
+        let withheld = files.withheld.iter().map(String::as_str);
+        let withheld = match place {
+            Some(place) => files_at(place, withheld),
+            None => withheld.collect(),
+        };
+        if within.is_empty() && withheld.is_empty() {
+            let place = place.unwrap_or("this repository");
+            return match self.there {
+                true => State::Open(format!("{place} has no file")),
+                false => State::Unsure(format!(
+                    "{place} has no file, so nothing was searched. Is the path right?"
+                )),
+            };
+        }
+        let mut unread: Vec<_> = withheld.into_iter().map(str::to_owned).collect();
+        let mut hits = Vec::new();
+        for path in within {
+            let mut add = |text: &str| {
+                let lines = found(text, words).into_iter();
+                hits.extend(lines.map(|line| format!("{path}:{line}")));
+            };
+            match &files.files[path].text {
+                Ok(text) => add(text),
+                // The first has no text, and what the others lead to is searched where it is, or
+                // is no code of this repository.
+                Err("binary" | "symbolic link" | "another repository") => {}
+                Err("larger than 1 MiB") => match large(files, path) {
+                    Some(text) => add(&text),
+                    None => unread.push(path.to_owned()),
+                },
+                Err(_) => unread.push(path.to_owned()),
+            }
+        }
+        match (self.there, hits.is_empty(), unread.is_empty()) {
+            (true, false, _) | (false, true, true) => State::Holds,
+            (false, false, _) => State::Open(format!("still in {}", places(&hits))),
+            (true, true, true) => State::Open("not found".into()),
+            (_, true, false) => {
+                State::Unsure(format!("not found, but not read: {}", places(&unread)))
             }
         }
     }
@@ -219,53 +353,70 @@ pub(crate) fn check(files: &Snapshot, since: Option<&Snapshot>) -> String {
     if let Some(then) = since {
         return changed(files, then, plans);
     }
-    let main = files.main();
-    let main = main.and_then(|commit| {
-        let there = Snapshot::at_in(files.root(), &commit).ok()?;
-        Some((commit, there))
-    });
+    let plans: Vec<_> = plans.collect();
+    let name = files.main();
+    let main = name
+        .as_ref()
+        .and_then(|commit| Some((commit, Snapshot::at_in(files.root(), commit).ok()?)));
+    // A plan with a slip of the pen in a path must not look finished.
+    let promises = plans.iter().flat_map(|(_, _, lines)| lines);
+    let promises = promises.filter_map(|l| l.promise.as_ref()?.as_ref().ok());
+    let gone = promises.filter(|p| p.state(files) == State::Holds);
+    let gone: BTreeSet<_> = gone.filter_map(Promise::gone).collect();
+    let known = history::known(files, main.as_ref().map(|(_, m)| m.commit), gone);
+    let shallow = !matches!(files.repository().is_shallow(), Ok(false));
     let mut out = String::from("\nPLANS. What notes promise about the code, compared with it");
     let _ = match &main {
         Some((commit, _)) => writeln!(
             out,
             " here and on the main branch at the last fetch ({commit})"
         ),
+        None if name.is_some() => writeln!(out, " here. The main branch could not be read"),
         None => writeln!(out, " here. No main branch was fetched to compare with"),
     };
-    for (path, header, lines) in plans {
+    for (path, header, lines) in &plans {
         let (mut all, mut here, mut merged, mut people) = (0, 0, 0, 0);
         let mut rest = String::new();
-        for line in &lines {
+        for line in lines {
             let promise = match &line.promise {
                 None => {
                     people += usize::from(!line.ticked);
                     continue;
                 }
                 Some(Err(())) => {
-                    let _ = writeln!(
-                        rest,
-                        "      not understood: {}. Write it like: no text `NAME` in `PATH`",
-                        line.text
-                    );
+                    let _ = writeln!(rest, "      not understood: {}. {FORM}", line.text);
                     continue;
                 }
                 Some(Ok(promise)) => promise,
             };
             all += 1;
-            let there = main.as_ref().map(|(_, m)| promise.state(m) == State::Holds);
-            merged += usize::from(there == Some(true));
-            let (label, why) = match promise.state(files) {
-                State::Holds => {
-                    here += 1;
-                    if there != Some(false) {
-                        continue;
-                    }
-                    ("only here, not on the main branch", String::new())
+            let there = main.as_ref().map(|(_, m)| promise.state(m));
+            let on_main = there == Some(State::Holds);
+            merged += usize::from(on_main);
+            let (label, why) = match (promise.state(files), there) {
+                (State::Holds, _) if promise.gone().is_some_and(|p| !known.contains(p)) => {
+                    // It holds on the main branch only in the same empty way.
+                    merged -= usize::from(on_main);
+                    let why = match shallow {
+                        true => "it is not here, but this clone lacks older commits",
+                        false => "no commit here ever had it. Is the path right?",
+                    };
+                    ("not sure", why.to_owned())
                 }
-                State::Open(why) if there == Some(true) => ("only on the main branch", why),
-                State::Open(why) if line.ticked => ("ticked off, but not so", why),
-                State::Open(why) => ("not yet", why),
-                State::Unsure(why) => ("not sure", why),
+                (State::Holds, there) => {
+                    here += 1;
+                    match there {
+                        None | Some(State::Holds) => continue,
+                        Some(State::Open(_)) => {
+                            ("only here, not on the main branch", String::new())
+                        }
+                        Some(State::Unsure(why)) => ("here, but not sure on the main branch", why),
+                    }
+                }
+                (State::Open(why), _) if on_main => ("only on the main branch", why),
+                (State::Open(why), _) if line.ticked => ("ticked off, but not so", why),
+                (State::Open(why), _) => ("not yet", why),
+                (State::Unsure(why), _) => ("not sure", why),
             };
             let _ = write!(rest, "      {label}: {}", line.text);
             let _ = match why.is_empty() {
@@ -298,6 +449,11 @@ fn changed<'a>(
     then: &Snapshot,
     plans: impl Iterator<Item = (&'a str, Header, Vec<Line>)>,
 ) -> String {
+    // What others did on the main branch since this work began is not its doing.
+    let tip = then.commit.to_string();
+    let base = files.base(Some(&tip)).ok().filter(|b| *b != tip);
+    let base = base.and_then(|b| Snapshot::at_in(files.root(), &b).ok());
+    let then = base.as_ref().unwrap_or(then);
     let (mut undone, mut done) = (String::new(), String::new());
     for (path, _, lines) in plans {
         for line in lines {
@@ -307,6 +463,9 @@ fn changed<'a>(
             let _ = match (promise.state(then), promise.state(files)) {
                 (State::Holds, State::Open(why)) => {
                     writeln!(undone, "  {path}: {} ({why})", line.text)
+                }
+                (State::Holds, State::Unsure(why)) => {
+                    writeln!(undone, "  {path}: {} (not sure any more: {why})", line.text)
                 }
                 (State::Open(_), State::Holds) => writeln!(done, "  {path}: {}", line.text),
                 _ => continue,
@@ -326,20 +485,24 @@ fn changed<'a>(
     out
 }
 
-/// The list of a task without what is done, for an agent that works on it.
-pub(crate) fn open(files: &Snapshot, path: &str) -> Vec<String> {
+/// What a task still has to meet, for an agent that works on it, and how many of its promises
+/// about the code hold already.
+pub(crate) fn open(files: &Snapshot, path: &str) -> (Vec<String>, usize) {
     let lines = files.text(path).map(lines).unwrap_or_default();
-    let open = lines.into_iter().filter_map(|line| {
-        let plain = line.text.replace('`', "");
+    let (mut open, mut hold) = (Vec::new(), 0);
+    for line in lines {
         match &line.promise {
             Some(Ok(promise)) => match promise.state(files) {
-                State::Holds => None,
-                State::Open(why) | State::Unsure(why) => Some(format!("{} ({why})", line.text)),
+                State::Holds => hold += 1,
+                State::Open(why) => open.push(format!("{} ({why})", line.text)),
+                State::Unsure(why) => open.push(format!("{} (not sure: {why})", line.text)),
             },
-            _ => (!line.ticked).then_some(plain),
+            Some(Err(())) => open.push(format!("{} (not understood. {FORM})", line.text)),
+            None if line.ticked => {}
+            None => open.push(line.text.replace('`', "")),
         }
-    });
-    open.collect()
+    }
+    (open, hold)
 }
 
 #[cfg(test)]
@@ -351,6 +514,7 @@ mod tests {
         for good in [
             "no text `a b` in `src/**`",
             "text `a`.",
+            "No text `a`",
             "no file `src/old.rs`",
             "file `docs`",
         ] {
@@ -362,6 +526,9 @@ mod tests {
             "file `a` and `b`",
             "text ``",
             "no text `a`, `b`",
+            "no file src/old.rs",
+            "no text old in src/**",
+            "no file `../a`",
         ] {
             assert!(matches!(promise(wrong), Some(Err(()))), "{wrong}");
         }
@@ -375,5 +542,30 @@ mod tests {
         assert_eq!(found("old\nolder\n(old) old\n_old\nbold", "old"), [1, 3]);
         assert_eq!(found("a \"pg\": 1\npg", "\"pg\""), [1]);
         assert_eq!(found("é.old\n.old.x", ".old"), [1, 2]);
+        assert_eq!(found("xa.a.a", "a.a"), [1]);
+    }
+
+    #[test]
+    fn a_path_means_what_it_says() {
+        let all = ["app/[id]/page.tsx", "app/i/x.ts", "src/old.rs"];
+        for (place, want) in [
+            ("app/[id]/**", &all[..1]),
+            ("app/[id]", &all[..1]),
+            ("app/[id]/*.tsx", &all[..1]),
+            ("app/[id]/page.tsx", &all[..1]),
+            ("**/*.rs", &all[2..]),
+            ("src", &all[2..]),
+            ("app/[i]/x.ts", &[]),
+        ] {
+            assert_eq!(files_at(place, all.into_iter()), want, "{place}");
+        }
+        for same in [
+            "src//old.rs",
+            "src/./old.rs",
+            "./src/old.rs/",
+            "/src/old.rs",
+        ] {
+            assert_eq!(path(same).as_deref(), Some("src/old.rs"));
+        }
     }
 }

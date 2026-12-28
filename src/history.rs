@@ -13,6 +13,7 @@ use gix::{
     ObjectId, Repository, revision::walk::Sorting, traverse::commit::simple::CommitTimeOrder,
 };
 use std::{
+    collections::BTreeSet,
     collections::HashMap,
     fmt::Write,
     rc::Rc,
@@ -192,6 +193,29 @@ pub fn had(files: &Snapshot, path: &str) -> bool {
         let tree = c.object().ok().and_then(|c| c.tree().ok());
         tree.is_some_and(|t| t.lookup_entry_by_path(path).is_ok_and(|e| e.is_some()))
     })
+}
+
+/// Which of these paths a commit had, up to this version or the main branch. Reads the history
+/// once for all of them.
+pub(crate) fn known<'a>(
+    files: &Snapshot,
+    main: Option<gix::ObjectId>,
+    mut left: BTreeSet<&'a str>,
+) -> BTreeSet<&'a str> {
+    let mut found = BTreeSet::new();
+    let walk = files
+        .repository()
+        .rev_walk([files.commit].into_iter().chain(main));
+    for commit in walk.all().into_iter().flatten().flatten() {
+        if left.is_empty() {
+            break;
+        }
+        let tree = commit.object().ok().and_then(|c| c.tree().ok());
+        let Some(tree) = tree else { continue };
+        let there = |p: &str| tree.lookup_entry_by_path(p).is_ok_and(|e| e.is_some());
+        found.extend(left.extract_if(.., |p| there(p)));
+    }
+    found
 }
 
 /// A few lines about the changes, for an answer that also names notes.

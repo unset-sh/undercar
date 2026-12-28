@@ -1133,12 +1133,11 @@ fn no_search(files: &Snapshot, index: &Index) -> Option<String> {
 /// What a task still has to meet.
 fn open_requirements(files: &Snapshot, path: &str) -> Option<String> {
     let task = Code::of_file(path).is_some_and(|c| c.kind == "120");
-    let all = if task {
-        plan::open(files, path)
-    } else {
-        Vec::new()
-    };
-    if all.is_empty() {
+    if !task {
+        return None;
+    }
+    let (all, hold) = plan::open(files, path);
+    if all.is_empty() && hold == 0 {
         return None;
     }
     let mut out = format!("The task is done when ({path}):\n");
@@ -1147,6 +1146,12 @@ fn open_requirements(files: &Snapshot, path: &str) -> Option<String> {
     }
     if all.len() > REQUIREMENTS {
         let _ = writeln!(out, "{} more in that file", all.len() - REQUIREMENTS);
+    }
+    if hold > 0 {
+        let _ = writeln!(
+            out,
+            "{hold} more about the code hold here. undercar check compares all with the main branch"
+        );
     }
     Some(out)
 }

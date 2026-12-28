@@ -87,12 +87,13 @@ impl Repo {
         run
     }
 
-    fn task(&self, prompt: &str) -> String {
+    fn task(&self, session: &str) -> String {
         let mut run = self.command(&["hook"]);
         let run = run.stdin(Stdio::piped()).stdout(Stdio::piped());
         let mut run = run.spawn().unwrap();
         let input = json!({
-            "session_id": "s", "hook_event_name": "UserPromptSubmit", "prompt": prompt,
+            "session_id": session, "hook_event_name": "UserPromptSubmit",
+            "prompt": "Go on with WA-00-00-00-120-001",
             "cwd": self.0.path().join("repo"),
         });
         write!(run.stdin.take().unwrap(), "{input}").unwrap();
@@ -150,25 +151,97 @@ fn a_plan_is_compared_with_the_code_here_and_on_the_main_branch() {
 #[test]
 fn a_plan_that_cannot_be_checked_never_looks_finished() {
     let repo = Repo::new(
-        "- no file `src/odl.rs`\n- no text `old_pump` in `scr/**`\n- no text `old_pump` in src\n- no text `x` in `big.txt`\n",
+        "- no file `src/odl.rs`\n- no text `old_pump` in `scr/**`\n- no text `old_pump` in src\n- no file `scr/old/**`\n- no text `x` in `latin.txt`\n",
     );
-    repo.write("big.txt", &"a ".repeat(1 << 20));
+    fs::write(repo.0.path().join("repo/latin.txt"), b"caf\xe9\n").unwrap();
     let text = repo.undercar(&["check"]);
     for want in [
-        ": 0 of 3 hold here",
+        ": 0 of 4 hold here, 0 on",
+        "not sure: no file `scr/old/**` (no commit here ever had it",
         "not sure: no file `src/odl.rs` (no commit here ever had it. Is the path right?)\n",
         "not sure: no text `old_pump` in `scr/**` (scr/** has no file, so nothing was searched. Is the path right?)\n",
         "not understood: no text `old_pump` in src. ",
-        "not sure: no text `x` in `big.txt` (not found, but not read: big.txt)\n",
+        "not sure: no text `x` in `latin.txt` (not found, but not read: latin.txt)\n",
     ] {
         assert!(text.contains(want), "{want}\n{text}");
     }
 }
 
 #[test]
+fn no_line_of_a_plan_is_left_out() {
+    let repo = Repo::new(
+        "- Callers:\n  - no text `old_pump`\n  - calm\n* no file `src//old.rs`\n\nAnd then:\n\n- No file `src/old.rs/`\n- Not a promise\n\n**Done when:**\n\n- [x] no file src/old.rs\n\n**Not checked:** all\n\n- no file `src/main.rs`\n",
+    );
+    let text = repo.undercar(&["check"]);
+    for want in [
+        ": 0 of 3 hold here, 0 on the main branch. 1 more only",
+        "not yet: no text `old_pump` (still in",
+        "not yet: no file `src//old.rs` (still there: src/old.rs)",
+        "not yet: No file `src/old.rs/` (still there: src/old.rs)",
+        "not understood: no file src/old.rs. ",
+    ] {
+        assert!(text.contains(want), "{want}\n{text}");
+    }
+    assert!(!text.contains("no file `src/main.rs`"), "{text}");
+    let text = repo.task("first");
+    assert!(text.contains("- Callers: calm\\n"), "{text}");
+    // A tick does not hide a line that nobody can compare.
+    assert!(
+        text.contains("- no file src/old.rs (not understood"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_change_answers_only_for_itself() {
+    let repo = Repo::new("- no file `src/old.rs`\n- no text `old_pump` in `lib/**`\n");
+    repo.write("lib/a.rs", "fn a() {}\n");
+    repo.commit();
+    repo.push();
+    // The main branch goes on and removes the file.
+    repo.git("repo", &["switch", "--quiet", "-c", "other"]);
+    repo.remove("src/old.rs");
+    repo.commit();
+    repo.push();
+    repo.git("repo", &["switch", "--quiet", "swap"]);
+    repo.write("new.txt", "x\n");
+    repo.commit();
+    let text = repo.undercar(&["check", "--since", "origin/main"]);
+    assert!(!text.contains("UNDONE"), "{text}");
+    // A folder that moves away takes the proof with it.
+    repo.remove("lib/a.rs");
+    let text = repo.undercar(&["check", "--since", "origin/main"]);
+    assert!(
+        text.contains("(not sure any more: lib/** has no file"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_file_that_was_not_read_is_no_proof() {
+    let repo = Repo::new("- no text `old_queue`\n");
+    let holds = ": 1 of 1 hold here";
+    assert!(repo.undercar(&["check"]).contains(holds));
+    // Neither a link nor a large file without the words stands in the way.
+    std::os::unix::fs::symlink("main.rs", repo.0.path().join("repo/src/link.rs")).unwrap();
+    repo.write("big.txt", &"a ".repeat(1 << 20));
+    assert!(repo.undercar(&["check"]).contains(holds));
+    repo.write("big.txt", &("a ".repeat(1 << 20) + "\nold_queue"));
+    let text = repo.undercar(&["check"]);
+    assert!(text.contains("still in big.txt:2"), "{text}");
+    repo.commit();
+    let text = repo.undercar(&["check"]);
+    assert!(text.contains("still in big.txt:2"), "{text}");
+    repo.remove("big.txt");
+    repo.write("src/secrets.ts", "old_queue\n");
+    let text = repo.undercar(&["check"]);
+    assert!(text.contains("not read: src/secrets.ts"), "{text}");
+}
+
+#[test]
 fn an_agent_hears_what_is_really_left_of_its_task() {
     let repo = Repo::new(LIST);
-    let text = repo.task("Go on with WA-00-00-00-120-001");
+    let text = repo.task("first");
     for want in [
         "- no file `src/old.rs` (still there: src/old.rs)",
         "- no text `old_pump` (still in src/main.rs:3, src/old.rs:1)",
@@ -177,8 +250,9 @@ fn an_agent_hears_what_is_really_left_of_its_task() {
         assert!(text.contains(want), "{want}\n{text}");
     }
     repo.remove("src/old.rs");
-    let text = repo.task("Now look at WA-00-00-00-120-001 again");
+    let text = repo.task("second");
     assert!(!text.contains("no file `src/old.rs`"), "{text}");
+    assert!(text.contains("1 more about the code hold here"), "{text}");
 }
 
 #[test]

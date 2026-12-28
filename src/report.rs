@@ -121,15 +121,6 @@ pub(crate) fn learned(note: &str) -> Vec<String> {
 /// The rest of the paragraph that a label starts, and each item of a list right after it: the
 /// bold text at its start and all of its text.
 pub(crate) fn after_label(note: &str, label: &str) -> Option<(String, Vec<(String, String)>)> {
-    items_after(note, label, "")
-}
-
-/// The same, with a mark before and after each piece of code.
-pub(crate) fn items_after(
-    note: &str,
-    label: &str,
-    mark: &str,
-) -> Option<(String, Vec<(String, String)>)> {
     let (_, header) = Header::parse(note).ok()?;
     let body = note[header..].strip_prefix("---").unwrap_or_default();
     let mut events = Parser::new(body);
@@ -174,16 +165,11 @@ pub(crate) fn items_after(
                 }
             }
             Event::End(TagEnd::Strong) => bold = false,
-            Event::Text(ref t) | Event::Code(ref t) => {
+            Event::Text(t) | Event::Code(t) => {
                 if let Some((name, all)) = items.last_mut() {
-                    let mark = if matches!(event, Event::Code(_)) {
-                        mark
-                    } else {
-                        ""
-                    };
-                    *all += &format!("{mark}{t}{mark}");
+                    *all += &t;
                     if bold {
-                        *name += t;
+                        *name += &t;
                     }
                 }
             }
