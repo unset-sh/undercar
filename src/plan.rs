@@ -398,6 +398,10 @@ fn package(files: &Snapshot, name: &str, there: bool) -> State {
     let (mut lists, mut asked, mut used) = (false, Vec::new(), Vec::new());
     let (mut unread, mut named) = (Vec::new(), Vec::new());
     unread.extend(files.withheld.iter().filter(|p| matters(p)).cloned());
+    // Most files never say it, and all other searches take longer.
+    let parts: Vec<_> = name.split(['-', '_', '.']).map(regex::escape).collect();
+    let says = regex::Regex::new(&format!("(?i){}", parts.join("[-_.]"))).ok();
+    let says = |text: &str| says.as_ref().is_none_or(|s| s.is_match(text));
     let notes = files.config.as_ref().map(|c| format!("{}/", c.notes));
     for (path, file) in &files.files {
         if notes.as_ref().is_some_and(|n| path.starts_with(n.as_str())) {
@@ -432,6 +436,9 @@ fn package(files: &Snapshot, name: &str, there: bool) -> State {
         let python = path.ends_with(".txt") || path.ends_with("pyproject.toml");
         if all.contains(name) || python && all.iter().any(|p| alike(p) == alike(name)) {
             asked.push(path.clone());
+            continue;
+        }
+        if !says(text) {
             continue;
         }
         let lines = imports(path, text, name);
