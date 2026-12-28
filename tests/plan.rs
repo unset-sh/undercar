@@ -283,3 +283,136 @@ fn an_archived_plan_and_a_plan_without_promises_say_nothing() {
     repo.undercar(&["archive", "WA-00-00-00-120-001"]);
     assert!(!repo.undercar(&["check"]).contains("PLANS"));
 }
+
+#[test]
+fn a_replaced_package_is_gone_from_the_lists_and_the_code() {
+    let repo = Repo::new("- no package `old-queue`\n- package `tokio`\n");
+    let ask = |all: &str| repo.write("Cargo.toml", &format!("[dependencies]\n{all}"));
+    let left = || repo.undercar(&["check"]);
+    ask("old-queue = \"1\"\n");
+    let text = left();
+    assert!(
+        text.contains("no package `old-queue` (still asked for in Cargo.toml)"),
+        "{text}"
+    );
+    assert!(
+        text.contains("package `tokio` (no list of packages asks for it)"),
+        "{text}"
+    );
+    ask("tokio = \"1\"\n");
+    repo.write(
+        "src/old.rs",
+        "pub fn old_pump() {\n    old_queue::push();\n}\n",
+    );
+    let text = left();
+    assert!(text.contains("still imported in src/old.rs:2"), "{text}");
+    assert!(text.contains("not sure: package `tokio`"), "{text}");
+    repo.write(
+        "src/old.rs",
+        "pub fn old_pump() {\n    tokio::spawn(());\n}\n",
+    );
+    let text = left();
+    assert!(text.contains("2 of 2 hold here"), "{text}");
+}
+
+#[test]
+fn a_package_that_may_still_be_used_is_not_called_gone() {
+    let list = "- no package `old-queue`\n";
+    let good = "[dependencies]\nserde = \"1\"\n";
+    for (path, text, want) in [
+        (
+            "web/package.json",
+            "{\"dependencies\":{\"old-queue\":\"1\",}}",
+            "not read: web/package.json",
+        ),
+        (
+            "web/package.json",
+            "{\"dependencies\":{\"q\":\"npm:old-queue@1\"}}",
+            "still asked for in web/package.json",
+        ),
+        (
+            "tool/Cargo.toml",
+            "[dependencies]\nq = { package = \"old-queue\", version = \"1\" }\n",
+            "still asked for in tool/Cargo.toml",
+        ),
+        (
+            "requirements.txt",
+            "Old_Queue==1\n",
+            "still asked for in requirements.txt",
+        ),
+        (
+            "a.test.ts",
+            "jest.mock('old-queue');\n",
+            "its name is still in a.test.ts:1",
+        ),
+        (
+            "Pipfile",
+            "[packages]\nold-queue = \"*\"\n",
+            "its name is still in Pipfile:2",
+        ),
+        ("pnpm-lock.yaml", "old-queue: 1\n", "1 of 1 hold here"),
+        (
+            "dev-requirements.txt",
+            "old-queue==1\n",
+            "still asked for in dev-requirements.txt",
+        ),
+        (
+            "Dockerfile",
+            "FROM x\nRUN pip install old-queue\n",
+            "its name is still in Dockerfile:2",
+        ),
+        (
+            "environment.yml",
+            "dependencies:\n  - old-queue\n",
+            "its name is still in environment.yml:2",
+        ),
+        (
+            "src/a.rs",
+            "fn a() {\n    f(/* n */ old_queue::g());\n}\n",
+            "still imported in src/a.rs:2",
+        ),
+        (
+            "src/a.rs",
+            "fn a() {\n    *old_queue::LOCK.lock() = 1;\n}\n",
+            "still imported in src/a.rs:2",
+        ),
+        (
+            "src/a.js",
+            "f('src/**/*.js');\nimport q from 'old-queue';\n",
+            "still imported in src/a.js:2",
+        ),
+        // None of these asks for the package.
+        (
+            "src/a.rs",
+            "mod old_queue;\nfn a() {\n    old_queue::g();\n}\n",
+            "1 of 1 hold here",
+        ),
+        (
+            "src/a.rs",
+            "/*\nuse old_queue::g;\n*/\nfn a() {}\n",
+            "1 of 1 hold here",
+        ),
+        (
+            "go.mod",
+            "require old-queue v1.0.0 // indirect\n",
+            "1 of 1 hold here",
+        ),
+        (
+            "docker-compose.yml",
+            "services:\n  old-queue:\n    x: 1\n",
+            "1 of 1 hold here",
+        ),
+        ("fixture/package.json", "{ x", "1 of 1 hold here"),
+        (
+            "big.ts",
+            &format!("import q from 'old-queue';\n{}", "// x\n".repeat(300_000)),
+            "still imported in big.ts:1",
+        ),
+    ] {
+        let repo = Repo::new(list);
+        repo.write("Cargo.toml", good);
+        repo.write(path, text);
+        let said = repo.undercar(&["check"]);
+        assert!(said.contains(want), "{want:?} in {said}");
+    }
+}
