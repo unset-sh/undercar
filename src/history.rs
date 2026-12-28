@@ -13,6 +13,7 @@ use gix::{
     ObjectId, Repository, revision::walk::Sorting, traverse::commit::simple::CommitTimeOrder,
 };
 use std::{
+    collections::BTreeSet,
     collections::HashMap,
     fmt::Write,
     rc::Rc,
@@ -192,6 +193,53 @@ pub fn had(files: &Snapshot, path: &str) -> bool {
         let tree = c.object().ok().and_then(|c| c.tree().ok());
         tree.is_some_and(|t| t.lookup_entry_by_path(path).is_ok_and(|e| e.is_some()))
     })
+}
+
+/// Which of these paths and patterns with `*` or `?` a commit had, up to this version or the main
+/// branch.
+pub(crate) fn known<'a>(
+    files: &Snapshot,
+    main: Option<gix::ObjectId>,
+    all: BTreeSet<&'a str>,
+) -> BTreeSet<&'a str> {
+    let (wild, mut left): (BTreeSet<_>, BTreeSet<_>) =
+        all.into_iter().partition(|p| p.contains(['*', '?']));
+    let tips = || [files.commit].into_iter().chain(main);
+    let root = files.root().to_string_lossy();
+    let ever = |place: &&str| {
+        let place = place.replace('[', "\\[");
+        let specs = [
+            format!(":(top,glob){place}"),
+            format!(":(top,glob){place}/**"),
+        ];
+        let tips: Vec<_> = tips().map(|id| id.to_string()).collect();
+        // A file that came and went on a merged branch shows only in the full history.
+        let mut args = vec!["-C", &*root, "--no-literal-pathspecs", "log", "-1"];
+        args.extend(["--format=%H", "--full-history"]);
+        args.extend(tips.iter().map(String::as_str));
+        args.push("--");
+        args.extend(specs.iter().map(String::as_str));
+        crate::git(&args).is_ok_and(|out| !out.trim().is_empty())
+    };
+    let mut found: BTreeSet<_> = wild.into_iter().filter(ever).collect();
+    // One walk is enough for all the others.
+    for commit in files
+        .repository()
+        .rev_walk(tips())
+        .all()
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        if left.is_empty() {
+            break;
+        }
+        let tree = commit.object().ok().and_then(|c| c.tree().ok());
+        let Some(tree) = tree else { continue };
+        let there = |p: &str| tree.lookup_entry_by_path(p).is_ok_and(|e| e.is_some());
+        found.extend(left.extract_if(.., |p| there(p)));
+    }
+    found
 }
 
 /// A few lines about the changes, for an answer that also names notes.
