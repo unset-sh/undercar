@@ -16,4 +16,4 @@ tags: [] # a subject that the title, the type and the files do not show
 
 **Done when:**
 
-- <!-- one result that a command or a person can check. Tick it off with [x] -->
+- <!-- one result that a command or a person can check. Tick it off with [x]. undercar check compares a line with the code if it is written like: no file `PATH`, file `PATH`, no text `WORDS` in `PATH`, or text `WORDS` in `PATH` -->

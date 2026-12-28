@@ -20,3 +20,5 @@ tags: [] # a subject that the title, the type and the files do not show
 - **<!-- short name of an option that was never used -->:** <!-- why -->
 
 **Change it when:** <!-- what would have to be different -->
+
+<!-- If code has to go or come because of it, add **Done when:** with lines as in a task, such as: no text `oldQueue` in `src/**` -->
