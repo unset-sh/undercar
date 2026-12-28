@@ -283,3 +283,34 @@ fn an_archived_plan_and_a_plan_without_promises_say_nothing() {
     repo.undercar(&["archive", "WA-00-00-00-120-001"]);
     assert!(!repo.undercar(&["check"]).contains("PLANS"));
 }
+
+#[test]
+fn a_replaced_package_is_gone_from_the_lists_and_the_code() {
+    let repo = Repo::new("- no package `old-queue`\n- package `tokio`\n");
+    let ask = |all: &str| repo.write("Cargo.toml", &format!("[dependencies]\n{all}"));
+    let left = || repo.undercar(&["check"]);
+    ask("old-queue = \"1\"\n");
+    let text = left();
+    assert!(
+        text.contains("no package `old-queue` (still asked for in Cargo.toml)"),
+        "{text}"
+    );
+    assert!(
+        text.contains("package `tokio` (no list of packages asks for it)"),
+        "{text}"
+    );
+    ask("tokio = \"1\"\n");
+    repo.write(
+        "src/old.rs",
+        "pub fn old_pump() {\n    old_queue::push();\n}\n",
+    );
+    let text = left();
+    assert!(text.contains("still imported in src/old.rs:2"), "{text}");
+    assert!(text.contains("not sure: package `tokio`"), "{text}");
+    repo.write(
+        "src/old.rs",
+        "pub fn old_pump() {\n    tokio::spawn(());\n}\n",
+    );
+    let text = left();
+    assert!(text.contains("2 of 2 hold here"), "{text}");
+}

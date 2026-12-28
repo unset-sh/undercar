@@ -2,6 +2,7 @@
 //! gone. Undercar compares it with the files, so that nobody has to believe a tick.
 use crate::{
     codes::Code,
+    finish::packages,
     header::Header,
     history,
     links::{Pinned, Source, matching},
@@ -35,6 +36,8 @@ enum What {
     File(String),
     /// Exact words, and where to look for them. Everywhere but in the notes without a place.
     Text(String, Option<String>),
+    /// A package that the project asks for and that its code imports.
+    Package(String),
 }
 
 /// How a promise compares with the files.
@@ -56,7 +59,7 @@ fn path(raw: &str) -> Option<String> {
     good.then(|| parts.join("/"))
 }
 
-/// `` no text `a` in `b` ``, `` text `a` ``, `` no file `a` `` or `` file `a` ``.
+/// `` no text `a` in `b` ``, `` text `a` ``, `` no file `a` `` or `` package `a` ``.
 fn promise(line: &str) -> Option<Result<Promise, ()>> {
     let first = line.chars().next()?;
     let line = first.to_lowercase().to_string() + &line[first.len_utf8()..];
@@ -65,11 +68,11 @@ fn promise(line: &str) -> Option<Result<Promise, ()>> {
         Some(rest) => (false, rest),
         None => (true, line),
     };
-    let (text, rest) = match (rest.strip_prefix("text "), rest.strip_prefix("file ")) {
-        (Some(rest), _) => (true, rest),
-        (_, Some(rest)) => (false, rest),
-        _ => return None,
-    };
+    let (kind, rest) = rest.split_once(' ')?;
+    if !matches!(kind, "text" | "file" | "package") {
+        return None;
+    }
+    let text = kind == "text";
     let Some(rest) = rest.strip_prefix('`') else {
         // Someone forgot the marks around `src/old.rs` or `old in src/**`. All else is a sentence.
         let words: Vec<_> = rest.split_whitespace().collect();
@@ -84,6 +87,10 @@ fn promise(line: &str) -> Option<Result<Promise, ()>> {
             Some((a, b)) if text => Some(What::Text(words(a)?, Some(place(b)?))),
             Some(_) => None,
             None if text => Some(What::Text(words(rest)?, None)),
+            None if kind == "package" => {
+                let name = words(rest)?;
+                (!name.contains(char::is_whitespace)).then_some(What::Package(name))
+            }
             None => Some(What::File(place(rest)?)),
         });
     Some(what.map(|what| Promise { there, what }).ok_or(()))
@@ -249,6 +256,77 @@ fn large(files: &Snapshot, path: &str) -> Option<String> {
     }
 }
 
+/// Whether a line of code imports a package by its name.
+fn imports(path: &str, line: &str, package: &str) -> bool {
+    let line = line.trim_start();
+    // `serde-json` is `serde_json` in code.
+    let name = package.replace('-', "_");
+    let word = |text: &str| {
+        let rest = text.trim_start().strip_prefix(&*name);
+        rest.is_some_and(|r| !r.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
+    };
+    match path.rsplit_once('.').map_or("", |(_, e)| e) {
+        "py" => ["import ", "from "]
+            .iter()
+            .filter_map(|w| line.strip_prefix(w))
+            .any(|rest| rest.split(',').any(word)),
+        "rs" => {
+            let of = |(at, _): (usize, &str)| {
+                let before = line[..at].chars().next_back();
+                let inside = |c: char| c.is_alphanumeric() || matches!(c, '_' | ':');
+                !before.is_some_and(inside)
+            };
+            !line.starts_with("//")
+                && (line.match_indices(&format!("{name}::")).any(of)
+                    || line.strip_prefix("extern crate ").is_some_and(word)
+                    || line.strip_prefix("use ").is_some_and(word))
+        }
+        "go" => line.contains(&format!("\"{package}\"")) || line.contains(&format!("\"{package}/")),
+        "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" | "svelte" | "vue" => {
+            let from = ["from", "import", "require("]
+                .iter()
+                .any(|w| line.contains(w));
+            let ends = ['\'', '"'].iter().any(|q| {
+                let start = format!("{q}{package}");
+                let all = line
+                    .match_indices(&start)
+                    .map(|(at, _)| &line[at + start.len()..]);
+                all.into_iter().any(|rest| rest.starts_with([*q, '/']))
+            });
+            from && ends && !line.starts_with("//")
+        }
+        _ => false,
+    }
+}
+
+/// How the files stand to a package: where they ask for it, and where code imports it.
+fn package(files: &Snapshot, name: &str, there: bool) -> State {
+    let (mut lists, mut asked, mut used) = (false, Vec::new(), Vec::new());
+    for (path, text) in files.texts() {
+        let all = packages(path, text);
+        lists |= !all.is_empty();
+        if all.contains(name) {
+            asked.push(path.to_owned());
+        }
+        let lines = text.lines().enumerate();
+        let lines = lines.filter(|(_, line)| imports(path, line, name));
+        used.extend(lines.map(|(at, _)| format!("{path}:{}", at + 1)));
+    }
+    match (there, asked.is_empty(), used.is_empty()) {
+        (_, true, true) if !lists => {
+            State::Unsure("no list of packages that Undercar reads is here".into())
+        }
+        (false, true, true) | (true, false, false) => State::Holds,
+        (false, false, _) => State::Open(format!("still asked for in {}", places(&asked))),
+        (false, true, false) => State::Open(format!("still imported in {}", places(&used))),
+        (true, true, _) => State::Open("no list of packages asks for it".into()),
+        (true, false, true) => State::Unsure(format!(
+            "{} asks for it, and no import by that name was found",
+            places(&asked)
+        )),
+    }
+}
+
 /// The first places, and how many more there are.
 fn places(all: &[String]) -> String {
     let first = all[..all.len().min(PLACES)].join(", ");
@@ -279,6 +357,7 @@ impl Promise {
         let all = files.files.keys().map(String::as_str);
         let (words, place) = match &self.what {
             What::Text(words, place) => (words, place.as_deref()),
+            What::Package(name) => return package(files, name, self.there),
             What::File(place) => {
                 let withheld = files.withheld.iter().map(String::as_str);
                 let there = files_at(place, all.chain(withheld));
@@ -528,6 +607,8 @@ mod tests {
             "No text `a`",
             "no file `src/old.rs`",
             "file `docs`",
+            "no package `pg`",
+            "package `@scope/name`.",
         ] {
             assert!(matches!(promise(good), Some(Ok(_))), "{good}");
         }
@@ -541,6 +622,8 @@ mod tests {
             "no text old in src/**",
             "no file `../a`",
             "no file `a.{ts,js}`",
+            "no package `a b`",
+            "package `a` in `b`",
         ] {
             assert!(matches!(promise(wrong), Some(Err(()))), "{wrong}");
         }
@@ -550,8 +633,37 @@ mod tests {
             "file the report",
             "No file changes.",
             "File ticket",
+            "package the release",
         ] {
             assert!(promise(other).is_none(), "{other}");
+        }
+    }
+
+    #[test]
+    fn an_import_names_its_package() {
+        for (path, line, name) in [
+            ("a.ts", "import { Pool } from 'pg';", "pg"),
+            ("a.ts", "} from \"@scope/name/sub\"", "@scope/name"),
+            ("a.js", "const pg = require('pg')", "pg"),
+            ("a.py", "    from requests.auth import Auth", "requests"),
+            ("a.py", "import os, requests", "requests"),
+            ("a.rs", "    let x = serde_json::json!(1);", "serde-json"),
+            ("a.rs", "use anyhow;", "anyhow"),
+            ("a.go", "\t\"example.org/a/v2\"", "example.org/a"),
+        ] {
+            assert!(imports(path, line, name), "{line}");
+        }
+        for (path, line, name) in [
+            ("a.ts", "import { Pool } from 'pg-pool';", "pg"),
+            ("a.ts", "import x from './pg';", "pg"),
+            ("a.ts", "log('pg');", "pg"),
+            ("a.py", "import requests_mock", "requests"),
+            ("a.py", "from .requests import a", "requests"),
+            ("a.rs", "crate::json::read()", "json"),
+            ("a.rs", "my_json::read()", "json"),
+            ("a.md", "use json::a", "json"),
+        ] {
+            assert!(!imports(path, line, name), "{line}");
         }
     }
 
