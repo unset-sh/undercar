@@ -314,3 +314,53 @@ fn a_replaced_package_is_gone_from_the_lists_and_the_code() {
     let text = left();
     assert!(text.contains("2 of 2 hold here"), "{text}");
 }
+
+#[test]
+fn a_package_that_may_still_be_used_is_not_called_gone() {
+    let list = "- no package `old-queue`\n";
+    let good = "[dependencies]\nserde = \"1\"\n";
+    for (path, text, want) in [
+        (
+            "web/package.json",
+            "{\"dependencies\":{\"old-queue\":\"1\",}}",
+            "not read: web/package.json",
+        ),
+        (
+            "web/package.json",
+            "{\"dependencies\":{\"q\":\"npm:old-queue@1\"}}",
+            "still asked for in web/package.json",
+        ),
+        (
+            "tool/Cargo.toml",
+            "[dependencies]\nq = { package = \"old-queue\", version = \"1\" }\n",
+            "still asked for in tool/Cargo.toml",
+        ),
+        (
+            "requirements.txt",
+            "Old_Queue==1\n",
+            "still asked for in requirements.txt",
+        ),
+        (
+            "a.test.ts",
+            "jest.mock('old-queue');\n",
+            "its name is still in a.test.ts:1",
+        ),
+        (
+            "Pipfile",
+            "[packages]\nold-queue = \"*\"\n",
+            "its name is still in Pipfile:2",
+        ),
+        ("pnpm-lock.yaml", "old-queue: 1\n", "1 of 1 hold here"),
+        (
+            "big.ts",
+            &format!("import q from 'old-queue';\n{}", "// x\n".repeat(300_000)),
+            "still imported in big.ts:1",
+        ),
+    ] {
+        let repo = Repo::new(list);
+        repo.write("Cargo.toml", good);
+        repo.write(path, text);
+        let said = repo.undercar(&["check"]);
+        assert!(said.contains(want), "{want:?} in {said}");
+    }
+}

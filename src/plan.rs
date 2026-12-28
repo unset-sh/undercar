@@ -2,7 +2,7 @@
 //! gone. Undercar compares it with the files, so that nobody has to believe a tick.
 use crate::{
     codes::Code,
-    finish::packages,
+    finish::{lists_well, packages},
     header::Header,
     history,
     links::{Pinned, Source, matching},
@@ -256,69 +256,136 @@ fn large(files: &Snapshot, path: &str) -> Option<String> {
     }
 }
 
-/// Whether a line of code imports a package by its name.
-fn imports(path: &str, line: &str, package: &str) -> bool {
-    let line = line.trim_start();
+/// A Python package has one name in capitals or not, and with `-`, `_` or `.`.
+fn alike(name: &str) -> String {
+    name.to_lowercase().replace(['_', '.'], "-")
+}
+
+/// Whether a place in a text is in a comment, as far as its own line shows.
+fn in_comment(text: &str, at: usize, mark: &str) -> bool {
+    let start = text[..at].rfind('\n').map_or(0, |n| n + 1);
+    let before = text[start..at].trim_start();
+    // An address such as `https://` is no comment.
+    let mut marks = before.match_indices(mark);
+    marks.any(|(m, _)| !before[..m].ends_with(':'))
+        || mark == "//" && (before.starts_with('*') || before.contains("/*"))
+}
+
+/// The lines where code imports a package by its name.
+fn imports(path: &str, text: &str, package: &str) -> Vec<usize> {
     // `serde-json` is `serde_json` in code.
-    let name = package.replace('-', "_");
-    let word = |text: &str| {
-        let rest = text.trim_start().strip_prefix(&*name);
-        rest.is_some_and(|r| !r.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
+    let code = regex::escape(&package.replace(['-', '.'], "_"));
+    let package = regex::escape(package);
+    let (pattern, mark) = match path.rsplit_once('.').map_or("", |(_, e)| e) {
+        "py" | "pyi" => (
+            format!(
+                r"(?mi)(?:^|[;:])[ \t]*(?:from[ \t]+|import[ \t]+(?:[\w. \t]+,[ \t]*)*)({code})\b"
+            ),
+            "#",
+        ),
+        "rs" => (
+            format!(r"(?:^|[^\w:]|[^\w:>]::)({code})::|\b(?:use|extern crate)\s+(?:::)?({code})\b"),
+            "//",
+        ),
+        "go" => (format!(r#""({package})["/]"#), "//"),
+        "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" | "svelte" | "vue"
+        | "astro" | "mdx" => (
+            format!(r#"\b(?:from|import|require)\s*\(?\s*['"]({package})['"/]"#),
+            "//",
+        ),
+        _ => return Vec::new(),
     };
-    match path.rsplit_once('.').map_or("", |(_, e)| e) {
-        "py" => ["import ", "from "]
-            .iter()
-            .filter_map(|w| line.strip_prefix(w))
-            .any(|rest| rest.split(',').any(word)),
-        "rs" => {
-            let of = |(at, _): (usize, &str)| {
-                let before = line[..at].chars().next_back();
-                let inside = |c: char| c.is_alphanumeric() || matches!(c, '_' | ':');
-                !before.is_some_and(inside)
-            };
-            !line.starts_with("//")
-                && (line.match_indices(&format!("{name}::")).any(of)
-                    || line.strip_prefix("extern crate ").is_some_and(word)
-                    || line.strip_prefix("use ").is_some_and(word))
-        }
-        "go" => line.contains(&format!("\"{package}\"")) || line.contains(&format!("\"{package}/")),
-        "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" | "svelte" | "vue" => {
-            let from = ["from", "import", "require("]
-                .iter()
-                .any(|w| line.contains(w));
-            let ends = ['\'', '"'].iter().any(|q| {
-                let start = format!("{q}{package}");
-                let all = line
-                    .match_indices(&start)
-                    .map(|(at, _)| &line[at + start.len()..]);
-                all.into_iter().any(|rest| rest.starts_with([*q, '/']))
-            });
-            from && ends && !line.starts_with("//")
-        }
-        _ => false,
-    }
+    let Ok(pattern) = regex::Regex::new(&pattern) else {
+        return Vec::new();
+    };
+    let found = pattern.captures_iter(text).filter_map(|c| {
+        let at = c.iter().skip(1).flatten().next()?.start();
+        (!in_comment(text, at, mark)).then(|| text[..at].matches('\n').count() + 1)
+    });
+    found.collect()
+}
+
+/// The first line where a file has the name in quotation marks or at its start, such as in a
+/// list that Undercar does not read or in `jest.mock("name")`.
+fn mentions(text: &str, package: &str) -> Option<usize> {
+    let name = regex::escape(package);
+    let pattern = format!(r#"(?m)['"]{name}(?:['"/@=<>~^ \[]|$)|^[ \t-]*{name}[ \t]*[=:@<>~]"#);
+    let at = regex::Regex::new(&pattern).ok()?.find(text)?.start();
+    Some(text[..at].matches('\n').count() + 1)
+}
+
+/// Whether a file says nothing about what this project asks for: text for people, and lists of
+/// all packages that others ask for.
+fn is_beside(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let ends = [".md", ".lock", ".lockb", ".sum", ".txt"];
+    matches!(
+        name,
+        "package-lock.json" | "pnpm-lock.yaml" | "npm-shrinkwrap.json"
+    ) || ends.iter().any(|e| name.ends_with(e))
 }
 
 /// How the files stand to a package: where they ask for it, and where code imports it.
 fn package(files: &Snapshot, name: &str, there: bool) -> State {
     let (mut lists, mut asked, mut used) = (false, Vec::new(), Vec::new());
-    for (path, text) in files.texts() {
+    let (mut unread, mut named) = (Vec::new(), Vec::new());
+    unread.extend(files.withheld.iter().cloned());
+    let notes = files.config.as_ref().map(|c| format!("{}/", c.notes));
+    for (path, file) in &files.files {
+        if notes.as_ref().is_some_and(|n| path.starts_with(n.as_str())) {
+            continue;
+        }
+        let big;
+        let text = match &file.text {
+            Ok(text) => &**text,
+            Err("larger than 1 MiB") => match large(files, path) {
+                Some(text) => {
+                    big = text;
+                    &big
+                }
+                None => {
+                    unread.push(path.clone());
+                    continue;
+                }
+            },
+            // What a link leads to is read where it is.
+            Err("binary" | "symbolic link" | "another repository") => continue,
+            Err(_) => {
+                unread.push(path.clone());
+                continue;
+            }
+        };
+        if !lists_well(path, text) {
+            unread.push(path.clone());
+        }
         let all = packages(path, text);
         lists |= !all.is_empty();
-        if all.contains(name) {
-            asked.push(path.to_owned());
+        let python = path.ends_with(".txt") || path.ends_with("pyproject.toml");
+        if all.contains(name) || python && all.iter().any(|p| alike(p) == alike(name)) {
+            asked.push(path.clone());
+            continue;
         }
-        let lines = text.lines().enumerate();
-        let lines = lines.filter(|(_, line)| imports(path, line, name));
-        used.extend(lines.map(|(at, _)| format!("{path}:{}", at + 1)));
+        let lines = imports(path, text, name);
+        if lines.is_empty() && !is_beside(path) {
+            named.extend(mentions(text, name).map(|line| format!("{path}:{line}")));
+        }
+        used.extend(lines.into_iter().map(|line| format!("{path}:{line}")));
     }
     match (there, asked.is_empty(), used.is_empty()) {
         (_, true, true) if !lists => {
             State::Unsure("no list of packages that Undercar reads is here".into())
         }
-        (false, true, true) | (true, false, false) => State::Holds,
+        (true, false, false) => State::Holds,
         (false, false, _) => State::Open(format!("still asked for in {}", places(&asked))),
         (false, true, false) => State::Open(format!("still imported in {}", places(&used))),
+        (_, true, _) if !unread.is_empty() => {
+            State::Unsure(format!("not found, but not read: {}", places(&unread)))
+        }
+        (false, true, true) if !named.is_empty() => State::Unsure(format!(
+            "no list asks for it, but its name is still in {}",
+            places(&named)
+        )),
+        (false, true, true) => State::Holds,
         (true, true, _) => State::Open("no list of packages asks for it".into()),
         (true, false, true) => State::Unsure(format!(
             "{} asks for it, and no import by that name was found",
@@ -650,8 +717,13 @@ mod tests {
             ("a.rs", "    let x = serde_json::json!(1);", "serde-json"),
             ("a.rs", "use anyhow;", "anyhow"),
             ("a.go", "\t\"example.org/a/v2\"", "example.org/a"),
+            ("a.ts", "await import(\n  'pg')", "pg"),
+            ("a.ts", "get('https://a.b'); import 'pg'", "pg"),
+            ("a.rs", "use ::anyhow::Result;", "anyhow"),
+            ("a.py", "import os; import requests", "requests"),
+            ("a.py", "try: import requests", "requests"),
         ] {
-            assert!(imports(path, line, name), "{line}");
+            assert!(!imports(path, line, name).is_empty(), "{line}");
         }
         for (path, line, name) in [
             ("a.ts", "import { Pool } from 'pg-pool';", "pg"),
@@ -662,8 +734,13 @@ mod tests {
             ("a.rs", "crate::json::read()", "json"),
             ("a.rs", "my_json::read()", "json"),
             ("a.md", "use json::a", "json"),
+            ("a.ts", "const a = 1; // import 'pg' later", "pg"),
+            ("a.ts", "/* import 'pg' */", "pg"),
+            ("a.ts", "throw new Error(\"import of 'pg' failed\")", "pg"),
+            ("a.rs", "a::json::read()", "json"),
+            ("a.py", "x = 1  # see: import requests", "requests"),
         ] {
-            assert!(!imports(path, line, name), "{line}");
+            assert!(imports(path, line, name).is_empty(), "{line}");
         }
     }
 

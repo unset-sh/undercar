@@ -524,6 +524,15 @@ fn names(line: &str, package: &str) -> bool {
     rest.is_some_and(|r| !r.starts_with(|c: char| c.is_alphanumeric() || "-_./".contains(c)))
 }
 
+/// Whether a file that lists packages can be read, so that an empty answer means none.
+pub(crate) fn lists_well(path: &str, text: &str) -> bool {
+    match path.rsplit('/').next().unwrap_or(path) {
+        "Cargo.toml" | "pyproject.toml" => text.parse::<toml_edit::DocumentMut>().is_ok(),
+        "package.json" => serde_json::from_str::<serde_json::Value>(text).is_ok(),
+        _ => true,
+    }
+}
+
 /// The packages that a file asks for by name.
 pub(crate) fn packages(path: &str, text: &str) -> BTreeSet<String> {
     let file = path.rsplit('/').next().unwrap_or(path);
@@ -551,6 +560,11 @@ pub(crate) fn packages(path: &str, text: &str) -> BTreeSet<String> {
                         all.iter().filter_map(|v| v.as_str()).for_each(&mut *found);
                     } else if inside {
                         found(key);
+                        // `queue = { package = "old-queue" }` has another name in the code.
+                        let real = item.as_table_like().and_then(|t| t.get("package"));
+                        real.and_then(|r| r.as_str())
+                            .into_iter()
+                            .for_each(&mut *found);
                     } else if let Some(table) = item.as_table_like() {
                         walk(table, here, lists, found);
                     }
@@ -572,7 +586,13 @@ pub(crate) fn packages(path: &str, text: &str) -> BTreeSet<String> {
             let all = all
                 .filter(|(key, _)| lists(key))
                 .filter_map(|(_, v)| v.as_object());
-            out.extend(all.flat_map(|v| v.keys().cloned()));
+            for (name, version) in all.flatten() {
+                out.insert(name.clone());
+                // `npm:old-queue@1` is that package under another name.
+                let real = version.as_str().and_then(|v| v.strip_prefix("npm:"));
+                let real = real.map(|r| r.rfind('@').filter(|at| *at > 0).map_or(r, |at| &r[..at]));
+                out.extend(real.map(str::to_owned));
+            }
         }
         "go.mod" => {
             // `require example.org/a v1.2.3`, alone or in a block.
