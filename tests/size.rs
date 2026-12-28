@@ -114,6 +114,26 @@ fn what_is_still_there_is_not_gone() {
         check.ends_with("1 name gone from these files: `A`"),
         "{check}"
     );
+    // The same line in a new test is no move, and a broken list elsewhere hides nothing.
+    let line = "const client = connect(settings);\n";
+    let [check, _] = sizes(
+        &[
+            ("src/a.ts", &format!("{line}export function a() {{}}\n")),
+            ("package.json", "{\"dependencies\":{\"pg\":\"8\"}}"),
+            ("fixture/package.json", "{ x"),
+        ],
+        &[],
+        &[
+            ("src/a.ts", "export function a() {}\n"),
+            ("tests/a.test.ts", line),
+            ("package.json", "{\"dependencies\":{}}"),
+        ],
+    );
+    assert!(
+        check.contains("0 lines of code added, 1 removed"),
+        "{check}"
+    );
+    assert!(check.ends_with("no longer asked for: `pg`"), "{check}");
     // A list that nobody can read says nothing about what it lost.
     let [check, _] = sizes(
         &[("package.json", "{\"dependencies\":{\"pg\":\"8\"}}")],

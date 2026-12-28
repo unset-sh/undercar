@@ -136,10 +136,6 @@ pub(crate) fn size(now: &Snapshot, before: &Snapshot) -> Vec<String> {
             }
         }
         for (at, text) in texts.iter().enumerate() {
-            // What went into a test is not gone, but it is nothing new either.
-            if at == 0 && !counts(path) {
-                continue;
-            }
             let found = symbols(path, text).and_then(Result::ok).unwrap_or_default();
             let found = found.into_iter().filter(|s| s.kind != "module");
             names[at].extend(found.map(|s| (s.name, counts(path))));
@@ -151,8 +147,24 @@ pub(crate) fn size(now: &Snapshot, before: &Snapshot) -> Vec<String> {
     }
     product.moved += matched(&mut product.left, &mut product.came);
     tests.moved += matched(&mut tests.left, &mut tests.came);
-    between += matched(&mut product.left, &mut tests.came);
-    between += matched(&mut tests.left, &mut product.came);
+    let of = |at: usize, own: bool| -> BTreeSet<&String> {
+        let some = names[at].iter().filter(|(_, is)| *is == own);
+        some.map(|(name, _)| name).collect()
+    };
+    let (old, new) = (of(0, true), of(1, true));
+    let (old_tests, new_tests) = (of(0, false), of(1, false));
+    // The same line can be in a test by chance, so a name has to have gone the same way.
+    let goes = |from: [&BTreeSet<_>; 2], to: [&BTreeSet<_>; 2]| {
+        let left = from[0].difference(from[1]);
+        left.into_iter()
+            .any(|n| to[1].contains(n) && !to[0].contains(n))
+    };
+    if goes([&old, &new], [&old_tests, &new_tests]) {
+        between += matched(&mut product.left, &mut tests.came);
+    }
+    if goes([&old_tests, &new_tests], [&old, &new]) {
+        between += matched(&mut tests.left, &mut product.came);
+    }
     let mut out = Vec::new();
     for (what, lines) in [("code", &product), ("tests", &tests)] {
         let all = |of: &HashMap<_, usize>| of.values().sum::<usize>();
@@ -175,12 +187,12 @@ pub(crate) fn size(now: &Snapshot, before: &Snapshot) -> Vec<String> {
             count(between, "line")
         ));
     }
-    let [old, new] = &names;
-    let old: BTreeSet<_> = old.iter().map(|(n, _)| n).collect();
-    let there: BTreeSet<_> = new.iter().map(|(n, _)| n).collect();
-    let own: BTreeSet<_> = new.iter().filter(|(_, own)| *own).map(|(n, _)| n).collect();
-    let gone: Vec<_> = old.difference(&there).map(|n| (*n).clone()).collect();
-    let fresh = own.difference(&old).count();
+    let gone = old
+        .iter()
+        .filter(|n| !new.contains(*n) && !new_tests.contains(*n));
+    let gone: Vec<_> = gone.map(|n| (*n).clone()).collect();
+    let known = |n: &&&String| old.contains(**n) || old_tests.contains(**n);
+    let fresh = new.iter().filter(|n| !known(n)).count();
     if files.0 + files.1 > 0 {
         out.push(format!(
             "{} of code new, {} gone",
@@ -208,13 +220,17 @@ pub(crate) fn size(now: &Snapshot, before: &Snapshot) -> Vec<String> {
     out
 }
 
-/// Packages in older lists that no list asks for now. None if one of the lists cannot be read.
+/// Packages in older lists that no list asks for now. A list that cannot be read may ask for each
+/// that it names.
 fn dropped(now: &Snapshot, lists: &[(&str, &str)]) -> Vec<String> {
     let mut gone: BTreeSet<_> = lists.iter().flat_map(|(p, t)| packages(p, t)).collect();
-    if gone.is_empty() || !now.texts().all(|(p, t)| lists_well(p, t)) {
-        return Vec::new();
-    }
     for (path, text) in now.texts() {
+        if gone.is_empty() {
+            break;
+        }
+        if !lists_well(path, text) {
+            gone.retain(|name| !text.contains(name.as_str()));
+        }
         for package in packages(path, text) {
             gone.remove(&package);
         }
