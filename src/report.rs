@@ -495,7 +495,7 @@ pub fn links(here: &Snapshot, asked: &str, tags: &Tags) -> Result<String> {
     if tags.is_empty() {
         out += &related::section(files, &index, &target.place(), &naming);
         let about = match target.name() {
-            Some(name) => BTreeSet::from([name.to_owned()]),
+            Some(name) => near::one_name(files, path, name),
             None => near::all_names(files, path),
         };
         let seeds = BTreeMap::from([(path.as_str(), about)]);

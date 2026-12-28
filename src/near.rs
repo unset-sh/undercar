@@ -60,6 +60,15 @@ pub(crate) fn all_names(files: &Snapshot, path: &str) -> BTreeSet<String> {
     found.chain([String::new()]).collect()
 }
 
+/// A name as the code around it writes it, such as `new` and `Pump::new`.
+pub(crate) fn one_name(files: &Snapshot, path: &str, name: &str) -> BTreeSet<String> {
+    let mut all = all_names(files, path);
+    let end = format!("::{name}");
+    all.retain(|n| n.ends_with(&end));
+    all.insert(name.to_owned());
+    all
+}
+
 fn ending(path: &str) -> &str {
     path.rsplit_once('.').map_or("", |(_, e)| e)
 }
@@ -203,6 +212,11 @@ fn uses<'a>(
     reached.retain(|p| !seeds.contains_key(p));
     out.direct = reached.len();
     out.further = map.further(&reached, &|p| seeds.contains_key(p));
+    if !map.skipped.is_empty() {
+        let more = count(map.skipped.len(), "file");
+        out.gaps
+            .push(format!("the imports of {more}, which would take too long"));
+    }
     let best = best.into_iter();
     best.map(|(path, (score, why))| (path, score, why))
         .collect()

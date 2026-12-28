@@ -227,6 +227,7 @@ fn a_package_that_is_called_like_a_file_is_not_that_file() {
 #[test]
 fn imports_lead_to_the_file_that_has_the_name() {
     let repo = Repo::new(&[
+        ("package.json", "{\"workspaces\": [\"web\", \"shop\"]}"),
         (
             "web/package.json",
             "{\"name\": \"@water/web\", \"dependencies\": {}}",
@@ -376,6 +377,19 @@ fn a_name_is_followed_through_files_that_pass_it_on() {
         ),
         ("not1.ts", "import { flow } from './mixed';\nflow();\n"),
         (
+            "last.ts",
+            "export * from './p';\nexport function flow() {}\n",
+        ),
+        ("not3.ts", "import { flow } from './last';\nflow();\n"),
+        (
+            "not4.ts",
+            "import * as pump from './a';\nfor (const pump of all) pump.flow();\n",
+        ),
+        (
+            "not5.ts",
+            "import * as pump from './a';\nexport function g({ pump }: Room) { pump.flow(); }\n",
+        ),
+        (
             "not2.ts",
             "import * as pump from './a';\nexport function g(pump: Bus) { pump.flow(); }\n",
         ),
@@ -396,16 +410,30 @@ fn a_name_is_followed_through_files_that_pass_it_on() {
         let users = ["used by at least 4 files", "used by at least 2 files"];
         let want = users[usize::from(name == "stop")];
         assert!(text.contains(want), "{want:?} in {text}");
-        assert!(!text.contains("not1.ts: uses flow"), "{text}");
-        assert!(!text.contains("not2.ts: uses flow"), "{text}");
+        for not in 1..=5 {
+            let not = format!("not{not}.ts: uses flow");
+            assert!(!text.contains(&not), "{not:?} in {text}");
+        }
     }
 }
 
 #[test]
 fn a_copy_of_a_public_package_is_not_that_package() {
     let repo = Repo::new(&[
-        ("package.json", r#"{"dependencies": {"react": "^18.0.0"}}"#),
-        ("fixtures/react/package.json", r#"{"name": "react"}"#),
+        (
+            "package.json",
+            r#"{"dependencies": {"react": "^18.0.0"}, "workspaces": ["packages/*"]}"#,
+        ),
+        (
+            "fixtures/react/package.json",
+            r#"{"name": "react", "version": "18.0.0"}"#,
+        ),
+        ("packages/pump/package.json", r#"{"name": "@water/pump"}"#),
+        ("packages/pump/index.js", "export function flow() {}\n"),
+        (
+            "src/own.js",
+            "import { flow } from '@water/pump';\nflow();\n",
+        ),
         ("fixtures/react/index.js", "export function useState() {}\n"),
         (
             "src/app.js",
@@ -419,6 +447,8 @@ fn a_copy_of_a_public_package_is_not_that_package() {
         let text = repo.connected(&["links", file]);
         assert!(!text.contains("[code]"), "{text}");
     }
+    let text = repo.connected(&["links", "packages/pump/index.js"]);
+    assert!(text.contains("src/own.js: uses flow of"), "{text}");
 }
 
 #[test]
@@ -441,7 +471,14 @@ fn rust_paths_count_in_macros_and_before_the_file_is_named() {
     assert!(text.contains("src/lib.rs: uses flow of"), "{text}");
     assert!(text.contains("src/tap.rs: uses flow of"), "{text}");
     let text = repo.connected(&["links", "src/pump.rs#new"]);
-    assert!(text.contains("src/tap.rs: uses new of"), "{text}");
+    assert!(text.contains("src/tap.rs: uses Pump::new of"), "{text}");
+    // Another type there has a function of the same name.
+    let more = "pub struct Tap;\nimpl Tap {\n    pub fn new() -> Self {\n        Tap\n    }\n}\n";
+    let old = std::fs::read_to_string(repo.0.path().join("src/pump.rs")).unwrap();
+    repo.write("src/pump.rs", &(old + more));
+    let text = repo.connected(&["check", "--since", "main"]);
+    assert!(!text.contains("uses new"), "{text}");
+    assert!(!text.contains("::new"), "{text}");
     // One odd file must not stop the answer for all others.
     let deep = format!(
         "use {}x{};\nfn a() {{}}\n",

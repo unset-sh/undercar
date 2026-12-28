@@ -3,7 +3,7 @@
 //! file is not mistaken for it.
 use crate::{
     graph::module,
-    links::join as from_place,
+    links::{join as from_place, matching},
     symbols::{grammar, symbols},
 };
 use std::{
@@ -55,6 +55,8 @@ struct Read<'a> {
     declared: HashMap<&'a str, usize>,
     /// `export { flow }` without a file, as the name here and the one that others see.
     offers: Vec<(&'a str, &'a str)>,
+    /// What an `impl` or a trait has, as its type, the name and the text. Many types have a `new`.
+    methods: Vec<(&'a str, &'a str, Range<usize>)>,
     /// `export default Pump`.
     default: Option<&'a str>,
 }
@@ -102,6 +104,10 @@ impl<'a> Read<'a> {
                 }
                 true
             }
+            "impl_item" | "trait_item" => {
+                self.owned(node, all);
+                true
+            }
             "token_tree" => {
                 self.macro_paths(node, all);
                 true
@@ -121,6 +127,52 @@ impl<'a> Read<'a> {
                 true
             }
             "default_parameter" | "typed_default_parameter" => {
+                self.declare(node.child_by_field_name("name"), all);
+                true
+            }
+            "shorthand_property_identifier_pattern" => {
+                *self.declared.entry(text(node, all)).or_default() += 1;
+                false
+            }
+            // `for (const pump of all)`, `catch (pump)`, `with x() as pump`, `function pump()`.
+            "for_in_statement" | "for_statement" | "for_in_clause" => {
+                self.declare(node.child_by_field_name("left"), all);
+                true
+            }
+            "catch_clause" => {
+                self.declare(node.child_by_field_name("parameter"), all);
+                true
+            }
+            "pair_pattern" => {
+                self.declare(node.child_by_field_name("value"), all);
+                true
+            }
+            "assignment_pattern" => {
+                self.declare(node.child_by_field_name("left"), all);
+                true
+            }
+            "array_pattern"
+            | "rest_pattern"
+            | "pattern_list"
+            | "tuple_pattern"
+            | "list_pattern"
+            | "list_splat_pattern"
+            | "dictionary_splat_pattern"
+            | "as_pattern_target" => {
+                for part in children(node) {
+                    self.declare(Some(part), all);
+                }
+                true
+            }
+            "function_declaration"
+            | "generator_function_declaration"
+            | "function_expression"
+            | "class_declaration"
+            | "class"
+            | "enum_declaration"
+            | "function_definition"
+            | "class_definition"
+            | "named_expression" => {
                 self.declare(node.child_by_field_name("name"), all);
                 true
             }
@@ -188,7 +240,7 @@ impl<'a> Read<'a> {
                     .iter()
                     .any(|c| c.kind() == "visibility_modifier");
                 if let Some(argument) = node.child_by_field_name("argument") {
-                    self.rust_use(argument, all, &mut Vec::new(), public, node);
+                    self.rust_use(argument, all, &mut Vec::new(), public, (node, 0));
                 }
                 false
             }
@@ -237,8 +289,29 @@ impl<'a> Read<'a> {
         }
     }
 
+    /// The functions of an `impl` or a trait.
+    fn owned(&mut self, node: Node, all: &'a str) {
+        let field = |key| node.child_by_field_name(key);
+        let Some(mut owner) = field("type").or_else(|| field("name")) else {
+            return;
+        };
+        if let Some(plain) = owner.child_by_field_name("type") {
+            // `Pump<T>` is called `Pump` elsewhere.
+            owner = plain;
+        }
+        let owner = text(owner, all);
+        for part in field("body").map(children).unwrap_or_default() {
+            let kinds = ["function_item", "function_signature_item", "const_item"];
+            let name = part.child_by_field_name("name");
+            if let Some(name) = name.filter(|_| kinds.contains(&part.kind())) {
+                self.methods
+                    .push((owner, text(name, all), part.byte_range()));
+            }
+        }
+    }
+
     fn declare(&mut self, name: Option<Node>, all: &'a str) {
-        if let Some(name) = name.filter(|n| n.kind() == "identifier") {
+        if let Some(name) = name.filter(|n| matches!(n.kind(), "identifier" | "type_identifier")) {
             *self.declared.entry(text(name, all)).or_default() += 1;
         }
     }
@@ -421,10 +494,10 @@ impl<'a> Read<'a> {
         all: &'a str,
         before: &mut Vec<&'a str>,
         passes: bool,
-        top: Node,
+        (top, deep): (Node, usize),
     ) {
         let depth = before.len();
-        if depth > DEEP {
+        if depth > DEEP || deep > DEEP {
             return;
         }
         let mut one = |path: Vec<&'a str>, new: Option<&'a str>, star| {
@@ -450,7 +523,7 @@ impl<'a> Read<'a> {
                     .into_iter()
                     .filter(|p| p.kind() != "use_list")
                 {
-                    self.rust_use(part, all, before, passes, top);
+                    self.rust_use(part, all, before, passes, (top, deep + 1));
                 }
             }
             "scoped_use_list" => {
@@ -458,7 +531,7 @@ impl<'a> Read<'a> {
                 if path.is_none_or(|p| segments(p, all, before))
                     && let Some(list) = node.child_by_field_name("list")
                 {
-                    self.rust_use(list, all, before, passes, top);
+                    self.rust_use(list, all, before, passes, (top, deep + 1));
                 }
             }
             "use_as_clause" => {
@@ -609,8 +682,13 @@ pub(crate) fn defines(path: &str, text: &str) -> BTreeSet<(String, String)> {
     let found = found.into_iter().filter(|s| s.kind != "module");
     let mut out: BTreeSet<_> = found.map(|s| (s.name, body(s.lines))).collect();
     let Read {
-        values, default, ..
+        values,
+        default,
+        methods,
+        ..
     } = read(path, text);
+    let methods = methods.into_iter();
+    out.extend(methods.map(|(of, name, at)| (format!("{of}::{name}"), text[at].into())));
     // Who imports the default gets what has this name.
     let same = out.iter().filter(|(n, _)| Some(&**n) == default);
     let same: Vec<_> = same
@@ -629,6 +707,8 @@ pub(crate) fn defines(path: &str, text: &str) -> BTreeSet<(String, String)> {
 struct Edge<'a> {
     to: usize,
     names: Vec<(&'a str, &'a str)>,
+    /// `Pump` and `new` of `Pump::new`.
+    method: Option<(&'a str, &'a str)>,
     whole: Option<&'a str>,
     all: bool,
     passes: bool,
@@ -642,6 +722,7 @@ impl File<'_> {
     }
 }
 
+#[derive(Default)]
 struct File<'a> {
     edges: Vec<Edge<'a>>,
     members: BTreeSet<Member<'a>>,
@@ -691,7 +772,6 @@ struct Package {
     /// The file that others get by the name alone.
     first: usize,
     folder: String,
-    version: String,
 }
 
 pub(crate) struct Map<'a> {
@@ -708,6 +788,11 @@ pub(crate) struct Map<'a> {
     words: HashMap<&'a str, Vec<usize>>,
     files: HashMap<usize, File<'a>>,
     own: HashMap<usize, HashSet<String>>,
+    /// Bytes of code that were read, and steps from one file to another.
+    size: usize,
+    steps: usize,
+    /// Files that would have taken too long.
+    pub skipped: BTreeSet<usize>,
 }
 
 fn folder(path: &str) -> &str {
@@ -720,6 +805,11 @@ fn join(folder: &str, name: &str) -> String {
         _ => format!("{folder}/{name}"),
     }
 }
+
+/// Bytes of code that one answer reads for this at most, which takes a few seconds.
+const MOST: usize = 30_000_000;
+/// Files that one answer goes through at most, counted again for each that leads there.
+const STEPS: usize = 200_000;
 
 const ENDINGS: [&str; 10] = [
     "ts", "tsx", "js", "jsx", "mts", "mjs", "cts", "cjs", "svelte", "vue",
@@ -750,20 +840,20 @@ impl<'a> Map<'a> {
         for (path, text) in settings {
             let home = folder(path);
             let rust = !path.ends_with("package.json");
-            let (name, version, first): (_, _, &[&str]) = if rust {
+            let (name, first): (_, &[&str]) = if rust {
                 let doc = text.parse::<toml_edit::DocumentMut>().ok();
                 let name = doc.and_then(|d| {
                     let name = d.get("package")?.get("name")?.as_str()?;
                     Some(name.replace('-', "_"))
                 });
-                (name, String::new(), &["src/lib.rs"])
+                (name, &["src/lib.rs"])
             } else {
                 let doc: serde_json::Value = serde_json::from_str(text).unwrap_or_default();
-                let of = |key: &str| doc.get(key)?.as_str().map(str::to_owned);
+                let name = doc.get("name").and_then(|n| n.as_str());
+                let name = name.map(str::to_owned);
                 let first = &["src/index.", "index.", "src/main.", "src/lib/index."];
-                let own = (of("name"), of("version").unwrap_or_default(), &first[..]);
                 asks.insert(home, doc);
-                own
+                (name, &first[..])
             };
             let find = |start: &&str| {
                 let start = join(home, start);
@@ -778,7 +868,6 @@ impl<'a> Map<'a> {
                 let package = Package {
                     first: entry,
                     folder: home.to_owned(),
-                    version,
                 };
                 if packages.insert((rust, name.clone()), package).is_some() {
                     twice.insert((rust, name));
@@ -795,6 +884,9 @@ impl<'a> Map<'a> {
             words: HashMap::new(),
             files: HashMap::new(),
             own: HashMap::new(),
+            size: 0,
+            steps: 0,
+            skipped: BTreeSet::new(),
         };
         map.find_words();
         map
@@ -852,7 +944,17 @@ impl<'a> Map<'a> {
 
     fn load(&mut self, which: impl Iterator<Item = usize>) {
         let new: BTreeSet<_> = which.filter(|i| !self.files.contains_key(i)).collect();
-        let new: Vec<_> = new.into_iter().collect();
+        let mut left = Vec::new();
+        for i in new {
+            self.size += self.code[i].1.len();
+            if self.size > MOST {
+                self.skipped.insert(i);
+                self.files.insert(i, File::default());
+            } else {
+                left.push(i);
+            }
+        }
+        let new = left;
         let files = parallel(&new, |i| self.file(*i));
         self.files.extend(new.into_iter().zip(files));
     }
@@ -880,6 +982,7 @@ impl<'a> Map<'a> {
                     Some(to) => out.edges.push(Edge {
                         to,
                         names,
+                        method: None,
                         whole,
                         all,
                         passes,
@@ -905,6 +1008,7 @@ impl<'a> Map<'a> {
                             Some(to) => out.edges.push(Edge {
                                 to,
                                 names: Vec::new(),
+                                method: None,
                                 whole: Some(new),
                                 all: false,
                                 passes,
@@ -918,6 +1022,7 @@ impl<'a> Map<'a> {
                             out.edges.push(Edge {
                                 to,
                                 names: left,
+                                method: None,
                                 whole,
                                 all,
                                 passes,
@@ -942,6 +1047,7 @@ impl<'a> Map<'a> {
                                 whole: new.filter(|_| names.is_none() && !all),
                                 all: all && names.is_none(),
                                 names: names.into_iter().collect(),
+                                method: None,
                                 passes,
                                 only_says,
                             })
@@ -951,20 +1057,21 @@ impl<'a> Map<'a> {
         }
         for parts in read.paths {
             // `Pump::new` after `use crate::pump::Pump`.
-            let known = out
-                .edges
-                .iter()
-                .find(|e| e.names.iter().any(|(_, here)| *here == parts[0]) && e.whole.is_none());
-            let (to, names) = match known.map(|e| e.to) {
-                Some(to) => (to, &parts[1..]),
+            let known = out.edges.iter().filter(|e| e.whole.is_none());
+            let known = known
+                .flat_map(|e| e.names.iter().map(|n| (e.to, n)))
+                .find(|(_, (_, here))| *here == parts[0]);
+            let (to, item, method) = match known {
+                Some((to, (item, _))) => (to, *item, parts.get(1)),
                 None => match self.rust(path, &parts, &out.edges) {
-                    Some((to, rest)) if !rest.is_empty() => (to, rest),
+                    Some((to, [item, rest @ ..])) => (to, *item, rest.first()),
                     _ => continue,
                 },
             };
             out.edges.push(Edge {
                 to,
-                names: names.iter().map(|n| (*n, *n)).collect(),
+                names: vec![(item, item)],
+                method: method.map(|m| (item, *m)),
                 whole: None,
                 all: false,
                 passes: false,
@@ -1002,25 +1109,56 @@ impl<'a> Map<'a> {
     }
 
     /// Whether a file gets a package from here. A copy of a public package for a test has the same
-    /// name as the one that the project asks for.
+    /// name as the one that the project asks for, so only a clear word for the folder counts.
     fn is_ours(&self, path: &str, name: &str, package: &Package) -> bool {
+        // A package can import itself by its name.
+        let own = package.folder.is_empty() || path.starts_with(&format!("{}/", package.folder));
+        if own {
+            return true;
+        }
         let mut home = folder(path);
         loop {
-            let lists = ["dependencies", "devDependencies", "peerDependencies"];
-            let doc = self.asks.get(home);
-            let asked = doc.and_then(|d| lists.iter().find_map(|l| d.get(l)?.get(name)?.as_str()));
-            if let Some(asked) = asked {
-                let near = ["workspace:", "file:", "link:", "portal:", "*"];
-                let first = |v: &str| {
-                    let v = v.trim_start_matches(|c: char| !c.is_ascii_digit());
-                    let end = v.find(|c: char| !c.is_ascii_digit()).unwrap_or(v.len());
-                    v[..end].parse::<u32>().ok()
+            if let Some(doc) = self.asks.get(home) {
+                let lists = [
+                    "dependencies",
+                    "devDependencies",
+                    "peerDependencies",
+                    "optionalDependencies",
+                ];
+                let asked = lists.iter().filter_map(|l| doc.get(l)?.get(name)?.as_str());
+                let near = ["workspace:", "file:", "link:", "portal:"];
+                if asked
+                    .into_iter()
+                    .any(|asked| near.iter().any(|n| asked.starts_with(n)))
+                {
+                    return true;
+                }
+                // `"workspaces": ["packages/*"]`, or the same under `packages`.
+                let all = doc.get("workspaces");
+                let all = all.map(|w| w.get("packages").unwrap_or(w));
+                let mut all = all.and_then(|w| w.as_array()).into_iter().flatten();
+                let inside = match home {
+                    "" => Some(&*package.folder),
+                    _ => package
+                        .folder
+                        .strip_prefix(home)
+                        .and_then(|f| f.strip_prefix('/')),
                 };
-                let same = first(asked).is_some() && first(asked) == first(&package.version);
-                return near.iter().any(|n| asked.starts_with(n)) || same;
+                let holds = |w: &serde_json::Value| {
+                    let w = w.as_str().map(|w| w.trim_start_matches("./"));
+                    let w = w.map(|w| w.trim_end_matches('/'));
+                    w.zip(inside).is_some_and(|(w, inside)| {
+                        // Not what is deeper in one of these folders.
+                        matching(w, std::iter::once(inside)).contains(&inside)
+                            && (w == inside || w.contains('*'))
+                    })
+                };
+                if all.any(holds) {
+                    return true;
+                }
             }
             if home.is_empty() {
-                return true;
+                return false;
             }
             home = folder(home);
         }
@@ -1193,21 +1331,45 @@ impl<'a> Map<'a> {
         if next == seed {
             return Some(name);
         }
-        let named = passed.names.get(name).copied();
-        // What a file defines itself goes before what it takes from all of another.
-        let mut all = || {
-            let there = about.contains(name) || self.defined(seed, name);
-            passed.all
-                && !passed.but.contains(name)
-                && there
-                && !self.defined(next, name)
-                // With two homes, nobody can tell which one it is.
-                && !passed
-                    .beside
-                    .iter()
-                    .any(|other| *other != seed && self.defined(*other, name))
-        };
-        named.or_else(|| all().then_some(name))
+        let own = passed.names.get(name).copied();
+        // What a file defines itself goes before what it takes from another.
+        if own.is_some() {
+            return own.filter(|_| !self.defined(next, name));
+        }
+        if !passed.all || passed.but.contains(name) || self.defined(next, name) {
+            return None;
+        }
+        if !about.contains(name) && !self.defined(seed, name) {
+            return None;
+        }
+        // With two homes, nobody can tell which one it is.
+        let mut seen = HashSet::from([seed]);
+        let mut beside = passed.beside.iter();
+        let other = beside.any(|other| self.offers(*other, name, &mut seen));
+        (!other).then_some(name)
+    }
+
+    /// Whether others can have a name from a file, except from those that were `seen`.
+    fn offers(&mut self, file: usize, name: &str, seen: &mut HashSet<usize>) -> bool {
+        let mut open = vec![file];
+        while let Some(next) = open.pop() {
+            if !seen.insert(next) {
+                continue;
+            }
+            self.steps += 1;
+            if self.defined(next, name) {
+                return true;
+            }
+            self.load([next].into_iter());
+            let gives = self.files[&next].edges.iter().filter(|e| e.passes);
+            for edge in gives {
+                if edge.names.iter().any(|(_, new)| *new == name) && !seen.contains(&edge.to) {
+                    return true;
+                }
+                open.extend(edge.all.then_some(edge.to));
+            }
+        }
+        false
     }
 
     /// The names of `seed` that a file takes from `next`, if it uses that one, and those that it
@@ -1215,7 +1377,7 @@ impl<'a> Map<'a> {
     fn takes(
         &mut self,
         user: usize,
-        (seed, about): (usize, &BTreeSet<String>),
+        (seed, about): (usize, &'a BTreeSet<String>),
         next: usize,
         passed: &Passed<'a>,
     ) -> (Option<BTreeSet<&'a str>>, Passed<'a>) {
@@ -1223,8 +1385,10 @@ impl<'a> Map<'a> {
         let (mut direct, mut on) = (false, Passed::default());
         // Each name there, and the one under which it is passed on.
         let mut names: Vec<(&str, Option<&str>)> = Vec::new();
+        let mut methods = Vec::new();
         for edge in file.edges.iter().filter(|e| e.to == next) {
             direct |= next == seed && !edge.only_says;
+            methods.extend(edge.method);
             names.extend(
                 edge.names
                     .iter()
@@ -1258,6 +1422,12 @@ impl<'a> Map<'a> {
                 on.names.extend(new.map(|new| (new, own)));
             }
         }
+        for (of, name) in methods {
+            if let Some(own) = self.origin(seed, next, passed, about, of) {
+                let whole = about.get(&*format!("{own}::{name}"));
+                sure.extend(whole.map(|w| &**w));
+            }
+        }
         ((direct || !sure.is_empty()).then_some(sure), on)
     }
 
@@ -1283,6 +1453,11 @@ impl<'a> Map<'a> {
                 let mut known: HashMap<usize, Passed> = HashMap::new();
                 while let Some((next, passed)) = open.pop() {
                     for user in self.users(next) {
+                        self.steps += 1;
+                        if self.steps > STEPS {
+                            self.skipped.insert(user);
+                            continue;
+                        }
                         let (link, on) = self.takes(user, (seed, about), next, &passed);
                         if let Some(sure) = link {
                             let link = links.entry(user).or_default();
