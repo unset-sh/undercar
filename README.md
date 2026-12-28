@@ -88,6 +88,8 @@ Words are found where they stand alone, in upper and lower case as written, and 
 
 It is a list to look through and no alarm. On 343 past changes of Django, Svelte and Vite, it named a file that had really been forgotten or left out in 6 of 10 cases, and about 1 of 12 names was such a file. The count of files that use something is a lower limit, because Undercar reads names and imports and runs no compiler. Before you delete something, also search for its name. Code is read in Rust, Python, JavaScript and TypeScript. The other three sources work for every language.
 
+`check --since` and `check --summary` also say how large the change is: lines of code and of tests that were added and really removed, new files, names that are gone and packages that are no longer asked for. Lines that only went to another place are counted apart, if they have at least 12 letters or digits. Empty lines don't count. A line that was edited counts as one removed and one added.
+
 ### Several agents on one computer
 
 Agents don't see each other's test runs. If the load of the last minute is at least twice the number of processor cores, the hook tells each agent that runs a command or opens a file, and again after 15 minutes. Nothing is blocked, and nothing about the computer goes into the log.

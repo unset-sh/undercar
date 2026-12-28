@@ -1,0 +1,80 @@
+//! What `check` says about code that a change adds, removes or only moves.
+use std::{fs, path::Path, process::Command};
+
+fn git(at: &Path, args: &[&str]) {
+    let mut git = Command::new("git");
+    git.current_dir(at);
+    git.args(["-c", "user.name=t", "-c", "user.email=t@example.com"]);
+    git.args(["-c", "commit.gpgsign=false"]);
+    assert!(git.args(args).status().unwrap().success(), "{args:?}");
+}
+
+fn write(at: &Path, files: &[(&str, &str)]) {
+    for (path, text) in files {
+        let path = at.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+}
+
+/// The lines about the size, in the check and on the page for a pull request.
+fn sizes(before: &[(&str, &str)], gone: &[&str], after: &[(&str, &str)]) -> [String; 2] {
+    let repo = tempfile::tempdir().unwrap();
+    let at = repo.path();
+    git(at, &["init", "--quiet", "-b", "main"]);
+    write(at, before);
+    git(at, &["add", "-A"]);
+    git(at, &["commit", "--quiet", "-m", "x"]);
+    for path in gone {
+        fs::remove_file(at.join(path)).unwrap();
+    }
+    write(at, after);
+    [("", "SIZE of your change: "), ("--summary", "- **Size:** ")].map(|(page, start)| {
+        let mut undercar = Command::new(env!("CARGO_BIN_EXE_undercar"));
+        undercar.current_dir(at).args(["check", "--since", "HEAD"]);
+        let out = undercar.args(Some(page).filter(|p| !p.is_empty())).output();
+        let out = String::from_utf8(out.unwrap().stdout).unwrap();
+        let line = out.lines().find_map(|l| l.strip_prefix(start));
+        line.unwrap_or_default().trim_end_matches('.').to_owned()
+    })
+}
+
+const PUMP: &str = "export function flow() {\n  return measureTheWater(1);\n}\n\nexport function stop() {\n  return closeTheValve(2);\n}\n";
+
+#[test]
+fn a_file_that_only_moved_is_no_removal() {
+    let [check, page] = sizes(
+        &[("src/pump.ts", PUMP)],
+        &["src/pump.ts"],
+        &[("src/water/pump.ts", PUMP)],
+    );
+    // The two closing brackets are in every file, so nobody can tell whether they moved.
+    let text = "2 lines of code added, 2 removed, 4 only moved; 1 file of code new, 1 gone";
+    assert_eq!([check.as_str(), page.as_str()], [text, text]);
+}
+
+#[test]
+fn removed_code_is_counted_with_its_names_and_packages() {
+    let asks = |all: &str| format!("{{\"dependencies\":{{{all}}}}}");
+    let [check, page] = sizes(
+        &[
+            ("src/pump.ts", PUMP),
+            ("tests/pump.test.ts", "test('stops', () => stop());\n"),
+            ("package.json", &asks("\"pg\":\"8\",\"zod\":\"4\"")),
+        ],
+        &["tests/pump.test.ts"],
+        &[
+            ("src/pump.ts", PUMP.split("\n\n").next().unwrap()),
+            ("package.json", &asks("\"zod\":\"4\"")),
+        ],
+    );
+    let text = "0 lines of code added, 3 removed; 0 lines of tests added, 1 removed; \
+                1 name gone: `stop`; no longer asked for: `pg`";
+    assert_eq!([check.as_str(), page.as_str()], [text, text]);
+}
+
+#[test]
+fn a_change_of_text_has_no_size() {
+    let sizes = sizes(&[("README.md", "Old.\n")], &[], &[("README.md", "New.\n")]);
+    assert_eq!(sizes, ["", ""]);
+}

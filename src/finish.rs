@@ -525,7 +525,7 @@ fn names(line: &str, package: &str) -> bool {
 }
 
 /// The packages that a file asks for by name.
-fn packages(path: &str, text: &str) -> BTreeSet<String> {
+pub(crate) fn packages(path: &str, text: &str) -> BTreeSet<String> {
     let file = path.rsplit('/').next().unwrap_or(path);
     // `requests>=2.1` or `rich[all]; python_version > "3"`.
     let name = |line: &str| {

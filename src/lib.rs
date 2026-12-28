@@ -46,6 +46,7 @@ pub mod setup;
 pub mod share;
 mod shell;
 pub mod since;
+mod size;
 pub mod skills;
 pub mod snapshot;
 pub mod symbols;
