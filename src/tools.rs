@@ -20,6 +20,8 @@ pub struct Tool {
     needs: fn(&str) -> Option<Need>,
     /// What a person should do once it is set up.
     pub advice: fn(&Snapshot) -> Vec<String>,
+    /// The entry for a tool that only a person can choose, because nothing here has to name it.
+    pub asked: Option<&'static str>,
 }
 
 pub struct Need {
@@ -28,7 +30,7 @@ pub struct Need {
     pub install: &'static str,
 }
 
-pub const TOOLS: [Tool; 2] = [
+pub const TOOLS: [Tool; 7] = [
     Tool {
         name: "checks",
         what: "Compiler errors, lints and tests, once before an agent finishes",
@@ -76,6 +78,7 @@ pub const TOOLS: [Tool; 2] = [
             }));
             all
         },
+        asked: None,
     },
     Tool {
         name: "ast-grep",
@@ -104,8 +107,175 @@ pub const TOOLS: [Tool; 2] = [
             })
         },
         advice: |_| Vec::new(),
+        asked: None,
+    },
+    Tool {
+        name: "jscpd",
+        what: "Finds code that a change repeats instead of using what is there",
+        fits: |files| {
+            let own = files.files.keys().find(|p| p.ends_with(".jscpd.json"));
+            own.cloned().into_iter().collect()
+        },
+        line: |entries| {
+            // Its own settings say what to leave out, and an option would replace them.
+            let leaves = match entries.iter().any(|e| e.ends_with(".json")) {
+                true => "",
+                false => " --ignore '**/*.md,**/tests/**'",
+            };
+            format!(
+                "- **Before you finish a change that adds functions,** run `jscpd --similarity=0.8 --baseline-from-ref BRANCH --new-only{leaves} .` with the main branch in place of the capitals. It lists code that you repeat. Use what is there where both have to change together, and leave the others as they are."
+            )
+        },
+        needs: |_| {
+            Some(Need {
+                programs: &["jscpd"],
+                install: "npm install -g jscpd@5",
+            })
+        },
+        advice: |_| Vec::new(),
+        asked: Some("jscpd"),
+    },
+    Tool {
+        name: "context7",
+        what: "Gives the documentation of a library in the version that you use",
+        fits: |files| connected(files, "context7"),
+        line: |_| {
+            "- **Before you write code against a library that you are not sure of,** ask Context7 for its documentation, in the version that the lock file here names. Ask it also before you write by hand what a library here may already do. The question goes to its server, so put nothing private into it.".into()
+        },
+        needs: |_| None,
+        advice: |files| server(files, "context7", "npx ctx7 setup"),
+        asked: Some("asked"),
+    },
+    Tool {
+        name: "serena",
+        what: "Finds each use of a function with the language's own server",
+        fits: |files| connected(files, "serena"),
+        line: |_| {
+            "- **Before you rename, move or delete a function,** ask Serena who uses it. Then search the text for its name too, because its use in templates, settings and other languages stays unseen.".into()
+        },
+        needs: |_| None,
+        advice: |files| {
+            server(
+                files,
+                "serena",
+                "uv tool install -p 3.13 serena-agent, then serena init",
+            )
+        },
+        asked: Some("asked"),
+    },
+    Tool {
+        name: "graphify",
+        what: "A map of the code and its documents that agents can ask",
+        fits: |files| connected(files, "graphify"),
+        line: |_| {
+            "- **To see how parts of the code are connected,** run `graphify query \"QUESTION\"` or `graphify path \"A\" \"B\"`, after `graphify update .` if the code changed. A link that it does not know proves nothing, so never delete code because Graphify names no user.".into()
+        },
+        needs: |_| {
+            Some(Need {
+                programs: &["graphify"],
+                install: "uv tool install graphifyy, then graphify install",
+            })
+        },
+        advice: |_| {
+            vec!["Graphify writes to graphify-out/, which belongs in .gitignore. It sends documents and pictures to a model, unless you build the map with graphify extract . --code-only.".into()]
+        },
+        asked: Some("asked"),
+    },
+    Tool {
+        name: "codegraph",
+        what: "A map of functions and calls",
+        fits: |files| connected(files, "codegraph"),
+        line: |_| {
+            "- **To see what a change of a function reaches,** run `codegraph sync` and then `codegraph impact NAME`, or `codegraph callers NAME` for the direct ones. A link that it does not know proves nothing, so never delete code because CodeGraph names no user.".into()
+        },
+        needs: |_| {
+            Some(Need {
+                programs: &["codegraph"],
+                install: "npm install -g @colbymchenry/codegraph, then codegraph init",
+            })
+        },
+        advice: |_| {
+            vec!["CodeGraph reports how it is used, until you run codegraph telemetry off.".into()]
+        },
+        asked: Some("asked"),
     },
 ];
+
+/// Files in which a project names the servers that its agents ask.
+const SERVERS: [&str; 6] = [
+    ".mcp.json",
+    ".cursor/mcp.json",
+    ".vscode/mcp.json",
+    ".codex/config.toml",
+    ".gemini/settings.json",
+    "opencode.json",
+];
+
+/// JSON as editors read it, with comments and with a comma after the last item.
+fn loose_json(text: &str) -> Option<serde_json::Value> {
+    let without = |pattern: &str, text: &str| {
+        let words = r#""(?:\\.|[^"\\])*""#;
+        let pattern = regex::Regex::new(&format!("({words})|{pattern}")).ok()?;
+        Some(pattern.replace_all(text, "$1$tail").into_owned())
+    };
+    let text = without(
+        r"//[^\n]*(?P<tail>)|/\*[\s\S]*?\*/",
+        text.trim_start_matches('\u{feff}'),
+    )?;
+    serde_json::from_str(&without(r",(?P<tail>\s*[}\]])", &text)?).ok()
+}
+
+/// The files here that set up a server with this word in its name or its command.
+fn connected(files: &Snapshot, name: &str) -> Vec<String> {
+    let names = |path: &&&str| {
+        let text = files.text(path).unwrap_or_default();
+        if path.ends_with(".toml") {
+            let doc = text.parse::<toml_edit::DocumentMut>().ok();
+            let all = doc
+                .as_ref()
+                .and_then(|d| d.get("mcp_servers")?.as_table_like());
+            return all.is_some_and(|all| {
+                all.iter().any(|(key, item)| {
+                    let off = item.get("enabled").and_then(|e| e.as_bool()) == Some(false);
+                    key.to_ascii_lowercase().contains(name) && !off
+                })
+            });
+        }
+        let doc = loose_json(text).unwrap_or_default();
+        let lists = ["mcpServers", "servers", "mcp"].map(|key| doc.get(key));
+        let all = lists.into_iter().flatten().filter_map(|l| l.as_object());
+        all.flatten().any(|(key, server)| {
+            let is =
+                |key: &str, value: bool| server.get(key).and_then(|v| v.as_bool()) == Some(value);
+            let runs = ["command", "url"].map(|k| server.get(k));
+            let args = server.get("args").and_then(|a| a.as_array());
+            // A path among them is a folder that the server looks at.
+            let args = args.into_iter().flatten();
+            let args = args.filter(|a| {
+                a.as_str()
+                    .is_some_and(|a| !a.starts_with(['/', '~', '.', '$']))
+            });
+            let runs = runs.into_iter().flatten().chain(args);
+            let named = std::iter::once(key.clone()).chain(runs.map(|v| v.to_string()));
+            let named = named
+                .map(|n| n.to_ascii_lowercase())
+                .any(|n| n.contains(name));
+            named && !is("disabled", true) && !is("enabled", false)
+        })
+    };
+    let all = SERVERS.iter().filter(names);
+    all.map(|p| (*p).to_owned()).collect()
+}
+
+/// What a person has to do if no file here names a server.
+fn server(files: &Snapshot, name: &str, install: &str) -> Vec<String> {
+    match connected(files, name).is_empty() {
+        true => vec![format!(
+            "No file here names {name}, so each person sets it up: {install}"
+        )],
+        false => Vec::new(),
+    }
+}
 
 /// Names of languages in ast-grep, and the endings of their files. Each was tried with the
 /// pattern that agents are shown.
@@ -592,6 +762,7 @@ pub fn list(files: &Snapshot, config: &Config) -> String {
         let entries = chosen.unwrap_or(&fits);
         let state = match (chosen, fits.is_empty()) {
             (Some(_), _) => "set up",
+            (None, true) if tool.asked.is_some() => "only if you name it",
             (None, true) => "does not fit",
             (None, false) => {
                 open.push(tool.name);
