@@ -321,10 +321,9 @@ impl Promise {
             match &files.files[path].text {
                 Ok(text) => add(text),
                 Err("binary") => {}
-                // What it leads to is searched where it is, or is no code of this repository. A
-                // plan that names it means what is behind it.
-                Err("symbolic link") if place != Some(path) => {}
-                Err("another repository") if place.is_none() => {}
+                // What it leads to is searched where it is, or is no code of this repository. In a
+                // named place it can be the part that matters.
+                Err("symbolic link" | "another repository") if place.is_none() => {}
                 Err("larger than 1 MiB") => match large(files, path) {
                     Some(text) => add(&text),
                     None => unread.push(path.to_owned()),

@@ -151,14 +151,15 @@ fn a_plan_is_compared_with_the_code_here_and_on_the_main_branch() {
 #[test]
 fn a_plan_that_cannot_be_checked_never_looks_finished() {
     let repo = Repo::new(
-        "- no file `src/odl.rs`\n- no text `old_pump` in `scr/**`\n- no text `old_pump` in src\n- no file `scr/old/**`\n- no file `**/odl.rs`\n- no text `old_pump` in `link.rs`\n- no text `x` in `latin.txt`\n",
+        "- no file `src/odl.rs`\n- no text `old_pump` in `scr/**`\n- no text `old_pump` in src\n- no file `scr/old/**`\n- no file `**/odl.rs`\n- no text `old_pump` in `link.rs`\n- no text `old_pump` in `li*.rs`\n- no text `x` in `latin.txt`\n",
     );
     std::os::unix::fs::symlink("src/main.rs", repo.0.path().join("repo/link.rs")).unwrap();
     fs::write(repo.0.path().join("repo/latin.txt"), b"caf\xe9\n").unwrap();
     let text = repo.undercar(&["check"]);
     for want in [
-        ": 0 of 6 hold here, 0 on",
+        ": 0 of 7 hold here, 0 on",
         "not sure: no file `**/odl.rs` (no commit here ever had it",
+        "not sure: no text `old_pump` in `li*.rs` (not found, but not read: link.rs)",
         "not sure: no text `old_pump` in `link.rs` (not found, but not read: link.rs)",
         "not sure: no file `scr/old/**` (no commit here ever had it",
         "not sure: no file `src/odl.rs` (no commit here ever had it. Is the path right?)\n",
