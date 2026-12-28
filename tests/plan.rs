@@ -151,12 +151,15 @@ fn a_plan_is_compared_with_the_code_here_and_on_the_main_branch() {
 #[test]
 fn a_plan_that_cannot_be_checked_never_looks_finished() {
     let repo = Repo::new(
-        "- no file `src/odl.rs`\n- no text `old_pump` in `scr/**`\n- no text `old_pump` in src\n- no file `scr/old/**`\n- no text `x` in `latin.txt`\n",
+        "- no file `src/odl.rs`\n- no text `old_pump` in `scr/**`\n- no text `old_pump` in src\n- no file `scr/old/**`\n- no file `**/odl.rs`\n- no text `old_pump` in `link.rs`\n- no text `x` in `latin.txt`\n",
     );
+    std::os::unix::fs::symlink("src/main.rs", repo.0.path().join("repo/link.rs")).unwrap();
     fs::write(repo.0.path().join("repo/latin.txt"), b"caf\xe9\n").unwrap();
     let text = repo.undercar(&["check"]);
     for want in [
-        ": 0 of 4 hold here, 0 on",
+        ": 0 of 6 hold here, 0 on",
+        "not sure: no file `**/odl.rs` (no commit here ever had it",
+        "not sure: no text `old_pump` in `link.rs` (not found, but not read: link.rs)",
         "not sure: no file `scr/old/**` (no commit here ever had it",
         "not sure: no file `src/odl.rs` (no commit here ever had it. Is the path right?)\n",
         "not sure: no text `old_pump` in `scr/**` (scr/** has no file, so nothing was searched. Is the path right?)\n",
@@ -170,21 +173,22 @@ fn a_plan_that_cannot_be_checked_never_looks_finished() {
 #[test]
 fn no_line_of_a_plan_is_left_out() {
     let repo = Repo::new(
-        "- Callers:\n  - no text `old_pump`\n  - calm\n* no file `src//old.rs`\n\nAnd then:\n\n- No file `src/old.rs/`\n- Not a promise\n\n**Done when:**\n\n- [x] no file src/old.rs\n\n**Not checked:** all\n\n- no file `src/main.rs`\n",
+        "- Callers:\n  - no text `old_pump`\n  - calm\n* no file `src//old.rs`\n\nAnd then:\n\n- No file `src/old.rs/`\n- Not a promise\n\n**Done when:**\n\n- [x] no file src/old.rs\n\n**Callers**\n\n- [x] Remove it\n  - [ ] docs updated\n\n## More\n\n- no file `src/ma*`\n",
     );
     let text = repo.undercar(&["check"]);
     for want in [
-        ": 0 of 3 hold here, 0 on the main branch. 1 more only",
+        ": 0 of 4 hold here, 0 on the main branch. 2 more only",
         "not yet: no text `old_pump` (still in",
         "not yet: no file `src//old.rs` (still there: src/old.rs)",
         "not yet: No file `src/old.rs/` (still there: src/old.rs)",
         "not understood: no file src/old.rs. ",
+        "not yet: no file `src/ma*` (still there: src/main.rs)",
     ] {
         assert!(text.contains(want), "{want}\n{text}");
     }
-    assert!(!text.contains("no file `src/main.rs`"), "{text}");
     let text = repo.task("first");
     assert!(text.contains("- Callers: calm\\n"), "{text}");
+    assert!(text.contains("- docs updated\\n"), "{text}");
     // A tick does not hide a line that nobody can compare.
     assert!(
         text.contains("- no file src/old.rs (not understood"),
@@ -225,6 +229,7 @@ fn a_file_that_was_not_read_is_no_proof() {
     // Neither a link nor a large file without the words stands in the way.
     std::os::unix::fs::symlink("main.rs", repo.0.path().join("repo/src/link.rs")).unwrap();
     repo.write("big.txt", &"a ".repeat(1 << 20));
+    repo.write("logo.png", &"\0 ".repeat(1 << 20));
     assert!(repo.undercar(&["check"]).contains(holds));
     repo.write("big.txt", &("a ".repeat(1 << 20) + "\nold_queue"));
     let text = repo.undercar(&["check"]);
@@ -236,6 +241,19 @@ fn a_file_that_was_not_read_is_no_proof() {
     repo.write("src/secrets.ts", "old_queue\n");
     let text = repo.undercar(&["check"]);
     assert!(text.contains("not read: src/secrets.ts"), "{text}");
+}
+
+#[test]
+fn a_pattern_that_was_there_once_holds() {
+    let repo = Repo::new("- no file `src/ol*`\n- no file `sr?/old.rs`\n");
+    repo.remove("src/old.rs");
+    let text = repo.undercar(&["check"]);
+    assert!(text.contains(": 2 of 2 hold here, 0 on the main"), "{text}");
+    // It counts as there also if its name keeps Undercar from reading it.
+    repo.note("- no file `src/secrets.ts`\n");
+    repo.write("src/secrets.ts", "x\n");
+    let text = repo.undercar(&["check"]);
+    assert!(text.contains("(still there: src/secrets.ts)"), "{text}");
 }
 
 #[test]

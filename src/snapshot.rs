@@ -86,11 +86,11 @@ fn open_with(folder: &Path, may: gix::open::Permissions) -> Result<gix::Reposito
 }
 
 fn read(bytes: &[u8]) -> std::result::Result<Rc<str>, &'static str> {
-    if bytes.len() > MAX_BYTES {
-        return Err("larger than 1 MiB");
-    }
     if bytes.iter().take(8000).any(|b| *b == 0) {
         return Err("binary");
+    }
+    if bytes.len() > MAX_BYTES {
+        return Err("larger than 1 MiB");
     }
     let text = std::str::from_utf8(bytes).map_err(|_| "not UTF-8")?;
     Ok(text.into())

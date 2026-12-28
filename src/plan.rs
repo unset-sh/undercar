@@ -47,11 +47,13 @@ enum State {
     Unsure(String),
 }
 
-/// A path as Git writes it. `None` if it leads out of the repository.
+/// A path as Git writes it. `None` if it leads out of the repository or is no pattern we know.
 fn path(raw: &str) -> Option<String> {
     let parts = raw.trim().split('/');
     let parts: Vec<_> = parts.filter(|p| !p.is_empty() && *p != ".").collect();
-    (!parts.is_empty() && !parts.contains(&"..")).then(|| parts.join("/"))
+    // Nothing here expands braces, so such a pattern would seem to be gone.
+    let good = !parts.is_empty() && !parts.contains(&"..") && !raw.contains(['{', '}']);
+    good.then(|| parts.join("/"))
 }
 
 /// `` no text `a` in `b` ``, `` text `a` ``, `` no file `a` `` or `` file `a` ``.
@@ -69,9 +71,9 @@ fn promise(line: &str) -> Option<Result<Promise, ()>> {
         _ => return None,
     };
     let Some(rest) = rest.strip_prefix('`') else {
-        // Someone forgot the marks around `old.rs` or `old in src`. All else is a sentence.
+        // Someone forgot the marks around `src/old.rs` or `old in src/**`. All else is a sentence.
         let words: Vec<_> = rest.split_whitespace().collect();
-        let forgot = matches!(words[..], [_] | [_, "in", _]);
+        let forgot = matches!(words[..], [last] | [_, "in", last] if last.contains(['/', '.']));
         return forgot.then_some(Err(()));
     };
     let words = |w: &str| (!w.trim().is_empty() && !w.contains('`')).then(|| w.to_owned());
@@ -93,7 +95,7 @@ enum Part {
     Other,
     /// Right after the label, where each item is something to meet.
     List,
-    /// After another paragraph below the label. Only promises count there.
+    /// Anywhere further down. Only promises and items with a box to tick count there.
     Later,
 }
 
@@ -114,15 +116,15 @@ fn lines(note: &str) -> Vec<Line> {
     let mut events = Parser::new(body).peekable();
     while let Some(event) = events.next() {
         match event {
-            Event::Start(Tag::Heading { .. }) if items.is_empty() => part = Part::Other,
+            Event::Start(Tag::Heading { .. }) if items.is_empty() && part == Part::List => {
+                part = Part::Later;
+            }
             Event::Start(Tag::Paragraph) if items.is_empty() => {
                 let bold = events.next_if_eq(&Event::Start(Tag::Strong)).is_some();
                 part = match events.peek() {
                     Some(Event::Text(t)) if bold && t.trim_end_matches(':') == "Done when" => {
                         Part::List
                     }
-                    // The next label.
-                    _ if bold => Part::Other,
                     _ if part == Part::Other => Part::Other,
                     _ => Part::Later,
                 };
@@ -136,7 +138,7 @@ fn lines(note: &str) -> Vec<Line> {
                     continue;
                 };
                 let text = text.trim();
-                let own = promise(untick(text).1).is_some();
+                let own = untick(text).1 != text || promise(text).is_some();
                 match items.last_mut() {
                     Some((_, parent)) if !own => {
                         parent.push(' ');
@@ -215,24 +217,31 @@ fn files_at<'a>(place: &str, all: impl Iterator<Item = &'a str> + Clone) -> Vec<
         .clone()
         .filter(|p| *p == place || p.starts_with(&exact))
         .collect();
-    match found.is_empty() && place.contains(['*', '?']) {
-        true => matching(&place.replace('[', "\\["), all),
-        false => found,
+    if !found.is_empty() || !wild(place) {
+        return found;
     }
+    // A pattern can fit a folder too.
+    let place = place.replace('[', "\\[");
+    let mut found = matching(&place, all.clone());
+    found.extend(matching(&format!("{place}/**"), all));
+    found.sort_unstable();
+    found.dedup();
+    found
 }
 
-/// The part of a path before its first wild character, which some commit has to know.
-fn fixed(place: &str) -> Option<&str> {
-    match place.find(['*', '?']) {
-        Some(at) => place[..at].rsplit_once('/').map(|(folder, _)| folder),
-        None => Some(place),
-    }
+fn wild(place: &str) -> bool {
+    place.contains(['*', '?'])
 }
 
 /// The text of a file that is too large for the other answers.
 fn large(files: &Snapshot, path: &str) -> Option<String> {
     if files.files.get(path)?.uncommitted {
-        return std::fs::read_to_string(files.root().join(path)).ok();
+        let bytes = std::fs::read(files.root().join(path)).ok()?;
+        return match bytes.iter().take(8000).any(|b| *b == 0) {
+            // It has no text, like a small one.
+            true => Some(String::new()),
+            false => String::from_utf8(bytes).ok(),
+        };
     }
     match files.pinned(&files.commit.to_string(), path) {
         Pinned::Text(text) => Some(text.to_string()),
@@ -253,7 +262,7 @@ impl Promise {
     /// A path that has to be gone, as far as a commit can tell whether it ever was there.
     fn gone(&self) -> Option<&str> {
         match &self.what {
-            What::File(place) if !self.there => fixed(place),
+            What::File(place) if !self.there => Some(place),
             _ => None,
         }
     }
@@ -271,7 +280,8 @@ impl Promise {
         let (words, place) = match &self.what {
             What::Text(words, place) => (words, place.as_deref()),
             What::File(place) => {
-                let there = files_at(place, all);
+                let withheld = files.withheld.iter().map(String::as_str);
+                let there = files_at(place, all.chain(withheld));
                 return match (self.there, there.is_empty()) {
                     (true, false) | (false, true) => State::Holds,
                     (true, true) => State::Open("no such file".into()),
@@ -310,9 +320,11 @@ impl Promise {
             };
             match &files.files[path].text {
                 Ok(text) => add(text),
-                // The first has no text, and what the others lead to is searched where it is, or
-                // is no code of this repository.
-                Err("binary" | "symbolic link" | "another repository") => {}
+                Err("binary") => {}
+                // What it leads to is searched where it is, or is no code of this repository. A
+                // plan that names it means what is behind it.
+                Err("symbolic link") if place != Some(path) => {}
+                Err("another repository") if place.is_none() => {}
                 Err("larger than 1 MiB") => match large(files, path) {
                     Some(text) => add(&text),
                     None => unread.push(path.to_owned()),
@@ -529,10 +541,17 @@ mod tests {
             "no file src/old.rs",
             "no text old in src/**",
             "no file `../a`",
+            "no file `a.{ts,js}`",
         ] {
             assert!(matches!(promise(wrong), Some(Err(()))), "{wrong}");
         }
-        for other in ["The pump is quiet", "no text is lost", "file the report"] {
+        for other in [
+            "The pump is quiet",
+            "no text is lost",
+            "file the report",
+            "No file changes.",
+            "File ticket",
+        ] {
             assert!(promise(other).is_none(), "{other}");
         }
     }
@@ -555,6 +574,7 @@ mod tests {
             ("app/[id]/page.tsx", &all[..1]),
             ("**/*.rs", &all[2..]),
             ("src", &all[2..]),
+            ("sr*", &all[2..]),
             ("app/[i]/x.ts", &[]),
         ] {
             assert_eq!(files_at(place, all.into_iter()), want, "{place}");

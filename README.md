@@ -75,7 +75,7 @@ A plan is easily ticked off while the old helper still has callers, or while the
 
 `undercar check` compares the first four with your files and with the main branch at the last fetch, whatever is ticked off. It names the places that are left, and work that is only on your branch. `undercar check --since origin/main` says what your change finished, and what it undid. An agent whose task names the note gets only what is really left.
 
-Words are found where they stand alone, in upper and lower case as written, and in comments too. Without `in`, Undercar looks everywhere but in the notes. In a path, `*` stays in one folder and `**` does not, and brackets mean themselves. A line that looks like these but has another form is reported. So is a path to be gone that no commit here ever had, or whose folder before the first `*` none had. After you write a plan, `undercar check` should call its lines "not yet". One that already holds may have a slip in its words, which nothing can notice. This can't tell whether somebody wrote the same logic again under another name. That needs a reviewer.
+Words are found where they stand alone, in upper and lower case as written, and in comments too. Without `in`, Undercar looks everywhere but in the notes. In a path, `*` stays in one folder and `**` does not, and brackets mean themselves. A line that looks like these but has another form is reported. So is a path to be gone that no commit here ever had. After you write a plan, `undercar check` should call its lines "not yet". One that already holds may have a slip in its words, which nothing can notice. This can't tell whether somebody wrote the same logic again under another name. That needs a reviewer.
 
 ### Several agents on one computer
 

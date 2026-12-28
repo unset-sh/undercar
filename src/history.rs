@@ -195,18 +195,42 @@ pub fn had(files: &Snapshot, path: &str) -> bool {
     })
 }
 
-/// Which of these paths a commit had, up to this version or the main branch. Reads the history
-/// once for all of them.
+/// Which of these paths and patterns with `*` or `?` a commit had, up to this version or the main
+/// branch.
 pub(crate) fn known<'a>(
     files: &Snapshot,
     main: Option<gix::ObjectId>,
-    mut left: BTreeSet<&'a str>,
+    all: BTreeSet<&'a str>,
 ) -> BTreeSet<&'a str> {
-    let mut found = BTreeSet::new();
-    let walk = files
+    let (wild, mut left): (BTreeSet<_>, BTreeSet<_>) =
+        all.into_iter().partition(|p| p.contains(['*', '?']));
+    let tips = || [files.commit].into_iter().chain(main);
+    let root = files.root().to_string_lossy();
+    let ever = |place: &&str| {
+        let place = place.replace('[', "\\[");
+        let specs = [
+            format!(":(top,glob){place}"),
+            format!(":(top,glob){place}/**"),
+        ];
+        let tips: Vec<_> = tips().map(|id| id.to_string()).collect();
+        // A file that came and went on a merged branch shows only in the full history.
+        let mut args = vec!["-C", &*root, "--no-literal-pathspecs", "log", "-1"];
+        args.extend(["--format=%H", "--full-history"]);
+        args.extend(tips.iter().map(String::as_str));
+        args.push("--");
+        args.extend(specs.iter().map(String::as_str));
+        crate::git(&args).is_ok_and(|out| !out.trim().is_empty())
+    };
+    let mut found: BTreeSet<_> = wild.into_iter().filter(ever).collect();
+    // One walk is enough for all the others.
+    for commit in files
         .repository()
-        .rev_walk([files.commit].into_iter().chain(main));
-    for commit in walk.all().into_iter().flatten().flatten() {
+        .rev_walk(tips())
+        .all()
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
         if left.is_empty() {
             break;
         }
