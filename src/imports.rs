@@ -3,6 +3,7 @@
 //! file is not mistaken for it.
 use crate::{
     graph::module,
+    links::join as from_place,
     symbols::{language, symbols},
 };
 use std::{
@@ -515,21 +516,6 @@ fn join(folder: &str, name: &str) -> String {
     }
 }
 
-/// A path from a folder, without its dots. `None` if it leaves the repository.
-pub(crate) fn from_folder(folder: &str, path: &str) -> Option<String> {
-    let mut parts: Vec<_> = folder.split('/').filter(|p| !p.is_empty()).collect();
-    for part in path.split('/') {
-        match part {
-            "" | "." => {}
-            ".." => {
-                parts.pop()?;
-            }
-            _ => parts.push(part),
-        }
-    }
-    Some(parts.join("/"))
-}
-
 const ENDINGS: [&str; 10] = [
     "ts", "tsx", "js", "jsx", "mts", "mjs", "cts", "cjs", "svelte", "vue",
 ];
@@ -773,7 +759,7 @@ impl<'a> Map<'a> {
     fn script(&self, path: &str, from: &str) -> Option<usize> {
         let from = from.split(['?', '#']).next().filter(|f| !f.is_empty())?;
         let base = if from.starts_with('.') {
-            from_folder(folder(path), from)?
+            from_place(path, from)?
         } else {
             // The longest name that fits, because `@a/b` and `@a/b/c` can both be packages.
             let mut name = from;

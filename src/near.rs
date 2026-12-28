@@ -3,8 +3,8 @@
 //! about the code. The others are hints, so each answer says where it comes from.
 use crate::{
     Result, git_output,
-    imports::{Link, Map, defines, from_folder},
-    links::Source,
+    imports::{Link, Map, defines},
+    links::{Source, join},
     report::count,
     snapshot::Snapshot,
     symbols::{is_test, names},
@@ -314,11 +314,10 @@ fn named<'a>(files: &Snapshot, code: &BTreeMap<&'a str, &'a str>, seeds: &Seeds)
             continue;
         }
         let words = text.split(between);
-        let home = page.rsplit_once('/').map_or("", |(f, _)| f);
         // A link is written from the folder of the page, and other text mostly from the top.
         let word = |w: &str| {
             let w = w.trim_end_matches('.');
-            let near = || code.get_key_value::<str>(&from_folder(home, w)?);
+            let near = || code.get_key_value::<str>(&join(page, w)?);
             let top = code.get_key_value::<str>(w).filter(|_| !w.starts_with('.'));
             top.or_else(near).map(|(p, _)| *p)
         };
