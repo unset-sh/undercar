@@ -5,7 +5,7 @@ was: [UN-04-01-01-040-003]
 title: "What does an agent see without asking?"
 status: current
 by: agent
-files: [src/hook.rs, src/since.rs, src/others.rs, src/computer.rs, src/related.rs, src/ran.rs, src/built.rs, src/work.rs, src/need.rs]
+files: [src/hook.rs, src/since.rs, src/others.rs, src/computer.rs, src/related.rs, src/ran.rs, src/built.rs, src/work.rs, src/need.rs, src/plan.rs]
 based_on: [UN-04-01-01-010-001, UN-04-02-01-010-001, UN-01-02-01-010-002]
 ---
 
@@ -209,6 +209,17 @@ A task whose `scope` names a branch, as in `acme/shop@fix/login`, says why that 
 - **`undercar check` names one that was left,** if a merge commit names its branch, or if no remote has the branch. Commits alone cannot tell a merged branch from a new one, so a squash or a fast-forward is not named while the branch exists.
 
 Whether it helps is not shown. In six finished branches, a record written at the start would have prevented no detour. It can help whoever goes on with the work. After ten more branches somebody should count, and take it out if it helped nobody.
+
+## What is really left of a task
+
+A list under `**Done when:**` can hold lines about the code, such as ``no text `oldQueue` in `src/**` `` or ``file `packages/db/**` ``. [plan.rs](../../src/plan.rs) compares them with the files, so a tick is no proof. An agent whose task names the note gets the lines that do not hold, each with the places that are left, and the number of those that do.
+
+- **`undercar check` compares every current note with such lines,** here and on the main branch at the last fetch. So work that waits on a branch shows. It also asks the history whether a path to be gone was ever there. The hook does not, because that can take seconds.
+- **`undercar check --since` names only what the change finished or undid,** measured from where it began.
+- **It holds nothing back.** The notes are shared by all branches, so an older branch would fail for work that it never had.
+- **It cannot tell** whether a word was misspelled, or whether the same logic came back under another name.
+
+Eight decisions of another project were compared by hand in the same way: four things that they rule out were still in the code, and one of them had come in a day before the decision. No agent has used it in real work yet.
 
 ## Handoffs
 
