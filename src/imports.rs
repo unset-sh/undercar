@@ -105,7 +105,10 @@ impl<'a> Read<'a> {
                 true
             }
             "impl_item" | "trait_item" => {
-                self.owned(node, all);
+                // A type in a module of this file can have the same name as one outside.
+                if inside(node) == 0 {
+                    self.owned(node, all);
+                }
                 true
             }
             "token_tree" => {
@@ -1116,6 +1119,16 @@ impl<'a> Map<'a> {
         if own {
             return true;
         }
+        // The first number of `^18.2.0`.
+        let first = |v: &str| {
+            let v = v.trim_start_matches(|c: char| !c.is_ascii_digit());
+            let end = v.find(|c: char| !c.is_ascii_digit()).unwrap_or(v.len());
+            v[..end].parse::<u32>().ok()
+        };
+        let here = self
+            .asks
+            .get(&*package.folder)
+            .and_then(|d| d.get("version")?.as_str());
         let mut home = folder(path);
         loop {
             if let Some(doc) = self.asks.get(home) {
@@ -1127,16 +1140,23 @@ impl<'a> Map<'a> {
                 ];
                 let asked = lists.iter().filter_map(|l| doc.get(l)?.get(name)?.as_str());
                 let near = ["workspace:", "file:", "link:", "portal:"];
-                if asked
-                    .into_iter()
-                    .any(|asked| near.iter().any(|n| asked.starts_with(n)))
-                {
+                let asked: Vec<_> = asked.collect();
+                if asked.iter().any(|a| near.iter().any(|n| a.starts_with(n))) {
                     return true;
+                }
+                // With another version than the one here, it comes from elsewhere.
+                let other = |a: &&str| {
+                    first(a)
+                        .zip(here.and_then(first))
+                        .is_some_and(|(a, b)| a != b)
+                };
+                if asked.iter().any(other) {
+                    return false;
                 }
                 // `"workspaces": ["packages/*"]`, or the same under `packages`.
                 let all = doc.get("workspaces");
                 let all = all.map(|w| w.get("packages").unwrap_or(w));
-                let mut all = all.and_then(|w| w.as_array()).into_iter().flatten();
+                let all = all.and_then(|w| w.as_array()).into_iter().flatten();
                 let inside = match home {
                     "" => Some(&*package.folder),
                     _ => package
@@ -1144,16 +1164,18 @@ impl<'a> Map<'a> {
                         .strip_prefix(home)
                         .and_then(|f| f.strip_prefix('/')),
                 };
-                let holds = |w: &serde_json::Value| {
-                    let w = w.as_str().map(|w| w.trim_start_matches("./"));
-                    let w = w.map(|w| w.trim_end_matches('/'));
-                    w.zip(inside).is_some_and(|(w, inside)| {
+                let holds = |w: &str| {
+                    let w = w.trim_start_matches("./").trim_end_matches('/');
+                    inside.is_some_and(|inside| {
                         // Not what is deeper in one of these folders.
                         matching(w, std::iter::once(inside)).contains(&inside)
                             && (w == inside || w.contains('*'))
                     })
                 };
-                if all.any(holds) {
+                let (not, yes): (Vec<_>, Vec<_>) = all
+                    .filter_map(|w| w.as_str())
+                    .partition(|w| w.starts_with('!'));
+                if yes.iter().any(|w| holds(w)) && !not.iter().any(|w| holds(&w[1..])) {
                     return true;
                 }
             }

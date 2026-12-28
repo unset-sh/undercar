@@ -422,11 +422,11 @@ fn a_copy_of_a_public_package_is_not_that_package() {
     let repo = Repo::new(&[
         (
             "package.json",
-            r#"{"dependencies": {"react": "^18.0.0"}, "workspaces": ["packages/*"]}"#,
+            r#"{"dependencies": {"react": "^18.0.0"}, "workspaces": ["packages/*", "fixtures/*"]}"#,
         ),
         (
             "fixtures/react/package.json",
-            r#"{"name": "react", "version": "18.0.0"}"#,
+            r#"{"name": "react", "version": "19.0.0"}"#,
         ),
         ("packages/pump/package.json", r#"{"name": "@water/pump"}"#),
         ("packages/pump/index.js", "export function flow() {}\n"),
