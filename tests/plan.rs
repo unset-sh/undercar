@@ -352,6 +352,58 @@ fn a_package_that_may_still_be_used_is_not_called_gone() {
         ),
         ("pnpm-lock.yaml", "old-queue: 1\n", "1 of 1 hold here"),
         (
+            "dev-requirements.txt",
+            "old-queue==1\n",
+            "still asked for in dev-requirements.txt",
+        ),
+        (
+            "Dockerfile",
+            "FROM x\nRUN pip install old-queue\n",
+            "its name is still in Dockerfile:2",
+        ),
+        (
+            "environment.yml",
+            "dependencies:\n  - old-queue\n",
+            "its name is still in environment.yml:2",
+        ),
+        (
+            "src/a.rs",
+            "fn a() {\n    f(/* n */ old_queue::g());\n}\n",
+            "still imported in src/a.rs:2",
+        ),
+        (
+            "src/a.rs",
+            "fn a() {\n    *old_queue::LOCK.lock() = 1;\n}\n",
+            "still imported in src/a.rs:2",
+        ),
+        (
+            "src/a.js",
+            "f('src/**/*.js');\nimport q from 'old-queue';\n",
+            "still imported in src/a.js:2",
+        ),
+        // None of these asks for the package.
+        (
+            "src/a.rs",
+            "mod old_queue;\nfn a() {\n    old_queue::g();\n}\n",
+            "1 of 1 hold here",
+        ),
+        (
+            "src/a.rs",
+            "/*\nuse old_queue::g;\n*/\nfn a() {}\n",
+            "1 of 1 hold here",
+        ),
+        (
+            "go.mod",
+            "require old-queue v1.0.0 // indirect\n",
+            "1 of 1 hold here",
+        ),
+        (
+            "docker-compose.yml",
+            "services:\n  old-queue:\n    x: 1\n",
+            "1 of 1 hold here",
+        ),
+        ("fixture/package.json", "{ x", "1 of 1 hold here"),
+        (
             "big.ts",
             &format!("import q from 'old-queue';\n{}", "// x\n".repeat(300_000)),
             "still imported in big.ts:1",

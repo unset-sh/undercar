@@ -261,41 +261,86 @@ fn alike(name: &str) -> String {
     name.to_lowercase().replace(['_', '.'], "-")
 }
 
-/// Whether a place in a text is in a comment, as far as its own line shows.
+/// Whether a place in a text is in a comment.
 fn in_comment(text: &str, at: usize, mark: &str) -> bool {
     let start = text[..at].rfind('\n').map_or(0, |n| n + 1);
-    let before = text[start..at].trim_start();
+    let before = &text[start..at];
     // An address such as `https://` is no comment.
     let mut marks = before.match_indices(mark);
-    marks.any(|(m, _)| !before[..m].ends_with(':'))
-        || mark == "//" && (before.starts_with('*') || before.contains("/*"))
+    if marks.any(|(m, _)| !before[..m].ends_with(':')) {
+        return true;
+    }
+    // A block that is still open. In a pattern such as `src/*` it stands right after a name.
+    let block = |m: &usize| {
+        text[..*m]
+            .chars()
+            .next_back()
+            .is_none_or(char::is_whitespace)
+    };
+    let mut blocks = text[..at].rmatch_indices("/*").map(|(m, _)| m);
+    let open = blocks.find(block).filter(|_| mark == "//");
+    open.is_some_and(|m| !text[m..at].contains("*/"))
+}
+
+/// The languages whose imports Undercar finds, by the ending of a file.
+#[derive(Clone, Copy, PartialEq)]
+enum Language {
+    Python,
+    Rust,
+    Go,
+    Script,
+}
+
+fn language(path: &str) -> Option<Language> {
+    Some(match path.rsplit_once('.')?.1 {
+        "py" | "pyi" => Language::Python,
+        "rs" => Language::Rust,
+        "go" => Language::Go,
+        "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" | "svelte" | "vue"
+        | "astro" | "mdx" => Language::Script,
+        _ => return None,
+    })
 }
 
 /// The lines where code imports a package by its name.
 fn imports(path: &str, text: &str, package: &str) -> Vec<usize> {
-    // `serde-json` is `serde_json` in code.
-    let code = regex::escape(&package.replace(['-', '.'], "_"));
-    let package = regex::escape(package);
-    let (pattern, mark) = match path.rsplit_once('.').map_or("", |(_, e)| e) {
-        "py" | "pyi" => (
-            format!(
-                r"(?mi)(?:^|[;:])[ \t]*(?:from[ \t]+|import[ \t]+(?:[\w. \t]+,[ \t]*)*)({code})\b"
-            ),
-            "#",
-        ),
-        "rs" => (
-            format!(r"(?:^|[^\w:]|[^\w:>]::)({code})::|\b(?:use|extern crate)\s+(?:::)?({code})\b"),
-            "//",
-        ),
-        "go" => (format!(r#""({package})["/]"#), "//"),
-        "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" | "svelte" | "vue"
-        | "astro" | "mdx" => (
-            format!(r#"\b(?:from|import|require)\s*\(?\s*['"]({package})['"/]"#),
-            "//",
-        ),
-        _ => return Vec::new(),
+    let Some(language) = language(path) else {
+        return Vec::new();
     };
-    let Ok(pattern) = regex::Regex::new(&pattern) else {
+    let name = regex::escape(package);
+    // `serde-json` is `serde_json` in code.
+    let code = regex::escape(&package.replace('-', "_"));
+    let fits = |pattern: &str| regex::Regex::new(pattern).ok();
+    let (pattern, mark) = match language {
+        Language::Python => {
+            // `google-cloud-storage` is `google.cloud.storage`, and others have `_`.
+            let code: Vec<_> = package.split(['-', '_', '.']).map(regex::escape).collect();
+            let code = code.join("[._]");
+            let import = r"import[ \t]+(?:[\w. \t]+,[ \t]*)*";
+            let from = r"(?mi)(?:^|[;:])[ \t]*(?:from[ \t]+";
+            (format!(r"{from}|{import})({code})\b"), "#")
+        }
+        Language::Rust => {
+            // After `mod log;` or `use crate::log;`, `log::write()` is code from here.
+            let own = format!(
+                r"(?m)^\s*(?:pub(?:\([^)]*\))?\s+)?(?:mod\s+|use\s[^;]*(?:::|[{{,]\s*)){code}\s*[;,{{}}]"
+            );
+            let own = fits(&own).is_some_and(|own| own.is_match(text));
+            let sure = format!(r"\b(?:use|extern crate)\s+(?:::)?({code})\b(?:\s*(?:::|;|as\b))");
+            let path = format!(r"(?:^|[^\w:]|[^\w:>]::)({code})::");
+            let pattern = match own {
+                true => format!(r"(?:^|[^\w:>])::({code})::"),
+                false => format!("{path}|{sure}"),
+            };
+            (pattern, "//")
+        }
+        Language::Go => (format!(r#""({name})["/]"#), "//"),
+        Language::Script => (
+            format!(r#"\b(?:from|import|require)\s*\(?\s*['"]({name})['"/]"#),
+            "//",
+        ),
+    };
+    let Some(pattern) = fits(&pattern) else {
         return Vec::new();
     };
     let found = pattern.captures_iter(text).filter_map(|c| {
@@ -305,12 +350,24 @@ fn imports(path: &str, text: &str, package: &str) -> Vec<usize> {
     found.collect()
 }
 
-/// The first line where a file has the name in quotation marks or at its start, such as in a
-/// list that Undercar does not read or in `jest.mock("name")`.
-fn mentions(text: &str, package: &str) -> Option<usize> {
-    let name = regex::escape(package);
-    let pattern = format!(r#"(?m)['"]{name}(?:['"/@=<>~^ \[]|$)|^[ \t-]*{name}[ \t]*[=:@<>~]"#);
-    let at = regex::Regex::new(&pattern).ok()?.find(text)?.start();
+/// The first line that names a package in a way that Undercar does not read, such as
+/// `jest.mock("name")`, `pip install name` or a list of another tool.
+fn mentions(path: &str, text: &str, package: &str) -> Option<usize> {
+    let name: Vec<_> = package.split(['-', '_', '.']).map(regex::escape).collect();
+    let name = name.join("[-_.]");
+    let file = path.rsplit('/').next().unwrap_or(path);
+    let lists = matches!(file, "Pipfile" | "setup.cfg" | "setup.py" | "tox.ini")
+        || file.starts_with("environment") && file.ends_with("ml");
+    let alone = format!(r"(?:^|[^\w.@/-]){name}(?:[^\w./-]|$)");
+    let pattern = match lists {
+        true => format!("(?mi){alone}"),
+        false => format!(
+            r#"(?mi)['"]{name}(?:['"/@=<>~^ \[]|$)|\b(?:install|add)\b[^\n]*?{alone}|^[ \t-]*{name}[ \t]*(?:[=<>~]=|@)"#
+        ),
+    };
+    let at = regex::Regex::new(&pattern).ok()?.find(text)?;
+    // The match can begin with the end of the line before.
+    let at = at.start() + at.as_str().len() - at.as_str().trim_start().len();
     Some(text[..at].matches('\n').count() + 1)
 }
 
@@ -325,11 +382,22 @@ fn is_beside(path: &str) -> bool {
     ) || ends.iter().any(|e| name.ends_with(e))
 }
 
+/// Whether a file could ask for a package or import it, so that not reading it leaves a doubt.
+fn matters(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    language(path).is_some()
+        || matches!(
+            name,
+            "Cargo.toml" | "pyproject.toml" | "package.json" | "go.mod" | "Pipfile"
+        )
+        || name.contains("requirements") && name.ends_with(".txt")
+}
+
 /// How the files stand to a package: where they ask for it, and where code imports it.
 fn package(files: &Snapshot, name: &str, there: bool) -> State {
     let (mut lists, mut asked, mut used) = (false, Vec::new(), Vec::new());
     let (mut unread, mut named) = (Vec::new(), Vec::new());
-    unread.extend(files.withheld.iter().cloned());
+    unread.extend(files.withheld.iter().filter(|p| matters(p)).cloned());
     let notes = files.config.as_ref().map(|c| format!("{}/", c.notes));
     for (path, file) in &files.files {
         if notes.as_ref().is_some_and(|n| path.starts_with(n.as_str())) {
@@ -344,18 +412,19 @@ fn package(files: &Snapshot, name: &str, there: bool) -> State {
                     &big
                 }
                 None => {
-                    unread.push(path.clone());
+                    unread.extend(matters(path).then(|| path.clone()));
                     continue;
                 }
             },
             // What a link leads to is read where it is.
             Err("binary" | "symbolic link" | "another repository") => continue,
             Err(_) => {
-                unread.push(path.clone());
+                unread.extend(matters(path).then(|| path.clone()));
                 continue;
             }
         };
-        if !lists_well(path, text) {
+        // A broken list, or a template of one, leaves a doubt only about what it names.
+        if !lists_well(path, text) && text.contains(name) {
             unread.push(path.clone());
         }
         let all = packages(path, text);
@@ -367,7 +436,7 @@ fn package(files: &Snapshot, name: &str, there: bool) -> State {
         }
         let lines = imports(path, text, name);
         if lines.is_empty() && !is_beside(path) {
-            named.extend(mentions(text, name).map(|line| format!("{path}:{line}")));
+            named.extend(mentions(path, text, name).map(|line| format!("{path}:{line}")));
         }
         used.extend(lines.into_iter().map(|line| format!("{path}:{line}")));
     }

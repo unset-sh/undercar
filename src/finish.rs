@@ -526,6 +526,7 @@ fn names(line: &str, package: &str) -> bool {
 
 /// Whether a file that lists packages can be read, so that an empty answer means none.
 pub(crate) fn lists_well(path: &str, text: &str) -> bool {
+    let text = text.trim_start_matches('\u{feff}');
     match path.rsplit('/').next().unwrap_or(path) {
         "Cargo.toml" | "pyproject.toml" => text.parse::<toml_edit::DocumentMut>().is_ok(),
         "package.json" => serde_json::from_str::<serde_json::Value>(text).is_ok(),
@@ -535,6 +536,8 @@ pub(crate) fn lists_well(path: &str, text: &str) -> bool {
 
 /// The packages that a file asks for by name.
 pub(crate) fn packages(path: &str, text: &str) -> BTreeSet<String> {
+    // Some editors on Windows put a mark before the text.
+    let text = text.trim_start_matches('\u{feff}');
     let file = path.rsplit('/').next().unwrap_or(path);
     // `requests>=2.1` or `rich[all]; python_version > "3"`.
     let name = |line: &str| {
@@ -601,13 +604,12 @@ pub(crate) fn packages(path: &str, text: &str) -> BTreeSet<String> {
                 .map(|l| l.trim().trim_start_matches("require "));
             let words = lines.map(|l| l.split_whitespace().collect::<Vec<_>>());
             let asks = |w: &Vec<&str>| w.len() > 1 && w[1].starts_with('v') && !w.contains(&"=>");
+            // What only another package asks for has a note.
+            let asks = |w: &Vec<&str>| asks(w) && !w.contains(&"indirect");
             out.extend(words.filter(asks).map(|w| w[0].to_owned()));
         }
         _ if file.ends_with(".txt")
-            && path
-                .rsplit('/')
-                .take(2)
-                .any(|f| f.starts_with("requirements")) =>
+            && path.rsplit('/').take(2).any(|f| f.contains("requirements")) =>
         {
             let lines = text.lines().map(str::trim);
             let lines = lines.filter(|l| !l.is_empty() && !l.starts_with(['#', '-']));
