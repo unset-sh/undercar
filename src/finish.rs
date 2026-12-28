@@ -524,6 +524,15 @@ fn names(line: &str, package: &str) -> bool {
     rest.is_some_and(|r| !r.starts_with(|c: char| c.is_alphanumeric() || "-_./".contains(c)))
 }
 
+/// Whether a file that lists packages can be read, so that an empty answer means none.
+pub(crate) fn lists_well(path: &str, text: &str) -> bool {
+    match path.rsplit('/').next().unwrap_or(path) {
+        "Cargo.toml" | "pyproject.toml" => text.parse::<toml_edit::DocumentMut>().is_ok(),
+        "package.json" => serde_json::from_str::<serde_json::Value>(text).is_ok(),
+        _ => true,
+    }
+}
+
 /// The packages that a file asks for by name.
 pub(crate) fn packages(path: &str, text: &str) -> BTreeSet<String> {
     let file = path.rsplit('/').next().unwrap_or(path);

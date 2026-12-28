@@ -1,7 +1,7 @@
 //! How much code a change adds and really removes. Lines that only went to another place are
 //! counted apart, because a file that moved looks like a large removal.
 use crate::{
-    finish::{changed, packages, plain},
+    finish::{changed, lists_well, packages, plain},
     links::Source,
     near::{counts, is_code},
     report::count,
@@ -9,7 +9,7 @@ use crate::{
     symbols::symbols,
 };
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeSet, HashMap},
     fmt::Write,
     hash::Hash,
 };
@@ -41,6 +41,7 @@ fn tells(line: &str) -> bool {
 struct Lines<'a> {
     left: HashMap<&'a str, usize>,
     came: HashMap<&'a str, usize>,
+    moved: usize,
 }
 
 impl<'a> Lines<'a> {
@@ -55,21 +56,20 @@ impl<'a> Lines<'a> {
             }
         }
     }
-
-    /// Lines that were added, removed and only moved.
-    fn count(&self) -> (usize, usize, usize) {
-        let both = self.left.iter().filter(|(l, _)| tells(l));
-        let moved = both.map(|(l, n)| self.came.get(l).copied().unwrap_or(0).min(*n));
-        let moved: usize = moved.sum();
-        let all = |of: &HashMap<_, usize>| of.values().sum::<usize>();
-        (all(&self.came) - moved, all(&self.left) - moved, moved)
-    }
 }
 
-/// The names that one version has more often than the other, in the order of the alphabet.
-fn more(one: &BTreeMap<String, usize>, other: &BTreeMap<String, usize>) -> Vec<String> {
-    let less = |(name, n): &(&String, &usize)| other.get(*name).copied().unwrap_or(0) < **n;
-    one.iter().filter(less).map(|(n, _)| n.clone()).collect()
+/// Takes the lines out that left one place and came into another, and says how many.
+fn matched<'a>(left: &mut HashMap<&'a str, usize>, came: &mut HashMap<&'a str, usize>) -> usize {
+    let mut moved = 0;
+    for (line, n) in left.iter_mut().filter(|(l, _)| tells(l)) {
+        if let Some(there) = came.get_mut(line) {
+            let both = (*n).min(*there);
+            *n -= both;
+            *there -= both;
+            moved += both;
+        }
+    }
+    moved
 }
 
 fn some(all: &[String]) -> String {
@@ -87,10 +87,32 @@ fn some(all: &[String]) -> String {
 /// One sentence for each thing that a change made larger or smaller. Empty if it touches no code.
 pub(crate) fn size(now: &Snapshot, before: &Snapshot) -> Vec<String> {
     let (mut product, mut tests) = (Lines::default(), Lines::default());
-    let mut names = [BTreeMap::new(), BTreeMap::new()];
-    let mut asked = [BTreeMap::new(), BTreeMap::new()];
-    let (mut files, mut closed) = ((0, 0), 0);
+    let mut names = [BTreeSet::new(), BTreeSet::new()];
+    let (mut files, mut closed, mut between) = ((0, 0), 0, 0);
+    let mut lists = Vec::new();
     let all = changed(now, before);
+    // A file that only got another path moved as a whole, also its shortest lines.
+    let mut fresh: HashMap<&str, Vec<&str>> = HashMap::new();
+    for path in all.iter().filter(|p| is_code(p) && !before.exists(p)) {
+        if let Some(text) = now.text(path) {
+            fresh.entry(text).or_default().push(path);
+        }
+    }
+    let mut whole = BTreeSet::new();
+    for path in all.iter().filter(|p| is_code(p) && !now.exists(p)) {
+        let Some(text) = before.text(path) else {
+            continue;
+        };
+        if let Some(new) = fresh.get_mut(text).and_then(Vec::pop) {
+            let n = lines(text).values().sum::<usize>();
+            match (counts(path), counts(new)) {
+                (true, true) => product.moved += n,
+                (false, false) => tests.moved += n,
+                _ => between += n,
+            }
+            whole.extend([path.as_str(), new]);
+        }
+    }
     for path in &all {
         // A file that is too large or has a secret has no text here, which is no removal.
         if [before, now]
@@ -101,45 +123,64 @@ pub(crate) fn size(now: &Snapshot, before: &Snapshot) -> Vec<String> {
             continue;
         }
         let texts = [before, now].map(|v| v.text(path).unwrap_or_default());
-        for (text, asked) in texts.iter().zip(&mut asked) {
-            for package in packages(path, text) {
-                *asked.entry(package).or_default() += 1;
-            }
+        if !packages(path, texts[0]).is_empty() {
+            lists.push((path.as_str(), texts[0]));
         }
         if !is_code(path) {
             continue;
         }
-        if !counts(path) {
-            tests.add(texts[0], texts[1]);
-            continue;
-        }
-        product.add(texts[0], texts[1]);
-        files.0 += usize::from(!before.exists(path));
-        files.1 += usize::from(!now.exists(path));
-        for (text, names) in texts.iter().zip(&mut names) {
-            let found = symbols(path, text).and_then(Result::ok).unwrap_or_default();
-            for symbol in found.into_iter().filter(|s| s.kind != "module") {
-                *names.entry(symbol.name).or_default() += 1;
+        if !whole.contains(path.as_str()) {
+            match counts(path) {
+                true => product.add(texts[0], texts[1]),
+                false => tests.add(texts[0], texts[1]),
             }
         }
+        for (at, text) in texts.iter().enumerate() {
+            // What went into a test is not gone, but it is nothing new either.
+            if at == 0 && !counts(path) {
+                continue;
+            }
+            let found = symbols(path, text).and_then(Result::ok).unwrap_or_default();
+            let found = found.into_iter().filter(|s| s.kind != "module");
+            names[at].extend(found.map(|s| (s.name, counts(path))));
+        }
+        if counts(path) {
+            files.0 += usize::from(!before.exists(path));
+            files.1 += usize::from(!now.exists(path));
+        }
     }
+    product.moved += matched(&mut product.left, &mut product.came);
+    tests.moved += matched(&mut tests.left, &mut tests.came);
+    between += matched(&mut product.left, &mut tests.came);
+    between += matched(&mut tests.left, &mut product.came);
     let mut out = Vec::new();
     for (what, lines) in [("code", &product), ("tests", &tests)] {
-        let (added, removed, moved) = lines.count();
-        if added + removed + moved == 0 {
+        let all = |of: &HashMap<_, usize>| of.values().sum::<usize>();
+        let (added, removed) = (all(&lines.came), all(&lines.left));
+        if added + removed + lines.moved == 0 {
             continue;
         }
         let mut text = format!(
             "{} of {what} added, {removed} removed",
             count(added, "line")
         );
-        if moved > 0 {
-            let _ = write!(text, ", {moved} only moved");
+        if lines.moved > 0 {
+            let _ = write!(text, ", {} only moved", lines.moved);
         }
         out.push(text);
     }
+    if between > 0 {
+        out.push(format!(
+            "{} moved between code and tests",
+            count(between, "line")
+        ));
+    }
     let [old, new] = &names;
-    let (gone, fresh) = (more(old, new), more(new, old));
+    let old: BTreeSet<_> = old.iter().map(|(n, _)| n).collect();
+    let there: BTreeSet<_> = new.iter().map(|(n, _)| n).collect();
+    let own: BTreeSet<_> = new.iter().filter(|(_, own)| *own).map(|(n, _)| n).collect();
+    let gone: Vec<_> = old.difference(&there).map(|n| (*n).clone()).collect();
+    let fresh = own.difference(&old).count();
     if files.0 + files.1 > 0 {
         out.push(format!(
             "{} of code new, {} gone",
@@ -147,17 +188,17 @@ pub(crate) fn size(now: &Snapshot, before: &Snapshot) -> Vec<String> {
             files.1
         ));
     }
-    if !fresh.is_empty() {
-        out.push(format!("{} new", count(fresh.len(), "name")));
+    if fresh > 0 {
+        out.push(format!("{} new in these files", count(fresh, "name")));
     }
     if !gone.is_empty() {
         out.push(format!(
-            "{} gone: {}",
+            "{} gone from these files: {}",
             count(gone.len(), "name"),
             some(&gone)
         ));
     }
-    let gone = more(&asked[0], &asked[1]);
+    let gone = dropped(now, &lists);
     if !gone.is_empty() {
         out.push(format!("no longer asked for: {}", some(&gone)));
     }
@@ -165,4 +206,18 @@ pub(crate) fn size(now: &Snapshot, before: &Snapshot) -> Vec<String> {
         out.push(format!("{} of code not read", count(closed, "file")));
     }
     out
+}
+
+/// Packages in older lists that no list asks for now. None if one of the lists cannot be read.
+fn dropped(now: &Snapshot, lists: &[(&str, &str)]) -> Vec<String> {
+    let mut gone: BTreeSet<_> = lists.iter().flat_map(|(p, t)| packages(p, t)).collect();
+    if gone.is_empty() || !now.texts().all(|(p, t)| lists_well(p, t)) {
+        return Vec::new();
+    }
+    for (path, text) in now.texts() {
+        for package in packages(path, text) {
+            gone.remove(&package);
+        }
+    }
+    gone.into_iter().collect()
 }

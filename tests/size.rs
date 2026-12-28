@@ -48,9 +48,28 @@ fn a_file_that_only_moved_is_no_removal() {
         &["src/pump.ts"],
         &[("src/water/pump.ts", PUMP)],
     );
-    // The two closing brackets are in every file, so nobody can tell whether they moved.
-    let text = "2 lines of code added, 2 removed, 4 only moved; 1 file of code new, 1 gone";
+    let text = "0 lines of code added, 0 removed, 6 only moved; 1 file of code new, 1 gone";
     assert_eq!([check.as_str(), page.as_str()], [text, text]);
+    // Part of a file: the closing bracket is in every file, so nobody can tell whether it moved.
+    let (flow, stop) = PUMP.split_once("\n\n").unwrap();
+    let [check, _] = sizes(
+        &[("src/pump.ts", PUMP)],
+        &[],
+        &[("src/pump.ts", flow), ("src/stop.ts", stop)],
+    );
+    assert_eq!(
+        check,
+        "1 line of code added, 1 removed, 2 only moved; 1 file of code new, 0 gone"
+    );
+    let [check, _] = sizes(
+        &[("src/pump.ts", PUMP)],
+        &["src/pump.ts"],
+        &[("tests/pump.ts", PUMP)],
+    );
+    assert_eq!(
+        check,
+        "6 lines moved between code and tests; 0 files of code new, 1 gone"
+    );
 }
 
 #[test]
@@ -69,7 +88,7 @@ fn removed_code_is_counted_with_its_names_and_packages() {
         ],
     );
     let text = "0 lines of code added, 3 removed; 0 lines of tests added, 1 removed; \
-                1 name gone: `stop`; no longer asked for: `pg`";
+                1 name gone from these files: `stop`; no longer asked for: `pg`";
     assert_eq!([check.as_str(), page.as_str()], [text, text]);
 }
 
@@ -77,4 +96,29 @@ fn removed_code_is_counted_with_its_names_and_packages() {
 fn a_change_of_text_has_no_size() {
     let sizes = sizes(&[("README.md", "Old.\n")], &[], &[("README.md", "New.\n")]);
     assert_eq!(sizes, ["", ""]);
+}
+
+#[test]
+fn what_is_still_there_is_not_gone() {
+    let twice = |first: &str| format!("{first}class B {{\n  run() {{}}\n}}\n");
+    let [check, _] = sizes(
+        &[
+            ("src/a.ts", &twice("class A {\n  run() {}\n}\n")),
+            ("package.json", "{\"dependencies\":{\"pg\":\"8\"}}"),
+            ("a/package.json", "{\"dependencies\":{\"pg\":\"8\"}}"),
+        ],
+        &["a/package.json"],
+        &[("src/a.ts", &twice(""))],
+    );
+    assert!(
+        check.ends_with("1 name gone from these files: `A`"),
+        "{check}"
+    );
+    // A list that nobody can read says nothing about what it lost.
+    let [check, _] = sizes(
+        &[("package.json", "{\"dependencies\":{\"pg\":\"8\"}}")],
+        &[],
+        &[("package.json", "{\"dependencies\":{\"pg\":\"8\",}}")],
+    );
+    assert_eq!(check, "");
 }
