@@ -7,6 +7,7 @@ use crate::{
     named::{Said, Test, tests},
     proof::{Proof, own, prove},
     report::count,
+    size,
     snapshot::Snapshot,
     symbols::{is_test, surely_test, symbols},
 };
@@ -300,10 +301,15 @@ fn write(page: &Page, proof: &std::result::Result<Proof, String>, review: &Revie
         &[],
         "The problem in one or two sentences, in the person's words.",
     );
+    let size = size::size(page.now, page.before);
+    let size: Vec<_> = match size.is_empty() {
+        true => Vec::new(),
+        false => vec![format!("**Size:** {}.", size.join("; "))],
+    };
     section(
         &mut out,
         "What changed",
-        &[],
+        &size,
         "A few bullets, first for the user. Mark what nobody asked for.",
     );
     section(&mut out, "Look here", &page.look_here(), "");

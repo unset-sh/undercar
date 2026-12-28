@@ -36,6 +36,18 @@ fn language(path: &str) -> Option<Result<Rc<TagsConfiguration>>> {
     Some(new)
 }
 
+/// The grammar alone, which takes no time to get.
+pub(crate) fn grammar(path: &str) -> Option<tree_sitter::Language> {
+    Some(match path.rsplit_once('.')?.1 {
+        "rs" => tree_sitter_rust::LANGUAGE.into(),
+        "py" => tree_sitter_python::LANGUAGE.into(),
+        "js" | "jsx" | "mjs" | "cjs" => tree_sitter_javascript::LANGUAGE.into(),
+        "ts" | "mts" | "cts" => tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
+        "tsx" => tree_sitter_typescript::LANGUAGE_TSX.into(),
+        _ => return None,
+    })
+}
+
 fn build(ending: &str) -> Option<Result<TagsConfiguration>> {
     use tree_sitter_typescript as ts;
     let (language, query) = match ending {

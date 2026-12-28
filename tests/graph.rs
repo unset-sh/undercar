@@ -209,15 +209,12 @@ fn the_closest_tests_come_with_their_reason_and_a_command() {
     let repo = Repo::new();
     let part = |text: String| {
         let (_, part) = text.split_once("TESTS").unwrap_or_default();
+        let part = part.split("CONNECTED").next().unwrap();
         part.split("FACTS").next().unwrap().to_owned()
     };
-    let text = repo.good(&["app/money.py"]);
     assert_eq!(
-        text.split_once("TESTS")
-            .map(|(_, t)| t.split("FACTS").next().unwrap()),
-        Some(
-            " (2)\n  tests/odd.py: named by XX-00-04-00-220-001 [note]\n  tests/test_money.py: imports it and uses its names 1 time [code]\n  to run them: pytest -q tests/odd.py tests/test_money.py\n"
-        )
+        part(repo.good(&["app/money.py"])),
+        " (2)\n  tests/odd.py: named by XX-00-04-00-220-001 [note]\n  tests/test_money.py: imports it and uses its names 1 time [code]\n  to run them: pytest -q tests/odd.py tests/test_money.py\n"
     );
     // Only folders of tests make room for these, and no value of an option.
     for (own, short) in [
