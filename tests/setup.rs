@@ -1144,6 +1144,14 @@ fn other_tools_come_from_the_servers_of_a_project_or_a_person() {
             r#"{"mcpServers": {"serena": {"disabled": true}}}"#,
         ),
         (
+            ".mcp.json",
+            r#"{"mcpServers": {"serena": {"env": {"A": "1"}, "disabled": true}}}"#,
+        ),
+        (
+            ".vscode/mcp.json",
+            "{\"servers\": {/* \"serena\": {\"command\": \"serena\"}, */}}",
+        ),
+        (
             ".codex/config.toml",
             "# serena was here\n[mcp_servers.serena]\nenabled = false\n",
         ),
@@ -1153,6 +1161,13 @@ fn other_tools_come_from_the_servers_of_a_project_or_a_person() {
         let text = repo.good(&["tools"]);
         assert!(text.contains("serena (only if you name it)"), "{text}");
     }
+    // The name can be another one, and editors allow comments and a last comma.
+    let docs = r#"{ // ours, see https://example.org
+        "servers": {"docs": {"command": "npx", "args": ["-y", "@upstash/context7-mcp"],},}
+    }"#;
+    let repo = Repo::new(&[("a.rs", ""), (".vscode/mcp.json", docs)]);
+    repo.good(&["init", "--yes"]);
+    assert!(repo.good(&["tools"]).contains("context7 (fits)"));
     let codex = "[mcp_servers.serena]\ncommand = \"serena\"\n";
     let own = ("web/.jscpd.json", "{}");
     let repo = Repo::new(&[("a.rs", ""), (".codex/config.toml", codex), own]);

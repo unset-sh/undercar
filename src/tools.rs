@@ -211,7 +211,21 @@ const SERVERS: [&str; 6] = [
     "opencode.json",
 ];
 
-/// The files here that set up a server with this word in its name.
+/// JSON as editors read it, with comments and with a comma after the last item.
+fn loose_json(text: &str) -> Option<serde_json::Value> {
+    let without = |pattern: &str, text: &str| {
+        let words = r#""(?:\\.|[^"\\])*""#;
+        let pattern = regex::Regex::new(&format!("({words})|{pattern}")).ok()?;
+        Some(pattern.replace_all(text, "$1$tail").into_owned())
+    };
+    let text = without(
+        r"//[^\n]*(?P<tail>)|/\*[\s\S]*?\*/",
+        text.trim_start_matches('\u{feff}'),
+    )?;
+    serde_json::from_str(&without(r",(?P<tail>\s*[}\]])", &text)?).ok()
+}
+
+/// The files here that set up a server with this word in its name or its command.
 fn connected(files: &Snapshot, name: &str) -> Vec<String> {
     let names = |path: &&&str| {
         let text = files.text(path).unwrap_or_default();
@@ -227,19 +241,26 @@ fn connected(files: &Snapshot, name: &str) -> Vec<String> {
                 })
             });
         }
-        // Some of these files have comments, which JSON does not know.
-        let server = format!(r#"(?i)^\s*"[^"]*{name}[^"]*"\s*:\s*\{{([^{{}}]*)"#);
-        let off = |inside: &str| {
-            let inside: String = inside.split_whitespace().collect();
-            inside.contains(r#""disabled":true"#) || inside.contains(r#""enabled":false"#)
-        };
-        let starts =
-            std::iter::once(0).chain(text.match_indices(['\n', '{', ',']).map(|(i, _)| i + 1));
-        let server = regex::Regex::new(&server);
-        server.is_ok_and(|server| {
-            starts
-                .filter_map(|at| server.captures(&text[at..]))
-                .any(|c| !off(&c[1]))
+        let doc = loose_json(text).unwrap_or_default();
+        let lists = ["mcpServers", "servers", "mcp"].map(|key| doc.get(key));
+        let all = lists.into_iter().flatten().filter_map(|l| l.as_object());
+        all.flatten().any(|(key, server)| {
+            let is =
+                |key: &str, value: bool| server.get(key).and_then(|v| v.as_bool()) == Some(value);
+            let runs = ["command", "url"].map(|k| server.get(k));
+            let args = server.get("args").and_then(|a| a.as_array());
+            // A path among them is a folder that the server looks at.
+            let args = args.into_iter().flatten();
+            let args = args.filter(|a| {
+                a.as_str()
+                    .is_some_and(|a| !a.starts_with(['/', '~', '.', '$']))
+            });
+            let runs = runs.into_iter().flatten().chain(args);
+            let named = std::iter::once(key.clone()).chain(runs.map(|v| v.to_string()));
+            let named = named
+                .map(|n| n.to_ascii_lowercase())
+                .any(|n| n.contains(name));
+            named && !is("disabled", true) && !is("enabled", false)
         })
     };
     let all = SERVERS.iter().filter(names);
