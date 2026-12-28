@@ -1111,6 +1111,30 @@ fn tools_go_in_and_out_without_a_trace() {
 }
 
 #[test]
+fn other_tools_come_from_the_servers_of_a_project_or_a_person() {
+    let servers = r#"{"mcpServers": {"serena": {"command": "serena"}}}"#;
+    let repo = Repo::new(&[("a.rs", ""), (".mcp.json", servers)]);
+    repo.good(&["init", "--yes"]);
+    let before = repo.tree();
+    let text = repo.good(&["tools"]);
+    assert!(text.contains("serena (fits)"), "{text}");
+    for name in ["jscpd", "context7", "graphify", "codegraph"] {
+        let want = format!("{name} (only if you name it)");
+        assert!(text.contains(&want), "{want:?} in {text}");
+    }
+    let said = repo.good(&["tools", "serena", "context7", "--yes"]);
+    assert!(said.contains("No file here names context7"), "{said}");
+    assert!(!said.contains("No file here names serena"), "{said}");
+    let agents = repo.read("AGENTS.md");
+    assert!(agents.contains("ask Serena who uses it"), "{agents}");
+    assert!(agents.contains("ask Context7"), "{agents}");
+    assert!(!agents.contains("Graphify"), "{agents}");
+    assert!(repo.good(&["upgrade"]).contains("already up to date"));
+    repo.good(&["tools", "serena", "context7", "--remove", "--yes"]);
+    assert!(before == repo.tree());
+}
+
+#[test]
 fn agents_see_a_pattern_that_works_in_the_main_language() {
     let cases = [
         ("a.py", "run `ast-grep run -p '$X.save($$$)'`", false),
