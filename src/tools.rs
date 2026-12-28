@@ -116,8 +116,15 @@ pub const TOOLS: [Tool; 7] = [
             let own = files.files.keys().find(|p| p.ends_with(".jscpd.json"));
             own.cloned().into_iter().collect()
         },
-        line: |_| {
-            "- **Before you finish a change that adds functions,** run `jscpd --similarity=0.8 --baseline-from-ref BRANCH --new-only --ignore '**/*.md,**/tests/**' .` with the main branch in place of the capitals. It lists code that you repeat. Use what is there where both have to change together, and leave the others as they are.".into()
+        line: |entries| {
+            // Its own settings say what to leave out, and an option would replace them.
+            let leaves = match entries.iter().any(|e| e.ends_with(".json")) {
+                true => "",
+                false => " --ignore '**/*.md,**/tests/**'",
+            };
+            format!(
+                "- **Before you finish a change that adds functions,** run `jscpd --similarity=0.8 --baseline-from-ref BRANCH --new-only{leaves} .` with the main branch in place of the capitals. It lists code that you repeat. Use what is there where both have to change together, and leave the others as they are."
+            )
         },
         needs: |_| {
             Some(Need {
@@ -170,16 +177,16 @@ pub const TOOLS: [Tool; 7] = [
             })
         },
         advice: |_| {
-            vec!["Graphify sends documents and pictures to a model, unless you build the map with --code-only.".into()]
+            vec!["Graphify writes to graphify-out/, which belongs in .gitignore. It sends documents and pictures to a model, unless you build the map with graphify extract . --code-only.".into()]
         },
         asked: Some("asked"),
     },
     Tool {
         name: "codegraph",
-        what: "A map of functions and calls that keeps itself up to date",
+        what: "A map of functions and calls",
         fits: |files| connected(files, "codegraph"),
         line: |_| {
-            "- **To see what a change of a function reaches,** run `codegraph impact NAME`, or `codegraph callers NAME` for the direct ones. A link that it does not know proves nothing, so never delete code because CodeGraph names no user.".into()
+            "- **To see what a change of a function reaches,** run `codegraph sync` and then `codegraph impact NAME`, or `codegraph callers NAME` for the direct ones. A link that it does not know proves nothing, so never delete code because CodeGraph names no user.".into()
         },
         needs: |_| {
             Some(Need {
@@ -204,11 +211,36 @@ const SERVERS: [&str; 6] = [
     "opencode.json",
 ];
 
-/// The files here that name a server.
+/// The files here that set up a server with this word in its name.
 fn connected(files: &Snapshot, name: &str) -> Vec<String> {
     let names = |path: &&&str| {
         let text = files.text(path).unwrap_or_default();
-        text.to_ascii_lowercase().contains(name)
+        if path.ends_with(".toml") {
+            let doc = text.parse::<toml_edit::DocumentMut>().ok();
+            let all = doc
+                .as_ref()
+                .and_then(|d| d.get("mcp_servers")?.as_table_like());
+            return all.is_some_and(|all| {
+                all.iter().any(|(key, item)| {
+                    let off = item.get("enabled").and_then(|e| e.as_bool()) == Some(false);
+                    key.to_ascii_lowercase().contains(name) && !off
+                })
+            });
+        }
+        // Some of these files have comments, which JSON does not know.
+        let server = format!(r#"(?i)^\s*"[^"]*{name}[^"]*"\s*:\s*\{{([^{{}}]*)"#);
+        let off = |inside: &str| {
+            let inside: String = inside.split_whitespace().collect();
+            inside.contains(r#""disabled":true"#) || inside.contains(r#""enabled":false"#)
+        };
+        let starts =
+            std::iter::once(0).chain(text.match_indices(['\n', '{', ',']).map(|(i, _)| i + 1));
+        let server = regex::Regex::new(&server);
+        server.is_ok_and(|server| {
+            starts
+                .filter_map(|at| server.captures(&text[at..]))
+                .any(|c| !off(&c[1]))
+        })
     };
     let all = SERVERS.iter().filter(names);
     all.map(|p| (*p).to_owned()).collect()

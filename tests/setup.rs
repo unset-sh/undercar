@@ -1132,6 +1132,34 @@ fn other_tools_come_from_the_servers_of_a_project_or_a_person() {
     assert!(repo.good(&["upgrade"]).contains("already up to date"));
     repo.good(&["tools", "serena", "context7", "--remove", "--yes"]);
     assert!(before == repo.tree());
+
+    // A word somewhere is no server, and neither is one that is turned off.
+    for (path, text) in [
+        (
+            ".mcp.json",
+            r#"{"mcpServers": {"x": {"args": ["/home/me/serena"]}}}"#,
+        ),
+        (
+            ".mcp.json",
+            r#"{"mcpServers": {"serena": {"disabled": true}}}"#,
+        ),
+        (
+            ".codex/config.toml",
+            "# serena was here\n[mcp_servers.serena]\nenabled = false\n",
+        ),
+    ] {
+        let repo = Repo::new(&[("a.rs", ""), (path, text)]);
+        repo.good(&["init", "--yes"]);
+        let text = repo.good(&["tools"]);
+        assert!(text.contains("serena (only if you name it)"), "{text}");
+    }
+    let codex = "[mcp_servers.serena]\ncommand = \"serena\"\n";
+    let own = ("web/.jscpd.json", "{}");
+    let repo = Repo::new(&[("a.rs", ""), (".codex/config.toml", codex), own]);
+    repo.good(&["init", "--yes"]);
+    assert!(repo.good(&["tools"]).contains("serena (fits)"));
+    repo.good(&["tools", "jscpd", "--yes"]);
+    assert!(!repo.read("AGENTS.md").contains("--ignore"));
 }
 
 #[test]
