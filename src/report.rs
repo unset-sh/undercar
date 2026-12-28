@@ -12,7 +12,7 @@ use crate::{
         parse_lines,
     },
     marks::Standing,
-    need, related, reports, rules, skills,
+    need, plan, related, reports, rules, skills,
     snapshot::Snapshot,
     symbols::symbols,
 };
@@ -118,18 +118,18 @@ pub(crate) fn learned(note: &str) -> Vec<String> {
     all.filter(|t| !t.is_empty()).collect()
 }
 
-/// The requirements that a task lists under `**Done when:**` and that are not ticked off.
-pub(crate) fn requirements(note: &str) -> Vec<String> {
-    let (_, items) = after_label(note, "Done when").unwrap_or_default();
-    let open = items.into_iter().map(|(_, text)| text);
-    open.filter(|t| !t.starts_with("[x]") && !t.starts_with("[X]"))
-        .map(|t| t.trim_start_matches("[ ]").trim().to_owned())
-        .collect()
-}
-
 /// The rest of the paragraph that a label starts, and each item of a list right after it: the
 /// bold text at its start and all of its text.
 pub(crate) fn after_label(note: &str, label: &str) -> Option<(String, Vec<(String, String)>)> {
+    items_after(note, label, "")
+}
+
+/// The same, with a mark before and after each piece of code.
+pub(crate) fn items_after(
+    note: &str,
+    label: &str,
+    mark: &str,
+) -> Option<(String, Vec<(String, String)>)> {
     let (_, header) = Header::parse(note).ok()?;
     let body = note[header..].strip_prefix("---").unwrap_or_default();
     let mut events = Parser::new(body);
@@ -174,11 +174,16 @@ pub(crate) fn after_label(note: &str, label: &str) -> Option<(String, Vec<(Strin
                 }
             }
             Event::End(TagEnd::Strong) => bold = false,
-            Event::Text(t) | Event::Code(t) => {
+            Event::Text(ref t) | Event::Code(ref t) => {
                 if let Some((name, all)) = items.last_mut() {
-                    *all += &t;
+                    let mark = if matches!(event, Event::Code(_)) {
+                        mark
+                    } else {
+                        ""
+                    };
+                    *all += &format!("{mark}{t}{mark}");
                     if bold {
-                        *name += &t;
+                        *name += t;
                     }
                 }
             }
@@ -813,6 +818,7 @@ pub fn check(files: &Snapshot, since: Option<&Snapshot>) -> Check {
             let _ = writeln!(text, "  {hint}");
         }
     }
+    text += &plan::check(files, since);
     if files.notes.is_some() {
         let was = old.as_ref().map(|(then, old)| elsewhere(then, old));
         let (was_gone, was_other) = was.unwrap_or_default();

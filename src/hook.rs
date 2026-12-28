@@ -18,8 +18,8 @@ use crate::{
     named::Said,
     need,
     others::{self, Others},
-    procedures, ran, related,
-    report::{LEAD, Role, after_label, count, labelled, lead, rejected, requirements, role, short},
+    plan, procedures, ran, related,
+    report::{LEAD, Role, after_label, count, labelled, lead, rejected, role, short},
     secrets,
     share::{EVERY, start},
     since, skills,
@@ -1133,7 +1133,11 @@ fn no_search(files: &Snapshot, index: &Index) -> Option<String> {
 /// What a task still has to meet.
 fn open_requirements(files: &Snapshot, path: &str) -> Option<String> {
     let task = Code::of_file(path).is_some_and(|c| c.kind == "120");
-    let all = requirements(files.text(path).filter(|_| task)?);
+    let all = if task {
+        plan::open(files, path)
+    } else {
+        Vec::new()
+    };
     if all.is_empty() {
         return None;
     }

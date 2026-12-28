@@ -59,6 +59,24 @@ They need no setup or path list, and they include uncommitted files. [The design
 
 An agent rarely has to call anything. A hook that `undercar init` adds shows unfinished work and the rules for a task when an agent starts, and the rules, decisions and planned work about a file when it first opens that file. It also says when another branch changed the same file. [This note](https://github.com/unset-sh/undercar/blob/undercar/notes/04-interfaces/UN-04-01-01-010-002-what-agents-see.md) says when it stays silent.
 
+### Compare a plan with the code
+
+A plan is easily ticked off while the old helper still has callers, or while the work waits on a branch. So a task or a decision can say what has to be true of the code, in the list under `**Done when:**`:
+
+```md
+**Done when:**
+
+- no file `src/old_queue.ts`
+- no text `oldQueue` in `src/**`
+- text `"bullmq"` in `apps/api/package.json`
+- file `packages/db/**`
+- [ ] The queue survives a restart.
+```
+
+`undercar check` compares the first four with your files and with the main branch at the last fetch, whatever is ticked off. It names the places that are left, and work that is only on your branch. `undercar check --since origin/main` says what your change finished, and what it undid. An agent whose task names the note gets only what is really left.
+
+Words are found where they stand alone, in upper and lower case as written, and in comments too. Without `in`, Undercar looks everywhere but in the notes. In a pattern, `*` stays in one folder and `**` does not. A line that begins like these but has another form is reported, and so is a path that no commit here ever had. This can't tell whether somebody wrote the same logic again under another name. That needs a reviewer.
+
 ### Several agents on one computer
 
 Agents don't see each other's test runs. If the load of the last minute is at least twice the number of processor cores, the hook tells each agent that runs a command or opens a file, and again after 15 minutes. Nothing is blocked, and nothing about the computer goes into the log.

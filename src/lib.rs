@@ -31,6 +31,7 @@ mod outcome;
 pub mod page;
 mod passages;
 mod personal;
+mod plan;
 mod procedures;
 mod proof;
 mod ran;
