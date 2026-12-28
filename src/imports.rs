@@ -1,0 +1,1137 @@
+//! What the files of a repository take from each other, as their import statements say it. Only a
+//! statement that leads to one file of the repository counts, so a package that is called like a
+//! file is not mistaken for it.
+use crate::{
+    graph::module,
+    symbols::{language, symbols},
+};
+use std::{
+    collections::{BTreeSet, HashMap, HashSet},
+    ops::Range,
+};
+use tree_sitter::{Node, Parser};
+
+/// Where an import statement points.
+#[derive(Debug, PartialEq)]
+enum Place<'a> {
+    /// What JavaScript has between the quotes.
+    Text(&'a str),
+    /// Dots at the start of a Python path, and its parts.
+    Python(usize, Vec<&'a str>),
+    /// A path in Rust, with the name that it ends in.
+    Rust(Vec<&'a str>),
+}
+
+#[derive(Debug, PartialEq)]
+struct Import<'a> {
+    from: Place<'a>,
+    /// Each name there, and what this file calls it.
+    names: Vec<(&'a str, &'a str)>,
+    /// What this file calls the other file as a whole.
+    whole: Option<&'a str>,
+    all: bool,
+    /// Whether those that import this file can have these names from it.
+    passes: bool,
+    /// `mod pump;` says that there is such a file, and does not use it yet.
+    only_says: bool,
+}
+
+/// `water.flow`: what stands before the dot, the name behind it, and whether it is called.
+type Member<'a> = (&'a str, &'a str, bool);
+
+#[derive(Default)]
+struct Read<'a> {
+    imports: Vec<Import<'a>>,
+    members: BTreeSet<Member<'a>>,
+    /// Longer paths in Rust code, such as `crate::pump::flow`.
+    paths: BTreeSet<Vec<&'a str>>,
+    /// Constants and variables at the top of the file, which `symbols` leaves out.
+    values: Vec<(&'a str, Range<usize>)>,
+    /// What the last call calls. Asking a node for its parent goes through the whole tree.
+    called: Option<usize>,
+}
+
+fn text<'a>(node: Node, all: &'a str) -> &'a str {
+    &all[node.byte_range()]
+}
+
+fn children(node: Node) -> Vec<Node> {
+    let mut cursor = node.walk();
+    node.named_children(&mut cursor).collect()
+}
+
+/// The name of a node and the one that it gets here, for `flow` and `flow as run`.
+fn renamed<'a>(node: Node, all: &'a str) -> Option<(&'a str, &'a str)> {
+    let Some(name) = node.child_by_field_name("name") else {
+        return Some((text(node, all), text(node, all)));
+    };
+    let new = node.child_by_field_name("alias").unwrap_or(name);
+    Some((text(name, all), text(new, all)))
+}
+
+impl<'a> Read<'a> {
+    /// Takes in one node. Whether its inside can hold more.
+    fn node(&mut self, node: Node, depth: u32, all: &'a str) -> bool {
+        if let Some(function) = node.child_by_field_name("function") {
+            self.called = Some(function.id());
+        }
+        match node.kind() {
+            "import_statement" if node.child_by_field_name("source").is_some() => {
+                self.script_import(node, all);
+                false
+            }
+            "export_statement" if node.child_by_field_name("source").is_some() => {
+                self.script_import(node, all);
+                false
+            }
+            "import_statement" => {
+                for name in children(node) {
+                    if let Some((path, new)) = renamed(name, all) {
+                        let path = path.split('.').map(str::trim).collect();
+                        self.imports.push(Import {
+                            from: Place::Python(0, path),
+                            names: Vec::new(),
+                            whole: Some(new),
+                            all: false,
+                            passes: true,
+                            only_says: false,
+                        });
+                    }
+                }
+                false
+            }
+            "import_from_statement" => {
+                self.python_from(node, all);
+                false
+            }
+            "call_expression" => {
+                self.script_call(node, all);
+                true
+            }
+            "use_declaration" => {
+                let public = children(node)
+                    .iter()
+                    .any(|c| c.kind() == "visibility_modifier");
+                if let Some(argument) = node.child_by_field_name("argument") {
+                    self.rust_use(argument, all, &mut Vec::new(), public, node);
+                }
+                false
+            }
+            "mod_item" if node.child_by_field_name("body").is_none() => {
+                if let (Some(name), 0) = (node.child_by_field_name("name"), inside(node)) {
+                    let name = text(name, all);
+                    self.imports.push(Import {
+                        from: Place::Rust(vec!["self", name]),
+                        names: vec![(name, name)],
+                        whole: None,
+                        all: false,
+                        passes: false,
+                        only_says: true,
+                    });
+                }
+                false
+            }
+            "scoped_identifier" | "scoped_type_identifier" => {
+                let mut path = Vec::new();
+                if segments(node, all, &mut path)
+                    && let Some(path) = outward(path, node)
+                {
+                    self.paths.insert(path);
+                }
+                // `Vec::<crate::pump::Pump>::new` has a path inside of its path.
+                true
+            }
+            "member_expression" => self.member(node, all, "object", "property"),
+            "attribute" => self.member(node, all, "object", "attribute"),
+            "field_expression" => self.member(node, all, "value", "field"),
+            "variable_declarator" | "assignment" => {
+                let key = match node.kind() {
+                    "assignment" => "left",
+                    _ => "name",
+                };
+                let name = node.child_by_field_name(key);
+                if let Some(name) =
+                    name.filter(|n| n.kind() == "identifier" && depth < 4 && at_top(node))
+                {
+                    self.values.push((text(name, all), node.byte_range()));
+                }
+                true
+            }
+            _ => true,
+        }
+    }
+
+    fn member(&mut self, node: Node, all: &'a str, of: &str, name: &str) -> bool {
+        let field = |key| node.child_by_field_name(key).map(|n: Node| text(n, all));
+        if let (Some(of), Some(name)) = (field(of), field(name)) {
+            let plain = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$' | '.');
+            let of = if of.chars().all(plain) { of } else { "" };
+            let called = self.called == Some(node.id());
+            self.members.insert((of, name, called));
+        }
+        true
+    }
+
+    fn script_import(&mut self, node: Node, all: &'a str) {
+        let Some(source) = node.child_by_field_name("source") else {
+            return;
+        };
+        let passes = node.kind() == "export_statement";
+        let (mut names, mut whole) = (Vec::new(), None);
+        let mut star = false;
+        for clause in children(node) {
+            let parts = match clause.kind() {
+                "import_clause" => children(clause),
+                "export_clause" | "namespace_export" => vec![clause],
+                _ => continue,
+            };
+            for part in parts {
+                match part.kind() {
+                    "identifier" => names.push(("default", text(part, all))),
+                    "namespace_import" | "namespace_export" => {
+                        whole = children(part).first().map(|n| text(*n, all));
+                    }
+                    _ => names.extend(children(part).iter().filter_map(|n| renamed(*n, all))),
+                }
+            }
+        }
+        if passes && names.is_empty() && whole.is_none() {
+            star = true;
+        }
+        self.imports.push(Import {
+            from: Place::Text(text(source, all).trim_matches(['"', '\''])),
+            names,
+            whole,
+            all: star,
+            passes,
+            only_says: false,
+        });
+    }
+
+    /// `require("./pump")` and `import("./pump")`, with the names that they give.
+    fn script_call(&mut self, node: Node, all: &'a str) {
+        let function = node.child_by_field_name("function");
+        let asks =
+            |f: Node| f.kind() == "import" || f.kind() == "identifier" && text(f, all) == "require";
+        let arguments = node.child_by_field_name("arguments");
+        let (Some(_), Some(arguments)) = (function.filter(|f| asks(*f)), arguments) else {
+            return;
+        };
+        let source = children(arguments).into_iter().next();
+        let Some(source) = source.filter(|s| s.kind() == "string") else {
+            return;
+        };
+        let (mut names, mut whole) = (Vec::new(), None);
+        let mut up = node.parent();
+        while let Some(on) = up.filter(|n| {
+            matches!(
+                n.kind(),
+                "await_expression" | "parenthesized_expression" | "as_expression"
+            )
+        }) {
+            up = on.parent();
+        }
+        match up {
+            Some(on) if on.kind() == "variable_declarator" => {
+                match on.child_by_field_name("name") {
+                    Some(name) if name.kind() == "identifier" => whole = Some(text(name, all)),
+                    Some(pattern) => {
+                        for part in children(pattern) {
+                            match part.kind() {
+                                "shorthand_property_identifier_pattern" => {
+                                    names.push((text(part, all), text(part, all)));
+                                }
+                                "pair_pattern" => {
+                                    if let Some(key) = part.child_by_field_name("key") {
+                                        names.push((text(key, all), text(key, all)));
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                    None => {}
+                }
+            }
+            Some(on) if on.kind() == "member_expression" => {
+                if let Some(name) = on.child_by_field_name("property") {
+                    // `then` belongs to the promise.
+                    let name = text(name, all);
+                    names.extend((name != "then").then_some((name, name)));
+                }
+            }
+            _ => {}
+        }
+        self.imports.push(Import {
+            from: Place::Text(text(source, all).trim_matches(['"', '\''])),
+            names,
+            whole,
+            all: false,
+            passes: false,
+            only_says: false,
+        });
+    }
+
+    fn python_from(&mut self, node: Node, all: &'a str) {
+        let Some(from) = node.child_by_field_name("module_name") else {
+            return;
+        };
+        let path = text(from, all);
+        let bare = path.trim_start_matches(['.', ' ']);
+        let up = path[..path.len() - bare.len()].matches('.').count();
+        let parts = bare.split('.').map(str::trim).filter(|p| !p.is_empty());
+        let rest = children(node).into_iter().filter(|c| c.id() != from.id());
+        let (stars, names): (Vec<_>, Vec<_>) = rest
+            .filter(|c| c.kind() != "comment")
+            .partition(|c| c.kind() == "wildcard_import");
+        self.imports.push(Import {
+            from: Place::Python(up, parts.collect()),
+            names: names.iter().filter_map(|n| renamed(*n, all)).collect(),
+            whole: None,
+            all: !stars.is_empty(),
+            passes: true,
+            only_says: false,
+        });
+    }
+
+    fn rust_use(
+        &mut self,
+        node: Node,
+        all: &'a str,
+        before: &mut Vec<&'a str>,
+        passes: bool,
+        top: Node,
+    ) {
+        let depth = before.len();
+        let mut one = |path: Vec<&'a str>, new: Option<&'a str>, star| {
+            let Some(path) = outward(path, top) else {
+                return;
+            };
+            let Some(last) = path.last().copied() else {
+                return;
+            };
+            self.imports.push(Import {
+                from: Place::Rust(path),
+                names: vec![(last, new.unwrap_or(last))],
+                whole: None,
+                all: star,
+                passes,
+                only_says: false,
+            });
+        };
+        match node.kind() {
+            "use_list" => {
+                for part in children(node) {
+                    self.rust_use(part, all, before, passes, top);
+                }
+            }
+            "scoped_use_list" => {
+                let path = node.child_by_field_name("path");
+                if path.is_none_or(|p| segments(p, all, before))
+                    && let Some(list) = node.child_by_field_name("list")
+                {
+                    self.rust_use(list, all, before, passes, top);
+                }
+            }
+            "use_as_clause" => {
+                let mut path = before.clone();
+                if let Some(from) = node.child_by_field_name("path")
+                    && segments(from, all, &mut path)
+                {
+                    let new = node.child_by_field_name("alias").map(|n| text(n, all));
+                    one(path, new, false);
+                }
+            }
+            "use_wildcard" => {
+                let mut path = before.clone();
+                let from = children(node).into_iter().next();
+                if from.is_none_or(|f| segments(f, all, &mut path)) {
+                    one(path, None, true);
+                }
+            }
+            // `pump::{self}` is the file itself.
+            "self" if depth > 0 => one(before.clone(), None, false),
+            _ => {
+                let mut path = before.clone();
+                if segments(node, all, &mut path) {
+                    one(path, None, false);
+                }
+            }
+        }
+        before.truncate(depth);
+    }
+}
+
+/// The parts of `a::b::c`. Whether there is nothing else in it.
+fn segments<'a>(node: Node, all: &'a str, out: &mut Vec<&'a str>) -> bool {
+    match node.kind() {
+        "scoped_identifier" | "scoped_type_identifier" => {
+            // `::std::fs` begins outside of this crate.
+            let Some(path) = node.child_by_field_name("path") else {
+                return false;
+            };
+            let name = node.child_by_field_name("name");
+            segments(path, all, out) && name.is_some_and(|n| segments(n, all, out))
+        }
+        "identifier" | "type_identifier" | "crate" | "self" | "super" => {
+            out.push(text(node, all));
+            true
+        }
+        _ => false,
+    }
+}
+
+/// How many modules within the file are around a node.
+fn inside(node: Node) -> usize {
+    std::iter::successors(node.parent(), |n| n.parent())
+        .filter(|n| n.kind() == "mod_item")
+        .count()
+}
+
+/// A path as the file would write it outside of its own modules. `None` if it stays in them.
+fn outward<'a>(mut path: Vec<&'a str>, node: Node) -> Option<Vec<&'a str>> {
+    if !matches!(path.first(), Some(&"self" | &"super")) {
+        return Some(path);
+    }
+    let mut around = inside(node);
+    while around > 0 && path.first() == Some(&"super") {
+        path.remove(0);
+        around -= 1;
+    }
+    // What is left starts in this file, and only one more `super` leads out of it.
+    (around == 0 && matches!(path.first(), Some(&"self" | &"super"))).then_some(path)
+}
+
+/// Whether a value belongs to the file and not to a function in it.
+fn at_top(node: Node) -> bool {
+    std::iter::successors(node.parent(), |n| n.parent()).all(|n| {
+        matches!(
+            n.kind(),
+            "program"
+                | "module"
+                | "expression_statement"
+                | "export_statement"
+                | "lexical_declaration"
+                | "variable_declaration"
+        )
+    })
+}
+
+fn read<'a>(path: &str, text: &'a str) -> Read<'a> {
+    let mut out = Read::default();
+    let mut parser = Parser::new();
+    let language = language(path).and_then(|l| l.ok());
+    let ready = language.is_some_and(|l| parser.set_language(&l.language).is_ok());
+    let Some(tree) = ready.then(|| parser.parse(text, None)).flatten() else {
+        return out;
+    };
+    let mut cursor = tree.walk();
+    loop {
+        if out.node(cursor.node(), cursor.depth(), text) && cursor.goto_first_child() {
+            continue;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                return out;
+            }
+        }
+    }
+}
+
+/// What a file defines at its top, with its text: functions, types and values.
+pub(crate) fn defines(path: &str, text: &str) -> BTreeSet<(String, String)> {
+    let lines: Vec<_> = text.lines().collect();
+    let body = |(a, b): (usize, usize)| lines.get(a - 1..b).unwrap_or_default().join("\n");
+    let found = symbols(path, text).and_then(Result::ok).unwrap_or_default();
+    let found = found.into_iter().filter(|s| s.kind != "module");
+    let mut out: BTreeSet<_> = found.map(|s| (s.name, body(s.lines))).collect();
+    let values = read(path, text).values;
+    out.extend(
+        values
+            .into_iter()
+            .map(|(n, at)| (n.into(), text[at].into())),
+    );
+    out
+}
+
+/// An import statement that leads to one file here.
+struct Edge<'a> {
+    to: usize,
+    names: Vec<(&'a str, &'a str)>,
+    whole: Option<&'a str>,
+    all: bool,
+    passes: bool,
+    only_says: bool,
+}
+
+struct File<'a> {
+    edges: Vec<Edge<'a>>,
+    members: BTreeSet<Member<'a>>,
+    /// Statements that lead to no file for sure, as the end of a path and the names.
+    loose: Vec<(String, Vec<&'a str>)>,
+}
+
+/// What one file uses of another.
+#[derive(Default)]
+pub(crate) struct Link<'a> {
+    pub from: &'a str,
+    /// Empty if only the file as a whole is named.
+    pub sure: BTreeSet<&'a str>,
+    pub maybe: BTreeSet<&'a str>,
+    /// Whether a statement leads here for sure.
+    pub leads: bool,
+}
+
+/// Names that a file takes from another and offers to others.
+#[derive(Default)]
+struct Passed<'a> {
+    /// By the name that it offers, the one in the first file.
+    names: HashMap<&'a str, &'a str>,
+    /// Whether it offers all of them.
+    all: bool,
+}
+
+pub(crate) struct Map<'a> {
+    code: Vec<(&'a str, &'a str)>,
+    at: HashMap<&'a str, usize>,
+    /// Python files by the last part of their module.
+    modules: HashMap<&'a str, Vec<usize>>,
+    /// The first file of each package here, and its folder, by the name of the package.
+    packages: HashMap<String, (usize, String)>,
+    /// Files that have a word by which another file can be named.
+    words: HashMap<&'a str, Vec<usize>>,
+    files: HashMap<usize, File<'a>>,
+    own: HashMap<usize, HashSet<String>>,
+}
+
+fn folder(path: &str) -> &str {
+    path.rsplit_once('/').map_or("", |(f, _)| f)
+}
+
+fn join(folder: &str, name: &str) -> String {
+    match folder {
+        "" => name.to_owned(),
+        _ => format!("{folder}/{name}"),
+    }
+}
+
+/// A path from a folder, without its dots. `None` if it leaves the repository.
+pub(crate) fn from_folder(folder: &str, path: &str) -> Option<String> {
+    let mut parts: Vec<_> = folder.split('/').filter(|p| !p.is_empty()).collect();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            _ => parts.push(part),
+        }
+    }
+    Some(parts.join("/"))
+}
+
+const ENDINGS: [&str; 10] = [
+    "ts", "tsx", "js", "jsx", "mts", "mjs", "cts", "cjs", "svelte", "vue",
+];
+
+fn is_word(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+/// The longest word of a name such as `pump-room`.
+fn longest(name: &str) -> &str {
+    let words = name.split(|c| !is_word(c));
+    words.max_by_key(|w| w.len()).unwrap_or(name)
+}
+
+impl<'a> Map<'a> {
+    /// `code` holds each file once. `settings` are files that name packages.
+    pub fn new(code: Vec<(&'a str, &'a str)>, settings: &[(&'a str, &'a str)]) -> Self {
+        let at: HashMap<_, _> = code.iter().enumerate().map(|(i, (p, _))| (*p, i)).collect();
+        let mut modules: HashMap<_, Vec<_>> = HashMap::new();
+        for (i, (path, _)) in code.iter().enumerate() {
+            if path.ends_with(".py") {
+                modules.entry(module(path)).or_default().push(i);
+            }
+        }
+        let mut packages = HashMap::new();
+        for (path, text) in settings {
+            let home = folder(path);
+            let (name, first): (_, &[&str]) = match path.ends_with("package.json") {
+                true => {
+                    let doc = serde_json::from_str::<serde_json::Value>(text).ok();
+                    let name = doc.and_then(|d| Some(d.get("name")?.as_str()?.to_owned()));
+                    (
+                        name,
+                        &["src/index.", "index.", "src/main.", "src/lib/index."],
+                    )
+                }
+                false => {
+                    let doc = text.parse::<toml_edit::DocumentMut>().ok();
+                    let name = doc.and_then(|d| {
+                        let name = d.get("package")?.get("name")?.as_str()?;
+                        Some(name.replace('-', "_"))
+                    });
+                    (name, &["src/lib.rs"])
+                }
+            };
+            let find = |start: &&str| {
+                let start = join(home, start);
+                if start.ends_with(".rs") {
+                    return at.get(&*start).copied();
+                }
+                ENDINGS
+                    .iter()
+                    .find_map(|e| at.get(&*format!("{start}{e}")).copied())
+            };
+            if let (Some(name), Some(entry)) = (name, first.iter().find_map(find)) {
+                packages.insert(name, (entry, home.to_owned()));
+            }
+        }
+        let mut map = Self {
+            code,
+            at,
+            modules,
+            packages,
+            words: HashMap::new(),
+            files: HashMap::new(),
+            own: HashMap::new(),
+        };
+        map.find_words();
+        map
+    }
+
+    /// Words of which a file has at least one if it imports this one.
+    fn keys(&self, file: usize) -> Vec<String> {
+        let path = self.code[file].0;
+        let name = path.rsplit('/').next().unwrap_or(path);
+        let mut out = vec![longest(module(path)).to_owned()];
+        match name.split('.').next().unwrap_or(name) {
+            stem @ ("index" | "__init__") => out.push(stem.to_owned()),
+            "lib" | "main" | "mod" => {
+                out.extend(
+                    [
+                        "crate",
+                        "super",
+                        longest(name.split('.').next().unwrap_or("")),
+                    ]
+                    .map(str::to_owned),
+                );
+            }
+            _ => {}
+        }
+        let named = self
+            .packages
+            .iter()
+            .filter(|(_, (first, _))| *first == file);
+        out.extend(
+            named.map(|(name, _)| longest(name.rsplit('/').next().unwrap_or(name)).to_owned()),
+        );
+        out
+    }
+
+    fn find_words(&mut self) {
+        let keys: HashSet<String> = (0..self.code.len()).flat_map(|i| self.keys(i)).collect();
+        // A path that ends in a folder names its first file without a word.
+        const DOTS: [&str; 8] = [
+            "'.'", "\".\"", "'..'", "\"..\"", "./'", "./\"", "/..'", "/..\"",
+        ];
+        let one = |(_, text): &(&'a str, &'a str)| {
+            let words = text.split(|c| !is_word(c)).filter(|w| keys.contains(*w));
+            let mut words: HashSet<&'a str> = words.collect();
+            if DOTS.iter().any(|d| text.contains(d)) {
+                words.insert("index");
+            }
+            if text.contains("from .") {
+                words.insert("__init__");
+            }
+            words
+        };
+        for (i, words) in parallel(&self.code, one).into_iter().enumerate() {
+            for word in words {
+                self.words.entry(word).or_default().push(i);
+            }
+        }
+    }
+
+    fn load(&mut self, which: impl Iterator<Item = usize>) {
+        let new: BTreeSet<_> = which.filter(|i| !self.files.contains_key(i)).collect();
+        let new: Vec<_> = new.into_iter().collect();
+        let files = parallel(&new, |i| self.file(*i));
+        self.files.extend(new.into_iter().zip(files));
+    }
+
+    fn file(&self, at: usize) -> File<'a> {
+        let (path, text) = self.code[at];
+        let read = read(path, text);
+        let mut out = File {
+            edges: Vec::new(),
+            members: read.members,
+            loose: Vec::new(),
+        };
+        for import in read.imports {
+            let Import {
+                from,
+                names,
+                whole,
+                all,
+                passes,
+                only_says,
+            } = import;
+            match from {
+                Place::Text(from) => match self.script(path, from) {
+                    Some(to) => out.edges.push(Edge {
+                        to,
+                        names,
+                        whole,
+                        all,
+                        passes,
+                        only_says: false,
+                    }),
+                    None => {
+                        // `@/water/pump` has a meaning that only the settings know.
+                        if let Some((_, rest)) = from.split_once('/')
+                            && !from.starts_with('.')
+                        {
+                            let names = names.into_iter().map(|(n, _)| n).collect();
+                            out.loose.push((format!("/{rest}"), names));
+                        }
+                    }
+                },
+                Place::Python(up, parts) => {
+                    let mut left = Vec::new();
+                    let found = self.python(path, up, &parts);
+                    for (name, new) in names {
+                        // `from water import pump` can mean a file.
+                        let deeper: Vec<_> = parts.iter().copied().chain([name]).collect();
+                        match self.python(path, up, &deeper) {
+                            Some(to) => out.edges.push(Edge {
+                                to,
+                                names: Vec::new(),
+                                whole: Some(new),
+                                all: false,
+                                passes,
+                                only_says: false,
+                            }),
+                            None => left.push((name, new)),
+                        }
+                    }
+                    match found {
+                        Some(to) if !left.is_empty() || whole.is_some() || all => {
+                            out.edges.push(Edge {
+                                to,
+                                names: left,
+                                whole,
+                                all,
+                                passes,
+                                only_says: false,
+                            });
+                        }
+                        None if up == 0 && parts.len() > 1 => {
+                            let names = left.into_iter().map(|(n, _)| n).collect();
+                            out.loose.push((format!("/{}", parts.join("/")), names));
+                        }
+                        _ => {}
+                    }
+                }
+                Place::Rust(parts) => {
+                    let new = names.first().map(|(_, new)| *new);
+                    out.edges
+                        .extend(self.rust(path, &parts, &out.edges).and_then(|(to, rest)| {
+                            let names = rest.first().map(|n| (*n, new.unwrap_or(n)));
+                            let one = to != at || names.is_none();
+                            (one && to != at).then(|| Edge {
+                                to,
+                                whole: new.filter(|_| names.is_none() && !all),
+                                all: all && names.is_none(),
+                                names: names.into_iter().collect(),
+                                passes,
+                                only_says,
+                            })
+                        }));
+                }
+            }
+        }
+        for parts in read.paths {
+            if let Some((to, rest)) = self.rust(path, &parts, &out.edges)
+                && let Some(name) = rest.first()
+            {
+                out.edges.push(Edge {
+                    to,
+                    names: vec![(name, name)],
+                    whole: None,
+                    all: false,
+                    passes: false,
+                    only_says: false,
+                });
+            }
+        }
+        out.edges.retain(|e| e.to != at);
+        out
+    }
+
+    fn script(&self, path: &str, from: &str) -> Option<usize> {
+        let from = from.split(['?', '#']).next().filter(|f| !f.is_empty())?;
+        let base = if from.starts_with('.') {
+            from_folder(folder(path), from)?
+        } else {
+            // The longest name that fits, because `@a/b` and `@a/b/c` can both be packages.
+            let mut name = from;
+            loop {
+                if let Some((first, home)) = self.packages.get(name) {
+                    let rest = from[name.len()..].trim_start_matches('/');
+                    if rest.is_empty() {
+                        return Some(*first).filter(|f| !self.code[*f].0.ends_with(".rs"));
+                    }
+                    let inside = [join(home, rest), join(home, &format!("src/{rest}"))];
+                    return inside.iter().find_map(|base| self.script_file(base));
+                }
+                name = name.rsplit_once('/')?.0;
+            }
+        };
+        self.script_file(&base)
+    }
+
+    fn script_file(&self, base: &str) -> Option<usize> {
+        let get = |path: String| self.at.get(&*path).copied();
+        let with = |base: &str| {
+            let mut all = ENDINGS.iter();
+            all.find_map(|e| get(format!("{base}.{e}")))
+        };
+        // TypeScript is imported by the name that it will have as JavaScript.
+        let written = |(old, new): &(&str, &str)| {
+            let stem = base.strip_suffix(old)?;
+            get(format!("{stem}{new}"))
+        };
+        const WRITTEN: [(&str, &str); 5] = [
+            (".js", ".ts"),
+            (".js", ".tsx"),
+            (".jsx", ".tsx"),
+            (".mjs", ".mts"),
+            (".cjs", ".cts"),
+        ];
+        get(base.to_owned())
+            .or_else(|| WRITTEN.iter().find_map(written))
+            .or_else(|| with(base))
+            .or_else(|| with(&join(base, "index")))
+    }
+
+    fn python(&self, path: &str, up: usize, parts: &[&str]) -> Option<usize> {
+        let get = |path: String| self.at.get(&*path).copied();
+        let file = |base: &str| match base {
+            "" => get("__init__.py".to_owned()),
+            _ => get(format!("{base}.py")).or_else(|| get(format!("{base}/__init__.py"))),
+        };
+        let rest = parts.join("/");
+        if up > 0 {
+            let mut home = folder(path);
+            for _ in 1..up {
+                home = Some(home).filter(|h| !h.is_empty()).map(folder)?;
+            }
+            return file(join(home, &rest).trim_end_matches('/'));
+        }
+        if let Some(found) = file(&rest).or_else(|| file(&format!("src/{rest}"))) {
+            return Some(found);
+        }
+        // One word can be a package from elsewhere, such as `logging`.
+        let last = parts.last().filter(|_| parts.len() > 1)?;
+        let ends = [format!("/{rest}.py"), format!("/{rest}/__init__.py")];
+        let root = |i: &&usize| {
+            let there = self.code[**i].0;
+            let root = ends.iter().find_map(|e| there.strip_suffix(&**e));
+            root.is_some_and(|r| {
+                let own = path.strip_prefix(r).is_some_and(|p| p.starts_with('/'));
+                own && get(format!("{r}/__init__.py")).is_none()
+            })
+        };
+        let mut found = self.modules.get(last)?.iter().filter(root);
+        found.next().copied().filter(|_| found.next().is_none())
+    }
+
+    /// The file that a path leads to, and the names that are left of it.
+    fn rust<'p>(
+        &self,
+        path: &str,
+        parts: &'p [&'a str],
+        known: &[Edge<'a>],
+    ) -> Option<(usize, &'p [&'a str])> {
+        let get = |path: String| self.at.get(&*path).copied();
+        let first = |home: &str| {
+            let file = |name| get(join(home, name));
+            file("lib.rs").or_else(|| file("main.rs"))
+        };
+        let here = self.at.get(path).copied()?;
+        // The folder of the files that a file declares.
+        let below = |at: usize| {
+            let path = self.code[at].0;
+            let (home, name) = path.rsplit_once('/').unwrap_or(("", path));
+            match name {
+                "lib.rs" | "main.rs" | "mod.rs" => home.to_owned(),
+                _ => join(home, name.trim_end_matches(".rs")),
+            }
+        };
+        let above = |at: usize| {
+            let home = below(at);
+            let up = folder(&home).to_owned();
+            let own = matches!(
+                self.code[at].0.rsplit('/').next(),
+                Some("lib.rs" | "main.rs")
+            );
+            let up = (!own).then_some(up)?;
+            first(&up)
+                .or_else(|| get(join(&up, "mod.rs")))
+                .or_else(|| get(format!("{up}.rs")))
+        };
+        let (start, mut rest) = parts.split_first()?;
+        let mut on = match *start {
+            "self" => here,
+            "crate" => {
+                let mut home = folder(path);
+                let alone = path.ends_with("/main.rs") || home.rsplit('/').next() == Some("bin");
+                loop {
+                    match first(home) {
+                        _ if alone => break here,
+                        Some(root) => break root,
+                        None if home.is_empty() => break here,
+                        None => home = folder(home),
+                    }
+                }
+            }
+            "super" => above(here)?,
+            name => match known.iter().find(|e| e.whole == Some(name)) {
+                Some(edge) => edge.to,
+                None => {
+                    let (first, _) = self.packages.get(name)?;
+                    Some(*first).filter(|f| self.code[*f].0.ends_with(".rs"))?
+                }
+            },
+        };
+        while let Some((name, more)) = rest.split_first() {
+            let home = below(on);
+            on = match *name {
+                "super" => above(on)?,
+                "self" => on,
+                _ => {
+                    let next = get(join(&home, &format!("{name}.rs")));
+                    match next.or_else(|| get(join(&home, &format!("{name}/mod.rs")))) {
+                        Some(next) => next,
+                        None => break,
+                    }
+                }
+            };
+            rest = more;
+        }
+        Some((on, rest))
+    }
+
+    fn defined(&mut self, file: usize, name: &str) -> bool {
+        let (path, text) = self.code[file];
+        let own = self.own.entry(file).or_insert_with(|| {
+            let all = defines(path, text).into_iter();
+            all.map(|(name, _)| name).collect()
+        });
+        own.contains(name)
+    }
+
+    /// Reads the files that may use this one, and names those that have a statement about it.
+    fn users(&mut self, to: usize) -> Vec<usize> {
+        let keys = self.keys(to);
+        let found = keys.iter().filter_map(|k| self.words.get(&**k)).flatten();
+        let mut found: Vec<_> = found.copied().filter(|i| *i != to).collect();
+        found.sort_unstable();
+        found.dedup();
+        self.load(found.iter().copied());
+        let leads = |i: &usize| self.files[i].edges.iter().any(|e| e.to == to);
+        found.retain(leads);
+        found
+    }
+
+    /// What a name that `next` offers is called in `seed`, if it comes from there.
+    fn origin(
+        &mut self,
+        seed: usize,
+        next: usize,
+        passed: &Passed<'a>,
+        name: &'a str,
+    ) -> Option<&'a str> {
+        if next == seed {
+            return Some(name);
+        }
+        let named = passed.names.get(name).copied();
+        // What a file defines itself goes before what it takes from all of another.
+        let mut all = || passed.all && self.defined(seed, name) && !self.defined(next, name);
+        named.or_else(|| all().then_some(name))
+    }
+
+    /// Who uses these files, for each of them. `about` are the names in them that count.
+    pub fn users_of(&mut self, seeds: &[(&str, &'a BTreeSet<String>)]) -> Vec<Vec<Link<'a>>> {
+        seeds
+            .iter()
+            .map(|(path, about)| {
+                let Some(seed) = self.at.get(path).copied() else {
+                    return Vec::new();
+                };
+                let mut links: HashMap<usize, Link> = HashMap::new();
+                // Files that pass on names of this one are asked for their users too, by the
+                // names that those know.
+                let mut open = vec![(seed, Passed::default())];
+                let mut seen = HashSet::from([seed]);
+                while let Some((next, passed)) = open.pop() {
+                    for user in self.users(next) {
+                        let mut on = Passed::default();
+                        for at in 0..self.files[&user].edges.len() {
+                            let edge = &self.files[&user].edges[at];
+                            if edge.to != next {
+                                continue;
+                            }
+                            let (says, passes, all) = (edge.only_says, edge.passes, edge.all);
+                            let named = edge.names.clone();
+                            let of = self.files[&user].members.iter();
+                            let of = of.filter(|(of, _, _)| Some(*of) == edge.whole);
+                            let of: Vec<_> = of.map(|(_, name, _)| *name).collect();
+                            let mut sure = Vec::new();
+                            for (name, new) in named {
+                                if let Some(own) = self.origin(seed, next, &passed, name) {
+                                    sure.push(own);
+                                    if passes {
+                                        on.names.insert(new, own);
+                                    }
+                                }
+                            }
+                            for name in of {
+                                sure.extend(self.origin(seed, next, &passed, name));
+                            }
+                            if all && passes {
+                                on.all |= next == seed || passed.all;
+                                on.names.extend(&passed.names);
+                            }
+                            if !sure.is_empty() || next == seed && !says {
+                                let link = links.entry(user).or_default();
+                                link.leads = true;
+                                link.sure.extend(sure);
+                            }
+                        }
+                        if (on.all || !on.names.is_empty()) && seen.insert(user) {
+                            open.push((user, on));
+                        }
+                    }
+                }
+                self.guess(seed, about, &mut links);
+                let links = links.into_iter().map(|(from, link)| Link {
+                    from: self.code[from].0,
+                    ..link
+                });
+                links.collect()
+            })
+            .collect()
+    }
+
+    /// Adds names that a file may mean: `x.flow()` with an unknown `x`, and imports by a path
+    /// that only the settings of the project explain.
+    fn guess(
+        &self,
+        seed: usize,
+        about: &'a BTreeSet<String>,
+        links: &mut HashMap<usize, Link<'a>>,
+    ) {
+        for (user, link) in links.iter_mut() {
+            let file = &self.files[user];
+            let wholes: HashSet<_> = file.edges.iter().filter_map(|e| e.whole).collect();
+            let known = |of: &str| {
+                wholes.contains(of) || matches!(of, "self" | "this" | "cls" | "Self" | "super")
+            };
+            let calls = file
+                .members
+                .iter()
+                .filter(|(of, _, call)| *call && !known(of));
+            let calls = calls.map(|(_, name, _)| *name);
+            link.maybe.extend(calls.filter(|n| about.contains(*n)));
+            link.maybe.retain(|n| !link.sure.contains(n));
+        }
+        let path = self.code[seed].0;
+        let (home, name) = path.rsplit_once('/').unwrap_or(("", path));
+        let stem = name.split_once('.').map_or(name, |(s, _)| s);
+        let base = match stem {
+            "index" | "__init__" => format!("/{home}"),
+            _ => format!("/{}", join(home, stem)),
+        };
+        let same = |user: usize| (self.code[user].0.ends_with(".py")) == path.ends_with(".py");
+        for (user, file) in self.files.iter().filter(|(u, _)| **u != seed && same(**u)) {
+            for (end, names) in &file.loose {
+                let end = end.rsplit_once('.').map_or(&**end, |(stem, _)| stem);
+                if base.ends_with(end) {
+                    let link = links.entry(*user).or_default();
+                    let new = names.iter().filter(|n| !link.sure.contains(*n));
+                    let new: Vec<_> = new.copied().collect();
+                    link.maybe.extend(new);
+                }
+            }
+        }
+    }
+
+    /// The files that one uses for sure, each with the names.
+    pub fn out_of(&mut self, path: &str) -> Vec<(&'a str, BTreeSet<&'a str>)> {
+        let Some(at) = self.at.get(path).copied() else {
+            return Vec::new();
+        };
+        self.load([at].into_iter());
+        let file = &self.files[&at];
+        let mut out: HashMap<usize, BTreeSet<&str>> = HashMap::new();
+        for edge in &file.edges {
+            let names = out.entry(edge.to).or_default();
+            names.extend(edge.names.iter().map(|(n, _)| *n));
+            if let Some(whole) = edge.whole {
+                let of = file.members.iter().filter(|(of, _, _)| *of == whole);
+                names.extend(of.map(|(_, name, _)| *name));
+            }
+        }
+        let says = |to: usize| file.edges.iter().all(|e| e.to != to || e.only_says);
+        out.into_iter()
+            .filter(|(to, names)| !names.is_empty() || !says(*to))
+            .map(|(to, n)| (self.code[to].0, n))
+            .collect()
+    }
+
+    /// How many files depend on some, by any number of steps. Counts none of `without`.
+    pub fn further(&mut self, from: &BTreeSet<&str>, without: &dyn Fn(&str) -> bool) -> usize {
+        let mut seen: HashSet<_> = from
+            .iter()
+            .filter_map(|p| self.at.get(p).copied())
+            .collect();
+        let mut open: Vec<_> = seen.iter().copied().collect();
+        let known = seen.len();
+        while let Some(next) = open.pop() {
+            let keys = self.keys(next);
+            let found = keys.iter().filter_map(|k| self.words.get(&**k)).flatten();
+            let found: BTreeSet<_> = found.copied().filter(|i| !seen.contains(i)).collect();
+            self.load(found.iter().copied());
+            for user in found {
+                let uses = self.files[&user]
+                    .edges
+                    .iter()
+                    .any(|e| e.to == next && !e.only_says);
+                if uses && !without(self.code[user].0) && seen.insert(user) {
+                    open.push(user);
+                }
+            }
+        }
+        seen.len() - known
+    }
+}
+
+/// Does the same with each of many, by several threads, and keeps their order.
+fn parallel<T: Sync, R: Send>(all: &[T], one: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    let size = all.len().div_ceil(threads.min(8)).max(1);
+    let one = &one;
+    std::thread::scope(|s| {
+        let parts: Vec<_> = all
+            .chunks(size)
+            .map(|part| s.spawn(move || part.iter().map(one).collect::<Vec<_>>()))
+            .collect();
+        parts
+            .into_iter()
+            .flat_map(|p| p.join().expect("a thread that reads files ended early"))
+            .collect()
+    })
+}

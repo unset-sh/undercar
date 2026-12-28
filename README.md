@@ -81,12 +81,12 @@ Words are found where they stand alone, in upper and lower case as written, and 
 
 `undercar check --since origin/main` names up to eight files that are connected with your change and not part of it. `undercar links FILE` does the same for one file or function. Four sources are joined, and each line says which one speaks:
 
-- **[code]:** a file uses a name that you changed, or the other way round.
+- **[code]:** a file uses a name that you changed or removed, or the other way round.
 - **[git]:** both changed in the same commits.
 - **[record]:** a note, decision or other page in Markdown names both.
 - **[guess]:** their text is alike, or a name could mean two places.
 
-It is a list to look through and no alarm. On 343 past changes of Django, Svelte and Vite, it named a file that had really been forgotten or left out in 6 of 10 cases, and about 1 of 12 names was such a file. The count of files that use something is a lower limit, because Undercar reads names and imports and runs no compiler. Before you delete something, also search for its name. Code is read in Rust, Python, JavaScript and TypeScript. The other three sources work for every language.
+It is a list to look through and no alarm. On 168 past changes of Django, Svelte and Vite, it named a file that had really been forgotten or left out in 6 of 10 cases, and about 1 of 12 names was such a file. For [code], Undercar follows each import to a file of the repository, also through files that pass names on. It runs no compiler and doesn't read the path settings of a project, such as `@/` in TypeScript, so the count of files that use something is a lower limit. Before you delete something, also search for its name. Code is read in Rust, Python, JavaScript and TypeScript. The other three sources work for every language.
 
 ### Several agents on one computer
 

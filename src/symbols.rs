@@ -24,7 +24,7 @@ thread_local! {
     static LANGUAGES: RefCell<HashMap<String, Rc<TagsConfiguration>>> = RefCell::default();
 }
 
-fn language(path: &str) -> Option<Result<Rc<TagsConfiguration>>> {
+pub(crate) fn language(path: &str) -> Option<Result<Rc<TagsConfiguration>>> {
     let ending = path.rsplit_once('.')?.1;
     if let Some(known) = LANGUAGES.with_borrow(|all| all.get(ending).cloned()) {
         return Some(Ok(known));

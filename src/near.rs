@@ -2,17 +2,18 @@
 //! say it: the code, the history, the records and how alike the texts are. Only the first is a fact
 //! about the code. The others are hints, so each answer says where it comes from.
 use crate::{
-    Result, git,
-    graph::{Parsed, family, is_from, module, read},
+    Result, git_output,
+    imports::{Link, Map, defines, from_folder},
     links::Source,
     report::count,
     snapshot::Snapshot,
-    symbols::{is_test, names, symbols},
+    symbols::{is_test, names},
     weigh,
 };
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     fmt::Write,
+    path::Path,
 };
 
 /// Files of one source that count, and how little one place in its list counts. On 731 past changes
@@ -52,14 +53,11 @@ pub(crate) struct Reach {
 
 type List<'a> = Vec<(&'a str, f32, String)>;
 
-/// All names in a file, or none if its language is not known.
+/// All names in a file, and the empty one, which stands for the file as a whole.
 pub(crate) fn all_names(files: &Snapshot, path: &str) -> BTreeSet<String> {
-    let found = files.text(path).and_then(|t| symbols(path, t)?.ok());
-    let found = found.unwrap_or_default().into_iter();
-    found
-        .filter(|s| s.kind != "module")
-        .map(|s| s.name)
-        .collect()
+    let found = defines(path, files.text(path).unwrap_or_default());
+    let found = found.into_iter().map(|(name, _)| name);
+    found.chain([String::new()]).collect()
 }
 
 fn ending(path: &str) -> &str {
@@ -85,11 +83,13 @@ fn code(files: &Snapshot) -> BTreeMap<&str, &str> {
 /// count as its own reason.
 pub(crate) fn reach(files: &Snapshot, seeds: &Seeds, from: &str) -> Reach {
     let code = code(files);
+    let gone = seeds.keys().copied().filter(|p| !code.contains_key(p));
+    let gone: Vec<_> = gone.filter(|p| counts(p)).collect();
     let mut out = Reach::default();
     if !seeds.keys().any(|p| counts(p)) {
         return out;
     }
-    let uses = uses(&code, seeds, &mut out);
+    let uses = uses(files, &code, &gone, seeds, &mut out);
     let together = together(files, &code, seeds, from).unwrap_or_else(|why| {
         out.gaps.push(format!("the history ({why})"));
         Vec::new()
@@ -139,105 +139,26 @@ fn some<'a>(names: impl Iterator<Item = &'a str>) -> String {
     }
 }
 
-/// One file that uses another, by the names that it surely means and those that it may mean.
-struct Link<'a> {
-    from: usize,
-    sure: BTreeSet<&'a str>,
-    maybe: BTreeSet<&'a str>,
-}
-
-/// New names that imports give, each with the words of its line, as in `import * as util from`.
-fn aliases(text: &str) -> Vec<(&str, BTreeSet<&str>)> {
-    let imports = |l: &&str| {
-        ["import", "from", "use", "pub use"]
-            .iter()
-            .any(|w| l.starts_with(w))
-    };
-    let words = |l| str::split(l, |c: char| !c.is_alphanumeric() && c != '_');
-    let mut out = Vec::new();
-    for line in text.lines().filter(imports) {
-        let all: Vec<_> = words(line).filter(|w| !w.is_empty()).collect();
-        for pair in all.windows(2).filter(|p| p[0] == "as") {
-            out.push((pair[1], all.iter().copied().collect()));
-        }
-    }
-    out
-}
-
-/// Files that use a seed or that a seed uses, by imports and names, as a reader sees it.
-fn uses<'a>(code: &BTreeMap<&'a str, &'a str>, seeds: &Seeds, out: &mut Reach) -> List<'a> {
-    let known = code.iter().filter(|(p, _)| names(p, "").is_some());
-    let all = read(known.map(|(p, t)| (*p, *t)).collect());
-    let mut by_word: HashMap<&str, Vec<usize>> = HashMap::new();
-    for (i, file) in all.iter().enumerate() {
-        by_word.entry(module(file.path)).or_default().push(i);
-        // A folder can pass on what its files define.
-        let folder = file.path.rsplit('/').nth(1).unwrap_or("");
-        if folder != module(file.path) {
-            by_word.entry(folder).or_default().push(i);
-        }
-    }
-    let own: Vec<BTreeSet<&str>> = all.iter().map(Parsed::names).collect();
+/// Files that use a seed or that a seed uses. `gone` are seeds that the change removed.
+fn uses<'a>(
+    files: &'a Snapshot,
+    code: &BTreeMap<&'a str, &'a str>,
+    gone: &[&'a str],
+    seeds: &'a Seeds,
+    out: &mut Reach,
+) -> List<'a> {
+    let settings = files.texts().filter(|(p, _)| {
+        let name = p.rsplit('/').next();
+        matches!(name, Some("package.json" | "Cargo.toml"))
+    });
+    let all = code.iter().map(|(p, t)| (*p, *t));
+    let all = all.chain(gone.iter().map(|p| (*p, "")));
+    let mut map = Map::new(all.collect(), &settings.collect::<Vec<_>>());
+    let ours: Vec<_> = seeds.iter().map(|(p, about)| (*p, about)).collect();
+    let into = map.users_of(&ours);
     let mut spread: HashMap<&str, usize> = HashMap::new();
-    for file in &all {
-        let called = file.uses.iter().map(|u| u.name.as_str());
-        let used: BTreeSet<_> = called.chain(file.imports.iter().copied()).collect();
-        for name in used {
-            *spread.entry(name).or_default() += 1;
-        }
-    }
-    // For each file, the files that use it.
-    let mut into: Vec<Vec<Link>> = Vec::new();
-    into.resize_with(all.len(), Vec::new);
-    for (i, file) in all.iter().enumerate() {
-        let maybe = file.imports.iter().filter_map(|w| by_word.get(w));
-        let maybe = maybe.flatten();
-        let maybe = maybe.copied().collect::<BTreeSet<_>>().into_iter();
-        let maybe = maybe.filter(|to| *to != i && family(all[*to].path) == family(file.path));
-        let others = aliases(code[file.path]);
-        let mut found = Vec::new();
-        for to in maybe {
-            let there = module(all[to].path);
-            // `util.clone()` names the file, or what it was imported as.
-            let means = |of: &str| {
-                of == there
-                    || others
-                        .iter()
-                        .any(|(new, line)| *new == of && line.contains(there))
-            };
-            let imported = file.imports.iter().filter_map(|w| own[to].get(w)).copied();
-            let imported: BTreeSet<_> = imported.collect();
-            let calls = file
-                .uses
-                .iter()
-                .filter_map(|u| Some((own[to].get(&*u.name)?, u)));
-            // What stands before the dot is unknown for `x.clone()`.
-            let called = calls.filter_map(|(name, u)| Some((*name, means(u.of.as_deref()?))));
-            let (sure, maybe): (Vec<_>, Vec<_>) = called.partition(|(_, sure)| *sure);
-            let sure: BTreeSet<_> = sure.into_iter().map(|(n, _)| n).collect();
-            let maybe: BTreeSet<_> = maybe.into_iter().map(|(n, _)| n).collect();
-            let both = &imported | &sure;
-            if !both.is_empty() && is_from(&file.imports, file.path, all[to].path, &both) {
-                found.push((to, imported, sure, maybe));
-            }
-        }
-        let mut places: HashMap<&str, usize> = HashMap::new();
-        for name in found.iter().flat_map(|(_, imported, _, _)| imported) {
-            *places.entry(name).or_default() += 1;
-        }
-        for (to, imported, mut sure, mut maybe) in found {
-            // An imported name with two possible homes says nothing sure about either.
-            for name in imported {
-                let one = places[name] == 1 && !by_word.contains_key(name);
-                match one && !own[i].contains(name) {
-                    true => sure.insert(name),
-                    false => maybe.insert(name),
-                };
-            }
-            maybe.retain(|n| !sure.contains(n));
-            let from = i;
-            into[to].push(Link { from, sure, maybe });
-        }
+    for name in into.iter().flatten().flat_map(|l| l.sure.union(&l.maybe)) {
+        *spread.entry(name).or_default() += 1;
     }
     // A name that few files use says more than one that all use.
     let rare = |name: &str| 1.0 / (2.0 + spread.get(name).copied().unwrap_or(0) as f32).log2();
@@ -249,53 +170,54 @@ fn uses<'a>(code: &BTreeMap<&'a str, &'a str>, seeds: &Seeds, out: &mut Reach) -
         }
     };
     let mut reached = BTreeSet::new();
-    for (to, users) in into.iter().enumerate() {
-        let target = all[to].path;
+    for ((target, about), users) in ours.iter().zip(&into) {
+        let whole = about.contains("");
         for link in users {
-            let user = all[link.from].path;
-            if let Some(about) = seeds.get(target) {
-                let hit = |names: &BTreeSet<&str>| {
-                    let hit = names.iter().copied().filter(|n| about.contains(*n));
-                    let weight = hit.clone().map(rare).sum::<f32>();
-                    (some(hit), weight)
-                };
-                let ((sure, much), (maybe, less)) = (hit(&link.sure), hit(&link.maybe));
-                let why = match (sure.is_empty(), maybe.is_empty()) {
-                    (false, true) => format!("uses {sure} of {target} [code]"),
-                    (false, false) => format!("uses {sure} and perhaps {maybe} of {target} [code]"),
-                    (true, false) => format!("perhaps uses {maybe} of {target} [guess]"),
-                    (true, true) if link.sure.is_empty() => {
-                        format!("perhaps uses {target} [guess]")
-                    }
-                    (true, true) => format!("uses other names of {target} [code]"),
-                };
-                if !sure.is_empty() {
-                    reached.insert(link.from);
-                }
-                put(user, 0.01 + much + less / 2.0, why);
+            let hit = |names: &BTreeSet<&str>| {
+                let hit = names.iter().copied();
+                let hit = hit.filter(|n| whole || about.contains(*n));
+                let weight = hit.clone().map(rare).sum::<f32>();
+                (some(hit), weight)
+            };
+            let ((sure, much), (maybe, less)) = (hit(&link.sure), hit(&link.maybe));
+            if !sure.is_empty() || whole && link.leads {
+                reached.insert(link.from);
             }
-            if seeds.contains_key(user) && !link.sure.is_empty() {
-                let names = some(link.sure.iter().copied());
-                put(target, 0.005, format!("{user} uses {names} of it [code]"));
-            }
+            put(
+                link.from,
+                0.01 + much + less / 2.0,
+                reason(link, target, &sure, &maybe),
+            );
         }
     }
-    let seed = |i: &usize| seeds.contains_key(all[*i].path);
-    reached.retain(|i| !seed(i));
+    for (user, _) in &ours {
+        for (target, names) in map.out_of(user) {
+            let names = names.into_iter().filter(|n| *n != "default");
+            let why = match some(names) {
+                names if names.is_empty() => format!("{user} uses it [code]"),
+                names => format!("{user} uses {names} of it [code]"),
+            };
+            put(target, 0.005, why);
+        }
+    }
+    reached.retain(|p| !seeds.contains_key(p));
     out.direct = reached.len();
-    let (mut open, mut seen): (Vec<_>, _) = (reached.iter().copied().collect(), reached);
-    while let Some(next) = open.pop() {
-        let users = into[next].iter().filter(|l| !l.sure.is_empty());
-        for user in users.map(|l| l.from) {
-            if !seed(&user) && seen.insert(user) {
-                open.push(user);
-            }
-        }
-    }
-    out.further = seen.len() - out.direct;
+    out.further = map.further(&reached, &|p| seeds.contains_key(p));
     let best = best.into_iter();
     best.map(|(path, (score, why))| (path, score, why))
         .collect()
+}
+
+fn reason(link: &Link, target: &str, sure: &str, maybe: &str) -> String {
+    match (sure.is_empty(), maybe.is_empty()) {
+        _ if sure == "default" && maybe.is_empty() => format!("uses {target} [code]"),
+        (false, true) => format!("uses {sure} of {target} [code]"),
+        (false, false) => format!("uses {sure} and perhaps {maybe} of {target} [code]"),
+        (true, false) => format!("perhaps uses {maybe} of {target} [guess]"),
+        (true, true) if !link.leads => format!("perhaps uses {target} [guess]"),
+        (true, true) if link.sure.is_empty() => format!("uses {target} [code]"),
+        (true, true) => format!("uses other names of {target} [code]"),
+    }
 }
 
 /// Files that changed in the same commits.
@@ -310,22 +232,34 @@ fn together<'a>(
     let mut args = vec![
         "-C",
         &*root,
+        // This setting allows only one path.
+        "-c",
+        "log.follow=false",
         "log",
         "-z",
         "--no-merges",
         "--no-renames",
         "--full-diff",
         "--name-only",
-        "--format=%x01",
+        "--format=%x01%H",
         &most,
         from,
         "--",
     ];
     args.extend(seeds.keys());
-    let told = git(&args)?;
+    let told = git_output(&args)?;
+    if !told.status.success() {
+        return Err(String::from_utf8_lossy(&told.stderr).trim().into());
+    }
+    let told = String::from_utf8_lossy(&told.stdout);
+    let cut = cut(&root)?;
     let (mut counts, mut commits) = (HashMap::<&str, (f32, usize)>::new(), 0);
     for commit in told.split('\u{1}').skip(1) {
-        let paths = commit.split('\0').map(|p| p.trim_start_matches('\n'));
+        let (id, paths) = commit.split_once('\0').unwrap_or((commit, ""));
+        if cut.contains(id.trim()) {
+            continue;
+        }
+        let paths = paths.split('\0').map(|p| p.trim_start_matches('\n'));
         let paths: Vec<_> = paths.filter(|p| !p.is_empty()).collect();
         commits += 1;
         if paths.len() > WIDE {
@@ -350,23 +284,46 @@ fn together<'a>(
     Ok(all.map(|(p, (score, n))| (p, score, why(n))).collect())
 }
 
+/// The oldest commits of a clone without all of its history. They look as if they had added
+/// every file.
+fn cut(root: &str) -> Result<HashSet<String>> {
+    let path = git_output(&["-C", root, "rev-parse", "--git-path", "shallow"])?;
+    let path = String::from_utf8_lossy(&path.stdout);
+    let list = std::fs::read_to_string(Path::new(root).join(path.trim_end()));
+    Ok(list
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_owned)
+        .collect())
+}
+
 /// Files that a page or note names together with a seed.
 fn named<'a>(files: &Snapshot, code: &BTreeMap<&'a str, &'a str>, seeds: &Seeds) -> List<'a> {
     let mut found: BTreeMap<&str, (f32, Vec<&str>)> = BTreeMap::new();
+    let between = |c: char| c.is_whitespace() || "`'\"()[]{}<>,;:#|".contains(c);
+    // The names of some files, such as `[id].ts`, hold what else stands between words.
+    let odd: Vec<_> = code
+        .keys()
+        .copied()
+        .filter(|p| p.contains(between))
+        .collect();
+    let name = |p: &'_ str| p.rsplit('/').next().unwrap_or(p).to_owned();
+    let ours: Vec<_> = seeds.keys().map(|p| name(p)).collect();
     for (page, text) in files.texts().filter(|(p, _)| ending(p) == "md") {
-        if !seeds.keys().any(|p| text.contains(p)) {
+        if !ours.iter().any(|p| text.contains(p)) {
             continue;
         }
-        let words = text.split(|c: char| c.is_whitespace() || "`'\"()[]{}<>,;:#|".contains(c));
+        let words = text.split(between);
+        let home = page.rsplit_once('/').map_or("", |(f, _)| f);
+        // A link is written from the folder of the page, and other text mostly from the top.
         let word = |w: &str| {
-            let w = w.trim_start_matches("./").trim_start_matches("../");
             let w = w.trim_end_matches('.');
-            code.get_key_value::<str>(w).map(|(p, _)| *p)
+            let near = || code.get_key_value::<str>(&from_folder(home, w)?);
+            let top = code.get_key_value::<str>(w).filter(|_| !w.starts_with('.'));
+            top.or_else(near).map(|(p, _)| *p)
         };
-        // Links are written from the folder of the page.
-        let paths: BTreeSet<_> = words
-            .filter_map(|w| word(w.rsplit("../").next().unwrap_or(w)))
-            .collect();
+        let whole = odd.iter().copied().filter(|p| text.contains(p));
+        let paths: BTreeSet<_> = words.filter_map(word).chain(whole).collect();
         if paths.len() > NAMED || !paths.iter().any(|p| seeds.contains_key(p)) {
             continue;
         }
@@ -469,19 +426,13 @@ pub(crate) fn left(files: &Snapshot, then: &Snapshot) -> String {
     )
 }
 
-/// The names whose code is different in two versions of a file.
+/// The names whose code is different in two versions of a file. If one of them has no such file,
+/// that is all names and the file itself.
 fn altered(files: &Snapshot, then: &Snapshot, path: &str) -> BTreeSet<String> {
-    let read = |files: &Snapshot| {
-        let text = files.text(path).unwrap_or_default();
-        let lines: Vec<_> = text.lines().collect();
-        let found = symbols(path, text).and_then(Result::ok).unwrap_or_default();
-        let found = found.into_iter().filter(|s| s.kind != "module");
-        let body = |(a, b): (usize, usize)| lines.get(a - 1..b).unwrap_or_default().join("\n");
-        found
-            .map(|s| (s.name, body(s.lines)))
-            .collect::<BTreeSet<_>>()
-    };
+    let read = |files: &Snapshot| defines(path, files.text(path).unwrap_or_default());
     let (new, old) = (read(files), read(then));
     let differ = new.symmetric_difference(&old);
-    differ.map(|(name, _)| name.clone()).collect()
+    let whole = files.exists(path) != then.exists(path);
+    let whole = whole.then(String::new);
+    differ.map(|(name, _)| name.clone()).chain(whole).collect()
 }

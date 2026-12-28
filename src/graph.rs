@@ -120,15 +120,7 @@ pub(crate) struct Parsed<'a> {
     found: Vec<Symbol>,
     pub uses: Vec<Use>,
     /// Words in its imports.
-    pub imports: HashSet<&'a str>,
-}
-
-impl Parsed<'_> {
-    /// What it defines.
-    pub fn names(&self) -> BTreeSet<&str> {
-        let found = self.found.iter().filter(|s| s.kind != "module");
-        found.map(|s| s.name.as_str()).collect()
-    }
+    imports: HashSet<&'a str>,
 }
 
 fn is_callable(s: &Symbol) -> bool {
@@ -150,9 +142,7 @@ pub(crate) fn imports(text: &str) -> HashSet<&str> {
             "pub(crate) use ",
             "import ",
             "from ",
-            "export {",
-            "export *",
-            "export type {",
+            "export ",
         ];
         let begins = first.iter().any(|f| start.starts_with(f)) || line.contains("require(");
         if open <= 0 && !begins {

@@ -168,6 +168,7 @@ fn a_change_hears_about_files_that_it_left_alone() {
 #[test]
 fn a_name_with_two_homes_is_no_fact() {
     let repo = Repo::new(&[
+        ("src/lib.rs", "mod app;\nmod disk;\nmod log;\nmod net;\n"),
         ("src/disk.rs", "pub fn read() {}\npub fn sync() {}\n"),
         ("src/net.rs", "pub fn read() {}\n"),
         (
@@ -181,7 +182,11 @@ fn a_name_with_two_homes_is_no_fact() {
     ]);
     let text = repo.connected(&["links", "src/disk.rs#read"]);
     assert!(
-        text.contains("src/app.rs: perhaps uses read of src/disk.rs [guess]"),
+        text.contains("src/app.rs: uses other names of src/disk.rs [code]"),
+        "{text}"
+    );
+    assert!(
+        text.contains("src/log.rs: perhaps uses read of src/disk.rs [guess]"),
         "{text}"
     );
     assert!(!text.contains("used by at least"), "{text}");
@@ -191,4 +196,158 @@ fn a_name_with_two_homes_is_no_fact() {
         "{text}"
     );
     assert!(text.contains("used by at least 1 file\n"), "{text}");
+}
+
+#[test]
+fn a_package_that_is_called_like_a_file_is_not_that_file() {
+    let repo = Repo::new(&[
+        ("src/url.ts", "export function parse() {}\n"),
+        (
+            "src/web.ts",
+            "import { parse } from 'url';\nexport const at = parse('/');\n",
+        ),
+        ("app/logging.py", "def getLogger():\n    pass\n"),
+        (
+            "app/jobs.py",
+            "\"\"\"Text\nfrom app.logging import getLogger\n\"\"\"\nfrom logging import getLogger\nlog = getLogger()\n",
+        ),
+        ("src/lib.rs", "mod path;\nmod user;\n"),
+        ("src/path.rs", "pub struct Path;\n"),
+        ("src/user.rs", "use std::path::Path;\nfn go(_: &Path) {}\n"),
+    ]);
+    for file in ["src/url.ts", "app/logging.py"] {
+        let text = repo.connected(&["links", file]);
+        assert!(!text.contains("[code]"), "{text}");
+        assert!(!text.contains("used by"), "{text}");
+    }
+    let text = repo.connected(&["links", "src/path.rs"]);
+    assert!(!text.contains("src/user.rs: uses"), "{text}");
+}
+
+#[test]
+fn imports_lead_to_the_file_that_has_the_name() {
+    let repo = Repo::new(&[
+        (
+            "web/package.json",
+            "{\"name\": \"@water/web\", \"dependencies\": {}}",
+        ),
+        ("web/src/index.ts", "export * from './pump';\n"),
+        (
+            "web/src/pump.ts",
+            "export function flow() {}\nexport const LEVEL = 3;\n",
+        ),
+        (
+            "shop/a.ts",
+            "import { flow as run } from '@water/web';\nrun();\n",
+        ),
+        (
+            "shop/b.ts",
+            "export const go = async () => { const { LEVEL } = await import('../web/src/pump'); return LEVEL; };\n",
+        ),
+        (
+            "shop/c.js",
+            "const pump = require('../web/src/pump.js');\npump.flow();\n",
+        ),
+        ("core/Cargo.toml", "[package]\nname = \"water-core\"\n"),
+        ("core/src/lib.rs", "mod tank;\npub use tank::fill;\n"),
+        ("core/src/tank.rs", "pub fn fill() {}\n"),
+        (
+            "tool/src/main.rs",
+            "fn main() {\n    water_core::fill();\n}\n",
+        ),
+        ("jobs/__init__.py", "from .clean import sweep\n"),
+        ("jobs/clean.py", "def sweep():\n    pass\n"),
+        ("jobs/run.py", "from . import clean\nclean.sweep()\n"),
+        ("start.py", "import jobs as all\nall.sweep()\n"),
+    ]);
+    for (file, wants) in [
+        (
+            "web/src/pump.ts",
+            &[
+                "shop/a.ts: uses flow of",
+                "shop/b.ts: uses LEVEL of",
+                "shop/c.js: uses flow of",
+            ][..],
+        ),
+        ("core/src/tank.rs", &["tool/src/main.rs: uses fill of"]),
+        (
+            "jobs/clean.py",
+            &["jobs/run.py: uses sweep of", "start.py: uses sweep of"],
+        ),
+    ] {
+        let text = repo.connected(&["links", file]);
+        for want in wants {
+            assert!(text.contains(want), "{want:?} in {text}");
+        }
+    }
+}
+
+#[test]
+fn what_is_gone_names_those_that_still_use_it() {
+    let repo = Repo::new(&[
+        (
+            "src/pump.ts",
+            "export function flow() {}\nexport function stop() {}\n",
+        ),
+        ("src/tap.ts", "import { flow } from './pump';\nflow();\n"),
+        (
+            "src/price.ts",
+            "export const price = 1;\nexport function pay() {}\n",
+        ),
+        (
+            "src/shop.ts",
+            "import { price } from './price';\nconsole.log(price);\n",
+        ),
+        ("src/old.ts", "export function old() {}\n"),
+        ("src/last.ts", "import { old } from './old';\nold();\n"),
+    ]);
+    repo.git(&["switch", "--quiet", "-c", "work"]);
+    repo.write(
+        "src/pump.ts",
+        "export function flux() {}\nexport function stop() {}\n",
+    );
+    repo.write(
+        "src/price.ts",
+        "export const price = 2;\nexport function pay() {}\n",
+    );
+    fs::remove_file(repo.0.path().join("src/old.ts")).unwrap();
+    let text = repo.connected(&["check", "--since", "main"]);
+    for want in [
+        "src/tap.ts: uses flow of src/pump.ts [code]",
+        "src/shop.ts: uses price of src/price.ts [code]",
+        "src/last.ts: uses old of src/old.ts [code]",
+        "used by at least 3 files",
+    ] {
+        assert!(text.contains(want), "{want:?} in {text}");
+    }
+}
+
+#[test]
+fn a_record_names_files_from_its_own_folder() {
+    let repo = Repo::new(&[
+        (
+            "a/README.md",
+            "See [one](./one.go) and [two](../b/two.go).\n",
+        ),
+        ("a/one.go", "package a\n"),
+        ("b/two.go", "package b\n"),
+        ("one.go", "package main\n"),
+    ]);
+    let text = repo.connected(&["links", "a/one.go"]);
+    assert!(
+        text.contains("  b/two.go: named together in a/README.md [record]"),
+        "{text}"
+    );
+    assert!(!text.contains("  one.go: named"), "{text}");
+}
+
+#[test]
+fn a_shortened_history_does_not_connect_every_file() {
+    let repo = Repo::new(&[("a.go", "package a\n"), ("b.go", "package b\n")]);
+    repo.commit(&[("c.go", "package c\n")]);
+    let short = Repo(tempfile::tempdir().unwrap());
+    let from = format!("file://{}", repo.0.path().display());
+    short.git(&["clone", "--quiet", "--depth=1", &from, "."]);
+    let text = short.connected(&["links", "a.go"]);
+    assert!(!text.contains("[git]"), "{text}");
 }

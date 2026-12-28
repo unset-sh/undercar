@@ -820,7 +820,13 @@ pub fn check(files: &Snapshot, since: Option<&Snapshot>) -> Check {
     }
     text += &plan::check(files, began);
     if let Some(then) = began {
-        text += &near::left(files, then);
+        let left = near::left(files, then);
+        text += &left;
+        let tip = then.commit.to_string();
+        if !left.is_empty() && files.base(Some(&tip)).is_err() {
+            text +=
+                "  the two versions share no commit here, so what others changed counts as yours\n";
+        }
     }
     if files.notes.is_some() {
         let was = old.as_ref().map(|(then, old)| elsewhere(then, old));
