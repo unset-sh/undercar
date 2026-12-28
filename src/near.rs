@@ -3,7 +3,7 @@
 //! about the code. The others are hints, so each answer says where it comes from.
 use crate::{
     Result, git_output,
-    imports::{Link, Map, defines},
+    imports::{Link, Map, defines, parallel},
     links::{Source, join},
     report::count,
     snapshot::Snapshot,
@@ -215,7 +215,9 @@ fn reason(link: &Link, target: &str, sure: &str, maybe: &str) -> String {
         (false, false) => format!("uses {sure} and perhaps {maybe} of {target} [code]"),
         (true, false) => format!("perhaps uses {maybe} of {target} [guess]"),
         (true, true) if !link.leads => format!("perhaps uses {target} [guess]"),
-        (true, true) if link.sure.is_empty() => format!("uses {target} [code]"),
+        (true, true) if link.sure.iter().all(|n| *n == "default") => {
+            format!("uses {target} [code]")
+        }
         (true, true) => format!("uses other names of {target} [code]"),
     }
 }
@@ -413,7 +415,10 @@ pub(crate) fn left(files: &Snapshot, then: &Snapshot) -> String {
     let old = then.files.keys().map(String::as_str);
     let changed: BTreeSet<_> = files.files.keys().map(String::as_str).chain(old).collect();
     let changed = changed.into_iter().filter(|p| counts(p)).filter(differs);
-    let seeds: Seeds = changed.map(|p| (p, altered(files, then, p))).collect();
+    let both = |p| (p, files.text(p), then.text(p));
+    let changed: Vec<_> = changed.map(both).collect();
+    let names = parallel(&changed, |(path, new, old)| altered(path, *new, *old));
+    let seeds: Seeds = changed.iter().map(|c| c.0).zip(names).collect();
     let reach = reach(files, &seeds, &then.commit.to_string());
     if reach.near.is_empty() {
         return String::new();
@@ -425,13 +430,11 @@ pub(crate) fn left(files: &Snapshot, then: &Snapshot) -> String {
     )
 }
 
-/// The names whose code is different in two versions of a file. If one of them has no such file,
-/// that is all names and the file itself.
-fn altered(files: &Snapshot, then: &Snapshot, path: &str) -> BTreeSet<String> {
-    let read = |files: &Snapshot| defines(path, files.text(path).unwrap_or_default());
-    let (new, old) = (read(files), read(then));
+/// The names whose code is different in two texts of a file. If one of them is missing, that is
+/// all names and the file itself.
+fn altered(path: &str, new: Option<&str>, old: Option<&str>) -> BTreeSet<String> {
+    let whole = (new.is_some() != old.is_some()).then(String::new);
+    let [new, old] = [new, old].map(|text| defines(path, text.unwrap_or_default()));
     let differ = new.symmetric_difference(&old);
-    let whole = files.exists(path) != then.exists(path);
-    let whole = whole.then(String::new);
     differ.map(|(name, _)| name.clone()).chain(whole).collect()
 }

@@ -351,3 +351,104 @@ fn a_shortened_history_does_not_connect_every_file() {
     let text = short.connected(&["links", "a.go"]);
     assert!(!text.contains("[git]"), "{text}");
 }
+
+#[test]
+fn a_name_is_followed_through_files_that_pass_it_on() {
+    let repo = Repo::new(&[
+        (
+            "a.ts",
+            "export function flow() {}\nexport function stop() {}\nexport default function Pump() {}\n",
+        ),
+        ("index.ts", "export * from './a';\n"),
+        ("p.ts", "export { flow } from './a';\n"),
+        ("q.ts", "import { stop } from './a';\nexport { stop };\n"),
+        ("r.ts", "export * from './p';\nexport * from './q';\n"),
+        ("u1.ts", "import { flow } from './index';\nflow();\n"),
+        ("u2.ts", "import { flow } from './r';\nflow();\n"),
+        ("u3.ts", "import { stop } from './r';\nstop();\n"),
+        ("u4.ts", "import Pump from './a';\nPump();\n"),
+        ("u5.ts", "import x = require('./a');\nx.flow();\n"),
+        // The name comes from another file, or from a parameter.
+        ("other.ts", "export function flow() {}\n"),
+        (
+            "mixed.ts",
+            "export * from './a';\nexport { flow } from './other';\n",
+        ),
+        ("not1.ts", "import { flow } from './mixed';\nflow();\n"),
+        (
+            "not2.ts",
+            "import * as pump from './a';\nexport function g(pump: Bus) { pump.flow(); }\n",
+        ),
+    ]);
+    repo.git(&["switch", "--quiet", "-c", "work"]);
+    repo.write("a.ts", "export function flux() {}\n");
+    let changed = repo.connected(&["check", "--since", "main"]);
+    for want in [
+        "u1.ts: uses flow of a.ts [code]",
+        "u4.ts: uses a.ts [code]",
+        "used by at least 7 files",
+    ] {
+        assert!(changed.contains(want), "{want:?} in {changed}");
+    }
+    for name in ["flow", "stop"] {
+        repo.git(&["checkout", "--quiet", "--", "a.ts"]);
+        let text = repo.connected(&["links", &format!("a.ts#{name}")]);
+        let users = ["used by at least 4 files", "used by at least 2 files"];
+        let want = users[usize::from(name == "stop")];
+        assert!(text.contains(want), "{want:?} in {text}");
+        assert!(!text.contains("not1.ts: uses flow"), "{text}");
+        assert!(!text.contains("not2.ts: uses flow"), "{text}");
+    }
+}
+
+#[test]
+fn a_copy_of_a_public_package_is_not_that_package() {
+    let repo = Repo::new(&[
+        ("package.json", r#"{"dependencies": {"react": "^18.0.0"}}"#),
+        ("fixtures/react/package.json", r#"{"name": "react"}"#),
+        ("fixtures/react/index.js", "export function useState() {}\n"),
+        (
+            "src/app.js",
+            "import { useState } from 'react';\nuseState();\n",
+        ),
+        ("src/__init__.py", ""),
+        ("src/logging.py", "def getLogger():\n    pass\n"),
+        ("src/app.py", "import logging\nlogging.getLogger()\n"),
+    ]);
+    for file in ["fixtures/react/index.js", "src/logging.py"] {
+        let text = repo.connected(&["links", file]);
+        assert!(!text.contains("[code]"), "{text}");
+    }
+}
+
+#[test]
+fn rust_paths_count_in_macros_and_before_the_file_is_named() {
+    let repo = Repo::new(&[
+        (
+            "src/lib.rs",
+            "use pump::flow;\nmod pump;\nmod tap;\npub fn go() {\n    flow();\n}\n",
+        ),
+        (
+            "src/pump.rs",
+            "pub struct Pump;\nimpl Pump {\n    pub fn new() -> Self {\n        Self\n    }\n}\npub fn flow() {}\n",
+        ),
+        (
+            "src/tap.rs",
+            "use crate::pump::Pump;\nfn t() {\n    assert_eq!(crate::pump::flow(), ());\n    Pump::new();\n}\n",
+        ),
+    ]);
+    let text = repo.connected(&["links", "src/pump.rs#flow"]);
+    assert!(text.contains("src/lib.rs: uses flow of"), "{text}");
+    assert!(text.contains("src/tap.rs: uses flow of"), "{text}");
+    let text = repo.connected(&["links", "src/pump.rs#new"]);
+    assert!(text.contains("src/tap.rs: uses new of"), "{text}");
+    // One odd file must not stop the answer for all others.
+    let deep = format!(
+        "use {}x{};\nfn a() {{}}\n",
+        "a::{".repeat(3000),
+        "}".repeat(3000)
+    );
+    repo.write("src/deep.rs", &deep);
+    let text = repo.connected(&["links", "src/pump.rs#flow"]);
+    assert!(text.contains("src/lib.rs: uses flow of"), "{text}");
+}

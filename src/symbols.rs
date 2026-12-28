@@ -24,7 +24,7 @@ thread_local! {
     static LANGUAGES: RefCell<HashMap<String, Rc<TagsConfiguration>>> = RefCell::default();
 }
 
-pub(crate) fn language(path: &str) -> Option<Result<Rc<TagsConfiguration>>> {
+fn language(path: &str) -> Option<Result<Rc<TagsConfiguration>>> {
     let ending = path.rsplit_once('.')?.1;
     if let Some(known) = LANGUAGES.with_borrow(|all| all.get(ending).cloned()) {
         return Some(Ok(known));
@@ -34,6 +34,18 @@ pub(crate) fn language(path: &str) -> Option<Result<Rc<TagsConfiguration>>> {
         LANGUAGES.with_borrow_mut(|all| all.insert(ending.to_owned(), new.clone()));
     }
     Some(new)
+}
+
+/// The grammar alone, which takes no time to get.
+pub(crate) fn grammar(path: &str) -> Option<tree_sitter::Language> {
+    Some(match path.rsplit_once('.')?.1 {
+        "rs" => tree_sitter_rust::LANGUAGE.into(),
+        "py" => tree_sitter_python::LANGUAGE.into(),
+        "js" | "jsx" | "mjs" | "cjs" => tree_sitter_javascript::LANGUAGE.into(),
+        "ts" | "mts" | "cts" => tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
+        "tsx" => tree_sitter_typescript::LANGUAGE_TSX.into(),
+        _ => return None,
+    })
 }
 
 fn build(ending: &str) -> Option<Result<TagsConfiguration>> {
