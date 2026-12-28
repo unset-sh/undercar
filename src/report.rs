@@ -12,7 +12,7 @@ use crate::{
         parse_lines,
     },
     marks::Standing,
-    near, need, plan, related, reports, rules, skills,
+    near, need, plan, related, reports, rules, size, skills,
     snapshot::Snapshot,
     symbols::symbols,
 };
@@ -820,6 +820,10 @@ pub fn check(files: &Snapshot, since: Option<&Snapshot>) -> Check {
     }
     text += &plan::check(files, began);
     if let Some(then) = began {
+        let size = size::size(files, then);
+        if !size.is_empty() {
+            let _ = writeln!(text, "\nSIZE of your change: {}", size.join("; "));
+        }
         let left = near::left(files, then);
         text += &left;
         let tip = then.commit.to_string();
