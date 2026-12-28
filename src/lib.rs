@@ -24,6 +24,7 @@ pub mod links;
 pub mod log;
 pub mod marks;
 mod named;
+mod near;
 mod need;
 pub mod new_repository;
 mod others;

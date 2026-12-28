@@ -77,6 +77,17 @@ A plan is easily ticked off while the old helper still has callers, or while the
 
 Words are found where they stand alone, in upper and lower case as written, and in comments too. Without `in`, Undercar looks everywhere but in the notes. In a path, `*` stays in one folder and `**` does not, and brackets mean themselves. Lines of this form count anywhere below the label. Other points belong in the first list, or need a box `[ ]`, because further down a list may be only text. A line that looks like these but has another form is reported. So is a path to be gone that no commit here ever had. After you write a plan, `undercar check` should call its lines "not yet". One that already holds may have a slip in its words, which nothing can notice. This can't tell whether somebody wrote the same logic again under another name. That needs a reviewer.
 
+### See how far a change reaches
+
+`undercar check --since origin/main` names up to eight files that are connected with your change and not part of it. `undercar links FILE` does the same for one file or function. Four sources are joined, and each line says which one speaks:
+
+- **[code]:** a file uses a name that you changed, or the other way round.
+- **[git]:** both changed in the same commits.
+- **[record]:** a note, decision or other page in Markdown names both.
+- **[guess]:** their text is alike, or a name could mean two places.
+
+It is a list to look through and no alarm. On 343 past changes of Django, Svelte and Vite, it named a file that had really been forgotten or left out in 6 of 10 cases, and about 1 of 12 names was such a file. The count of files that use something is a lower limit, because Undercar reads names and imports and runs no compiler. Before you delete something, also search for its name. Code is read in Rust, Python, JavaScript and TypeScript. The other three sources work for every language.
+
 ### Several agents on one computer
 
 Agents don't see each other's test runs. If the load of the last minute is at least twice the number of processor cores, the hook tells each agent that runs a command or opens a file, and again after 15 minutes. Nothing is blocked, and nothing about the computer goes into the log.

@@ -120,7 +120,15 @@ pub(crate) struct Parsed<'a> {
     found: Vec<Symbol>,
     pub uses: Vec<Use>,
     /// Words in its imports.
-    imports: HashSet<&'a str>,
+    pub imports: HashSet<&'a str>,
+}
+
+impl Parsed<'_> {
+    /// What it defines.
+    pub fn names(&self) -> BTreeSet<&str> {
+        let found = self.found.iter().filter(|s| s.kind != "module");
+        found.map(|s| s.name.as_str()).collect()
+    }
 }
 
 fn is_callable(s: &Symbol) -> bool {
@@ -142,7 +150,9 @@ pub(crate) fn imports(text: &str) -> HashSet<&str> {
             "pub(crate) use ",
             "import ",
             "from ",
-            "export ",
+            "export {",
+            "export *",
+            "export type {",
         ];
         let begins = first.iter().any(|f| start.starts_with(f)) || line.contains("require(");
         if open <= 0 && !begins {
@@ -157,7 +167,7 @@ pub(crate) fn imports(text: &str) -> HashSet<&str> {
 }
 
 /// What code calls a file by, such as `query` for `db/query.py` and `db` for `db/__init__.py`.
-fn module(path: &str) -> &str {
+pub(crate) fn module(path: &str) -> &str {
     let (folder, file) = path.rsplit_once('/').unwrap_or(("", path));
     let stem = file.split('.').next().unwrap_or(file);
     match stem {
