@@ -14,13 +14,13 @@ metadata:
 
 # Diagnose a bug
 
-If the cause is plain at a first look, do only steps 1, 5, 6 and 7.
+If the cause is plain, do only steps 1, 5, 6 and 7.
 
-1. **Make it fail on command.** Before you explain anything, find and run one command
-   that fails because of this bug. It checks the reported symptom, not only that something
-   went wrong. Cheap ways first: an existing test with the reported input, the program
-   itself, a saved request without its secrets. If it comes and goes, make it fail more
-   often with a loop, load or a fixed time or seed, and note how often.
+1. **Make it fail on command.** Before you explain anything, find one command that
+   fails because of this bug. It checks the reported symptom, not only that something went
+   wrong. Cheap ways first: an existing test with the reported input, the program itself, a
+   saved request without its secrets. If it comes and goes, make it fail more often with a
+   loop, load or a fixed time or seed, and note how often.
    **If you can't make it fail, stop.** Say what you tried and ask for what is missing.
 2. **Make the case small.** Take away one input, setting or step at a time, and keep only
    what the failure needs.
