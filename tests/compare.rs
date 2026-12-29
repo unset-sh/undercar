@@ -253,8 +253,8 @@ fn a_tool_that_was_silenced_or_did_not_run_repairs_nothing() {
             both(run("Lint", &[])),
             "a new comment that silences a tool",
         ),
-        (&edited, both(broken), "Lint did not finish now"),
-        (&edited, both(without), "Lint did not finish now"),
+        (&edited, both(broken), "Lint now: did not finish"),
+        (&edited, both(without), "Lint now: did not finish"),
         (
             &edited,
             sarif(&[run("Other", &[("x", 1, "")])]),
@@ -319,6 +319,10 @@ fn reports_about_other_code_are_not_compared() {
         text.contains("test k one failed before, and passes"),
         "{text}"
     );
+    fs::write(copy.join("a.rs"), "").unwrap();
+    let (text, good) = repo.run(&since, &copy);
+    assert!(text.contains("a.rs was edited in") && !good, "{text}");
+    git(&copy, &["checkout", "--quiet", "a.rs"]);
     git(&copy, &["commit", "--quiet", "--allow-empty", "-m", "two"]);
     let (text, good) = repo.run(&since, &copy);
     assert!(text.contains("and this change began at") && !good, "{text}");
@@ -352,4 +356,136 @@ fn the_page_for_a_pull_request_has_all_three() {
     ] {
         assert!(text.contains(line), "{text}");
     }
+}
+
+/// One change to `a.rs` that also has to be in the tool's answer, and why nobody can compare it.
+fn unsure(files: &[(&str, &str)], before: &str, now: &str, why: &str) {
+    let repo = Repo::new();
+    for (path, text) in files {
+        repo.write(path, text);
+    }
+    repo.reports("results.sarif", before, now);
+    let (text, _) = repo.check();
+    assert!(text.contains(why), "{why}: {text}");
+    assert!(!text.contains("  gone"), "{why}: {text}");
+}
+
+#[test]
+fn a_problem_that_is_only_out_of_sight_is_not_gone() {
+    let edited = &*CODE.replace("other_call().unwrap()", "other_call().expect(\"it\")");
+    let was = sarif(&[run("Lint", &[("unwrap", 6, "")])]);
+    let none = sarif(&[run("Lint", &[])]);
+    let quiet = r#","suppressions":[{"kind":"external"}]"#;
+    let now = sarif(&[run("Lint", &[("unwrap", 6, quiet)])]);
+    unsure(&[("a.rs", edited)], &was, &now, "silenced now");
+    let now = sarif(&[run("Lint", &[("invalid-syntax", 7, "")])]);
+    unsure(
+        &[("a.rs", edited)],
+        &was,
+        &now,
+        "the tool could not read its file",
+    );
+    let trouble = r#""invocations":[{"executionSuccessful":true,"toolExecutionNotifications":[{"level":"warning","message":{"text":"cannot parse a.rs"}}]}],"results""#;
+    let now = none.replace("\"results\"", trouble);
+    unsure(
+        &[("a.rs", edited)],
+        &was,
+        &now,
+        "Lint now: had trouble: cannot parse a.rs",
+    );
+    let settings = [("a.rs", edited), (".lintrc", "off: unwrap")];
+    unsure(&settings, &was, &none, ".lintrc changed");
+    let twice = sarif(&[run("Lint", &[("unwrap", 6, "")]), run("Lint", &[])]);
+    unsure(
+        &[("a.rs", edited)],
+        &twice,
+        &none,
+        "Lint now: ran 1 time, and 2 the other time",
+    );
+    let odd = |text: &str| text.replace("a.rs", "elsewhere/a.rs");
+    unsure(
+        &[("a.rs", edited)],
+        &odd(&was),
+        &none,
+        "Undercar does not know its file",
+    );
+    let odd = |text: &str| text.replace("a.rs", "C:\\\\work\\\\a.rs");
+    unsure(
+        &[("a.rs", edited)],
+        &odd(&was),
+        &none,
+        "in files that Undercar does not know",
+    );
+    // The function went to a file that the tool leaves out.
+    let (first, second) = CODE.split_once("fn second").unwrap();
+    let files = [("a.rs", first), ("b.rs", &*format!("fn second{second}"))];
+    unsure(&files, &was, &none, "its line is in another file now");
+    unsure(&[("a.rs", edited)], "", &was, "or one is empty");
+}
+
+#[test]
+fn a_problem_in_another_file_is_new_if_the_first_one_kept_its_line() {
+    let repo = Repo::new();
+    repo.write("b.rs", CODE);
+    let was = sarif(&[run("Lint", &[("unwrap", 6, "")])]);
+    repo.reports("results.sarif", &was, &was.replace("a.rs", "b.rs"));
+    let (text, good) = repo.check();
+    assert!(
+        text.starts_with("  new (1)\n    Lint unwrap in b.rs:6"),
+        "{text}"
+    );
+    assert!(!good);
+}
+
+#[test]
+fn tests_with_one_name_are_told_apart_by_their_suite() {
+    let repo = Repo::new();
+    let suites = |a: &str, b: &str| {
+        let suite = |name: &str, inside: &str| {
+            format!(
+                "<testsuite name=\"{name}\"><testcase classname=\"test\" name=\"works\">{inside}</testcase></testsuite>"
+            )
+        };
+        format!(
+            "<testsuites>{}{}</testsuites>",
+            suite("add", a),
+            suite("sub", b)
+        )
+    };
+    repo.reports("junit.xml", &suites(FAILED, ""), &suites("", FAILED));
+    let (text, _) = repo.check();
+    assert_eq!(
+        text,
+        "  new (1)
+    test sub test works fails, and passed before: bad
+  gone (1)
+    test add test works failed before, and passes"
+    );
+    // GoogleTest names a test that did not run without another element.
+    let left_out = junit(&[("a", "")]).replace("<testcase", "<testcase status=\"notrun\"");
+    repo.reports("junit.xml", &junit(&[("a", FAILED)]), &left_out);
+    let (text, _) = repo.check();
+    assert!(
+        text.contains("k a failed before, and is skipped now"),
+        "{text}"
+    );
+    // The run was cut off between two tests.
+    let whole = junit(&[("a", ""), ("b", FAILED)]);
+    let cut = whole
+        .split_once("<testcase classname=\"k\" name=\"b\"")
+        .unwrap()
+        .0;
+    repo.reports("junit.xml", &junit(&[("a", FAILED)]), cut);
+    let (text, _) = repo.check();
+    assert!(
+        text.contains("it is not valid XML") && !text.contains("gone"),
+        "{text}"
+    );
+    fs::remove_file(repo.before.path().join("junit.xml")).unwrap();
+    repo.reports("results.sarif", &sarif(&[]), &sarif(&[]));
+    let (text, _) = repo.check();
+    assert!(
+        text.contains("junit.xml was not read: it is not valid XML"),
+        "{text}"
+    );
 }

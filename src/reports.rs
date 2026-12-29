@@ -115,7 +115,8 @@ impl<'a> Paths<'a> {
             .strip_prefix("file://")
             .unwrap_or(raw)
             .replace('\\', "/");
-        let raw = raw.strip_prefix("./").unwrap_or(&raw);
+        let raw = raw.strip_prefix("%SRCROOT%/").unwrap_or(&raw);
+        let raw = raw.strip_prefix("./").unwrap_or(raw);
         if let Some(path) = raw.strip_prefix(&self.root) {
             return self.files.files.contains_key(path).then(|| path.to_owned());
         }
@@ -286,6 +287,8 @@ pub(crate) fn some<'a>(names: impl ExactSizeIterator<Item = &'a str>) -> String 
 #[derive(Default)]
 pub(crate) struct Case {
     pub name: String,
+    /// The suites around it, the outer one first.
+    pub suite: String,
     pub class: String,
     pub file: String,
     pub failed: bool,
@@ -334,9 +337,15 @@ pub(crate) fn cases(xml: &str) -> Result<Vec<Case>> {
     let (mut out, mut open): (Vec<Case>, Option<Case>) = (Vec::new(), None);
     // Whether the text now belongs to a failure.
     let mut inside = false;
+    let (mut depth, mut suites) = (0_usize, Vec::new());
     loop {
         let event = reader.read_event().map_err(|_| bad())?;
         let empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(_) => depth += 1,
+            Event::End(_) => depth = depth.saturating_sub(1),
+            _ => {}
+        }
         match event {
             Event::Start(tag) | Event::Empty(tag) => {
                 let mut fields = BTreeMap::new();
@@ -348,8 +357,15 @@ pub(crate) fn cases(xml: &str) -> Result<Vec<Case>> {
                 let mut field = |key: &str| fields.remove(key).unwrap_or_default();
                 let tag = tag.local_name();
                 match (tag.as_ref(), &mut open) {
+                    (b"testsuite", _) if !empty => suites.push(field("name")),
                     (b"testcase", _) => {
+                        // Some tools say only here that a test failed or did not run.
+                        let said = [field("status"), field("result")].map(|s| s.to_lowercase());
+                        let says = |all: &[&str]| said.iter().any(|s| all.contains(&s.as_str()));
                         let case = Case {
+                            suite: suites.join(" "),
+                            failed: says(&["failed", "failure", "error"]),
+                            skipped: says(&["notrun", "disabled", "skipped", "suppressed"]),
                             name: field("name"),
                             class: field("classname"),
                             file: field("file"),
@@ -379,6 +395,7 @@ pub(crate) fn cases(xml: &str) -> Result<Vec<Case>> {
             }
             Event::End(tag) => match tag.local_name().as_ref() {
                 b"testcase" => out.extend(open.take()),
+                b"testsuite" => drop(suites.pop()),
                 b"failure" | b"error" | b"flakyFailure" | b"flakyError" => inside = false,
                 _ => {}
             },
@@ -411,8 +428,8 @@ pub(crate) fn cases(xml: &str) -> Result<Vec<Case>> {
     }
     match open {
         // The run was cut off while it wrote this.
-        Some(_) => Err(bad().into()),
-        None => Ok(out),
+        None if depth == 0 => Ok(out),
+        _ => Err(bad().into()),
     }
 }
 
@@ -547,12 +564,49 @@ pub(crate) struct Run {
     pub invocations: Option<Vec<Invocation>>,
     /// Which of several runs of one tool this is, such as one for each language.
     pub automation_details: Option<Details>,
+    /// The files that a result can name by number.
+    #[serde(default)]
+    artifacts: Option<Vec<Listed>>,
+}
+
+#[derive(Deserialize)]
+struct Listed {
+    location: Option<Artifact>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Invocation {
     pub execution_successful: Option<bool>,
+    #[serde(default)]
+    tool_execution_notifications: Option<Vec<Notice>>,
+    #[serde(default)]
+    tool_configuration_notifications: Option<Vec<Notice>>,
+}
+
+/// What a tool says about its own run, such as a file that it could not read.
+#[derive(Deserialize)]
+struct Notice {
+    level: Option<String>,
+    message: Option<Message>,
+}
+
+impl Invocation {
+    /// The first line of each trouble that the tool had.
+    pub fn troubles(&self) -> impl Iterator<Item = &str> {
+        let all = [
+            &self.tool_execution_notifications,
+            &self.tool_configuration_notifications,
+        ];
+        let all = all.into_iter().flatten().flatten();
+        // The standard says that one without a level is a warning.
+        let bad = all.filter(|n| !matches!(n.level.as_deref(), Some("none" | "note")));
+        bad.map(|n| {
+            let text = n.message.as_ref().and_then(|m| m.text.as_deref());
+            text.and_then(|t| t.lines().next())
+                .unwrap_or("no reason given")
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -569,14 +623,35 @@ pub(crate) struct Tool {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Driver {
     pub name: String,
-    pub version: Option<String>,
-    pub semantic_version: Option<String>,
+    version: Option<Value>,
+    semantic_version: Option<Value>,
+    #[serde(default)]
+    rules: Option<Vec<Rule>>,
+}
+
+#[derive(Deserialize)]
+struct Rule {
+    id: Option<String>,
+}
+
+impl Driver {
+    pub fn version(&self) -> Option<String> {
+        let found = self.semantic_version.as_ref().or(self.version.as_ref())?;
+        Some(
+            found
+                .as_str()
+                .map_or_else(|| found.to_string(), str::to_owned),
+        )
+    }
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Finding {
-    pub rule_id: Option<String>,
+    rule_id: Option<String>,
+    rule: Option<Rule>,
+    rule_index: Option<i64>,
+    baseline_state: Option<String>,
     level: Option<String>,
     /// Anything but `fail` is no problem, such as `pass`.
     kind: Option<String>,
@@ -609,6 +684,7 @@ pub(crate) struct Physical {
 #[derive(Deserialize)]
 pub(crate) struct Artifact {
     uri: Option<String>,
+    index: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -621,6 +697,7 @@ impl Finding {
     /// Whether the tool found a problem at all.
     pub fn counts(&self) -> bool {
         self.kind.as_deref().is_none_or(|k| k == "fail")
+            && self.baseline_state.as_deref() != Some("absent")
     }
 
     /// Whether a person decided to live with it.
@@ -634,11 +711,26 @@ impl Finding {
         text.lines().next().unwrap_or_default()
     }
 
+    pub fn rule<'a>(&'a self, run: &'a Run) -> Option<&'a str> {
+        let named = self.rule.as_ref().and_then(|r| r.id.as_deref());
+        let listed = || {
+            let at = usize::try_from(self.rule_index?).ok()?;
+            run.tool.driver.rules.as_ref()?.get(at)?.id.as_deref()
+        };
+        self.rule_id.as_deref().or(named).or_else(listed)
+    }
+
     /// The first file that it names, as the report writes it, and the line there.
-    pub fn first(&self) -> Option<(String, Option<usize>)> {
+    pub fn first(&self, run: &Run) -> Option<(String, Option<usize>)> {
         self.locations.iter().find_map(|l| {
             let at = l.physical_location.as_ref()?;
-            let uri = at.artifact_location.as_ref()?.uri.as_deref()?;
+            let file = at.artifact_location.as_ref()?;
+            let listed = || {
+                let at = usize::try_from(file.index?).ok()?;
+                let file = run.artifacts.as_ref()?.get(at)?.location.as_ref()?;
+                file.uri.as_deref()
+            };
+            let uri = file.uri.as_deref().or_else(listed)?;
             Some((decode(uri), at.region.as_ref().and_then(|r| r.start_line)))
         })
     }
@@ -648,6 +740,9 @@ fn sarif_report(text: &str, paths: &Paths, place: &Place) -> Result<Vec<String>>
     let all: Sarif = serde_json::from_str(text).map_err(|_| "it is not valid SARIF")?;
     let mut out = Vec::new();
     for run in all.runs {
+        if run.results.is_none() {
+            out.push(format!("{} did not finish", run.tool.driver.name));
+        }
         let mut found = Vec::new();
         for f in run.results.iter().flatten() {
             if f.quiet() || !f.counts() {
