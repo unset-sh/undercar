@@ -664,7 +664,9 @@ fn a_reviewer_gets_the_change_its_rules_and_what_looks_wrong() {
             "- One is enough for the valve. (undercar/WA-01-01-01-520-001-valve.md) Rejected before: Two valves",
             "Change no file of the repository",
             "Give each thing that it asks for one line",
+            "If only tests do, that is a finding",
             "write \"Nothing found\"",
+            "name what you couldn't check",
             // A review of files that are not committed names no commit alone.
             &format!(
                 "\"Reviewed: {} and 4 files not committed yet, so later edits to them don't show\"",
