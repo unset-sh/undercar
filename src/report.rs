@@ -2,7 +2,7 @@
 use crate::{
     Result,
     codes::{Code, TYPES},
-    fields,
+    compare, fields,
     graph::{self, Tags},
     guides,
     header::{Header, declared},
@@ -20,6 +20,7 @@ use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write,
+    path::Path,
 };
 
 /// Files that `links` lists for one direction before it only counts them.
@@ -761,17 +762,23 @@ pub struct Check {
 }
 
 /// `check`, with the older version named by a commit or branch.
-pub fn check_since(files: &Snapshot, since: Option<&str>) -> Result<Check> {
+pub fn check_since(files: &Snapshot, since: Option<&str>, before: Option<&Path>) -> Result<Check> {
     let old = since.map(|commit| Snapshot::at_in(files.root(), commit));
     let mut old = old.transpose()?;
     if let Some(old) = &mut old {
         old.others.clone_from(&files.others);
     }
-    Ok(check(files, old.as_ref()))
+    compared(files, old.as_ref(), before)
 }
 
 /// Reports what is wrong now. With `since`, only what was not already wrong there.
 pub fn check(files: &Snapshot, since: Option<&Snapshot>) -> Check {
+    compared(files, since, None).expect("only a folder with earlier reports can be wrong")
+}
+
+/// `check`, with a folder that has the reports of other tools from before the change.
+fn compared(files: &Snapshot, since: Option<&Snapshot>, before: Option<&Path>) -> Result<Check> {
+    let folder = before;
     let index = Index::build(files);
     // What others did on the main branch since this work began is not its doing.
     let base = since.and_then(|then| {
@@ -819,6 +826,17 @@ pub fn check(files: &Snapshot, since: Option<&Snapshot>) -> Check {
         }
     }
     text += &plan::check(files, began);
+    let mut added = false;
+    if let Some(then) = began.filter(|_| files.worktree) {
+        match folder {
+            Some(folder) => {
+                let found = compare::reports(files, then, folder)?;
+                added = !found.new.is_empty();
+                text += &found.text(folder);
+            }
+            None => text += &compare::hint(files, then),
+        }
+    }
     if let Some(then) = began {
         let size = size::size(files, then);
         if !size.is_empty() {
@@ -941,10 +959,10 @@ pub fn check(files: &Snapshot, since: Option<&Snapshot>) -> Check {
         ));
     }
     let _ = writeln!(text, "{}", omission(&omitted));
-    Check {
+    Ok(Check {
         text,
-        failed: !stop.is_empty(),
-    }
+        failed: added || !stop.is_empty(),
+    })
 }
 
 /// Replaces `from` where it stands alone, so that `a.rs:4` leaves `a.rs:40` and `x/a.rs:4` as is.

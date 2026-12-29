@@ -1,7 +1,7 @@
 use clap::{ArgAction, Command, arg};
 use std::io::IsTerminal;
 use std::{
-    path::Path,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 use undercar::{
@@ -331,6 +331,11 @@ fn checkout_command() -> Command {
                 .arg(arg!(--since <COMMIT> "Report only what is new since that commit"))
                 .arg(arg!(--at <COMMIT> "Read that commit instead of the checkout"))
                 .arg(
+                    arg!(--before <FOLDER> "Compare the reports of your tools with those in this folder, from before the change: a second checkout, or files from CI. With --since or --summary")
+                        .conflicts_with_all(["at", "review"])
+                        .value_parser(clap::value_parser!(PathBuf)),
+                )
+                .arg(
                     arg!(--summary "Print how the pull request should begin. Runs the tests that name a touched rule, and new or changed tests on the old and the new code. Compares with the main branch, or with --since. Ends with 3 if a test of a rule could not run")
                         .conflicts_with("at"),
                 )
@@ -577,7 +582,9 @@ fn run(args: &clap::ArgMatches) -> Result<Verdict> {
     {
         let since = args.get_one::<String>("since").map(String::as_str);
         let reviewed = args.get_one::<String>("reviewed").map(String::as_str);
-        let (text, verdict) = page::summary(&Snapshot::worktree()?, since, reviewed, SUMMARY)?;
+        let before = args.get_one::<PathBuf>("before").map(PathBuf::as_path);
+        let (text, verdict) =
+            page::summary(&Snapshot::worktree()?, since, reviewed, before, SUMMARY)?;
         print!("{text}");
         return Ok(verdict);
     }
@@ -961,7 +968,15 @@ fn inspect(name: &str, args: &clap::ArgMatches) -> Result<bool> {
         }
         _ if args.get_flag("review") => review::review(&files, text("since").as_deref(), SUMMARY)?,
         _ => {
-            let result = report::check_since(&files, text("since").as_deref())?;
+            let before = args.get_one::<PathBuf>("before").map(PathBuf::as_path);
+            let since = text("since");
+            if before.is_some() && since.is_none() {
+                return Err(
+                    "--before needs --since COMMIT, the version that those reports are about"
+                        .into(),
+                );
+            }
+            let result = report::check_since(&files, since.as_deref(), before)?;
             print!("{}", result.text);
             return Ok(!result.failed);
         }
