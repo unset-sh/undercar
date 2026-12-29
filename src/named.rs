@@ -384,11 +384,15 @@ impl Run<'_> {
         argv.extend(which.iter().map(|i| self.tests[*i].name.clone()));
         let (_, output) = self.start(folder, &argv)?;
         let mut lines = Vec::new();
+        let mut crashed = Vec::new();
         let mut file = "";
         for line in output.lines().map(str::trim_start) {
             if let Some(rest) = line.strip_prefix("Running ") {
                 let rest = rest.strip_prefix("unittests ").unwrap_or(rest);
                 file = rest.split(" (").next().unwrap_or(rest);
+            } else if line.starts_with("process didn't exit successfully: ") {
+                // Cargo says this of a crash, and not of a test that failed.
+                crashed.push(file);
             } else if let Some((name, said)) = line
                 .strip_prefix("test ")
                 .and_then(|l| l.rsplit_once(" ... "))
@@ -448,7 +452,11 @@ impl Run<'_> {
                 return vec![Said::Unknown("its answer was lost in a long output".into())];
             }
             let mine = mine.into_iter();
-            mine.map(|(_, name, said)| match *said {
+            mine.map(|(file, name, said)| match *said {
+                // What a test started can bring the program down after its answer.
+                "ok" if crashed.contains(file) => {
+                    Said::Unknown("its program crashed, maybe because of it".into())
+                }
                 "ok" => Said::Passed,
                 said if said.starts_with("ignored") => Said::Skipped,
                 said if said.starts_with("FAILED")

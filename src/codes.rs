@@ -251,14 +251,43 @@ pub struct Config {
     pub branch: Option<String>,
     /// Types that change only with a person's yes, if notes have their own branches.
     approve: Vec<String>,
+    /// Names that Undercar does not know, such as `aprove`. They set nothing, which `check` and
+    /// `status` say. Reading goes on, because a newer Undercar can know more names.
+    pub unknown: Vec<String>,
 }
+
+/// Every name that `.undercar.toml` can have at the top.
+const NAMES: [&str; 15] = [
+    "name",
+    "product",
+    "notes",
+    "branch",
+    "approve",
+    "related",
+    "reports",
+    "systems",
+    "components",
+    "tags",
+    "tools",
+    "skills",
+    "hooks",
+    "log",
+    "sync",
+];
 
 /// Rules, decisions and designs. A wrong one would mislead every agent.
 const APPROVE: [&str; 6] = ["040", "210", "220", "230", "510", "520"];
 
 impl Config {
     pub fn parse(raw: &str) -> Result<Self> {
-        let doc = raw.parse::<toml_edit::DocumentMut>()?;
+        let doc = raw.parse::<toml_edit::DocumentMut>().map_err(|e| {
+            let line = e.span().map(|s| raw[..s.start].matches('\n').count() + 1);
+            let line = line.map(|l| format!(" in line {l}")).unwrap_or_default();
+            format!("invalid TOML{line}: {}", e.message().replace('\n', ", "))
+        })?;
+        let names = doc.iter().map(|(name, _)| name);
+        let names = names.filter(|n| !NAMES.contains(n));
+        let mut unknown: Vec<_> = names.map(str::to_owned).collect();
         let text = |key: &str| {
             doc.get(key)
                 .and_then(|v| v.as_str())
@@ -295,6 +324,9 @@ impl Config {
                 )
                 .into());
             }
+            let fields = item.as_table_like().into_iter().flat_map(|t| t.iter());
+            let fields = fields.filter(|(name, _)| !["name", "holds", "status"].contains(name));
+            unknown.extend(fields.map(|(name, _)| format!("components.{code}.{name}")));
             let field = |key: &str| {
                 let value = item.get(key).and_then(|v| v.as_str()).map(str::trim);
                 value.filter(|v| !v.is_empty()).map(str::to_owned)
@@ -494,6 +526,7 @@ impl Config {
             reports,
             branch,
             approve,
+            unknown,
         })
     }
 

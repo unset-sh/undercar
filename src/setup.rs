@@ -890,6 +890,12 @@ pub fn status(root: &Path) -> String {
                     true,
                     &format!("settings in {CONFIG}, codes start with {}", config.product),
                 );
+                for name in &config.unknown {
+                    say(
+                        false,
+                        &format!("a setting called {name}, so that line in {CONFIG} does nothing"),
+                    );
+                }
                 Some(config)
             }
             Err(e) => {

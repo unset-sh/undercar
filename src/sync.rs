@@ -39,6 +39,17 @@ pub fn mode(root: &Path, config: Option<&Config>, part: &str) -> Result<Mode> {
         "notes" | "logs" => Mode::Both,
         _ => Mode::Fetch,
     });
+    // A misspelled part would leave sending on, though someone switched it off.
+    if let Some(name) = snapshot::settings(root, "undercar", "sync")?
+        .iter()
+        .find(|n| !PARTS.iter().any(|p| p.eq_ignore_ascii_case(n)))
+    {
+        let parts = PARTS.join(", ");
+        return Err(format!(
+            "the Git setting undercar.sync.{name} names no part. The parts are {parts}"
+        )
+        .into());
+    }
     let key = format!("undercar.sync.{part}");
     let Some(own) = snapshot::setting(root, &key)? else {
         return Ok(all);

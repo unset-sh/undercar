@@ -289,6 +289,46 @@ fn tests_that_could_not_run_are_no_success() {
 }
 
 #[test]
+fn a_test_whose_program_crashes_after_it_is_no_success() {
+    let repo = Repo::new();
+    let late = "    std::thread::spawn(|| {\n        std::thread::sleep(std::time::Duration::from_millis(100));\n        std::process::abort()\n    });\n    assert_eq";
+    let test = GOOD.replacen("    assert_eq", late, 1);
+    // It is still running when the first one has answered.
+    let slow = "\n#[test]\nfn starts_slowly_too() {\n    std::thread::sleep(std::time::Duration::from_secs(5));\n}\n";
+    repo.write(TESTS, &(test + slow));
+    let (good, page) = repo.summary();
+    assert!(!good, "{page}");
+    has(&page, &["its program crashed, maybe because of it"]);
+}
+
+#[test]
+fn broken_settings_are_said_once_and_never_read_as_none() {
+    let repo = Repo::new();
+    let edit = json!({ "tool_name": "Edit", "tool_input": { "file_path": "src/lib.rs" } });
+    repo.write(".undercar.toml", &format!("{SETTINGS}x = [\n"));
+    let said = repo.event("a", "PreToolUse", edit.clone());
+    has(
+        &said,
+        &["WARNING: .undercar.toml cannot be read", "in line"],
+    );
+    assert_eq!(repo.event("a", "PreToolUse", edit.clone()), "");
+    assert_eq!(repo.stop("a"), "");
+
+    // An agent that breaks them with its last edit hears it when it wants to stop.
+    repo.write(".undercar.toml", SETTINGS);
+    repo.start("b");
+    let path = repo.0.path().join(".undercar.toml");
+    fs::write(&path, [SETTINGS.as_bytes(), b"# caf\xe9\n"].concat()).unwrap();
+    has(&repo.stop("b"), &["cannot be read"]);
+    assert_eq!(repo.stop("b"), "");
+    assert!(!repo.run(&["check"], "").0);
+
+    // Once repaired, the session goes on as if nothing had been.
+    repo.write(".undercar.toml", SETTINGS);
+    has(&repo.event("a", "PreToolUse", edit), &[RULE]);
+}
+
+#[test]
 fn a_unit_test_is_not_taken_for_one_of_the_same_name() {
     let module = |marker: &str, holds: bool| {
         format!(
@@ -940,7 +980,7 @@ fn the_copy_reaches_nothing_outside_and_no_leftover_makes_a_proof() {
 
 #[test]
 fn a_test_that_only_calls_something_new_is_no_proof_in_other_languages() {
-    if Command::new("node").arg("--version").output().is_err() {
+    if lacks("node") {
         return;
     }
     let repo = Repo::new();
@@ -1186,7 +1226,7 @@ fn rust_modules_are_told_apart_by_their_whole_path() {
 
 #[test]
 fn python_counts_only_an_assertion_that_failed() {
-    if Command::new("pytest").arg("--version").output().is_err() {
+    if lacks("pytest") {
         return;
     }
     let head = "import os, lib\n";
@@ -1290,13 +1330,19 @@ fn a_longer_assertion_or_a_lost_twin_is_shown() {
 
 const PYTEST: (&str, &str) = ("pyproject.toml", "[tool.pytest.ini_options]\n");
 
-fn no_pytest() -> bool {
-    Command::new("pytest").arg("--version").output().is_err()
+/// Whether a test has to be left out here. In CI that would look like a test that passed.
+fn lacks(program: &str) -> bool {
+    let lacks = Command::new(program).arg("--version").output().is_err();
+    assert!(
+        !lacks || std::env::var_os("CI").is_none(),
+        "CI needs {program}"
+    );
+    lacks
 }
 
 #[test]
 fn a_test_in_the_copy_finds_no_way_back_to_the_checkout() {
-    if no_pytest() {
+    if lacks("pytest") {
         return;
     }
     let outer = tempfile::tempdir().unwrap();
@@ -1367,7 +1413,7 @@ fn a_test_in_the_copy_finds_no_way_back_to_the_checkout() {
 #[cfg(unix)]
 #[test]
 fn a_link_that_leads_out_only_with_the_new_files_goes_too() {
-    if no_pytest() {
+    if lacks("pytest") {
         return;
     }
     let repo = Repo::new();
@@ -1446,7 +1492,7 @@ fn rust_and_node_count_only_an_assertion_that_failed() {
     );
     assert!(!std::env::temp_dir().join("undercar-test-left").exists());
 
-    if Command::new("node").arg("--version").output().is_err() {
+    if lacks("node") {
         return;
     }
     let repo = worked(
@@ -1479,7 +1525,7 @@ fn rust_and_node_count_only_an_assertion_that_failed() {
 
 #[test]
 fn python_classes_and_files_are_told_apart_by_their_whole_path() {
-    if no_pytest() {
+    if lacks("pytest") {
         return;
     }
     let repo = worked(
@@ -1686,7 +1732,7 @@ fn what_a_test_started_ends_with_it() {
 
 #[test]
 fn a_test_in_the_copy_knows_nothing_of_the_machine() {
-    if no_pytest() {
+    if lacks("pytest") {
         return;
     }
     let home = tempfile::tempdir().unwrap();
@@ -1775,7 +1821,7 @@ fn a_test_in_the_copy_knows_nothing_of_the_machine() {
 
 #[test]
 fn nothing_that_a_test_leaves_in_git_or_locks_counts_for_the_next() {
-    if no_pytest() {
+    if lacks("pytest") {
         return;
     }
     let repo = worked(

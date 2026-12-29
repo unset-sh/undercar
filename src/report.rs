@@ -626,6 +626,19 @@ pub fn problems(files: &Snapshot, index: &Index) -> Vec<String> {
         // Without a naming list there are no names to check.
         return out;
     };
+    out.extend(config.unknown.iter().map(|name| {
+        format!(".undercar.toml: {name} is no setting of this Undercar, so it does nothing. It is misspelled, or Undercar is too old")
+    }));
+    for (path, file) in &files.files {
+        if let Err(why) = &file.text
+            && path.ends_with(".md")
+            && path.starts_with(&format!("{}/", config.notes))
+        {
+            out.push(format!(
+                "{path}: cannot be read, because it is {why}, so no agent sees it"
+            ));
+        }
+    }
     let (mut ids, mut names) = (BTreeMap::new(), BTreeMap::new());
     for (path, text) in files.texts().filter(|(p, _)| p.ends_with(".md")) {
         let named = Code::of_file(path);

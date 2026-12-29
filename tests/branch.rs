@@ -1165,6 +1165,16 @@ fn a_machine_can_keep_its_notes_and_still_get_those_of_others() {
     assert!(place.says("b", &["status"]).contains("undercar.sync.notes"));
     place.swap("b", FREE, "thrice", "twice");
 
+    // Neither does a wrong name, which would leave on what someone switched off.
+    place.git("b", &["config", "--unset", "undercar.sync.notes"]);
+    place.git("b", &["config", "undercar.sync.note", "off"]);
+    let text = place.says("b", &["sync"]);
+    assert!(text.contains("undercar.sync.note names no part"), "{text}");
+    assert_eq!(there(), before);
+    assert!(place.says("b", &["status"]).contains("undercar.sync.note "));
+    place.git("b", &["config", "--unset", "undercar.sync.note"]);
+    place.git("b", &["config", "undercar.sync.notes", "of"]);
+
     // Once it may send again, nothing is missing.
     place.git("b", &["config", "--unset", "undercar.sync.notes"]);
     place.good("b", &["sync", "notes", "--fetch"]);

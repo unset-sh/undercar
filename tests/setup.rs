@@ -534,6 +534,10 @@ fn status_answers_in_every_state() {
     ] {
         assert!(out.contains(&format!("ok      {part}")), "{part}: {out}");
     }
+    let settings = fs::read_to_string(repo.0.path().join(".undercar.toml")).unwrap();
+    repo.write(".undercar.toml", &format!("aprove = []\n{settings}"));
+    let out = repo.good(&["status"]);
+    assert!(out.contains("missing a setting called aprove"), "{out}");
     repo.write(".undercar.toml", "product = 1\n");
     let out = repo.good(&["status"]);
     assert!(

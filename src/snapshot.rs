@@ -110,6 +110,17 @@ pub fn setting(root: &Path, key: &str) -> Result<Option<String>> {
     Ok(value.map(|v| v.to_string()))
 }
 
+/// The names of all Git settings of this machine under `section.part`.
+pub fn settings(root: &Path, section: &str, part: &str) -> Result<Vec<String>> {
+    let repo = open(root)?;
+    let config = repo.config_snapshot();
+    let all = config.sections_by_name(section).into_iter().flatten();
+    let all = all.filter(|s| s.header().subsection_name().is_some_and(|n| *n == *part));
+    Ok(all
+        .flat_map(|s| s.value_names().map(|n| n.to_string()).collect::<Vec<_>>())
+        .collect())
+}
+
 /// The top folder, name and commit of a checkout, without reading its files.
 pub struct Here {
     pub root: PathBuf,
@@ -368,10 +379,13 @@ impl Snapshot {
         uncommitted: usize,
         withheld: Vec<String>,
     ) -> Result<Self> {
-        let config = files
-            .get(".undercar.toml")
-            .and_then(|f| f.text.as_ref().ok());
-        let config = config.map(|raw| Config::parse(raw)).transpose()?;
+        // Settings that cannot be read are not the same as none, which would switch off every rule.
+        let config = files.get(".undercar.toml").map(|f| match &f.text {
+            Ok(raw) => Config::parse(raw),
+            Err(why) => Err((*why).into()),
+        });
+        let config = config.transpose();
+        let config = config.map_err(|e| format!("cannot read .undercar.toml: {e}"))?;
         let folder = repo.workdir().unwrap_or(repo.git_dir());
         let folder = std::fs::canonicalize(folder)?;
         let folder = folder.file_name().map(|n| n.to_string_lossy().into_owned());
