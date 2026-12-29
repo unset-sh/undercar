@@ -4,6 +4,7 @@
 use crate::{
     graph::module,
     links::{join as from_place, matching},
+    related::within,
     symbols::{grammar, symbols},
 };
 use std::{
@@ -802,13 +803,6 @@ fn folder(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(f, _)| f)
 }
 
-fn join(folder: &str, name: &str) -> String {
-    match folder {
-        "" => name.to_owned(),
-        _ => format!("{folder}/{name}"),
-    }
-}
-
 /// Bytes of code that one answer reads for this at most, which takes a few seconds.
 const MOST: usize = 30_000_000;
 /// Files that one answer goes through at most, counted again for each that leads there.
@@ -859,7 +853,7 @@ impl<'a> Map<'a> {
                 (name, &first[..])
             };
             let find = |start: &&str| {
-                let start = join(home, start);
+                let start = within(home, start);
                 if start.ends_with(".rs") {
                     return at.get(&*start).copied();
                 }
@@ -1058,13 +1052,28 @@ impl<'a> Map<'a> {
                 }
             }
         }
+        // Only an import gives a name to the rest of the file. A path such as `pump::pump` does not.
+        let imports = out.edges.len();
         for parts in read.paths {
-            // `Pump::new` after `use crate::pump::Pump`.
-            let known = out.edges.iter().filter(|e| e.whole.is_none());
+            // `Pump::new` after `use crate::pump::Pump`. What stands before `::` is a type or a
+            // module, so a file with this name goes before a function.
+            let known = &out.edges[..imports];
+            let file = known.iter().find(|e| e.whole == Some(parts[0]));
+            let known = known.iter().filter(|e| e.whole.is_none());
             let known = known
                 .flat_map(|e| e.names.iter().map(|n| (e.to, n)))
                 .find(|(_, (_, here))| *here == parts[0]);
-            let (to, item, method) = match known {
+            // Two imports have this name, such as a file and a module in another one. Which of them
+            // is meant depends on the place in the file. A function there cannot be meant.
+            if let (Some((to, (item, _))), Some(file)) = (known, file)
+                && file.to != to
+                && !defines(self.code[to].0, self.code[to].1)
+                    .iter()
+                    .any(|(name, _)| name == item)
+            {
+                continue;
+            }
+            let (to, item, method) = match known.filter(|_| file.is_none()) {
                 Some((to, (item, _))) => (to, *item, parts.get(1)),
                 None => match self.rust(path, &parts, &out.edges) {
                     Some((to, [item, rest @ ..])) => (to, *item, rest.first()),
@@ -1102,7 +1111,7 @@ impl<'a> Map<'a> {
                     if rest.is_empty() {
                         return Some(package.first);
                     }
-                    let inside = [join(home, rest), join(home, &format!("src/{rest}"))];
+                    let inside = [within(home, rest), within(home, &format!("src/{rest}"))];
                     return inside.iter().find_map(|base| self.script_file(base));
                 }
                 name = name.rsplit_once('/')?.0;
@@ -1207,7 +1216,7 @@ impl<'a> Map<'a> {
         get(base.to_owned())
             .or_else(|| WRITTEN.iter().find_map(written))
             .or_else(|| with(base))
-            .or_else(|| with(&join(base, "index")))
+            .or_else(|| with(&within(base, "index")))
     }
 
     fn python(&self, path: &str, up: usize, parts: &[&str]) -> Option<usize> {
@@ -1222,7 +1231,7 @@ impl<'a> Map<'a> {
             for _ in 1..up {
                 home = Some(home).filter(|h| !h.is_empty()).map(folder)?;
             }
-            return file(join(home, &rest).trim_end_matches('/'));
+            return file(within(home, &rest).trim_end_matches('/'));
         }
         if let Some(found) = file(&rest).or_else(|| {
             // With this file, the folder is a package itself and no place to look in.
@@ -1255,7 +1264,7 @@ impl<'a> Map<'a> {
     ) -> Option<(usize, &'p [&'a str])> {
         let get = |path: String| self.at.get(&*path).copied();
         let first = |home: &str| {
-            let file = |name| get(join(home, name));
+            let file = |name| get(within(home, name));
             file("lib.rs").or_else(|| file("main.rs"))
         };
         let here = self.at.get(path).copied()?;
@@ -1265,7 +1274,7 @@ impl<'a> Map<'a> {
             let (home, name) = path.rsplit_once('/').unwrap_or(("", path));
             match name {
                 "lib.rs" | "main.rs" | "mod.rs" => home.to_owned(),
-                _ => join(home, name.trim_end_matches(".rs")),
+                _ => within(home, name.trim_end_matches(".rs")),
             }
         };
         let above = |at: usize| {
@@ -1277,7 +1286,7 @@ impl<'a> Map<'a> {
             );
             let up = (!own).then_some(up)?;
             first(&up)
-                .or_else(|| get(join(&up, "mod.rs")))
+                .or_else(|| get(within(&up, "mod.rs")))
                 .or_else(|| get(format!("{up}.rs")))
         };
         let (start, mut rest) = parts.split_first()?;
@@ -1307,8 +1316,8 @@ impl<'a> Map<'a> {
                 "super" => above(on)?,
                 "self" => on,
                 _ => {
-                    let next = get(join(&home, &format!("{name}.rs")));
-                    match next.or_else(|| get(join(&home, &format!("{name}/mod.rs")))) {
+                    let next = get(within(&home, &format!("{name}.rs")));
+                    match next.or_else(|| get(within(&home, &format!("{name}/mod.rs")))) {
                         Some(next) => next,
                         None => break,
                     }
@@ -1533,7 +1542,7 @@ impl<'a> Map<'a> {
         let stem = name.split_once('.').map_or(name, |(s, _)| s);
         let base = match stem {
             "index" | "__init__" => format!("/{home}"),
-            _ => format!("/{}", join(home, stem)),
+            _ => format!("/{}", within(home, stem)),
         };
         let same = |user: usize| (self.code[user].0.ends_with(".py")) == path.ends_with(".py");
         for (user, file) in self.files.iter().filter(|(u, _)| **u != seed && same(**u)) {

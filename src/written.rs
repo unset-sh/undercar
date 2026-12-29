@@ -1,7 +1,7 @@
 //! The commands with which a repository already checks itself, as its CI, its instructions and its
 //! files of commands write them. A guess from a manifest leaves out what only they say, such as
 //! the features to build with, or that a warning is an error.
-use crate::{links::Source, snapshot::Snapshot, tools::script_in};
+use crate::{links::Source, related::within, snapshot::Snapshot, tools::script_in};
 use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 use serde_json::Value;
 
@@ -386,13 +386,6 @@ fn read(files: &Snapshot, path: &str, script: &Script, out: &mut Vec<Written>) {
                 });
             }
         }
-    }
-}
-
-fn within(folder: &str, path: &str) -> String {
-    match folder {
-        "" => path.to_owned(),
-        _ => format!("{folder}/{path}"),
     }
 }
 

@@ -31,6 +31,8 @@ const ALIKE: &str = "only reads much like";
 const GUESSES: usize = 2;
 /// Names in one reason.
 const NAMES: usize = 3;
+/// Files in the line about those that use other names.
+const OTHERS: usize = 6;
 
 /// Files that a change starts from, with the names in them that it is about.
 pub(crate) type Seeds<'a> = BTreeMap<&'a str, BTreeSet<String>>;
@@ -47,6 +49,11 @@ pub(crate) struct Reach {
     /// Files whose code uses one of the seeds, and those that use one of these, and so on.
     pub direct: usize,
     pub further: usize,
+    /// Files that call something of the same name, without a sign whose it is.
+    pub perhaps: usize,
+    /// Files that use one of the seeds, and as far as we see nothing in it that counts here.
+    /// First come those that ask for a name which the file does not define itself: it can be gone.
+    pub others: BTreeSet<(bool, String)>,
     /// Why a source is missing.
     pub gaps: Vec<String>,
 }
@@ -131,6 +138,10 @@ pub(crate) fn reach(files: &Snapshot, seeds: &Seeds, from: &str) -> Reach {
     let mut guesses = 0;
     for (path, (_, why)) in all {
         if matches!(&why[..], [only] if only.starts_with(ALIKE)) {
+            // The line about other names says more about it.
+            if out.others.iter().any(|(_, p)| p == path) {
+                continue;
+            }
             guesses += 1;
             if guesses > GUESSES {
                 continue;
@@ -143,8 +154,12 @@ pub(crate) fn reach(files: &Snapshot, seeds: &Seeds, from: &str) -> Reach {
 }
 
 fn some<'a>(names: impl Iterator<Item = &'a str>) -> String {
+    first(names, NAMES)
+}
+
+fn first<'a>(names: impl Iterator<Item = &'a str>, most: usize) -> String {
     let all: Vec<_> = names.collect();
-    let more = all.len().saturating_sub(NAMES);
+    let more = all.len().saturating_sub(most);
     let list = all[..all.len() - more].join(", ");
     match more {
         0 => list,
@@ -182,9 +197,11 @@ fn uses<'a>(
             *entry = (score, why);
         }
     };
-    let mut reached = BTreeSet::new();
+    let (mut reached, mut perhaps) = (BTreeSet::new(), BTreeSet::new());
+    let mut by_name = BTreeSet::new();
     for ((target, about), users) in ours.iter().zip(&into) {
         let whole = about.contains("");
+        let mut own = None;
         for link in users {
             let hit = |names: &BTreeSet<&str>| {
                 let hit = names.iter().copied();
@@ -193,9 +210,28 @@ fn uses<'a>(
                 (some(hit), weight)
             };
             let ((sure, much), (maybe, less)) = (hit(&link.sure), hit(&link.maybe));
+            // Who uses only other names of this file mostly has no part in the change. In Undercar,
+            // where many files use the same few, this was half of the answer and right 21 times in
+            // 632. It can still matter, as when a part changed that these names use, so one line
+            // names them all.
+            let mut others = link.sure.union(&link.maybe).filter(|n| **n != "default");
+            if link.leads
+                && !whole
+                && sure.is_empty()
+                && maybe.is_empty()
+                && others.next().is_some()
+            {
+                let own = own.get_or_insert_with(|| all_names(files, target));
+                let there = link.sure.iter().all(|n| own.contains(*n));
+                out.others.insert((there, link.from.to_owned()));
+                continue;
+            }
             if !sure.is_empty() || whole && link.leads {
                 reached.insert(link.from);
+            } else if !maybe.is_empty() && !whole {
+                perhaps.insert(link.from);
             }
+            by_name.insert(link.from);
             put(
                 link.from,
                 0.01 + much + less / 2.0,
@@ -214,6 +250,10 @@ fn uses<'a>(
         }
     }
     reached.retain(|p| !seeds.contains_key(p));
+    perhaps.retain(|p| !seeds.contains_key(p) && !reached.contains(p));
+    out.perhaps = perhaps.len();
+    out.others
+        .retain(|(_, p)| !seeds.contains_key(&**p) && !by_name.contains(&**p));
     out.direct = reached.len();
     out.further = map.further(&reached, &|p| seeds.contains_key(p));
     if !map.skipped.is_empty() {
@@ -233,10 +273,7 @@ fn reason(link: &Link, target: &str, sure: &str, maybe: &str) -> String {
         (false, false) => format!("uses {sure} and perhaps {maybe} of {target} [code]"),
         (true, false) => format!("perhaps uses {maybe} of {target} [guess]"),
         (true, true) if !link.leads => format!("perhaps uses {target} [guess]"),
-        (true, true) if link.sure.iter().all(|n| *n == "default") => {
-            format!("uses {target} [code]")
-        }
-        (true, true) => format!("uses other names of {target} [code]"),
+        (true, true) => format!("uses {target} [code]"),
     }
 }
 
@@ -399,15 +436,41 @@ const AROUND: usize = 6;
 /// Files that `check` names after a change.
 const LEFT: usize = 8;
 
+/// One line for all files that use a seed without a name that counts.
+fn others(reach: &Reach, says: &str) -> String {
+    if reach.others.is_empty() {
+        return String::new();
+    }
+    let mut names: Vec<_> = reach.others.iter().map(|(_, p)| p.as_str()).collect();
+    // One file can stand there twice, for two seeds.
+    let mut seen = BTreeSet::new();
+    names.retain(|p| seen.insert(*p));
+    let names = first(names.into_iter(), OTHERS);
+    format!("  {says}: {names} [code]\n")
+}
+
 /// The section of `links` about one place.
 pub(crate) fn connected(reach: &Reach) -> String {
-    if reach.near.is_empty() {
+    if reach.near.is_empty() && reach.others.is_empty() {
         return String::new();
     }
     let shown = reach.near.len().min(AROUND);
     let mut out = format!("CONNECTED (the closest {shown} of {})\n", reach.near.len());
     out += &lines(reach, AROUND);
+    out += &others(
+        reach,
+        "use this file, and not by this name as far as Undercar sees",
+    );
     out += &used_by(reach);
+    if reach.perhaps > 0 {
+        // Without this line, a method that nothing uses for sure looks as if nothing used it.
+        let besides = if reach.direct > 0 { " besides" } else { "" };
+        let more = count(reach.perhaps, "file");
+        let _ = writeln!(
+            out,
+            "  perhaps used by at least {more}{besides}, where something of this name is called [guess]"
+        );
+    }
     out
 }
 
@@ -438,12 +501,16 @@ pub(crate) fn left(files: &Snapshot, then: &Snapshot) -> String {
     let names = parallel(&changed, |(path, new, old)| altered(path, *new, *old));
     let seeds: Seeds = changed.iter().map(|c| c.0).zip(names).collect();
     let reach = reach(files, &seeds, &then.commit.to_string());
-    if reach.near.is_empty() {
+    if reach.near.is_empty() && reach.others.is_empty() {
         return String::new();
     }
     format!(
-        "\nCONNECTED with your change and not part of it. Each may need nothing\n{}{}",
+        "\nCONNECTED with your change and not part of it. Each may need nothing\n{}{}{}",
         lines(&reach, LEFT),
+        others(
+            &reach,
+            "use a file that changed, and as far as Undercar sees nothing in it that did"
+        ),
         used_by(&reach)
     )
 }

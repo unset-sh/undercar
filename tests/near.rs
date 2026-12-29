@@ -136,8 +136,11 @@ fn a_change_hears_about_files_that_it_left_alone() {
         text.contains("  src/valve.py: uses flow of src/pump.py [code]"),
         "{text}"
     );
+    // It imports the file too, but nothing in it that changed.
+    assert!(!text.contains("src/tap.py: uses"), "{text}");
+    let rest = "  use a file that changed, and as far as Undercar sees nothing in it that did: ";
     assert!(
-        text.contains("  src/tap.py: uses other names of src/pump.py [code]"),
+        text.contains(&format!("{rest}src/tap.py [code]\n")),
         "{text}"
     );
     assert!(text.contains("  used by at least 1 file\n"), "{text}");
@@ -158,7 +161,7 @@ fn a_change_hears_about_files_that_it_left_alone() {
     )]);
     repo.git(&["switch", "--quiet", "work"]);
     let text = repo.connected(&["check", "--since", "main"]);
-    assert!(text.contains("  src/tap.py: uses other names"), "{text}");
+    assert!(text.contains("src/tap.py [code]"), "{text}");
     // Without a change of code there is nothing to say.
     repo.git(&["switch", "--quiet", "main"]);
     repo.write("README.md", "Hello\n");
@@ -181,15 +184,16 @@ fn a_name_with_two_homes_is_no_fact() {
         ),
     ]);
     let text = repo.connected(&["links", "src/disk.rs#read"]);
-    assert!(
-        text.contains("src/app.rs: uses other names of src/disk.rs [code]"),
-        "{text}"
-    );
+    assert!(!text.contains("src/app.rs: uses"), "{text}");
     assert!(
         text.contains("src/log.rs: perhaps uses read of src/disk.rs [guess]"),
         "{text}"
     );
-    assert!(!text.contains("used by at least"), "{text}");
+    assert!(
+        text.contains("  perhaps used by at least 1 file, where"),
+        "{text}"
+    );
+    assert!(!text.contains("  used by at least"), "{text}");
     let text = repo.connected(&["links", "src/disk.rs#sync"]);
     assert!(
         text.contains("src/app.rs: uses sync of src/disk.rs [code]"),
@@ -488,4 +492,107 @@ fn rust_paths_count_in_macros_and_before_the_file_is_named() {
     repo.write("src/deep.rs", &deep);
     let text = repo.connected(&["links", "src/pump.rs#flow"]);
     assert!(text.contains("src/lib.rs: uses flow of"), "{text}");
+}
+
+#[test]
+fn a_function_with_the_name_of_its_file_hides_no_other() {
+    let repo = Repo::new(&[
+        ("Cargo.toml", "[package]\nname = \"water\"\n"),
+        ("src/lib.rs", "pub mod pump;\npub mod valve;\n"),
+        (
+            "src/pump.rs",
+            "pub fn pump() {}\npub fn stop() {}\npub fn wait() {}\n",
+        ),
+        (
+            "src/main.rs",
+            "use water::pump;\nfn main() {\n    pump::pump();\n    pump::stop();\n}\n",
+        ),
+        (
+            "src/valve.rs",
+            "use crate::pump::{self, pump};\npub fn open() {\n    pump();\n    pump::stop();\n}\n",
+        ),
+    ]);
+    let stop = repo.connected(&["links", "src/pump.rs#stop"]);
+    assert!(stop.contains("src/main.rs: uses stop of"), "{stop}");
+    assert!(stop.contains("src/valve.rs: uses stop of"), "{stop}");
+    assert!(stop.contains("used by at least 2 files"), "{stop}");
+    let wait = repo.connected(&["links", "src/pump.rs#wait"]);
+    assert!(!wait.contains("src/main.rs: uses"), "{wait}");
+    assert!(!wait.contains("used by at least"), "{wait}");
+}
+
+#[test]
+fn a_file_that_uses_other_names_is_not_left_out_in_silence() {
+    // More users of one name than the list has room for, and one of a name that is passed on.
+    let user = |n: usize| {
+        let text = format!("use crate::pump::flow;\npub fn go{n}() {{\n    flow();\n}}\n");
+        (format!("src/user{n}.rs"), text)
+    };
+    let users: Vec<_> = (0..9).map(user).collect();
+    let mut files = vec![
+        (
+            "src/lib.rs",
+            "pub mod pump;\npub mod inner;\npub mod zebra;\n",
+        ),
+        (
+            "src/pump.rs",
+            "pub use crate::inner::Valve;\npub fn flow() {}\n",
+        ),
+        ("src/inner.rs", "pub struct Valve;\n"),
+        (
+            "src/zebra.rs",
+            "use crate::pump::{Valve, flow};\npub fn open(_: Valve) {\n    flow();\n}\n",
+        ),
+    ];
+    files.extend(users.iter().map(|(p, t)| (p.as_str(), t.as_str())));
+    let repo = Repo::new(&files);
+    repo.write("src/pump.rs", "pub fn flow() {}\n");
+    let text = repo.connected(&["check", "--since", "HEAD"]);
+    assert!(
+        text.contains("nothing in it that did: src/zebra.rs, src/user0.rs"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_name_with_two_imports_is_no_fact() {
+    let repo = Repo::new(&[
+        (
+            "src/lib.rs",
+            "pub mod pump;\npub mod shape;\npub mod user;\n",
+        ),
+        ("src/pump.rs", "pub fn pump() {}\npub fn stop() {}\n"),
+        ("src/shape.rs", "pub mod pump {\n    pub fn stop() {}\n}\n"),
+        (
+            "src/user.rs",
+            "pub fn a() {\n    use crate::pump;\n    pump::pump();\n}\npub fn b() {\n    use crate::shape::pump;\n    pump::stop();\n}\n",
+        ),
+    ]);
+    let text = repo.connected(&["links", "src/pump.rs#stop"]);
+    assert!(!text.contains("src/user.rs: uses stop"), "{text}");
+    assert!(!text.contains("used by at least"), "{text}");
+    // A function of that name has no parts, so only the file can be meant.
+    repo.write("src/shape.rs", "pub fn pump() {}\n");
+    let text = repo.connected(&["links", "src/pump.rs#stop"]);
+    assert!(text.contains("src/user.rs: uses stop"), "{text}");
+}
+
+#[test]
+fn a_path_that_only_the_settings_explain_stays_a_guess() {
+    let repo = Repo::new(&[
+        (
+            "web/src/Button.ts",
+            "export function size() { return 1; }\nexport function color() { return 2; }\n",
+        ),
+        (
+            "admin/src/page.ts",
+            "import { size } from '@/Button';\nexport const a = size();\n",
+        ),
+    ]);
+    repo.write(
+        "web/src/Button.ts",
+        "export function size() { return 1; }\nexport function color() { return 3; }\n",
+    );
+    let text = repo.connected(&["check", "--since", "HEAD"]);
+    assert!(!text.contains("use a file that changed"), "{text}");
 }
