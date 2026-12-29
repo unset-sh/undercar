@@ -10,7 +10,7 @@ use serde::de::IgnoredAny;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Types that are about certain files, so that an agent sees them there.
-const PLACED: [&str; 7] = ["030", "120", "220", "230", "410", "520", "530"];
+const PLACED: [&str; 6] = ["030", "220", "230", "410", "520", "530"];
 
 /// The sources that a text cites, such as `1` for `[S1]`. An example in code cites nothing.
 fn cited(body: &str) -> BTreeSet<String> {
@@ -94,9 +94,9 @@ pub fn problems(header: &Header, text: &str, yaml: usize) -> Vec<String> {
     let branch = header.scope.as_deref().map(Scope::parse);
     let branch = branch.is_some_and(|s| s.is_ok_and(|s| s.branch.is_some()));
     if header.scope.is_some() && (kind != need::KIND || !branch) {
-        out.push("scope takes OWNER/NAME@BRANCH, and only in a task, for the need behind a branch. A text for the whole repository is a guide".into());
+        out.push("scope takes OWNER/NAME@BRANCH, and only in a task, for the branch that it is worked on. A text for the whole repository is a guide".into());
     }
-    if PLACED.contains(&kind) && header.files.is_empty() && !branch {
+    if PLACED.contains(&kind) && header.files.is_empty() {
         out.push(format!(
             "type {} needs files, so that agents see it there",
             header.kind()

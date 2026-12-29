@@ -34,6 +34,8 @@ pub struct Archived {
     /// The status before.
     pub from: String,
     pub reason: Option<String>,
+    /// Only for a task whose end was proven: the commit at which that was.
+    pub done: Option<String>,
 }
 
 /// Outside evidence. The text cites it as `[S1]`.
@@ -67,7 +69,7 @@ pub struct Header {
     #[serde(default)]
     pub was: Vec<String>,
     pub title: String,
-    /// The branch that a task holds the need of, as `OWNER/NAME@BRANCH`. In old commits it names
+    /// The branch that a task is worked on, as `OWNER/NAME@BRANCH`. In old commits it names
     /// the repository.
     pub scope: Option<String>,
     pub status: String,

@@ -7,6 +7,7 @@ use crate::{
     header::Header,
     links::Source,
     others::{Left, Others, plain},
+    plan,
     snapshot::{self, Snapshot},
 };
 use std::{
@@ -135,7 +136,7 @@ pub(crate) fn main_branch(root: &Path) -> Option<String> {
 }
 
 /// The branch that is checked out.
-fn branch(files: &Snapshot) -> Option<String> {
+pub(crate) fn branch(files: &Snapshot) -> Option<String> {
     let head = files.repository().head_name().ok()??;
     Some(head.shorten().to_string())
 }
@@ -231,8 +232,12 @@ pub(crate) fn told(files: &Snapshot) -> Option<(String, String)> {
     // Without Undercar, a repository has nowhere to keep a record.
     files.config.as_ref()?;
     let Record { path, code, text } = record(files, &branch(files)?)?;
+    let proof = match files.text(path).is_some_and(plan::listed) {
+        true => "",
+        false => " --proof \"WHAT SHOWS IT\"",
+    };
     let out = format!(
-        "The need behind this branch ({path}):\n{text}\nIf the person changes the direction, correct it there and add what changed and why. Before the merge, take the need over into the pull request, then run undercar archive {code}.\n"
+        "The need behind this branch ({path}):\n{text}\nIf the person changes the direction, correct it there and add what changed and why. Before the merge, take the need over into the pull request, then run undercar task done {code}{proof}.\n"
     );
     Some((out, path.to_owned()))
 }
@@ -292,9 +297,8 @@ pub(crate) fn left(files: &Snapshot) -> Vec<String> {
             Left::Merged => "is merged",
         };
         Some(format!(
-            "{path}: its branch {} {what}. If the work is over, keep a reason that lasts in a decision, then run undercar archive {}",
-            scope.branch?,
-            h.code
+            "{path}: its branch {} {what}. If the work is over, keep a reason that lasts in a decision, then run undercar task done {}. If it was given up, run undercar archive {1}",
+            scope.branch?, h.code
         ))
     });
     found.collect()

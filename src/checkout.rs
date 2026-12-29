@@ -8,6 +8,7 @@ use crate::{
     links::{decode, join, matching},
     log,
     need::{self, Scope},
+    others::{Left, Others},
     report,
 };
 use pulldown_cmark::{Event, Parser, Tag};
@@ -28,6 +29,15 @@ pub struct Checkout {
 struct Note {
     path: String,
     header: Header,
+}
+
+fn one<'a>(notes: &'a [Note], code: &str) -> Result<&'a Note> {
+    let found: Vec<_> = notes.iter().filter(|n| n.header.code == code).collect();
+    match found[..] {
+        [note] => Ok(note),
+        [] => Err(format!("no note has the code {code}").into()),
+        _ => Err(format!("two notes have the code {code}").into()),
+    }
 }
 
 fn list(root: &Path) -> Result<BTreeSet<String>> {
@@ -197,28 +207,127 @@ pub struct New<'a> {
     pub by: Vec<&'a str>,
     /// Whether it holds the need behind the branch that is checked out.
     pub branch: bool,
+    /// What has to be true at the end of a task.
+    pub done_when: Vec<&'a str>,
+    /// The link of an issue that has more about a task.
+    pub issue: Option<&'a str>,
 }
 
 /// Puts these fields and the title into a template. A field that the template lacks comes last.
 fn fill(template: &str, title: &str, fields: &[(&str, String)]) -> Option<String> {
-    let (head, body) = template.strip_prefix("---\n")?.split_once("\n---\n")?;
-    let mut lines: Vec<_> = head.lines().map(str::to_owned).collect();
-    for (name, value) in fields {
-        let line = format!("{name}: {value}");
-        let start = format!("{name}:");
-        match lines.iter_mut().find(|l| l.starts_with(&start)) {
-            Some(old) => *old = line,
-            None => lines.push(line),
-        }
-    }
+    let text = fields
+        .iter()
+        .fold(template.to_owned(), |text, (name, value)| {
+            set(&text, name, value)
+        });
+    let (head, body) = text.strip_prefix("---\n")?.split_once("\n---\n")?;
     let body = body.trim_start();
     // The heading of a template is empty.
     let body = body.strip_prefix('#').and_then(|b| b.split_once('\n'));
     let body = body.filter(|(rest, _)| rest.trim().is_empty())?.1;
-    Some(format!(
-        "---\n{}\n---\n\n# {title}\n{body}",
-        lines.join("\n")
-    ))
+    Some(format!("---\n{head}\n---\n\n# {title}\n{body}"))
+}
+
+/// Whether a line of a header goes on with the field above it, such as an item of its list.
+fn goes_on(line: &str) -> bool {
+    let named = line.split_once(':').is_some_and(|(name, _)| {
+        let name = name.trim_matches(['"', '\'']);
+        !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_')
+    });
+    !named && !line.starts_with('#')
+}
+
+/// Gives a field of a header one line with this value, in place of all that it had.
+fn set(text: &str, name: &str, value: &str) -> String {
+    let end = match text.split_inclusive('\n').next() {
+        Some(first) if first.ends_with("\r\n") => "\r\n",
+        _ => "\n",
+    };
+    let line = format!("{name}: {value}{end}");
+    let own = |l: &str| {
+        l.split_once(':')
+            .is_some_and(|(n, _)| n.trim_matches(['"', '\'']) == name)
+    };
+    let (mut out, mut open, mut inside, mut there) = (String::new(), true, false, false);
+    for (i, old) in text.split_inclusive('\n').enumerate() {
+        if open && i > 0 && old.trim_end() == "---" {
+            open = false;
+            if !there {
+                out += &line;
+            }
+        }
+        if open && own(old) {
+            (inside, there) = (true, true);
+            out += &line;
+            continue;
+        }
+        inside &= open && goes_on(old);
+        if !inside {
+            out += old;
+        }
+    }
+    out
+}
+
+/// A template without its questions and with this list, so that nobody has to edit the task that
+/// is made from it. What else a repository wrote into its own template stays. `fields` are those
+/// that get a value later.
+fn complete(template: &str, fields: &[(&str, String)], list: &str) -> Option<String> {
+    let (head, body) = template.strip_prefix("---\n")?.split_once("\n---\n")?;
+    let head: Vec<_> = head
+        .lines()
+        .map(|l| match l.split_once(" #") {
+            Some((before, _)) if !before.contains(['"', '\'']) => before,
+            _ => l,
+        })
+        .collect();
+    let mut out = String::from("---\n");
+    for (i, line) in head.iter().enumerate() {
+        let empty = line.strip_suffix(':').or(line.strip_suffix(": []"));
+        let more = head.get(i + 1).is_some_and(|l| goes_on(l));
+        if more || empty.is_none_or(|name| fields.iter().any(|(f, _)| *f == name)) {
+            out += &format!("{line}\n");
+        }
+    }
+    out += "---\n";
+    let (mut rest, mut text) = (body, String::new());
+    while let Some((before, comment)) = rest.split_once("<!--") {
+        text += before;
+        // Marks the line, so that an item of which nothing is left can go.
+        text.push('\0');
+        rest = comment.split_once("-->")?.1;
+    }
+    text += rest;
+    let (mut placed, mut after) = (false, false);
+    for line in text.lines() {
+        let left = line.replace('\0', "");
+        let bare = left.trim().trim_start_matches(['-', '*']).trim();
+        if line.contains('\0') && matches!(bare, "" | "[ ]") {
+            continue;
+        }
+        let empty = left.trim().is_empty();
+        if after && empty {
+            continue;
+        }
+        // Other items of the template belong to the same list.
+        if after && !left.starts_with(['-', '*']) {
+            out.push('\n');
+        }
+        after = false;
+        // Two empty lines in a row are left where a question stood between them.
+        if !(empty && out.ends_with("\n\n")) {
+            out += &format!("{left}\n");
+        }
+        if !placed && left.trim() == "**Done when:**" {
+            (placed, after) = (true, true);
+            out += &format!("\n{list}");
+        }
+    }
+    let out = out.trim_end();
+    Some(match placed {
+        true => format!("{out}\n"),
+        false => format!("{out}\n\n**Done when:**\n\n{list}"),
+    })
 }
 
 impl Checkout {
@@ -416,28 +525,36 @@ impl Checkout {
             if kind != need::KIND {
                 return Err("only a task can be about a branch".into());
             }
-            let branch = git(&["branch", "--show-current"])?;
-            let branch = branch.trim();
-            if branch.is_empty() {
-                return Err("no branch is checked out".into());
-            }
-            let main = need::main_branch(&self.root);
-            if main.as_deref() == Some(branch) {
-                return Err(format!("{branch} is the main branch, and a record is for the work on another one. A text for the whole repository is a guide").into());
-            }
-            let scope = format!("{}@{branch}", self.config.name);
-            Scope::parse(&scope)?;
-            let notes = self.notes().0;
-            let old = notes
-                .iter()
-                .find(|n| need::names(&n.header, &self.config.name, branch));
-            if let Some(old) = old {
-                return Err(format!("{} is the record of this branch already", old.path).into());
-            }
-            fields.push(("scope", serde_json::to_string(&scope)?));
+            fields.push(("scope", serde_json::to_string(&self.scope("")?)?));
             template = need::TEMPLATE;
         }
-        let text = fill(template, title, &fields)
+        let mut list = String::new();
+        if kind == need::KIND {
+            // What a person asked for may start.
+            if by.iter().any(|b| *b != "agent") {
+                fields.push(("status", "current".into()));
+            }
+            if let Some(issue) = note.issue {
+                fields.push(("issue", serde_json::to_string(issue.trim())?));
+            }
+            for one in &note.done_when {
+                let one = one.trim();
+                if one.is_empty() || one.chars().any(char::is_control) {
+                    return Err("each --done-when takes one line".into());
+                }
+                list += &format!("- [ ] {one}\n");
+            }
+        } else if note.issue.is_some() || !note.done_when.is_empty() {
+            return Err("only a task takes --done-when and --issue".into());
+        }
+        let filled = match (list.is_empty(), note.branch) {
+            (true, _) => fill(template, title, &fields),
+            // Its other questions wait for an answer.
+            (_, true) => fill(template, title, &fields)
+                .map(|t| format!("{}\n\n**Done when:**\n\n{list}", t.trim_end())),
+            _ => complete(template, &fields, &list).and_then(|t| fill(&t, title, &fields)),
+        };
+        let text = filled
             .filter(|t| Header::parse(t).is_ok_and(|(h, _)| h.code == code.to_string()))
             .ok_or_else(|| {
                 format!("{path} is no template that a note can be made from. Undercar's own comes back if you delete it and run undercar upgrade")
@@ -447,6 +564,108 @@ impl Checkout {
         fs::create_dir_all(file.parent().ok_or("expected a notes directory")?)?;
         fs::File::create_new(file)?.write_all(text.as_bytes())?;
         Ok((code, path))
+    }
+
+    /// The scope that names the branch that is checked out. A branch has one task, not counting the
+    /// one with the code `own`.
+    fn scope(&self, own: &str) -> Result<String> {
+        let branch = git(&["branch", "--show-current"])?;
+        let branch = branch.trim();
+        if branch.is_empty() {
+            return Err("no branch is checked out".into());
+        }
+        let main = need::main_branch(&self.root);
+        if main.as_deref() == Some(branch) {
+            return Err(format!("{branch} is the main branch, and a record is for the work on another one. A text for the whole repository is a guide").into());
+        }
+        let scope = format!("{}@{branch}", self.config.name);
+        Scope::parse(&scope)?;
+        let notes = self.notes().0;
+        let mut notes = notes.iter().filter(|n| n.header.code != own);
+        match notes.find(|n| need::names(&n.header, &self.config.name, branch)) {
+            Some(old) => Err(format!("{} is the record of this branch already", old.path).into()),
+            None => Ok(scope),
+        }
+    }
+
+    /// Writes down that a task is worked on here. `by` is a person who said that it may start.
+    pub fn start(&self, code: &str, by: Option<&str>, take_over: bool) -> Result<String> {
+        let notes = self.notes().0;
+        let note = one(&notes, code)?;
+        let h = &note.header;
+        if Code::parse(code).is_none_or(|c| c.kind != need::KIND) {
+            return Err(format!("{code} is no task").into());
+        }
+        if h.is_archived() {
+            return Err(
+                format!("{code} is put away. undercar restore {code} brings it back").into(),
+            );
+        }
+        if by == Some("agent") {
+            return Err("only a person can say that a suggested task may start".into());
+        }
+        if h.status == "proposed" && by.is_none() {
+            return Err(format!("{code} is only a suggestion so far. If a person said yes to it, add --by with their name, or owner").into());
+        }
+        let scope = self.scope(code)?;
+        let old = h.scope.as_deref().filter(|s| *s != scope);
+        if let Some(old) = old
+            && !take_over
+        {
+            let branch = Scope::parse(old)?.branch.unwrap_or(old);
+            let others = Others::new(&self.root);
+            // One that is not here may be new and not pushed yet.
+            let free = others.as_ref().and_then(|o| o.state(branch));
+            let free = matches!(free, Some(Left::Merged));
+            if !free {
+                let last = others.and_then(|o| o.last(branch));
+                let last = last.map_or(
+                    "which nobody pushed so far or which is deleted".into(),
+                    |l| format!("last commit {l}"),
+                );
+                return Err(format!("{code} is worked on at the branch {branch}, {last}. If that was given up, add --take-over").into());
+            }
+        }
+        let mut text = self.read(&note.path).ok_or("cannot read the note")?;
+        text = set(&text, "scope", &serde_json::to_string(&scope)?);
+        if let Some(by) = by {
+            let mut all = h.by();
+            if !all.contains(&by) {
+                all.push(by);
+            }
+            text = set(&text, "by", &serde_json::to_string(&all)?);
+            text = set(&text, "status", "current");
+        }
+        let good = |(new, _): (Header, usize)| {
+            let mut all = h.by();
+            all.extend(by.filter(|b| !h.by().contains(b)));
+            // Whatever way the header was written, nothing else may be lost.
+            new.scope.as_deref() == Some(&scope)
+                && new.by() == all
+                && (new.id, &new.code, &new.title) == (h.id, &h.code, &h.title)
+                && (&new.files, &new.based_on, &new.issue) == (&h.files, &h.based_on, &h.issue)
+        };
+        if !Header::parse(&text).is_ok_and(good) {
+            return Err(format!(
+                "cannot edit the header of {}. Set scope: {scope:?} in it by hand, and status: current with the person under by if they said yes",
+                note.path
+            )
+            .into());
+        }
+        fs::write(self.root.join(&note.path), text)?;
+        Ok(format!("{code} is worked on here now, in {}\n", note.path))
+    }
+
+    /// Puts a task away as done at a commit, with what showed it.
+    pub(crate) fn done(&self, code: &str, commit: &str, why: &str) -> Result<String> {
+        self.set_status(code, |header| {
+            Ok(format!(
+                "status: archived\narchived: {{from: {}, done: {}, reason: {}}}\n",
+                header.status,
+                serde_json::to_string(commit)?,
+                serde_json::to_string(why)?
+            ))
+        })
     }
 
     /// Gives a note a new code, renames its files and updates every mention. Returns a report.
@@ -547,12 +766,7 @@ impl Checkout {
     /// code, and a rule that links to it would need a person's yes for each edit.
     fn set_status(&self, code: &str, lines: impl Fn(&Header) -> Result<String>) -> Result<String> {
         let notes = self.notes().0;
-        let found: Vec<_> = notes.iter().filter(|n| n.header.code == code).collect();
-        let note = match found[..] {
-            [note] => note,
-            [] => return Err(format!("no note has the code {code}").into()),
-            _ => return Err(format!("two notes have the code {code}").into()),
-        };
+        let note = one(&notes, code)?;
         let new = lines(&note.header)?;
         let text = self.read(&note.path).ok_or("cannot read the note")?;
         let mut open = true;

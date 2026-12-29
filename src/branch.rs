@@ -1472,7 +1472,9 @@ impl<'a> Notes<'a> {
     fn unseen(&self, edit: &Edit) -> Option<String> {
         let text = self.read(&edit.path)?;
         let (header, _) = Header::parse(&text).ok()?;
-        let shown = Code::of_file(&edit.path).is_some_and(|c| c.kind == "110") && runs_tests(&text);
+        let shown = Code::of_file(&edit.path).is_some_and(|c| c.kind == "110") && runs_tests(&text)
+            // undercar task lists every task.
+            || crate::tasks::is_task(&edit.path);
         if !header.files.is_empty()
             || header.scope.is_some()
             || !comes_with_files(&edit.path)

@@ -338,6 +338,18 @@ impl Others {
         tips.iter().all(merged).then_some(Left::Merged)
     }
 
+    /// How long ago somebody last committed on a branch. `None` if it is not here.
+    pub(crate) fn last(&self, branch: &str) -> Option<String> {
+        let names = [COPIES, CLONED, "refs/heads/"].map(|p| format!("{p}{branch}"));
+        let ago = |name: &String| {
+            self.git(&["log", "-1", "--format=%ct %cr", name, "--"])
+                .ok()
+        };
+        let all = names.iter().filter_map(ago);
+        let newest = all.max_by_key(|l| l.split(' ').next().and_then(|t| t.parse::<u64>().ok()));
+        Some(newest?.trim().split_once(' ')?.1.to_owned())
+    }
+
     /// The branches whose newest commit is old, whatever file it changed, with `COMMIT:NAME`.
     fn asleep(&self) -> BTreeMap<String, String> {
         let format = "--format=%(committerdate:unix) %(objectname) %(refname)";

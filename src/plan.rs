@@ -6,15 +6,20 @@ use crate::{
     header::Header,
     history,
     links::{Pinned, Source, matching},
+    named::{self, Away, Said, Test},
     report::{Role, count, role},
     snapshot::Snapshot,
 };
 use pulldown_cmark::{Event, Parser, Tag, TagEnd};
-use std::{collections::BTreeSet, fmt::Write};
+use std::{
+    collections::BTreeSet,
+    fmt::Write,
+    time::{Duration, Instant},
+};
 
 /// Places that an answer names before it only counts them.
 const PLACES: usize = 3;
-const FORM: &str = "Write it like: no text `NAME` in `PATH`";
+const FORM: &str = "Write it like: no text `NAME` in `PATH`, or test `NAME` in `PATH`";
 
 /// One line of the list.
 pub(crate) struct Line {
@@ -38,6 +43,8 @@ enum What {
     Text(String, Option<String>),
     /// A package that the project asks for and that its code imports.
     Package(String),
+    /// A test by its name, and its file. Only a run tells whether it passes.
+    Test(String, String),
 }
 
 /// How a promise compares with the files.
@@ -59,7 +66,8 @@ fn path(raw: &str) -> Option<String> {
     good.then(|| parts.join("/"))
 }
 
-/// `` no text `a` in `b` ``, `` text `a` ``, `` no file `a` `` or `` package `a` ``.
+/// `` no text `a` in `b` ``, `` text `a` ``, `` no file `a` ``, `` package `a` `` or
+/// `` test `a` in `b` ``.
 fn promise(line: &str) -> Option<Result<Promise, ()>> {
     let first = line.chars().next()?;
     let line = first.to_lowercase().to_string() + &line[first.len_utf8()..];
@@ -69,8 +77,12 @@ fn promise(line: &str) -> Option<Result<Promise, ()>> {
         None => (true, line),
     };
     let (kind, rest) = rest.split_once(' ')?;
-    if !matches!(kind, "text" | "file" | "package") {
-        return None;
+    if !matches!(kind, "text" | "file" | "package" | "test") {
+        // Only the exact form gets the test run, and a tick must not stand in for that.
+        let before = line.split('`').next().unwrap_or_default().to_lowercase();
+        let mut words = before.split(|c: char| !c.is_alphanumeric());
+        let test = words.any(|w| matches!(w, "test" | "tests")) && line.contains("` in `");
+        return test.then_some(Err(()));
     }
     let text = kind == "text";
     let Some(rest) = rest.strip_prefix('`') else {
@@ -85,8 +97,10 @@ fn promise(line: &str) -> Option<Result<Promise, ()>> {
         .strip_suffix('`')
         .and_then(|rest| match rest.split_once("` in `") {
             Some((a, b)) if text => Some(What::Text(words(a)?, Some(place(b)?))),
+            Some((a, b)) if kind == "test" && there => Some(What::Test(words(a)?, place(b)?)),
             Some(_) => None,
             None if text => Some(What::Text(words(rest)?, None)),
+            None if kind == "test" => None,
             None if kind == "package" => {
                 let name = words(rest)?;
                 (!name.contains(char::is_whitespace)).then_some(What::Package(name))
@@ -123,8 +137,14 @@ fn lines(note: &str) -> Vec<Line> {
     let mut events = Parser::new(body).peekable();
     while let Some(event) = events.next() {
         match event {
-            Event::Start(Tag::Heading { .. }) if items.is_empty() && part == Part::List => {
-                part = Part::Later;
+            Event::Start(Tag::Heading { .. }) if items.is_empty() => {
+                part = match (events.peek(), part) {
+                    (Some(Event::Text(t)), _) if t.trim_end_matches(':') == "Done when" => {
+                        Part::List
+                    }
+                    (_, Part::Other) => Part::Other,
+                    _ => Part::Later,
+                };
             }
             Event::Start(Tag::Paragraph) if items.is_empty() => {
                 let bold = events.next_if_eq(&Event::Start(Tag::Strong)).is_some();
@@ -477,6 +497,18 @@ fn package(files: &Snapshot, name: &str, there: bool) -> State {
     }
 }
 
+/// The one test with this name in a file.
+fn test(files: &Snapshot, name: &str, path: &str) -> Result<Test, String> {
+    let text = files.text(path).ok_or("its file is not here")?;
+    let mut all = named::tests(path, text);
+    all.retain(|t| t.name == name);
+    match all.len() {
+        0 => Err("its file has no such test".into()),
+        1 => Ok(all.remove(0)),
+        _ => Err("its file has several tests with this name".into()),
+    }
+}
+
 /// The first places, and how many more there are.
 fn places(all: &[String]) -> String {
     let first = all[..all.len().min(PLACES)].join(", ");
@@ -508,6 +540,12 @@ impl Promise {
         let (words, place) = match &self.what {
             What::Text(words, place) => (words, place.as_deref()),
             What::Package(name) => return package(files, name, self.there),
+            What::Test(name, path) => {
+                return match test(files, name, path) {
+                    Ok(_) => State::Unsure("undercar task done runs it".into()),
+                    Err(why) => State::Open(why),
+                };
+            }
             What::File(place) => {
                 let withheld = files.withheld.iter().map(String::as_str);
                 let there = files_at(place, all.chain(withheld));
@@ -740,6 +778,98 @@ pub(crate) fn open(files: &Snapshot, path: &str) -> (Vec<String>, usize) {
     (open, hold)
 }
 
+/// Whether a note has such a list.
+pub(crate) fn listed(note: &str) -> bool {
+    !lines(note).is_empty()
+}
+
+/// What shows that a task is done.
+#[derive(Default)]
+pub(crate) struct Proof {
+    /// What is still missing.
+    pub open: Vec<String>,
+    /// How many lines the files or a test prove.
+    pub checked: usize,
+    /// How many lines only have a tick, because nothing else can tell.
+    pub ticked: usize,
+}
+
+/// Compares a task with the files and runs the tests that it names. `told` if whoever asks also
+/// says what shows it, which the note keeps. Only then can a tick stand for a test that nothing
+/// here can run.
+pub(crate) fn prove(files: &Snapshot, path: &str, told: bool, limit: Duration) -> Proof {
+    let lines = files.text(path).map(lines).unwrap_or_default();
+    let mut out = Proof::default();
+    let gone = lines
+        .iter()
+        .filter_map(|l| l.promise.as_ref()?.as_ref().ok()?.gone());
+    let known = history::known(files, None, gone.collect());
+    let mut tests = Vec::new();
+    let unsure = |out: &mut Proof, line: &Line, why: &str| match line.ticked {
+        true => out.ticked += 1,
+        false => out.open.push(format!(
+            "{} (not sure: {why}. Look yourself, then tick it off with [x])",
+            line.text
+        )),
+    };
+    for line in &lines {
+        let promise = match &line.promise {
+            None if line.ticked => {
+                out.ticked += 1;
+                continue;
+            }
+            None => {
+                let text = &line.text;
+                out.open
+                    .push(format!("{text} (once it is so, tick it off with [x])"));
+                continue;
+            }
+            Some(Err(())) => {
+                out.open
+                    .push(format!("{} (not understood. {FORM})", line.text));
+                continue;
+            }
+            Some(Ok(promise)) => promise,
+        };
+        if let What::Test(name, path) = &promise.what
+            && let Ok(test) = test(files, name, path)
+        {
+            tests.push((line, test));
+            continue;
+        }
+        match promise.state(files) {
+            State::Holds if promise.gone().is_some_and(|p| !known.contains(p)) => {
+                unsure(&mut out, line, "no commit here ever had it");
+            }
+            State::Holds => out.checked += 1,
+            State::Open(why) => out.open.push(format!("{} ({why})", line.text)),
+            State::Unsure(why) => unsure(&mut out, line, &why),
+        }
+    }
+    let (lines, tests): (Vec<_>, Vec<_>) = tests.into_iter().unzip();
+    let said = named::run(files, &tests, Instant::now() + limit, &Away::default());
+    for (line, said) in lines.into_iter().zip(said) {
+        let why = match said {
+            Said::Passed => {
+                out.checked += 1;
+                continue;
+            }
+            Said::Unknown(_) if told && line.ticked => {
+                out.ticked += 1;
+                continue;
+            }
+            Said::Unknown(why) => format!(
+                "Undercar can't run it: {why}. Run it yourself, tick it off with [x] and add --proof with what it said"
+            ),
+            Said::Failed(why) => format!("it fails: {why}"),
+            Said::Skipped => "it is skipped".into(),
+            Said::DidNotRun(why) => format!("it did not run: {why}"),
+        };
+        out.open.push(format!("{} ({why})", line.text));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -754,6 +884,7 @@ mod tests {
             "file `docs`",
             "no package `pg`",
             "package `@scope/name`.",
+            "test `it stops` in `src/pump.test.ts`",
         ] {
             assert!(matches!(promise(good), Some(Ok(_))), "{good}");
         }
@@ -769,6 +900,12 @@ mod tests {
             "no file `a.{ts,js}`",
             "no package `a b`",
             "package `a` in `b`",
+            "test `a`",
+            "Test: `a` in `b`",
+            "tests `a` in `b`",
+            "The test `a` in `b` passes",
+            "Unit test `a` in `b`",
+            "no test `a` in `b`",
         ] {
             assert!(matches!(promise(wrong), Some(Err(()))), "{wrong}");
         }
@@ -779,6 +916,8 @@ mod tests {
             "No file changes.",
             "File ticket",
             "package the release",
+            "test the release",
+            "The button `test` in `b` is red",
         ] {
             assert!(promise(other).is_none(), "{other}");
         }
