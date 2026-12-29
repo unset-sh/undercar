@@ -136,10 +136,8 @@ fn a_change_hears_about_files_that_it_left_alone() {
         text.contains("  src/valve.py: uses flow of src/pump.py [code]"),
         "{text}"
     );
-    assert!(
-        text.contains("  src/tap.py: uses other names of src/pump.py [code]"),
-        "{text}"
-    );
+    // It imports the file too, but nothing in it that changed.
+    assert!(!text.contains("src/tap.py: uses"), "{text}");
     assert!(text.contains("  used by at least 1 file\n"), "{text}");
 
     // What the change covers is not named again, and neither is what others did meanwhile.
@@ -158,7 +156,7 @@ fn a_change_hears_about_files_that_it_left_alone() {
     )]);
     repo.git(&["switch", "--quiet", "work"]);
     let text = repo.connected(&["check", "--since", "main"]);
-    assert!(text.contains("  src/tap.py: uses other names"), "{text}");
+    assert!(text.contains("  src/tap.py: "), "{text}");
     // Without a change of code there is nothing to say.
     repo.git(&["switch", "--quiet", "main"]);
     repo.write("README.md", "Hello\n");
@@ -181,14 +179,12 @@ fn a_name_with_two_homes_is_no_fact() {
         ),
     ]);
     let text = repo.connected(&["links", "src/disk.rs#read"]);
-    assert!(
-        text.contains("src/app.rs: uses other names of src/disk.rs [code]"),
-        "{text}"
-    );
+    assert!(!text.contains("src/app.rs: uses"), "{text}");
     assert!(
         text.contains("src/log.rs: perhaps uses read of src/disk.rs [guess]"),
         "{text}"
     );
+    assert!(text.contains("  perhaps used by 1 file more"), "{text}");
     assert!(!text.contains("used by at least"), "{text}");
     let text = repo.connected(&["links", "src/disk.rs#sync"]);
     assert!(
@@ -488,4 +484,31 @@ fn rust_paths_count_in_macros_and_before_the_file_is_named() {
     repo.write("src/deep.rs", &deep);
     let text = repo.connected(&["links", "src/pump.rs#flow"]);
     assert!(text.contains("src/lib.rs: uses flow of"), "{text}");
+}
+
+#[test]
+fn a_function_with_the_name_of_its_file_hides_no_other() {
+    let repo = Repo::new(&[
+        ("Cargo.toml", "[package]\nname = \"water\"\n"),
+        ("src/lib.rs", "pub mod pump;\npub mod valve;\n"),
+        (
+            "src/pump.rs",
+            "pub fn pump() {}\npub fn stop() {}\npub fn wait() {}\n",
+        ),
+        (
+            "src/main.rs",
+            "use water::pump;\nfn main() {\n    pump::pump();\n    pump::stop();\n}\n",
+        ),
+        (
+            "src/valve.rs",
+            "use crate::pump::{self, pump};\npub fn open() {\n    pump();\n    pump::stop();\n}\n",
+        ),
+    ]);
+    let stop = repo.connected(&["links", "src/pump.rs#stop"]);
+    assert!(stop.contains("src/main.rs: uses stop of"), "{stop}");
+    assert!(stop.contains("src/valve.rs: uses stop of"), "{stop}");
+    assert!(stop.contains("used by at least 2 files"), "{stop}");
+    let wait = repo.connected(&["links", "src/pump.rs#wait"]);
+    assert!(!wait.contains("src/main.rs: uses"), "{wait}");
+    assert!(!wait.contains("used by at least"), "{wait}");
 }

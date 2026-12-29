@@ -47,6 +47,8 @@ pub(crate) struct Reach {
     /// Files whose code uses one of the seeds, and those that use one of these, and so on.
     pub direct: usize,
     pub further: usize,
+    /// Files that call something of the same name, without a sign whose it is.
+    pub perhaps: usize,
     /// Why a source is missing.
     pub gaps: Vec<String>,
 }
@@ -182,7 +184,7 @@ fn uses<'a>(
             *entry = (score, why);
         }
     };
-    let mut reached = BTreeSet::new();
+    let (mut reached, mut perhaps) = (BTreeSet::new(), BTreeSet::new());
     for ((target, about), users) in ours.iter().zip(&into) {
         let whole = about.contains("");
         for link in users {
@@ -193,8 +195,16 @@ fn uses<'a>(
                 (some(hit), weight)
             };
             let ((sure, much), (maybe, less)) = (hit(&link.sure), hit(&link.maybe));
+            // Who uses only other names of this file has no part in the change. In Undercar, where
+            // many files use the same few, this was half of the answer and right 21 times in 632.
+            let mut others = link.sure.union(&link.maybe).filter(|n| **n != "default");
+            if !whole && sure.is_empty() && maybe.is_empty() && others.next().is_some() {
+                continue;
+            }
             if !sure.is_empty() || whole && link.leads {
                 reached.insert(link.from);
+            } else if !maybe.is_empty() {
+                perhaps.insert(link.from);
             }
             put(
                 link.from,
@@ -214,6 +224,8 @@ fn uses<'a>(
         }
     }
     reached.retain(|p| !seeds.contains_key(p));
+    perhaps.retain(|p| !seeds.contains_key(p) && !reached.contains(p));
+    out.perhaps = perhaps.len();
     out.direct = reached.len();
     out.further = map.further(&reached, &|p| seeds.contains_key(p));
     if !map.skipped.is_empty() {
@@ -233,10 +245,7 @@ fn reason(link: &Link, target: &str, sure: &str, maybe: &str) -> String {
         (false, false) => format!("uses {sure} and perhaps {maybe} of {target} [code]"),
         (true, false) => format!("perhaps uses {maybe} of {target} [guess]"),
         (true, true) if !link.leads => format!("perhaps uses {target} [guess]"),
-        (true, true) if link.sure.iter().all(|n| *n == "default") => {
-            format!("uses {target} [code]")
-        }
-        (true, true) => format!("uses other names of {target} [code]"),
+        (true, true) => format!("uses {target} [code]"),
     }
 }
 
@@ -408,6 +417,14 @@ pub(crate) fn connected(reach: &Reach) -> String {
     let mut out = format!("CONNECTED (the closest {shown} of {})\n", reach.near.len());
     out += &lines(reach, AROUND);
     out += &used_by(reach);
+    if reach.perhaps > 0 {
+        // Without this line, a method that nothing uses for sure looks as if nothing used it.
+        let more = count(reach.perhaps, "file");
+        let _ = writeln!(
+            out,
+            "  perhaps used by {more} more, which call this name of something [guess]"
+        );
+    }
     out
 }
 

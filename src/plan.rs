@@ -382,6 +382,13 @@ fn is_beside(path: &str) -> bool {
     ) || ends.iter().any(|e| name.ends_with(e))
 }
 
+/// Whether a file is data and no list or setting that a person writes, such as the words of a
+/// language model, where every name stands somewhere.
+fn is_data(path: &str, text: &str) -> bool {
+    const LARGE: usize = 200_000;
+    text.len() > LARGE && language(path).is_none()
+}
+
 /// Whether a file could ask for a package or import it, so that not reading it leaves a doubt.
 fn matters(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
@@ -442,7 +449,7 @@ fn package(files: &Snapshot, name: &str, there: bool) -> State {
             continue;
         }
         let lines = imports(path, text, name);
-        if lines.is_empty() && !is_beside(path) {
+        if lines.is_empty() && !is_beside(path) && !is_data(path, text) {
             named.extend(mentions(path, text, name).map(|line| format!("{path}:{line}")));
         }
         used.extend(lines.into_iter().map(|line| format!("{path}:{line}")));

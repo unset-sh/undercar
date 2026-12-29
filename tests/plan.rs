@@ -408,6 +408,17 @@ fn a_package_that_may_still_be_used_is_not_called_gone() {
             &format!("import q from 'old-queue';\n{}", "// x\n".repeat(300_000)),
             "still imported in big.ts:1",
         ),
+        // The words of a language model are data. The same name in a small list is a doubt.
+        (
+            "words.json",
+            &format!("{{{}\"old-queue\": 1}}", "\"x\": 1,\n".repeat(30_000)),
+            "1 of 1 hold here",
+        ),
+        (
+            "words.json",
+            "[\"old-queue\"]",
+            "its name is still in words.json:1",
+        ),
     ] {
         let repo = Repo::new(list);
         repo.write("Cargo.toml", good);

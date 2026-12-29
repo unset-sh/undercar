@@ -202,7 +202,8 @@ fn above(path: &str, good: impl Fn(&str) -> bool) -> Option<&str> {
     None
 }
 
-fn within(folder: &str, name: &str) -> String {
+/// A path in a folder. The top of the repository is an empty one.
+pub(crate) fn within(folder: &str, name: &str) -> String {
     match folder {
         "" => name.to_owned(),
         _ => format!("{folder}/{name}"),
