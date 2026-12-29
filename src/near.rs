@@ -31,6 +31,8 @@ const ALIKE: &str = "only reads much like";
 const GUESSES: usize = 2;
 /// Names in one reason.
 const NAMES: usize = 3;
+/// Files in the line about those that use other names.
+const OTHERS: usize = 6;
 
 /// Files that a change starts from, with the names in them that it is about.
 pub(crate) type Seeds<'a> = BTreeMap<&'a str, BTreeSet<String>>;
@@ -50,7 +52,8 @@ pub(crate) struct Reach {
     /// Files that call something of the same name, without a sign whose it is.
     pub perhaps: usize,
     /// Files that use one of the seeds, and as far as we see nothing in it that counts here.
-    pub others: BTreeSet<String>,
+    /// First come those that ask for a name which the file does not define itself: it can be gone.
+    pub others: BTreeSet<(bool, String)>,
     /// Why a source is missing.
     pub gaps: Vec<String>,
 }
@@ -135,6 +138,10 @@ pub(crate) fn reach(files: &Snapshot, seeds: &Seeds, from: &str) -> Reach {
     let mut guesses = 0;
     for (path, (_, why)) in all {
         if matches!(&why[..], [only] if only.starts_with(ALIKE)) {
+            // The line about other names says more about it.
+            if out.others.iter().any(|(_, p)| p == path) {
+                continue;
+            }
             guesses += 1;
             if guesses > GUESSES {
                 continue;
@@ -147,8 +154,12 @@ pub(crate) fn reach(files: &Snapshot, seeds: &Seeds, from: &str) -> Reach {
 }
 
 fn some<'a>(names: impl Iterator<Item = &'a str>) -> String {
+    first(names, NAMES)
+}
+
+fn first<'a>(names: impl Iterator<Item = &'a str>, most: usize) -> String {
     let all: Vec<_> = names.collect();
-    let more = all.len().saturating_sub(NAMES);
+    let more = all.len().saturating_sub(most);
     let list = all[..all.len() - more].join(", ");
     match more {
         0 => list,
@@ -190,6 +201,7 @@ fn uses<'a>(
     let mut by_name = BTreeSet::new();
     for ((target, about), users) in ours.iter().zip(&into) {
         let whole = about.contains("");
+        let mut own = None;
         for link in users {
             let hit = |names: &BTreeSet<&str>| {
                 let hit = names.iter().copied();
@@ -203,8 +215,15 @@ fn uses<'a>(
             // 632. It can still matter, as when a part changed that these names use, so one line
             // names them all.
             let mut others = link.sure.union(&link.maybe).filter(|n| **n != "default");
-            if !whole && sure.is_empty() && maybe.is_empty() && others.next().is_some() {
-                out.others.insert(link.from.to_owned());
+            if link.leads
+                && !whole
+                && sure.is_empty()
+                && maybe.is_empty()
+                && others.next().is_some()
+            {
+                let own = own.get_or_insert_with(|| all_names(files, target));
+                let there = link.sure.iter().all(|n| own.contains(*n));
+                out.others.insert((there, link.from.to_owned()));
                 continue;
             }
             if !sure.is_empty() || whole && link.leads {
@@ -234,7 +253,7 @@ fn uses<'a>(
     perhaps.retain(|p| !seeds.contains_key(p) && !reached.contains(p));
     out.perhaps = perhaps.len();
     out.others
-        .retain(|p| !seeds.contains_key(&**p) && !by_name.contains(&**p));
+        .retain(|(_, p)| !seeds.contains_key(&**p) && !by_name.contains(&**p));
     out.direct = reached.len();
     out.further = map.further(&reached, &|p| seeds.contains_key(p));
     if !map.skipped.is_empty() {
@@ -422,8 +441,12 @@ fn others(reach: &Reach, says: &str) -> String {
     if reach.others.is_empty() {
         return String::new();
     }
-    let names = some(reach.others.iter().map(String::as_str));
-    format!("  {says}: {names}\n")
+    let mut names: Vec<_> = reach.others.iter().map(|(_, p)| p.as_str()).collect();
+    // One file can stand there twice, for two seeds.
+    let mut seen = BTreeSet::new();
+    names.retain(|p| seen.insert(*p));
+    let names = first(names.into_iter(), OTHERS);
+    format!("  {says}: {names} [code]\n")
 }
 
 /// The section of `links` about one place.

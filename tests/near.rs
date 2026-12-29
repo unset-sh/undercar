@@ -139,7 +139,10 @@ fn a_change_hears_about_files_that_it_left_alone() {
     // It imports the file too, but nothing in it that changed.
     assert!(!text.contains("src/tap.py: uses"), "{text}");
     let rest = "  use a file that changed, and as far as Undercar sees nothing in it that did: ";
-    assert!(text.contains(&format!("{rest}src/tap.py\n")), "{text}");
+    assert!(
+        text.contains(&format!("{rest}src/tap.py [code]\n")),
+        "{text}"
+    );
     assert!(text.contains("  used by at least 1 file\n"), "{text}");
 
     // What the change covers is not named again, and neither is what others did meanwhile.
@@ -158,7 +161,7 @@ fn a_change_hears_about_files_that_it_left_alone() {
     )]);
     repo.git(&["switch", "--quiet", "work"]);
     let text = repo.connected(&["check", "--since", "main"]);
-    assert!(text.contains("  src/tap.py: "), "{text}");
+    assert!(text.contains("src/tap.py [code]"), "{text}");
     // Without a change of code there is nothing to say.
     repo.git(&["switch", "--quiet", "main"]);
     repo.write("README.md", "Hello\n");
@@ -529,7 +532,7 @@ fn a_file_that_uses_other_names_is_not_left_out_in_silence() {
     let mut files = vec![
         (
             "src/lib.rs",
-            "pub mod pump;\npub mod inner;\npub mod tap;\n",
+            "pub mod pump;\npub mod inner;\npub mod zebra;\n",
         ),
         (
             "src/pump.rs",
@@ -537,7 +540,7 @@ fn a_file_that_uses_other_names_is_not_left_out_in_silence() {
         ),
         ("src/inner.rs", "pub struct Valve;\n"),
         (
-            "src/tap.rs",
+            "src/zebra.rs",
             "use crate::pump::{Valve, flow};\npub fn open(_: Valve) {\n    flow();\n}\n",
         ),
     ];
@@ -546,7 +549,7 @@ fn a_file_that_uses_other_names_is_not_left_out_in_silence() {
     repo.write("src/pump.rs", "pub fn flow() {}\n");
     let text = repo.connected(&["check", "--since", "HEAD"]);
     assert!(
-        text.contains("nothing in it that did: src/tap.rs, src/user"),
+        text.contains("nothing in it that did: src/zebra.rs, src/user0.rs"),
         "{text}"
     );
 }
@@ -568,4 +571,28 @@ fn a_name_with_two_imports_is_no_fact() {
     let text = repo.connected(&["links", "src/pump.rs#stop"]);
     assert!(!text.contains("src/user.rs: uses stop"), "{text}");
     assert!(!text.contains("used by at least"), "{text}");
+    // A function of that name has no parts, so only the file can be meant.
+    repo.write("src/shape.rs", "pub fn pump() {}\n");
+    let text = repo.connected(&["links", "src/pump.rs#stop"]);
+    assert!(text.contains("src/user.rs: uses stop"), "{text}");
+}
+
+#[test]
+fn a_path_that_only_the_settings_explain_stays_a_guess() {
+    let repo = Repo::new(&[
+        (
+            "web/src/Button.ts",
+            "export function size() { return 1; }\nexport function color() { return 2; }\n",
+        ),
+        (
+            "admin/src/page.ts",
+            "import { size } from '@/Button';\nexport const a = size();\n",
+        ),
+    ]);
+    repo.write(
+        "web/src/Button.ts",
+        "export function size() { return 1; }\nexport function color() { return 3; }\n",
+    );
+    let text = repo.connected(&["check", "--since", "HEAD"]);
+    assert!(!text.contains("use a file that changed"), "{text}");
 }

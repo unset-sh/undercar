@@ -1063,9 +1063,14 @@ impl<'a> Map<'a> {
             let known = known
                 .flat_map(|e| e.names.iter().map(|n| (e.to, n)))
                 .find(|(_, (_, here))| *here == parts[0]);
-            // Two imports have this name, such as a file and a function in another one. Which of
-            // them is meant depends on the place in the file.
-            if known.is_some_and(|(to, _)| file.is_some_and(|f| f.to != to)) {
+            // Two imports have this name, such as a file and a module in another one. Which of them
+            // is meant depends on the place in the file. A function there cannot be meant.
+            if let (Some((to, (item, _))), Some(file)) = (known, file)
+                && file.to != to
+                && !defines(self.code[to].0, self.code[to].1)
+                    .iter()
+                    .any(|(name, _)| name == item)
+            {
                 continue;
             }
             let (to, item, method) = match known.filter(|_| file.is_none()) {
