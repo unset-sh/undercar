@@ -23,9 +23,11 @@ The agent that made the change starts one helper with a fresh view. The helper g
 - **Rules and decisions** about the changed files, with the options that a decision rejected.
 - **First the task alone:** one line for each thing that it asks for, done, partly or missing, with its place in the code. Then what the change does that nobody asked for. One list for everything hid a missing part behind small faults.
 - **How to report the rest:** broken rules first, then other faults. Each has the place, what goes wrong and what must hold afterwards, but no fix. "Nothing found" is a good answer.
+- **New code that only tests use** is a finding too. A test can pass although the program never gets there.
+- **What the helper couldn't check,** in every review, so that nobody takes it for fine.
 - **Which state was reviewed:** the last line names the commit, so a later change is visibly not reviewed. With uncommitted files it says that later edits don't show, so the author commits first.
 
-It prints "No review is needed" if only documents changed. Undercar starts no helper and calls no model. The agent does one round, checks each finding and puts the lines about the task, the broken rules and the commit in the pull request, with what came of the rest.
+It prints "No review is needed" if only documents changed. Undercar starts no helper and calls no model. The agent does one round, checks each finding and puts the lines about the task, the broken rules, what stayed unchecked and the commit in the pull request, with what came of the rest.
 
 The helper isn't told what the author thinks of the change. The author passes on only the task.
 
@@ -33,6 +35,7 @@ The helper isn't told what the author thinks of the change. The author passes on
 
 - [A study of 17 designs with 7 models](https://arxiv.org/abs/2610.34577) found a separate reviewer worth 5.9 to 9.5 points on one set of tasks and 3.9 to 6.6 on another, at 1.00 to 1.25 times the cost. The best form had a fresh context, saw the task and the change, could run code and could not edit. One cheap model reviewed for all the others.
 - [A study of 30 pull requests](https://arxiv.org/html/2611.29162) gave agents findings with a place and a goal, but no fix. A mid-sized model with findings then repaired more than the strongest model without them, at about a fifth of the cost. Without a check for removed code, removed features rose from 9 to 65 of 375 runs. The author's company sells such a checker.
+- The two points about unused and unchecked code were proposed by an agent on 29 December 2026, after it read [Decepticon](https://github.com/BitterSecurity/Decepticon/tree/4a2fe170dc0569b2229fe95cee30b06531297c57). A finish check there is written and tested, but no agent in that repository is given it. Nothing measured yet shows that the points help.
 - Four reviewers instead of one added 3.1 points for a third more cost in the first study. One is enough here.
 
 ## Tradeoffs
