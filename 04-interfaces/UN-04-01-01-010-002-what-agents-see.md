@@ -19,8 +19,8 @@ What an earlier agent left unfinished, the rules and requirements that its task 
 
 | Moment | What the agent sees |
 | --- | --- |
-| A person gives the first task | Up to 2 open handoffs from the last 30 days, each with its first sentences, what `Did not work`, and how many commits the main branch got since in files that it names. Then a line that says how many rules and decisions about files there are, and that they appear by themselves |
-| A task names a file or a note | Up to 3 rules, decisions or tasks for each of up to 3 files, and up to 3 named notes. For each file also the lines about its runbook, findings and tests, as below. Last, what a named task (type 120) still has to meet, from its list under `**Done when:**` |
+| A person gives the first task | Up to 2 open handoffs from the last 30 days, each with its first sentences, what `Did not work`, and how many commits the main branch got since in files that it names. Then a line that says how many rules and decisions about files there are, and that they appear by themselves. If the branch has no task, also how many [open tasks](UN-04-01-01-010-009-open-tasks.md) can start |
+| A task names a file or a note | Up to 3 rules, decisions or tasks for each of up to 3 files, and up to 3 named notes. For each file also the lines about its runbook, findings and tests, as below. Last, what a named task (type 120) still has to meet, from its list under `**Done when:**`, and who has it or how to start it |
 | A person writes again and something changed | [What changed since](#what-changed-since-it-last-looked) among the files and notes that the agent saw |
 | The first task or tool on a branch, also after a change of branch | [The need behind the branch](#the-need-behind-a-branch), if somebody wrote it down |
 | Once in each project, at the first task or before the first tool that is not `Read` | [How the person wants agents to work](#how-the-person-wants-agents-to-work), if they wrote it down |
@@ -205,14 +205,14 @@ When a person corrects an agent, the agent offers to save it as guidance, and sa
 A task whose `scope` names a branch, as in `acme/shop@fix/login`, says why that branch exists: the need, when the result is good, and what must stay. `undercar new 00-00-00 task "Why ...?" --branch` makes it. An agent gets what stands above its first section, at most 1,000 bytes, and a reviewer gets it with `undercar check --review`.
 
 - **Undercar asks for a missing one once in a session,** and only when work goes on: after a shortened history, or at the first task on a branch that already has commits of its own. A small change is never asked for one.
-- **Before the merge it goes away again:** its need belongs in the pull request, and `undercar archive` puts the note away. Undercar does not ask again for that branch.
+- **Before the merge it goes away again:** its need belongs in the pull request, and `undercar task done` puts the note away. Undercar does not ask again for that branch.
 - **`undercar check` names one that was left,** if a merge commit names its branch, or if no remote has the branch. Commits alone cannot tell a merged branch from a new one, so a squash or a fast-forward is not named while the branch exists.
 
 Whether it helps is not shown. In six finished branches, a record written at the start would have prevented no detour. It can help whoever goes on with the work. After ten more branches somebody should count, and take it out if it helped nobody.
 
 ## What is really left of a task
 
-A list under `**Done when:**` can hold lines about the code, such as ``no text `oldQueue` in `src/**` `` or ``file `packages/db/**` ``. [plan.rs](../../src/plan.rs) compares them with the files, so a tick is no proof. An agent whose task names the note gets the lines that do not hold, each with the places that are left, and the number of those that do.
+A list under `**Done when:**` can hold lines about the code, such as ``no text `oldQueue` in `src/**` `` or ``file `packages/db/**` ``. [plan.rs](../../src/plan.rs) compares them with the files, so a tick is no proof. An agent whose task names the note gets the lines that do not hold, each with the places that are left, and the number of those that do. Only `undercar task done` runs a test that the list names.
 
 - **`undercar check` compares every current note with such lines,** here and on the main branch at the last fetch. So work that waits on a branch shows. It also asks the history whether a path to be gone was ever there. The hook does not, because that can take seconds.
 - **`undercar check --since` names only what the change finished or undid,** measured from where it began.
