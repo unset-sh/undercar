@@ -415,6 +415,11 @@ fn a_package_that_may_still_be_used_is_not_called_gone() {
             "1 of 1 hold here",
         ),
         (
+            "page.html",
+            &format!("{}import q from 'old-queue';\n", "<br>\n".repeat(50_000)),
+            "its name is still in page.html:50001",
+        ),
+        (
             "words.json",
             "[\"old-queue\"]",
             "its name is still in words.json:1",

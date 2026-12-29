@@ -1058,12 +1058,17 @@ impl<'a> Map<'a> {
             // `Pump::new` after `use crate::pump::Pump`. What stands before `::` is a type or a
             // module, so a file with this name goes before a function.
             let known = &out.edges[..imports];
-            let file = known.iter().any(|e| e.whole == Some(parts[0]));
-            let known = known.iter().filter(|e| !file && e.whole.is_none());
+            let file = known.iter().find(|e| e.whole == Some(parts[0]));
+            let known = known.iter().filter(|e| e.whole.is_none());
             let known = known
                 .flat_map(|e| e.names.iter().map(|n| (e.to, n)))
                 .find(|(_, (_, here))| *here == parts[0]);
-            let (to, item, method) = match known {
+            // Two imports have this name, such as a file and a function in another one. Which of
+            // them is meant depends on the place in the file.
+            if known.is_some_and(|(to, _)| file.is_some_and(|f| f.to != to)) {
+                continue;
+            }
+            let (to, item, method) = match known.filter(|_| file.is_none()) {
                 Some((to, (item, _))) => (to, *item, parts.get(1)),
                 None => match self.rust(path, &parts, &out.edges) {
                     Some((to, [item, rest @ ..])) => (to, *item, rest.first()),

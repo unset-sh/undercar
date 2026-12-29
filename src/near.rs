@@ -49,6 +49,8 @@ pub(crate) struct Reach {
     pub further: usize,
     /// Files that call something of the same name, without a sign whose it is.
     pub perhaps: usize,
+    /// Files that use one of the seeds, and as far as we see nothing in it that counts here.
+    pub others: BTreeSet<String>,
     /// Why a source is missing.
     pub gaps: Vec<String>,
 }
@@ -185,6 +187,7 @@ fn uses<'a>(
         }
     };
     let (mut reached, mut perhaps) = (BTreeSet::new(), BTreeSet::new());
+    let mut by_name = BTreeSet::new();
     for ((target, about), users) in ours.iter().zip(&into) {
         let whole = about.contains("");
         for link in users {
@@ -195,17 +198,21 @@ fn uses<'a>(
                 (some(hit), weight)
             };
             let ((sure, much), (maybe, less)) = (hit(&link.sure), hit(&link.maybe));
-            // Who uses only other names of this file has no part in the change. In Undercar, where
-            // many files use the same few, this was half of the answer and right 21 times in 632.
+            // Who uses only other names of this file mostly has no part in the change. In Undercar,
+            // where many files use the same few, this was half of the answer and right 21 times in
+            // 632. It can still matter, as when a part changed that these names use, so one line
+            // names them all.
             let mut others = link.sure.union(&link.maybe).filter(|n| **n != "default");
             if !whole && sure.is_empty() && maybe.is_empty() && others.next().is_some() {
+                out.others.insert(link.from.to_owned());
                 continue;
             }
             if !sure.is_empty() || whole && link.leads {
                 reached.insert(link.from);
-            } else if !maybe.is_empty() {
+            } else if !maybe.is_empty() && !whole {
                 perhaps.insert(link.from);
             }
+            by_name.insert(link.from);
             put(
                 link.from,
                 0.01 + much + less / 2.0,
@@ -226,6 +233,8 @@ fn uses<'a>(
     reached.retain(|p| !seeds.contains_key(p));
     perhaps.retain(|p| !seeds.contains_key(p) && !reached.contains(p));
     out.perhaps = perhaps.len();
+    out.others
+        .retain(|p| !seeds.contains_key(&**p) && !by_name.contains(&**p));
     out.direct = reached.len();
     out.further = map.further(&reached, &|p| seeds.contains_key(p));
     if !map.skipped.is_empty() {
@@ -408,21 +417,35 @@ const AROUND: usize = 6;
 /// Files that `check` names after a change.
 const LEFT: usize = 8;
 
+/// One line for all files that use a seed without a name that counts.
+fn others(reach: &Reach, says: &str) -> String {
+    if reach.others.is_empty() {
+        return String::new();
+    }
+    let names = some(reach.others.iter().map(String::as_str));
+    format!("  {says}: {names}\n")
+}
+
 /// The section of `links` about one place.
 pub(crate) fn connected(reach: &Reach) -> String {
-    if reach.near.is_empty() {
+    if reach.near.is_empty() && reach.others.is_empty() {
         return String::new();
     }
     let shown = reach.near.len().min(AROUND);
     let mut out = format!("CONNECTED (the closest {shown} of {})\n", reach.near.len());
     out += &lines(reach, AROUND);
+    out += &others(
+        reach,
+        "use this file, and not by this name as far as Undercar sees",
+    );
     out += &used_by(reach);
     if reach.perhaps > 0 {
         // Without this line, a method that nothing uses for sure looks as if nothing used it.
+        let besides = if reach.direct > 0 { " besides" } else { "" };
         let more = count(reach.perhaps, "file");
         let _ = writeln!(
             out,
-            "  perhaps used by {more} more, which call this name of something [guess]"
+            "  perhaps used by at least {more}{besides}, where something of this name is called [guess]"
         );
     }
     out
@@ -455,12 +478,16 @@ pub(crate) fn left(files: &Snapshot, then: &Snapshot) -> String {
     let names = parallel(&changed, |(path, new, old)| altered(path, *new, *old));
     let seeds: Seeds = changed.iter().map(|c| c.0).zip(names).collect();
     let reach = reach(files, &seeds, &then.commit.to_string());
-    if reach.near.is_empty() {
+    if reach.near.is_empty() && reach.others.is_empty() {
         return String::new();
     }
     format!(
-        "\nCONNECTED with your change and not part of it. Each may need nothing\n{}{}",
+        "\nCONNECTED with your change and not part of it. Each may need nothing\n{}{}{}",
         lines(&reach, LEFT),
+        others(
+            &reach,
+            "use a file that changed, and as far as Undercar sees nothing in it that did"
+        ),
         used_by(&reach)
     )
 }

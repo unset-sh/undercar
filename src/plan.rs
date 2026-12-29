@@ -382,11 +382,11 @@ fn is_beside(path: &str) -> bool {
     ) || ends.iter().any(|e| name.ends_with(e))
 }
 
-/// Whether a file is data and no list or setting that a person writes, such as the words of a
-/// language model, where every name stands somewhere.
+/// Whether a file is data, such as the words of a language model, where every name stands
+/// somewhere. Other large files can ask for a package: a page, a notebook, a script.
 fn is_data(path: &str, text: &str) -> bool {
     const LARGE: usize = 200_000;
-    text.len() > LARGE && language(path).is_none()
+    text.len() > LARGE && path.ends_with(".json") && !matters(path)
 }
 
 /// Whether a file could ask for a package or import it, so that not reading it leaves a doubt.

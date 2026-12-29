@@ -138,6 +138,8 @@ fn a_change_hears_about_files_that_it_left_alone() {
     );
     // It imports the file too, but nothing in it that changed.
     assert!(!text.contains("src/tap.py: uses"), "{text}");
+    let rest = "  use a file that changed, and as far as Undercar sees nothing in it that did: ";
+    assert!(text.contains(&format!("{rest}src/tap.py\n")), "{text}");
     assert!(text.contains("  used by at least 1 file\n"), "{text}");
 
     // What the change covers is not named again, and neither is what others did meanwhile.
@@ -184,8 +186,11 @@ fn a_name_with_two_homes_is_no_fact() {
         text.contains("src/log.rs: perhaps uses read of src/disk.rs [guess]"),
         "{text}"
     );
-    assert!(text.contains("  perhaps used by 1 file more"), "{text}");
-    assert!(!text.contains("used by at least"), "{text}");
+    assert!(
+        text.contains("  perhaps used by at least 1 file, where"),
+        "{text}"
+    );
+    assert!(!text.contains("  used by at least"), "{text}");
     let text = repo.connected(&["links", "src/disk.rs#sync"]);
     assert!(
         text.contains("src/app.rs: uses sync of src/disk.rs [code]"),
@@ -511,4 +516,56 @@ fn a_function_with_the_name_of_its_file_hides_no_other() {
     let wait = repo.connected(&["links", "src/pump.rs#wait"]);
     assert!(!wait.contains("src/main.rs: uses"), "{wait}");
     assert!(!wait.contains("used by at least"), "{wait}");
+}
+
+#[test]
+fn a_file_that_uses_other_names_is_not_left_out_in_silence() {
+    // More users of one name than the list has room for, and one of a name that is passed on.
+    let user = |n: usize| {
+        let text = format!("use crate::pump::flow;\npub fn go{n}() {{\n    flow();\n}}\n");
+        (format!("src/user{n}.rs"), text)
+    };
+    let users: Vec<_> = (0..9).map(user).collect();
+    let mut files = vec![
+        (
+            "src/lib.rs",
+            "pub mod pump;\npub mod inner;\npub mod tap;\n",
+        ),
+        (
+            "src/pump.rs",
+            "pub use crate::inner::Valve;\npub fn flow() {}\n",
+        ),
+        ("src/inner.rs", "pub struct Valve;\n"),
+        (
+            "src/tap.rs",
+            "use crate::pump::{Valve, flow};\npub fn open(_: Valve) {\n    flow();\n}\n",
+        ),
+    ];
+    files.extend(users.iter().map(|(p, t)| (p.as_str(), t.as_str())));
+    let repo = Repo::new(&files);
+    repo.write("src/pump.rs", "pub fn flow() {}\n");
+    let text = repo.connected(&["check", "--since", "HEAD"]);
+    assert!(
+        text.contains("nothing in it that did: src/tap.rs, src/user"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_name_with_two_imports_is_no_fact() {
+    let repo = Repo::new(&[
+        (
+            "src/lib.rs",
+            "pub mod pump;\npub mod shape;\npub mod user;\n",
+        ),
+        ("src/pump.rs", "pub fn pump() {}\npub fn stop() {}\n"),
+        ("src/shape.rs", "pub mod pump {\n    pub fn stop() {}\n}\n"),
+        (
+            "src/user.rs",
+            "pub fn a() {\n    use crate::pump;\n    pump::pump();\n}\npub fn b() {\n    use crate::shape::pump;\n    pump::stop();\n}\n",
+        ),
+    ]);
+    let text = repo.connected(&["links", "src/pump.rs#stop"]);
+    assert!(!text.contains("src/user.rs: uses stop"), "{text}");
+    assert!(!text.contains("used by at least"), "{text}");
 }
