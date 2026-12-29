@@ -12,7 +12,7 @@ tags: [] # a subject that the title, the type and the files do not show
 
 # 
 
-<!-- What is left to do. If it waits for something that is no note, add a line such as **Waits for:** the new server -->
+<!-- What is left to do. If it waits for something that is no task or question, add a line of its own such as **Waits for:** the new server -->
 
 **Done when:**
 
