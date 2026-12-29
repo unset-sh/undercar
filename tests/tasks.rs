@@ -152,7 +152,16 @@ fn a_task_is_made_in_one_call_and_needs_no_editing() {
     for want in ["Stop the pump: now", line, "It is quiet", issue] {
         assert!(free.contains(want), "{want}\n{list}");
     }
-    let text = repo.bad(&["new", "00-00-00", "010", "What?", "--done-when", "x"]);
+    let text = repo.bad(&[
+        "new",
+        "00-00-00",
+        "010",
+        "What?",
+        "--by",
+        "agent",
+        "--done-when",
+        "x",
+    ]);
     assert!(text.contains("only a task takes"), "{text}");
 }
 
