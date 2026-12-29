@@ -2,6 +2,7 @@
 //! with links to the lines that need eyes. The agent adds why it is needed and what changed.
 use crate::{
     Result,
+    compare::{self, Compared},
     finish::{Finish, Point, Verdict, Why, changed, explains, id, list, look, plain},
     links::{Source, encode_path},
     named::{Said, Test, tests},
@@ -15,6 +16,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeSet,
     fmt::Write,
+    path::Path,
     time::{Duration, Instant},
 };
 
@@ -155,6 +157,14 @@ fn words(text: &str) -> String {
     plain(text).replace('<', "&lt;")
 }
 
+/// One line for the reports of other tools, if there is something to say.
+fn tools_say(title: &str, all: &[String]) -> Option<String> {
+    let shown = all
+        .iter()
+        .map(|l| format!("`{}`", plain(&l.replace('`', "'"))));
+    (!all.is_empty()).then(|| format!("{title} ({}): {}", all.len(), few(shown)))
+}
+
 fn section(out: &mut String, title: &str, lines: &[String], ask: &str) {
     if lines.is_empty() && ask.is_empty() {
         return;
@@ -177,7 +187,12 @@ fn source(now: &Snapshot, path: &str) -> bool {
         && !(is_test(path) && tests().iter().any(own))
 }
 
-fn write(page: &Page, proof: &std::result::Result<Proof, String>, review: &Review) -> String {
+fn write(
+    page: &Page,
+    proof: &std::result::Result<Proof, String>,
+    review: &Review,
+    tools: &Compared,
+) -> String {
     let all = page.all;
     let (mut good, mut open, mut without) = (Vec::new(), Vec::new(), Vec::new());
     let mut passed = BTreeSet::new();
@@ -261,6 +276,14 @@ fn write(page: &Page, proof: &std::result::Result<Proof, String>, review: &Revie
             if without.len() == 1 { "has" } else { "have" }
         ));
     }
+    checked.extend(tools_say(
+        "**Problems that tools no longer report**",
+        &tools.gone,
+    ));
+    doubts.extend(tools_say(
+        "**Tool reports that nobody can compare**",
+        &tools.unsure,
+    ));
     match review {
         Review::Of(commit, (edited, merged)) if edited.is_empty() && merged.is_empty() => {
             checked.push(format!("**Reviewed at {commit},** and no code changed since."));
@@ -312,7 +335,9 @@ fn write(page: &Page, proof: &std::result::Result<Proof, String>, review: &Revie
         &size,
         "A few bullets, first for the user. Mark what nobody asked for.",
     );
-    section(&mut out, "Look here", &page.look_here(), "");
+    let mut look = page.look_here();
+    look.extend(tools_say("**New problems that tools report**", &tools.new));
+    section(&mut out, "Look here", &look, "");
     section(
         &mut out,
         "Checked",
@@ -362,6 +387,7 @@ pub fn summary(
     now: &Snapshot,
     since: Option<&str>,
     reviewed: Option<&str>,
+    folder: Option<&Path>,
     limit: Duration,
 ) -> Result<(String, Verdict)> {
     let until = Instant::now() + limit;
@@ -392,11 +418,15 @@ pub fn summary(
         true => prove(now, &before, &files, &tests, until).map_err(|e| e.to_string()),
         false => Ok(Proof::default()),
     };
+    let tools = folder
+        .map(|f| compare::reports(now, &before, f))
+        .transpose()?;
     let page = Page {
         now,
         before: &before,
         all: &all,
         web: now.page(),
     };
-    Ok((write(&page, &proof, &review), all.verdict()))
+    let tools = tools.unwrap_or_default();
+    Ok((write(&page, &proof, &review, &tools), all.verdict()))
 }

@@ -4,6 +4,7 @@ pub mod checkout;
 mod client;
 pub mod codes;
 pub mod collect;
+mod compare;
 pub mod computer;
 pub mod connect;
 pub mod environment;

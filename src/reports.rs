@@ -21,7 +21,7 @@ use std::{
 
 /// Where tools write their reports unless they are told otherwise. `reports` in
 /// `.undercar.toml` adds others.
-const USUAL: [&str; 8] = [
+pub(crate) const USUAL: [&str; 8] = [
     "coverage.lcov",
     "coverage.json",
     "coverage/lcov.info",
@@ -36,7 +36,7 @@ const MAX_BYTES: u64 = 64 << 20;
 const NAMES: usize = 3;
 const FAILURES: usize = 3;
 const FINDINGS: usize = 5;
-const MESSAGE: usize = 120;
+pub(crate) const MESSAGE: usize = 120;
 
 /// The part of the code that an answer is about.
 pub struct Place<'a> {
@@ -52,14 +52,14 @@ impl Place<'_> {
     }
 }
 
-fn modified(path: &Path) -> Option<u64> {
+pub(crate) fn modified(path: &Path) -> Option<u64> {
     let time = fs::metadata(path).ok()?.modified().ok()?;
     Some(time.duration_since(UNIX_EPOCH).ok()?.as_secs())
 }
 
 /// The text of a report. It must lie in the repository, because its name comes from a file that
 /// everyone who can change the repository can change.
-fn read(root: &Path, report: &str) -> Result<Option<String>> {
+pub(crate) fn read(root: &Path, report: &str) -> Result<Option<String>> {
     let Ok(path) = fs::canonicalize(root.join(report)) else {
         return Ok(None);
     };
@@ -75,7 +75,7 @@ fn read(root: &Path, report: &str) -> Result<Option<String>> {
 
 /// Finds the file that a report means. A report can name it from the root, from the folder of a
 /// package, or with the path it has on this machine.
-struct Paths<'a> {
+pub(crate) struct Paths<'a> {
     files: &'a Snapshot,
     root: String,
     /// The folder of the report and the folders above it, the nearest first.
@@ -83,7 +83,12 @@ struct Paths<'a> {
 }
 
 impl<'a> Paths<'a> {
-    fn new(files: &'a Snapshot, report: &'a str) -> Self {
+    pub fn new(files: &'a Snapshot, report: &'a str) -> Self {
+        Self::of(files, files.root(), report)
+    }
+
+    /// For a report in another folder, which tells of the same files at an earlier time.
+    pub fn of(files: &'a Snapshot, root: &Path, report: &'a str) -> Self {
         let mut folders = Vec::new();
         let mut at = report;
         while let Some((folder, _)) = at.rsplit_once('/') {
@@ -91,7 +96,7 @@ impl<'a> Paths<'a> {
             at = folder;
         }
         folders.push("");
-        let root = fs::canonicalize(files.root()).unwrap_or_else(|_| files.root().to_owned());
+        let root = fs::canonicalize(root).unwrap_or_else(|_| root.to_owned());
         let root = root.to_string_lossy().replace('\\', "/") + "/";
         Self {
             files,
@@ -100,12 +105,18 @@ impl<'a> Paths<'a> {
         }
     }
 
-    fn find(&self, raw: &str) -> Option<String> {
+    /// A text of the report without the place that the folder has on this machine.
+    pub fn plain(&self, text: &str) -> String {
+        text.replace(&self.root, "")
+    }
+
+    pub fn find(&self, raw: &str) -> Option<String> {
         let raw = raw
             .strip_prefix("file://")
             .unwrap_or(raw)
             .replace('\\', "/");
-        let raw = raw.strip_prefix("./").unwrap_or(&raw);
+        let raw = raw.strip_prefix("%SRCROOT%/").unwrap_or(&raw);
+        let raw = raw.strip_prefix("./").unwrap_or(raw);
         if let Some(path) = raw.strip_prefix(&self.root) {
             return self.files.files.contains_key(path).then(|| path.to_owned());
         }
@@ -276,14 +287,46 @@ pub(crate) fn some<'a>(names: impl ExactSizeIterator<Item = &'a str>) -> String 
 #[derive(Default)]
 pub(crate) struct Case {
     pub name: String,
+    /// The suites around it, the outer one first.
+    pub suite: String,
     pub class: String,
     pub file: String,
     pub failed: bool,
     pub skipped: bool,
     /// It failed at first, and passed when it ran again.
-    flaky: bool,
+    pub flaky: bool,
     message: String,
     text: String,
+}
+
+/// Whether a JUnit report counts failures and names none, as after a crash or a file that could
+/// not be loaded.
+pub(crate) fn nameless(xml: &str, cases: &[Case]) -> bool {
+    let mut reader = quick_xml::Reader::from_str(xml);
+    let (mut counted, mut inside) = (false, false);
+    while let Ok(event) = reader.read_event() {
+        match event {
+            Event::Start(tag) | Event::Empty(tag)
+                if tag.local_name().as_ref().starts_with(b"testsuite") =>
+            {
+                let bad = tag.attributes().flatten().any(|a| {
+                    let number = String::from_utf8_lossy(&a.value).trim().parse::<u64>();
+                    matches!(a.key.as_ref(), b"failures" | b"errors") && number.is_ok_and(|n| n > 0)
+                });
+                counted |= bad;
+            }
+            Event::Start(tag) if tag.local_name().as_ref() == b"testcase" => inside = true,
+            Event::End(tag) if tag.local_name().as_ref() == b"testcase" => inside = false,
+            Event::Start(tag) | Event::Empty(tag)
+                if !inside && matches!(tag.local_name().as_ref(), b"error" | b"failure") =>
+            {
+                return true;
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    counted && !cases.iter().any(|c| c.failed || c.flaky)
 }
 
 /// The tests in a JUnit report. Tools differ in how they nest suites and in which attributes
@@ -294,9 +337,15 @@ pub(crate) fn cases(xml: &str) -> Result<Vec<Case>> {
     let (mut out, mut open): (Vec<Case>, Option<Case>) = (Vec::new(), None);
     // Whether the text now belongs to a failure.
     let mut inside = false;
+    let (mut depth, mut suites) = (0_usize, Vec::new());
     loop {
         let event = reader.read_event().map_err(|_| bad())?;
         let empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(_) => depth += 1,
+            Event::End(_) => depth = depth.saturating_sub(1),
+            _ => {}
+        }
         match event {
             Event::Start(tag) | Event::Empty(tag) => {
                 let mut fields = BTreeMap::new();
@@ -308,8 +357,15 @@ pub(crate) fn cases(xml: &str) -> Result<Vec<Case>> {
                 let mut field = |key: &str| fields.remove(key).unwrap_or_default();
                 let tag = tag.local_name();
                 match (tag.as_ref(), &mut open) {
+                    (b"testsuite", _) if !empty => suites.push(field("name")),
                     (b"testcase", _) => {
+                        // Some tools say only here that a test failed or did not run.
+                        let said = [field("status"), field("result")].map(|s| s.to_lowercase());
+                        let says = |all: &[&str]| said.iter().any(|s| all.contains(&s.as_str()));
                         let case = Case {
+                            suite: suites.join(" "),
+                            failed: says(&["failed", "failure", "error"]),
+                            skipped: says(&["notrun", "disabled", "skipped", "suppressed"]),
                             name: field("name"),
                             class: field("classname"),
                             file: field("file"),
@@ -339,6 +395,7 @@ pub(crate) fn cases(xml: &str) -> Result<Vec<Case>> {
             }
             Event::End(tag) => match tag.local_name().as_ref() {
                 b"testcase" => out.extend(open.take()),
+                b"testsuite" => drop(suites.pop()),
                 b"failure" | b"error" | b"flakyFailure" | b"flakyError" => inside = false,
                 _ => {}
             },
@@ -371,8 +428,8 @@ pub(crate) fn cases(xml: &str) -> Result<Vec<Case>> {
     }
     match open {
         // The run was cut off while it wrote this.
-        Some(_) => Err(bad().into()),
-        None => Ok(out),
+        None if depth == 0 => Ok(out),
+        _ => Err(bad().into()),
     }
 }
 
@@ -493,31 +550,122 @@ fn junit_report(text: &str, paths: &Paths, place: &Place) -> Result<Vec<String>>
 
 /// The parts of a SARIF report that say what is wrong where. The standard has many more.
 #[derive(Deserialize)]
-struct Sarif {
-    runs: Vec<Run>,
-}
-
-#[derive(Deserialize)]
-struct Run {
-    tool: Tool,
-    #[serde(default)]
-    results: Vec<Finding>,
-}
-
-#[derive(Deserialize)]
-struct Tool {
-    driver: Driver,
-}
-
-#[derive(Deserialize)]
-struct Driver {
-    name: String,
+pub(crate) struct Sarif {
+    pub runs: Vec<Run>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Finding {
+pub(crate) struct Run {
+    pub tool: Tool,
+    /// The outer `None` means that the report does not have it, the inner one that it has `null`.
+    #[serde(default, deserialize_with = "given")]
+    results: Option<Option<Vec<Finding>>>,
+    #[serde(default)]
+    pub invocations: Option<Vec<Invocation>>,
+    /// Which of several runs of one tool this is, such as one for each language.
+    pub automation_details: Option<Details>,
+    /// The files that a result can name by number.
+    #[serde(default)]
+    artifacts: Option<Vec<Listed>>,
+}
+
+fn given<'de, D: serde::Deserializer<'de>>(
+    from: D,
+) -> std::result::Result<Option<Option<Vec<Finding>>>, D::Error> {
+    Option::deserialize(from).map(Some)
+}
+
+impl Run {
+    /// Without a list, the tool did not get as far as looking. An empty one says that all is well.
+    pub fn results(&self) -> Option<&Vec<Finding>> {
+        self.results.as_ref()?.as_ref()
+    }
+}
+
+#[derive(Deserialize)]
+struct Listed {
+    location: Option<Artifact>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Invocation {
+    pub execution_successful: Option<bool>,
+    #[serde(default)]
+    tool_execution_notifications: Option<Vec<Notice>>,
+    #[serde(default)]
+    tool_configuration_notifications: Option<Vec<Notice>>,
+}
+
+/// What a tool says about its own run, such as a file that it could not read.
+#[derive(Deserialize)]
+struct Notice {
+    level: Option<String>,
+    message: Option<Message>,
+}
+
+impl Invocation {
+    /// The first line of each trouble that the tool had.
+    pub fn troubles(&self) -> impl Iterator<Item = &str> {
+        let all = [
+            &self.tool_execution_notifications,
+            &self.tool_configuration_notifications,
+        ];
+        let all = all.into_iter().flatten().flatten();
+        // The standard says that one without a level is a warning.
+        let bad = all.filter(|n| !matches!(n.level.as_deref(), Some("none" | "note")));
+        bad.map(|n| {
+            let text = n.message.as_ref().and_then(|m| m.text.as_deref());
+            text.and_then(|t| t.lines().next())
+                .unwrap_or("no reason given")
+        })
+    }
+}
+
+#[derive(Deserialize)]
+pub(crate) struct Details {
+    pub id: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct Tool {
+    pub driver: Driver,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Driver {
+    pub name: String,
+    version: Option<Value>,
+    semantic_version: Option<Value>,
+    #[serde(default)]
+    rules: Option<Vec<Rule>>,
+}
+
+#[derive(Deserialize)]
+struct Rule {
+    id: Option<String>,
+}
+
+impl Driver {
+    pub fn version(&self) -> Option<String> {
+        let found = self.semantic_version.as_ref().or(self.version.as_ref())?;
+        Some(
+            found
+                .as_str()
+                .map_or_else(|| found.to_string(), str::to_owned),
+        )
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Finding {
     rule_id: Option<String>,
+    rule: Option<Rule>,
+    rule_index: Option<i64>,
+    baseline_state: Option<String>,
     level: Option<String>,
     /// Anything but `fail` is no problem, such as `pass`.
     kind: Option<String>,
@@ -530,42 +678,88 @@ struct Finding {
 }
 
 #[derive(Deserialize)]
-struct Message {
+pub(crate) struct Message {
     text: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Location {
+pub(crate) struct Location {
     physical_location: Option<Physical>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Physical {
+pub(crate) struct Physical {
     artifact_location: Option<Artifact>,
     region: Option<Region>,
 }
 
 #[derive(Deserialize)]
-struct Artifact {
+pub(crate) struct Artifact {
     uri: Option<String>,
+    index: Option<i64>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Region {
+pub(crate) struct Region {
     start_line: Option<usize>,
+}
+
+impl Finding {
+    /// Whether the tool found a problem at all.
+    pub fn counts(&self) -> bool {
+        self.kind.as_deref().is_none_or(|k| k == "fail")
+            && self.baseline_state.as_deref() != Some("absent")
+    }
+
+    /// Whether a person decided to live with it.
+    pub fn quiet(&self) -> bool {
+        self.suppressions.as_ref().is_some_and(|s| !s.is_empty())
+    }
+
+    /// The first line of what the tool says.
+    pub fn message(&self) -> &str {
+        let text = self.message.text.as_deref().unwrap_or_default();
+        text.lines().next().unwrap_or_default()
+    }
+
+    pub fn rule<'a>(&'a self, run: &'a Run) -> Option<&'a str> {
+        let named = self.rule.as_ref().and_then(|r| r.id.as_deref());
+        let listed = || {
+            let at = usize::try_from(self.rule_index?).ok()?;
+            run.tool.driver.rules.as_ref()?.get(at)?.id.as_deref()
+        };
+        self.rule_id.as_deref().or(named).or_else(listed)
+    }
+
+    /// The first file that it names, as the report writes it, and the line there.
+    pub fn first(&self, run: &Run) -> Option<(String, Option<usize>)> {
+        self.locations.iter().find_map(|l| {
+            let at = l.physical_location.as_ref()?;
+            let file = at.artifact_location.as_ref()?;
+            let listed = || {
+                let at = usize::try_from(file.index?).ok()?;
+                let file = run.artifacts.as_ref()?.get(at)?.location.as_ref()?;
+                file.uri.as_deref()
+            };
+            let uri = file.uri.as_deref().or_else(listed)?;
+            Some((decode(uri), at.region.as_ref().and_then(|r| r.start_line)))
+        })
+    }
 }
 
 fn sarif_report(text: &str, paths: &Paths, place: &Place) -> Result<Vec<String>> {
     let all: Sarif = serde_json::from_str(text).map_err(|_| "it is not valid SARIF")?;
     let mut out = Vec::new();
     for run in all.runs {
+        if matches!(run.results, Some(None)) {
+            out.push(format!("{} did not finish", run.tool.driver.name));
+        }
         let mut found = Vec::new();
-        for f in &run.results {
-            let quiet = f.suppressions.as_ref().is_some_and(|s| !s.is_empty());
-            if quiet || f.kind.as_deref().is_some_and(|k| k != "fail") {
+        for f in run.results().into_iter().flatten() {
+            if f.quiet() || !f.counts() {
                 continue;
             }
             let at = f.locations.iter().filter_map(|l| {
@@ -606,8 +800,7 @@ fn sarif_report(text: &str, paths: &Paths, place: &Place) -> Result<Vec<String>>
                 1 => format!(", line {places}"),
                 _ => format!(", lines {places}"),
             };
-            let text = f.message.text.as_deref().unwrap_or_default();
-            let text = text.lines().next().unwrap_or_default();
+            let text = f.message();
             let text = &text[..text.floor_char_boundary(MESSAGE)];
             out.push(format!("  {level} {rule}{at}: {text}"));
         }
@@ -619,16 +812,33 @@ fn sarif_report(text: &str, paths: &Paths, place: &Place) -> Result<Vec<String>>
     Ok(out)
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Kind {
+    Tests,
+    Problems,
+    Coverage,
+}
+
+/// What a report is about, by its text, and where that text really starts.
+pub(crate) fn kind(text: &str) -> (Kind, &str) {
+    let start = text.trim_start_matches('\u{feff}').trim_start();
+    let runs = || start.contains("\"runs\"") && !start.contains("\"executed_lines\"");
+    let kind = match start.starts_with('{') {
+        _ if start.starts_with('<') => Kind::Tests,
+        true if runs() => Kind::Problems,
+        _ => Kind::Coverage,
+    };
+    (kind, start)
+}
+
 /// What one report says about a place. It is recognized by its text, because names vary.
 fn say(files: &Snapshot, report: &str, text: &str, place: &Place) -> Result<Vec<String>> {
     let paths = Paths::new(files, report);
-    let start = text.trim_start_matches('\u{feff}').trim_start();
-    if start.starts_with('<') {
-        return junit_report(start, &paths, place);
-    }
-    if start.starts_with('{') && start.contains("\"runs\"") && !start.contains("\"executed_lines\"")
-    {
-        return sarif_report(start, &paths, place);
+    let (kind, start) = kind(text);
+    match kind {
+        Kind::Tests => return junit_report(start, &paths, place),
+        Kind::Problems => return sarif_report(start, &paths, place),
+        Kind::Coverage => {}
     }
     let coverage = match start.starts_with('{') {
         true => python_report(start, &paths, place.path)?,
