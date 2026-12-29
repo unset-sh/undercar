@@ -24,7 +24,7 @@ use crate::{
     share::{EVERY, start},
     since, skills,
     snapshot::{self, Snapshot},
-    symbols, sync,
+    symbols, sync, tasks,
     touched::{self, Written},
     work::{self, Moment},
 };
@@ -1412,14 +1412,20 @@ fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
     }
     let mine = log.rows.iter().filter(|r| r.agent.is_empty());
     let seen: HashSet<&str> = mine.filter_map(Row::file).collect();
+    let mut free = String::new();
     // The agent can have gone over to another branch since the last time.
     if let Some((words, path)) = need::told(&files).filter(|(_, p)| !seen.contains(p.as_str())) {
         text += &words;
         rows.push(shown(log, TOOL, &path, "", ""));
     } else if first {
         text += &unrecorded(&files, log, &log.rows, false, &mut rows);
+        free = tasks::brief(&files).unwrap_or_default();
     }
     let named = mentioned(prompt, cwd, &files, &log.here.root);
+    // Whoever is given a task does not look for one.
+    if !named.iter().any(|p| tasks::is_task(p)) {
+        text += &free;
+    }
     let (notes, paths): (Vec<_>, Vec<_>) = named.iter().partition(|p| Code::of_file(p).is_some());
     let mut last = String::new();
     let asked: Vec<_> = notes.iter().take(NOTES).map(|n| n.as_str()).collect();
@@ -1432,6 +1438,7 @@ fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
         let known = |p: &str| seen.contains(p) || rows.iter().any(|r| r.target == p);
         text += &elsewhere(&files, &index, note, &asked, known);
         last += &open_requirements(&files, note).unwrap_or_default();
+        last += &tasks::how(&files, note).unwrap_or_default();
         rows.push(shown(log, TOOL, note, "", age(stale(&index, note, ""))));
     }
     for path in paths.into_iter().take(FILES) {

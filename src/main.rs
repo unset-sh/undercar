@@ -12,7 +12,7 @@ use undercar::{
     graph, guides, hook, hooks, import, install, interview, log, marks, new_repository, page,
     report, review, setup, skills,
     snapshot::{self, Snapshot},
-    sync, tools, usage, work,
+    sync, tasks, tools, usage, work,
 };
 
 /// How long a person or agent waits for a server.
@@ -248,7 +248,29 @@ fn checkout_command() -> Command {
                 )
                 .arg(arg!(--"based-on" <CODE> "An earlier note that it rests on").action(ArgAction::Append))
                 .arg(arg!(--by <NAME> "Who decided or asked for it, if not whoever runs this").action(ArgAction::Append))
-                .arg(arg!(--branch "A task that says why the branch you are on exists, for whoever goes on with it")),
+                .arg(arg!(--branch "A task that says why the branch you are on exists, for whoever goes on with it"))
+                .arg(
+                    arg!(--"done-when" <LINE> "What has to be true at the end of a task, such as: test `NAME` in `PATH`")
+                        .action(ArgAction::Append),
+                )
+                .arg(arg!(--issue <LINK> "The issue that has more about a task")),
+        )
+        .subcommand(
+            Command::new("task")
+                .about("Show the open tasks: which can start, who has the others and what they wait for")
+                .subcommand(
+                    Command::new("start")
+                        .about("Say that you work on a task, on the branch you are on")
+                        .arg(arg!(<CODE> "The task's code"))
+                        .arg(arg!(--by <NAME> "The person who said that a suggested task may start"))
+                        .arg(arg!(--"take-over" "Take it from another branch that was given up")),
+                )
+                .subcommand(
+                    Command::new("done")
+                        .about("Put a task away as done, if all under \"Done when\" holds. Runs the tests that it names")
+                        .arg(arg!(<CODE> "The task's code"))
+                        .arg(arg!(--proof <WORDS> "What shows it, for a task without such a list")),
+                ),
         )
         .subcommand(
             Command::new("move")
@@ -806,6 +828,23 @@ fn command(args: &clap::ArgMatches) -> Result<bool> {
         return Ok(true);
     }
     let checkout = Checkout::open()?;
+    if name == "task" {
+        let Some((step, args)) = args.subcommand() else {
+            print!("{}", tasks::list(&Snapshot::worktree()?));
+            return Ok(true);
+        };
+        let word = |key: &str| args.get_one::<String>(key).map(String::as_str);
+        let code = word("CODE").unwrap();
+        if step == "start" {
+            let text = checkout.start(code, word("by"), args.get_flag("take-over"))?;
+            print!("{text}");
+            return Ok(true);
+        }
+        let files = Snapshot::worktree()?;
+        let (text, good) = tasks::done(&checkout, &files, code, word("proof"), SUMMARY)?;
+        print!("{text}");
+        return Ok(good);
+    }
     let text = |key: &str| args.get_one::<String>(key).map(String::as_str);
     let list = |key: &str| -> Vec<&str> {
         let values = args.get_many::<String>(key).into_iter().flatten();
@@ -824,12 +863,15 @@ fn command(args: &clap::ArgMatches) -> Result<bool> {
                 based_on: list("based-on"),
                 by: list("by"),
                 branch: args.get_flag("branch"),
+                done_when: list("done-when"),
+                issue: text("issue"),
             })?;
             println!("{code} {path}");
             // Where notes are saved with Undercar, that says it once the text is written. A script
             // may read what is printed, so this goes beside it.
             if list("file").is_empty()
-                && !args.get_flag("branch")
+                // undercar task lists every task.
+                && code.kind != "120"
                 && checkout.config.branch.is_none()
                 && hook::comes_with_files(&path)
             {
@@ -847,10 +889,16 @@ fn command(args: &clap::ArgMatches) -> Result<bool> {
             "{}",
             checkout.relocate(must("CODE"), must("COMPONENT"), text("TYPE"))?
         ),
-        "archive" => print!(
-            "{}",
-            checkout.archive(must("CODE"), text("reason"), text("replaced-by"))?
-        ),
+        "archive" => {
+            let code = must("CODE");
+            let (reason, new) = (text("reason"), text("replaced-by"));
+            print!("{}", checkout.archive(code, reason, new)?);
+            if new.is_none() && codes::Code::parse(code).is_some_and(|c| c.kind == "120") {
+                println!(
+                    "It counts as given up. If it is done, run undercar restore {code}, then undercar task done {code}"
+                );
+            }
+        }
         "restore" => print!("{}", checkout.restore(must("CODE"))?),
         _ if args.get_flag("write") => checkout.write_codes()?,
         _ => print!("{}", checkout.config.list()),

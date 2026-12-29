@@ -1173,8 +1173,9 @@ fn a_task_note_comes_with_what_is_still_open() {
     let repo = Repo::new();
     let list = "Make it quiet.\n\n**Done when:**\n\n- [x] It turns.\n- [ ] It is *quiet*, below\n  `40` dB.\n- **Size:** it fits.\n\nMore.\n\n- Not this\n";
     let path = repo.note("WA-00-00-00-120-001", list);
-    let end =
-        format!("The task is done when ({path}):\n- It is quiet, below 40 dB.\n- Size: it fits.\n");
+    let end = format!(
+        "The task is done when ({path}):\n- It is quiet, below 40 dB.\n- Size: it fits.\nBefore you work on it: undercar task start WA-00-00-00-120-001. At its end: undercar task done WA-00-00-00-120-001\n"
+    );
     let text = repo.task("Do WA-00-00-00-120-001");
     assert!(
         text.starts_with(

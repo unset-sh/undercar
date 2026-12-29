@@ -254,8 +254,9 @@ fn a_branch_has_one_record_and_the_main_branch_none() {
     let text = error();
     assert!(text.contains(&format!("{path} is the record")), "{text}");
     let code = path.rsplit('/').next().unwrap()[..19].to_owned();
-    assert!(repo.task("a").contains(&format!("undercar archive {code}")));
-    repo.good("repo", &["archive", &code]);
+    let done = format!("undercar task done {code} --proof");
+    assert!(repo.task("a").contains(&done));
+    repo.good("repo", &["task", "done", &code, "--proof", "It is quick"]);
     assert!(!repo.task("b").contains("People wait"));
     repo.commit("repo");
     assert!(!repo.task("c").contains(ASKS), "it was put away");

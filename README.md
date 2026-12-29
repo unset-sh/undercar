@@ -72,12 +72,32 @@ A plan is easily ticked off while the old helper still has callers, or while the
 - file `packages/db/**`
 - no package `old-queue`
 - package `bullmq`
+- test `keeps its jobs` in `apps/api/src/queue.test.ts`
 - [ ] The queue survives a restart.
 ```
 
 `undercar check` compares all but the last with your files and with the main branch at the last fetch, whatever is ticked off. It names the places that are left, and work that is only on your branch. `undercar check --since origin/main` says what your change finished, and what it undid. An agent whose task names the note gets only what is really left.
 
-Words are found where they stand alone, in upper and lower case as written, and in comments too. Without `in`, Undercar looks everywhere but in the notes. A package is gone when no list of packages asks for it and no code imports it. It is there when both are so. Undercar reads `package.json`, `Cargo.toml`, `pyproject.toml`, `go.mod` and `requirements.txt`, and says so where a list can't be read or the name still stands somewhere else. Some packages have another name in code, such as `PyYAML` and `import yaml`: then add a line `no text` with that name. In a path, `*` stays in one folder and `**` does not, and brackets mean themselves. Lines of this form count anywhere below the label. Other points belong in the first list, or need a box `[ ]`, because further down a list may be only text. A line that looks like these but has another form is reported. So is a path to be gone that no commit here ever had. After you write a plan, `undercar check` should call its lines "not yet". One that already holds may have a slip in its words, which nothing can notice. This can't tell whether somebody wrote the same logic again under another name. That needs a reviewer.
+Words are found where they stand alone, in upper and lower case as written, and in comments too. Without `in`, Undercar looks everywhere but in the notes. A package is gone when no list of packages asks for it and no code imports it. It is there when both are so. Undercar reads `package.json`, `Cargo.toml`, `pyproject.toml`, `go.mod` and `requirements.txt`, and says so where a list can't be read or the name still stands somewhere else. Some packages have another name in code, such as `PyYAML` and `import yaml`: then add a line `no text` with that name. In a path, `*` stays in one folder and `**` does not, and brackets mean themselves. Lines of this form count anywhere below the label. Other points belong in the first list, or need a box `[ ]`, because further down a list may be only text. A line that looks like these but has another form is reported. So is a path to be gone that no commit here ever had. After you write a plan, `undercar check` should call its lines "not yet". One that already holds may have a slip in its words, which nothing can notice. This can't tell whether somebody wrote the same logic again under another name. That needs a reviewer. It also doesn't run a test that the list names, but [`undercar task done`](#keep-track-of-tasks) does.
+
+### Keep track of tasks
+
+A task is a note, too, so it lies beside the decisions it carries out and every agent finds it.
+
+```sh
+undercar new 00-00-00 task "Replace the old queue" --by Kim --done-when "no package \`old-queue\`"
+undercar task                       # which can start, who has the others, and what they wait for
+undercar task start UN-00-00-00-120-004    # you work on it, on the branch you are on
+undercar task done UN-00-00-00-120-004     # puts it away if all under "Done when" holds
+```
+
+- **Who has it** is a branch, because Git knows whether somebody still works there. `start` refuses a task that another branch has, and says when that one had its last commit. `--take-over` takes it anyway.
+- **What it waits for:** each open task or question under `based_on`, which `--based-on` fills in, and whatever stands behind `**Waits for:**` in its text. Once the other one is done or answered, the task can start by itself. If the other was given up, the list says so.
+- **Done needs a proof.** `done` compares the lines with your files and runs the tests they name. A tick counts only where nothing else can tell. A task without a list needs `--proof` with what shows it. The note keeps the commit and how many lines were checked or only ticked off. `undercar archive` puts away a task that was given up.
+- **A task that an agent thought of is a suggestion.** It can start once a person agrees: `undercar task start CODE --by Kim`. One made with `--by` and a person's name can start at once.
+- **A task has no copy of an issue.** `--issue LINK` leads there, and what people say about it stays there. Undercar doesn't ask GitHub whether the issue is closed.
+
+An agent whose branch has no task hears once per session how many can start. Others see your task and that you started it after `undercar save`, or your next push if the notes have no branch of their own. Until then two agents can start the same one.
 
 ### See how far a change reaches
 
@@ -216,7 +236,7 @@ Undercar compares `scope` with the address that Git has for `origin`, not with w
 
 ### The need behind a branch
 
-Whoever goes on with the work of a branch should know why it exists. `undercar new 00-00-00 task "Why does the login wait?" --branch` makes a note with a few lines for that: the need, when the result is good, and what must stay. Its `scope` names the branch, as in `acme/shop@fix/login`. The next agent on that branch gets it with its first task, a reviewer with `undercar check --review`, and `undercar check` names those whose branch is merged with a merge commit or is not here, so that `undercar archive` can put them away. After a squash, that shows only once the branch is deleted. Undercar asks an agent for one only when work goes on over several sessions or a long one.
+Whoever goes on with the work of a branch should know why it exists. `undercar new 00-00-00 task "Why does the login wait?" --branch` makes a note with a few lines for that: the need, when the result is good, and what must stay. Its `scope` names the branch, as in `acme/shop@fix/login`. The next agent on that branch gets it with its first task, a reviewer with `undercar check --review`, and `undercar check` names those whose branch is merged with a merge commit or is not here, so that `undercar task done` can put them away. After a squash, that shows only once the branch is deleted. Undercar asks an agent for one only when work goes on over several sessions or a long one.
 
 ### Skills for kinds of tasks
 
@@ -349,7 +369,7 @@ undercar move UN-02-03-01-040-001 02-00-00
 undercar codes --write
 ```
 
-- `new` creates a note with the next free number from the template of its type in [undercar/templates](https://github.com/unset-sh/undercar/tree/undercar/rules/templates), which you can change. `--name` gives two to four words for its file name. Without it they come from the title. `--file` names what the note is about: a path, a folder, a pattern or `PATH#NAME`. `--based-on` needs the code of an existing note. `--by` names who decided, if not whoever runs the command. `--branch` makes a task about [the branch you are on](#the-need-behind-a-branch).
+- `new` creates a note with the next free number from the template of its type in [undercar/templates](https://github.com/unset-sh/undercar/tree/undercar/rules/templates), which you can change. `--name` gives two to four words for its file name. Without it they come from the title. `--file` names what the note is about: a path, a folder, a pattern or `PATH#NAME`. `--based-on` needs the code of an existing note. `--by` names who decided, if not whoever runs the command. `--branch` makes a task about [the branch you are on](#the-need-behind-a-branch). `--done-when` and `--issue` are for [tasks](#keep-track-of-tasks).
 - `move` gives a note a new code, renames its files and updates every mention. Links to old commits and recorded CSV or JSON data stay as they are, and the command lists what it left.
 - `mark CODE wrong "WHY"` tells the next agent that a note may be wrong, before anyone has corrected it. `useless "WHY" --file PATH` says that it doesn't help with this file, and `right "HOW YOU CHECKED"` ends a doubt. A mark counts until the words of the note change. Shared notes carry it to everyone at once.
 - `list` prints the notes, and `list --tag security` or `--type 220` only some of them. A new tag needs one line under `[tags]` in `.undercar.toml`.
