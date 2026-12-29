@@ -37,6 +37,11 @@ pub(crate) fn is_task(path: &str) -> bool {
     Code::of_file(path).is_some_and(|c| c.kind == need::KIND)
 }
 
+/// Whether a code is that of a task or a question.
+fn is_open_kind(code: &str) -> bool {
+    Code::parse(code).is_some_and(|c| matches!(c.kind, need::KIND | "540"))
+}
+
 /// A task or question, also one that was put away.
 type Note<'a> = (&'a str, &'a str, Header);
 
@@ -80,8 +85,7 @@ impl<'a> Known<'a> {
     /// Why a task has to wait for another note. `None` if it does not.
     fn waits(&self, code: &str) -> Option<String> {
         let Some((path, text, h)) = self.now(code) else {
-            let kind = Code::parse(code)?.kind;
-            return matches!(kind, need::KIND | "540")
+            return is_open_kind(code)
                 .then(|| format!("{code}, which is not here or cannot be read"));
         };
         let name = format!("{} {}", h.code, h.title);
@@ -89,8 +93,8 @@ impl<'a> Known<'a> {
         match (is_question(path), h.is_archived()) {
             (true, _) if answer(text).is_some() => None,
             (true, false) => Some(format!("an answer to {name}")),
-            // The note that took it over holds the answer.
-            (true, true) if h.replaced_by.is_some() => None,
+            // The note that took it over holds the answer, unless that is one more question.
+            (true, true) if h.replaced_by.as_ref().is_some_and(|c| !is_open_kind(c)) => None,
             (true, true) => put_away("without an answer"),
             (_, false) => Some(name),
             (_, true) if h.archived.as_ref().is_some_and(|a| a.done.is_some()) => None,

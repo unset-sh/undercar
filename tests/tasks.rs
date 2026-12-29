@@ -261,6 +261,23 @@ fn a_task_waits_for_others_for_an_answer_and_for_what_it_says() {
         waits()
     );
     repo.good(&["restore", question]);
+    let mut other = repo.read("undercar/00-common/PU-00-00-00-540-001-tank.md");
+    other = other.replace(question, "PU-00-00-00-540-002");
+    let id = other
+        .lines()
+        .find(|l| l.starts_with("id: "))
+        .unwrap()
+        .to_owned();
+    other = other.replace(&id, "id: 01a29fac-8b7e-7004-bb67-595a1caaa77d");
+    repo.write("undercar/00-common/PU-00-00-00-540-002-tank.md", &other);
+    repo.good(&["archive", question, "--replaced-by", "PU-00-00-00-540-002"]);
+    repo.good(&["archive", "PU-00-00-00-540-002", "--replaced-by", question]);
+    assert!(
+        waits().contains("was put away without an answer"),
+        "{}",
+        waits()
+    );
+    repo.good(&["restore", question]);
     repo.good(&["archive", question, "--replaced-by", &first]);
     assert!(
         waits().contains(&format!("Waits for: {first}")),

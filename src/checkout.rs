@@ -647,7 +647,7 @@ impl Checkout {
         };
         if !Header::parse(&text).is_ok_and(good) {
             return Err(format!(
-                "cannot edit the header of {}. Set scope: {scope:?} in it by hand",
+                "cannot edit the header of {}. Set scope: {scope:?} in it by hand, and status: current with the person under by if they said yes",
                 note.path
             )
             .into());

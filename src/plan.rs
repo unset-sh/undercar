@@ -72,18 +72,17 @@ fn promise(line: &str) -> Option<Result<Promise, ()>> {
     let first = line.chars().next()?;
     let line = first.to_lowercase().to_string() + &line[first.len_utf8()..];
     let line = line.trim_end_matches(['.', ',', ';']);
-    // Only the exact form gets the test run, and a tick must not stand in for that.
-    let about = line.strip_prefix("the ").unwrap_or(line);
-    if about.starts_with("test") && about.contains("` in `") && !line.starts_with("test `") {
-        return Some(Err(()));
-    }
     let (there, rest) = match line.strip_prefix("no ") {
         Some(rest) => (false, rest),
         None => (true, line),
     };
     let (kind, rest) = rest.split_once(' ')?;
     if !matches!(kind, "text" | "file" | "package" | "test") {
-        return None;
+        // Only the exact form gets the test run, and a tick must not stand in for that.
+        let before = line.split('`').next().unwrap_or_default().to_lowercase();
+        let mut words = before.split(|c: char| !c.is_alphanumeric());
+        let test = words.any(|w| matches!(w, "test" | "tests")) && line.contains("` in `");
+        return test.then_some(Err(()));
     }
     let text = kind == "text";
     let Some(rest) = rest.strip_prefix('`') else {
@@ -898,6 +897,7 @@ mod tests {
             "Test: `a` in `b`",
             "tests `a` in `b`",
             "The test `a` in `b` passes",
+            "Unit test `a` in `b`",
             "no test `a` in `b`",
         ] {
             assert!(matches!(promise(wrong), Some(Err(()))), "{wrong}");
@@ -910,6 +910,7 @@ mod tests {
             "File ticket",
             "package the release",
             "test the release",
+            "The button `test` in `b` is red",
         ] {
             assert!(promise(other).is_none(), "{other}");
         }
