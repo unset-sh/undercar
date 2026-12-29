@@ -255,6 +255,28 @@ fn a_task_waits_for_others_for_an_answer_and_for_what_it_says() {
         waits()
     );
     repo.good(&["archive", question]);
+    assert!(
+        waits().contains("was put away without an answer"),
+        "{}",
+        waits()
+    );
+    repo.good(&["restore", question]);
+    repo.good(&["archive", question, "--replaced-by", &first]);
+    assert!(
+        waits().contains(&format!("Waits for: {first}")),
+        "{}",
+        waits()
+    );
+    repo.write(&path, &on_first.replace(&first, "PU-00-00-00-120-009"));
+    assert!(
+        waits().contains("PU-00-00-00-120-009, which is not here"),
+        "{}",
+        waits()
+    );
+    repo.write(
+        &path,
+        &on_first.replace(&format!("based_on: [{first}]\n"), ""),
+    );
     assert_eq!(waits(), "");
     repo.write(
         &path,
@@ -330,4 +352,127 @@ fn only_a_proof_makes_a_task_done() {
         "{text}"
     );
     repo.good(&["check"]);
+}
+
+#[test]
+fn a_tick_does_not_stand_in_for_a_test_that_gave_no_answer() {
+    let repo = Repo::new();
+    let test = "test `it_stops` in `src/lib.rs`";
+    let (code, path) = repo.task("Stop the pump", &["--by", "owner", "--done-when", test]);
+    let good = repo.read(&path).replace("[ ]", "[x]");
+    let done = ["task", "done", &code];
+    for wrong in [
+        "Test: `it_stops` in `src/lib.rs`",
+        "the test `it_stops` in `src/lib.rs` passes",
+    ] {
+        repo.write(&path, &good.replace(test, wrong));
+        let text = repo.bad(&done);
+        assert!(text.contains("not understood"), "{text}");
+    }
+    repo.write(&path, &good);
+    let toml = repo.read("Cargo.toml");
+    repo.write(
+        "Cargo.toml",
+        &(toml + "\n[dependencies]\nnone = { path = \"none\" }\n"),
+    );
+    let text = repo.bad(&done);
+    assert!(
+        text.contains("can't run it") || text.contains("did not run"),
+        "{text}"
+    );
+    // A heading is a label, too.
+    repo.write(
+        &path,
+        &good
+            .replace("**Done when:**", "## Done when")
+            .replace("[x]", "[ ]"),
+    );
+    let text = repo.bad(&["task", "done", &code, "--proof", "It looks good"]);
+    assert!(text.contains(test), "{text}");
+}
+
+#[test]
+fn a_template_of_the_repository_keeps_what_it_asks_of_every_task() {
+    let repo = Repo::new();
+    let own = "---\nid: # x\ncode: # x\ntitle: # x\nstatus: proposed # until a yes\nby: # who\nfiles:\n  - src/lib.rs # all\nissue: # link\ntags: []\n---\n\n# \n\n<!-- What is left -->\n\n**Risk:** ask first.\n\n**Done when:**\n\n- <!-- one result -->\n- [ ] The changelog names it.\n";
+    repo.write("undercar/templates/120-task.md", own);
+    let title = "Fix crash: #12 again";
+    let (_, path) = repo.task(title, &["--by", "Kim: #1", "--done-when", "It runs."]);
+    let text = repo.read(&path);
+    let end = "\n\n# Fix crash: #12 again\n\n**Risk:** ask first.\n\n**Done when:**\n\n- [ ] It runs.\n- [ ] The changelog names it.\n";
+    assert!(text.ends_with(end), "{text}");
+    for want in [
+        "by: \"Kim: #1\"\n",
+        "files:\n  - src/lib.rs\n",
+        "status: current\n",
+    ] {
+        assert!(text.contains(want), "{want}: {text}");
+    }
+    assert!(!text.contains("issue") && !text.contains("tags"), "{text}");
+    let check = repo.good(&["check"]);
+    assert!(!check.contains("LOOK AT"), "{check}");
+}
+
+#[test]
+fn starting_a_task_loses_nothing_of_its_header() {
+    let repo = Repo::new();
+    let (code, path) = repo.asked("Stop the pump");
+    let good = repo.read(&path);
+    let old = good.replace(
+        "by: \"owner\"\n",
+        "by: [\n  Kim,\n\n  agent\n]\n# about the files\nfiles:\n- src/lib.rs\n",
+    );
+    repo.on("stop");
+    for (end, old) in [("\n", old.clone()), ("\r\n", old.replace('\n', "\r\n"))] {
+        repo.write(&path, &old);
+        repo.good(&["task", "start", &code, "--by", "owner"]);
+        let text = repo.read(&path);
+        let want = [
+            "by: [\"Kim\",\"agent\",\"owner\"]",
+            "# about the files",
+            "files:",
+            "- src/lib.rs",
+            "",
+        ];
+        assert!(text.contains(&want.join(end)), "{text}");
+        let mixed = text.replace("\r\n", "").contains('\n');
+        assert!(end == "\n" || !mixed, "{text:?}");
+    }
+}
+
+#[test]
+fn a_task_that_cannot_be_counted_is_named_and_one_of_an_unknown_branch_is_taken() {
+    let repo = Repo::new();
+    let (code, path) = repo.asked("Stop the pump");
+    let good = repo.read(&path);
+    repo.write(
+        "undercar/00-common/PU-00-00-00-120-007-bad.md",
+        "---\ncode: [\n---\n\n# Bad\n",
+    );
+    let twin = good.replace("Stop", "Oil");
+    repo.write("undercar/00-common/PU-00-00-00-120-001-twin.md", &twin);
+    let list = repo.good(&["task"]);
+    assert!(
+        list.contains("2 open tasks") && list.contains("Oil the pump"),
+        "{list}"
+    );
+    assert!(
+        part(&list, "Not counted").contains("PU-00-00-00-120-007-bad.md"),
+        "{list}"
+    );
+    fs::remove_file(
+        repo.0
+            .path()
+            .join("repo/undercar/00-common/PU-00-00-00-120-001-twin.md"),
+    )
+    .unwrap();
+    // Somebody began it and has not pushed the branch yet.
+    repo.write(
+        &path,
+        &good.replace("status:", "scope: \"org/pump@new\"\nstatus:"),
+    );
+    repo.on("other");
+    let text = repo.bad(&["task", "start", &code]);
+    assert!(text.contains("branch new, which nobody pushed"), "{text}");
+    repo.good(&["task", "start", &code, "--take-over"]);
 }

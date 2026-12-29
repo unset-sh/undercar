@@ -91,9 +91,9 @@ undercar task start UN-00-00-00-120-004    # you work on it, on the branch you a
 undercar task done UN-00-00-00-120-004     # puts it away if all under "Done when" holds
 ```
 
-- **Who has it** is a branch, because Git knows whether somebody still works there. `start` refuses a task that another branch has, and says when that one had its last commit. `--take-over` takes it anyway.
-- **What it waits for:** each open task or question under `based_on`, which `--based-on` fills in, and whatever stands behind `**Waits for:**` in its text. Once the other one is done or answered, the task can start by itself. If the other was given up, the list says so.
-- **Done needs a proof.** `done` compares the lines with your files and runs the tests they name. A tick counts only where nothing else can tell. A task without a list needs `--proof` with what shows it. The note keeps the commit and how many lines were checked or only ticked off. `undercar archive` puts away a task that was given up.
+- **Who has it** is a branch, because Git knows whether somebody still works there. `start` refuses a task that another branch has, and says when that one had its last commit. `--take-over` takes it anyway. Only a task whose branch is merged is free again.
+- **What it waits for:** each open task or question under `based_on`, which `--based-on` fills in, and whatever stands behind `**Waits for:**` in its text. Once the other one is done or answered, the list says that the task can start. If the other was put away without that, or can't be found, the list says so.
+- **Done needs a proof.** `done` compares the lines with your files and runs the tests they name. A tick counts only where nothing else can tell. A test that Undercar can't run needs the tick and `--proof`. A task without a list needs `--proof` with what shows it. The note keeps the commit and how many lines were checked or only ticked off. `undercar archive` puts away a task that was given up.
 - **A task that an agent thought of is a suggestion.** It can start once a person agrees: `undercar task start CODE --by Kim`. One made with `--by` and a person's name can start at once.
 - **A task has no copy of an issue.** `--issue LINK` leads there, and what people say about it stays there. Undercar doesn't ask GitHub whether the issue is closed.
 

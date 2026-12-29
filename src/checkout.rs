@@ -8,7 +8,7 @@ use crate::{
     links::{decode, join, matching},
     log,
     need::{self, Scope},
-    others::Others,
+    others::{Left, Others},
     report,
 };
 use pulldown_cmark::{Event, Parser, Tag};
@@ -215,30 +215,39 @@ pub struct New<'a> {
 
 /// Puts these fields and the title into a template. A field that the template lacks comes last.
 fn fill(template: &str, title: &str, fields: &[(&str, String)]) -> Option<String> {
-    let (head, body) = template.strip_prefix("---\n")?.split_once("\n---\n")?;
-    let mut lines: Vec<_> = head.lines().map(str::to_owned).collect();
-    for (name, value) in fields {
-        let line = format!("{name}: {value}");
-        let start = format!("{name}:");
-        match lines.iter_mut().find(|l| l.starts_with(&start)) {
-            Some(old) => *old = line,
-            None => lines.push(line),
-        }
-    }
+    let text = fields
+        .iter()
+        .fold(template.to_owned(), |text, (name, value)| {
+            set(&text, name, value)
+        });
+    let (head, body) = text.strip_prefix("---\n")?.split_once("\n---\n")?;
     let body = body.trim_start();
     // The heading of a template is empty.
     let body = body.strip_prefix('#').and_then(|b| b.split_once('\n'));
     let body = body.filter(|(rest, _)| rest.trim().is_empty())?.1;
-    Some(format!(
-        "---\n{}\n---\n\n# {title}\n{body}",
-        lines.join("\n")
-    ))
+    Some(format!("---\n{head}\n---\n\n# {title}\n{body}"))
+}
+
+/// Whether a line of a header goes on with the field above it, such as an item of its list.
+fn goes_on(line: &str) -> bool {
+    let named = line.split_once(':').is_some_and(|(name, _)| {
+        let name = name.trim_matches(['"', '\'']);
+        !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_')
+    });
+    !named && !line.starts_with('#')
 }
 
 /// Gives a field of a header one line with this value, in place of all that it had.
 fn set(text: &str, name: &str, value: &str) -> String {
-    let start = format!("{name}:");
-    let line = format!("{name}: {value}\n");
+    let end = match text.split_inclusive('\n').next() {
+        Some(first) if first.ends_with("\r\n") => "\r\n",
+        _ => "\n",
+    };
+    let line = format!("{name}: {value}{end}");
+    let own = |l: &str| {
+        l.split_once(':')
+            .is_some_and(|(n, _)| n.trim_matches(['"', '\'']) == name)
+    };
     let (mut out, mut open, mut inside, mut there) = (String::new(), true, false, false);
     for (i, old) in text.split_inclusive('\n').enumerate() {
         if open && i > 0 && old.trim_end() == "---" {
@@ -247,13 +256,12 @@ fn set(text: &str, name: &str, value: &str) -> String {
                 out += &line;
             }
         }
-        if open && old.starts_with(&start) {
+        if open && own(old) {
             (inside, there) = (true, true);
             out += &line;
             continue;
         }
-        // A list can go on below its name.
-        inside &= open && old.starts_with([' ', '-', '#']);
+        inside &= open && goes_on(old);
         if !inside {
             out += old;
         }
@@ -261,22 +269,65 @@ fn set(text: &str, name: &str, value: &str) -> String {
     out
 }
 
-/// A task that says all it has to, so that nobody has to edit it: without the questions of the
-/// template, and with this list.
-fn complete(text: &str, list: &str) -> Option<String> {
-    let (head, body) = text.strip_prefix("---\n")?.split_once("\n---\n")?;
-    let title = body.trim_start().lines().next()?;
-    let head = head.lines().map(|l| match l.split_once(": #") {
-        Some((name, _)) => format!("{name}:"),
-        None => l
-            .split_once(" # ")
-            .filter(|_| !l.contains('"'))
-            .map_or(l, |l| l.0)
-            .to_owned(),
-    });
-    let head = head.filter(|l| !l.ends_with(':') && !l.ends_with(": []"));
-    let head: Vec<_> = head.collect();
-    Some(format!("---\n{}\n---\n\n{title}\n{list}", head.join("\n")))
+/// A template without its questions and with this list, so that nobody has to edit the task that
+/// is made from it. What else a repository wrote into its own template stays. `fields` are those
+/// that get a value later.
+fn complete(template: &str, fields: &[(&str, String)], list: &str) -> Option<String> {
+    let (head, body) = template.strip_prefix("---\n")?.split_once("\n---\n")?;
+    let head: Vec<_> = head
+        .lines()
+        .map(|l| match l.split_once(" #") {
+            Some((before, _)) if !before.contains(['"', '\'']) => before,
+            _ => l,
+        })
+        .collect();
+    let mut out = String::from("---\n");
+    for (i, line) in head.iter().enumerate() {
+        let empty = line.strip_suffix(':').or(line.strip_suffix(": []"));
+        let more = head.get(i + 1).is_some_and(|l| goes_on(l));
+        if more || empty.is_none_or(|name| fields.iter().any(|(f, _)| *f == name)) {
+            out += &format!("{line}\n");
+        }
+    }
+    out += "---\n";
+    let (mut rest, mut text) = (body, String::new());
+    while let Some((before, comment)) = rest.split_once("<!--") {
+        text += before;
+        // Marks the line, so that an item of which nothing is left can go.
+        text.push('\0');
+        rest = comment.split_once("-->")?.1;
+    }
+    text += rest;
+    let (mut placed, mut after) = (false, false);
+    for line in text.lines() {
+        let left = line.replace('\0', "");
+        let bare = left.trim().trim_start_matches(['-', '*']).trim();
+        if line.contains('\0') && matches!(bare, "" | "[ ]") {
+            continue;
+        }
+        let empty = left.trim().is_empty();
+        if after && empty {
+            continue;
+        }
+        // Other items of the template belong to the same list.
+        if after && !left.starts_with(['-', '*']) {
+            out.push('\n');
+        }
+        after = false;
+        // Two empty lines in a row are left where a question stood between them.
+        if !(empty && out.ends_with("\n\n")) {
+            out += &format!("{left}\n");
+        }
+        if !placed && left.trim() == "**Done when:**" {
+            (placed, after) = (true, true);
+            out += &format!("\n{list}");
+        }
+    }
+    let out = out.trim_end();
+    Some(match placed {
+        true => format!("{out}\n"),
+        false => format!("{out}\n\n**Done when:**\n\n{list}"),
+    })
 }
 
 impl Checkout {
@@ -486,9 +537,6 @@ impl Checkout {
             if let Some(issue) = note.issue {
                 fields.push(("issue", serde_json::to_string(issue.trim())?));
             }
-            if !note.done_when.is_empty() {
-                list += "\n**Done when:**\n\n";
-            }
             for one in &note.done_when {
                 let one = one.trim();
                 if one.is_empty() || one.chars().any(char::is_control) {
@@ -499,12 +547,14 @@ impl Checkout {
         } else if note.issue.is_some() || !note.done_when.is_empty() {
             return Err("only a task takes --done-when and --issue".into());
         }
-        let text = fill(template, title, &fields)
-            .and_then(|t| match (list.is_empty(), note.branch) {
-                (true, _) => Some(t),
-                (_, true) => Some(t.trim_end().to_owned() + "\n" + &list),
-                _ => complete(&t, &list),
-            })
+        let filled = match (list.is_empty(), note.branch) {
+            (true, _) => fill(template, title, &fields),
+            // Its other questions wait for an answer.
+            (_, true) => fill(template, title, &fields)
+                .map(|t| format!("{}\n\n**Done when:**\n\n{list}", t.trim_end())),
+            _ => complete(template, &fields, &list).and_then(|t| fill(&t, title, &fields)),
+        };
+        let text = filled
             .filter(|t| Header::parse(t).is_ok_and(|(h, _)| h.code == code.to_string()))
             .ok_or_else(|| {
                 format!("{path} is no template that a note can be made from. Undercar's own comes back if you delete it and run undercar upgrade")
@@ -564,10 +614,15 @@ impl Checkout {
         {
             let branch = Scope::parse(old)?.branch.unwrap_or(old);
             let others = Others::new(&self.root);
-            let free = others.as_ref().and_then(|o| o.state(branch)).is_some();
+            // One that is not here may be new and not pushed yet.
+            let free = others.as_ref().and_then(|o| o.state(branch));
+            let free = matches!(free, Some(Left::Merged));
             if !free {
                 let last = others.and_then(|o| o.last(branch));
-                let last = last.map_or("not here yet".into(), |l| format!("last commit {l}"));
+                let last = last.map_or(
+                    "which nobody pushed so far or which is deleted".into(),
+                    |l| format!("last commit {l}"),
+                );
                 return Err(format!("{code} is worked on at the branch {branch}, {last}. If that was given up, add --take-over").into());
             }
         }
@@ -581,9 +636,21 @@ impl Checkout {
             text = set(&text, "by", &serde_json::to_string(&all)?);
             text = set(&text, "status", "current");
         }
-        let (new, _) = Header::parse(&text)?;
-        if new.scope.as_deref() != Some(&scope) || new.id != h.id {
-            return Err(format!("cannot edit the header of {}", note.path).into());
+        let good = |(new, _): (Header, usize)| {
+            let mut all = h.by();
+            all.extend(by.filter(|b| !h.by().contains(b)));
+            // Whatever way the header was written, nothing else may be lost.
+            new.scope.as_deref() == Some(&scope)
+                && new.by() == all
+                && (new.id, &new.code, &new.title) == (h.id, &h.code, &h.title)
+                && (&new.files, &new.based_on, &new.issue) == (&h.files, &h.based_on, &h.issue)
+        };
+        if !Header::parse(&text).is_ok_and(good) {
+            return Err(format!(
+                "cannot edit the header of {}. Set scope: {scope:?} in it by hand",
+                note.path
+            )
+            .into());
         }
         fs::write(self.root.join(&note.path), text)?;
         Ok(format!("{code} is worked on here now, in {}\n", note.path))

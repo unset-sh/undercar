@@ -19,7 +19,7 @@ use std::{
 
 /// Places that an answer names before it only counts them.
 const PLACES: usize = 3;
-const FORM: &str = "Write it like: no text `NAME` in `PATH`";
+const FORM: &str = "Write it like: no text `NAME` in `PATH`, or test `NAME` in `PATH`";
 
 /// One line of the list.
 pub(crate) struct Line {
@@ -72,6 +72,11 @@ fn promise(line: &str) -> Option<Result<Promise, ()>> {
     let first = line.chars().next()?;
     let line = first.to_lowercase().to_string() + &line[first.len_utf8()..];
     let line = line.trim_end_matches(['.', ',', ';']);
+    // Only the exact form gets the test run, and a tick must not stand in for that.
+    let about = line.strip_prefix("the ").unwrap_or(line);
+    if about.starts_with("test") && about.contains("` in `") && !line.starts_with("test `") {
+        return Some(Err(()));
+    }
     let (there, rest) = match line.strip_prefix("no ") {
         Some(rest) => (false, rest),
         None => (true, line),
@@ -133,8 +138,14 @@ fn lines(note: &str) -> Vec<Line> {
     let mut events = Parser::new(body).peekable();
     while let Some(event) = events.next() {
         match event {
-            Event::Start(Tag::Heading { .. }) if items.is_empty() && part == Part::List => {
-                part = Part::Later;
+            Event::Start(Tag::Heading { .. }) if items.is_empty() => {
+                part = match (events.peek(), part) {
+                    (Some(Event::Text(t)), _) if t.trim_end_matches(':') == "Done when" => {
+                        Part::List
+                    }
+                    (_, Part::Other) => Part::Other,
+                    _ => Part::Later,
+                };
             }
             Event::Start(Tag::Paragraph) if items.is_empty() => {
                 let bold = events.next_if_eq(&Event::Start(Tag::Strong)).is_some();
@@ -777,8 +788,10 @@ pub(crate) struct Proof {
     pub ticked: usize,
 }
 
-/// Compares a task with the files and runs the tests that it names.
-pub(crate) fn prove(files: &Snapshot, path: &str, limit: Duration) -> Proof {
+/// Compares a task with the files and runs the tests that it names. `told` if whoever asks also
+/// says what shows it, which the note keeps. Only then can a tick stand for a test that nothing
+/// here can run.
+pub(crate) fn prove(files: &Snapshot, path: &str, told: bool, limit: Duration) -> Proof {
     let lines = files.text(path).map(lines).unwrap_or_default();
     let mut out = Proof::default();
     let gone = lines
@@ -835,10 +848,13 @@ pub(crate) fn prove(files: &Snapshot, path: &str, limit: Duration) -> Proof {
                 out.checked += 1;
                 continue;
             }
-            Said::Unknown(why) => {
-                unsure(&mut out, line, &why);
+            Said::Unknown(_) if told && line.ticked => {
+                out.ticked += 1;
                 continue;
             }
+            Said::Unknown(why) => format!(
+                "Undercar can't run it: {why}. Run it yourself, tick it off with [x] and add --proof with what it said"
+            ),
             Said::Failed(why) => format!("it fails: {why}"),
             Said::Skipped => "it is skipped".into(),
             Said::DidNotRun(why) => format!("it did not run: {why}"),
@@ -879,6 +895,9 @@ mod tests {
             "no package `a b`",
             "package `a` in `b`",
             "test `a`",
+            "Test: `a` in `b`",
+            "tests `a` in `b`",
+            "The test `a` in `b` passes",
             "no test `a` in `b`",
         ] {
             assert!(matches!(promise(wrong), Some(Err(()))), "{wrong}");

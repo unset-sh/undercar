@@ -37,43 +37,75 @@ pub(crate) fn is_task(path: &str) -> bool {
     Code::of_file(path).is_some_and(|c| c.kind == need::KIND)
 }
 
-/// All tasks and questions by their codes, also those that were put away.
-type Known<'a> = BTreeMap<String, (&'a str, &'a str, Header)>;
+/// A task or question, also one that was put away.
+type Note<'a> = (&'a str, &'a str, Header);
 
-fn known(files: &Snapshot) -> Known<'_> {
-    let all = files.texts().filter(|(p, _)| is_task(p) || is_question(p));
-    all.filter_map(|(path, text)| {
-        let (header, _) = Header::parse(text).ok()?;
-        Some((header.code.clone(), (path, text, header)))
-    })
-    .collect()
+struct Known<'a> {
+    all: Vec<Note<'a>>,
+    /// Paths of those whose header cannot be read.
+    broken: Vec<&'a str>,
 }
 
-/// The task or question that stands for this code now, after all that took it over.
-fn now<'k, 'a>(all: &'k Known<'a>, code: &str) -> Option<&'k (&'a str, &'a str, Header)> {
-    let mut seen = BTreeSet::new();
-    let mut note = all.get(code)?;
-    while let Some(new) = note.2.replaced_by.as_ref().filter(|_| note.2.is_archived()) {
-        // A decision can take over a question, and then nothing waits any more.
-        note = all.get(new).filter(|_| seen.insert(new.clone()))?;
-    }
-    Some(note)
-}
-
-/// Why a task has to wait for another note. `None` if it does not.
-fn waits(all: &Known, code: &str) -> Option<String> {
-    let (path, text, h) = now(all, code)?;
-    let name = format!("{} {}", h.code, h.title);
-    match (is_question(path), h.is_archived()) {
-        (true, _) => {
-            (!h.is_archived() && answer(text).is_none()).then(|| format!("an answer to {name}"))
+impl<'a> Known<'a> {
+    fn new(files: &'a Snapshot) -> Self {
+        let (mut all, mut broken) = (Vec::new(), Vec::new());
+        for (path, text) in files.texts().filter(|(p, _)| is_task(p) || is_question(p)) {
+            match Header::parse(text) {
+                Ok((header, _)) => all.push((path, text, header)),
+                Err(_) if files.config.as_ref().is_some_and(|c| c.is_template(path)) => {}
+                Err(_) => broken.push(path),
+            }
         }
-        (_, false) => Some(name),
-        // One without a proof may have been given up, and then this task needs another look.
-        (_, true) if h.archived.as_ref().is_none_or(|a| a.done.is_none()) => Some(format!(
-            "a decision, because {name} was put away and not done"
-        )),
-        _ => None,
+        Self { all, broken }
+    }
+
+    fn get(&self, code: &str) -> Option<&Note<'a>> {
+        self.all.iter().find(|n| n.2.code == code)
+    }
+
+    /// The task or question that stands for this code now, after all that took it over.
+    fn now(&self, code: &str) -> Option<&Note<'a>> {
+        let mut note = self.get(code)?;
+        // As many steps as there are notes, so that a circle has an end.
+        for _ in &self.all {
+            let new = note.2.replaced_by.as_ref().filter(|_| note.2.is_archived());
+            match new.and_then(|new| self.get(new)) {
+                Some(new) => note = new,
+                None => break,
+            }
+        }
+        Some(note)
+    }
+
+    /// Why a task has to wait for another note. `None` if it does not.
+    fn waits(&self, code: &str) -> Option<String> {
+        let Some((path, text, h)) = self.now(code) else {
+            let kind = Code::parse(code)?.kind;
+            return matches!(kind, need::KIND | "540")
+                .then(|| format!("{code}, which is not here or cannot be read"));
+        };
+        let name = format!("{} {}", h.code, h.title);
+        let put_away = |how: &str| Some(format!("a decision, because {name} was put away {how}"));
+        match (is_question(path), h.is_archived()) {
+            (true, _) if answer(text).is_some() => None,
+            (true, false) => Some(format!("an answer to {name}")),
+            // The note that took it over holds the answer.
+            (true, true) if h.replaced_by.is_some() => None,
+            (true, true) => put_away("without an answer"),
+            (_, false) => Some(name),
+            (_, true) if h.archived.as_ref().is_some_and(|a| a.done.is_some()) => None,
+            // It may have been given up, and then this task needs another look.
+            _ => put_away("and not done"),
+        }
+    }
+
+    /// All that a task waits for.
+    fn after(&self, text: &str, h: &Header) -> Vec<String> {
+        let first = h.based_on.iter().filter(|c| **c != h.code);
+        first
+            .filter_map(|c| self.waits(c))
+            .chain(words(text))
+            .collect()
     }
 }
 
@@ -87,33 +119,26 @@ fn words(text: &str) -> Vec<String> {
 }
 
 /// The open tasks. Those that most others wait for come first, then the oldest.
-fn open(files: &Snapshot) -> Vec<Task<'_>> {
-    let all = known(files);
-    let mut frees: BTreeMap<String, usize> = BTreeMap::new();
-    let open = all
-        .values()
-        .filter(|(p, _, h)| is_task(p) && !h.is_archived());
-    let open: Vec<_> = open.collect();
-    for (_, _, h) in &open {
-        let first = h.based_on.iter().filter_map(|c| now(&all, c));
-        let first: BTreeSet<_> = first
-            .map(|(_, _, h)| &h.code)
-            .filter(|c| **c != h.code)
-            .collect();
-        for code in first {
-            *frees.entry(code.clone()).or_default() += 1;
+fn open<'a>(known: &Known<'a>) -> Vec<Task<'a>> {
+    let mut frees: BTreeMap<&str, usize> = BTreeMap::new();
+    let open = || {
+        let all = known.all.iter();
+        all.filter(|(p, _, h)| is_task(p) && !h.is_archived())
+    };
+    for (_, _, h) in open() {
+        let first = h.based_on.iter().filter_map(|c| known.now(c));
+        let first = first.map(|n| n.2.code.as_str()).filter(|c| *c != h.code);
+        for code in first.collect::<BTreeSet<_>>() {
+            *frees.entry(code).or_default() += 1;
         }
     }
-    let mut out: Vec<_> = open
-        .iter()
+    let mut out: Vec<_> = open()
         .filter_map(|(path, text, h)| {
-            let after = h.based_on.iter().filter(|c| **c != h.code);
-            let after = after.filter_map(|c| waits(&all, c)).chain(words(text));
             Some(Task {
                 path,
                 text,
-                after: after.collect(),
-                frees: frees.get(&h.code).copied().unwrap_or_default(),
+                after: known.after(text, h),
+                frees: frees.get(h.code.as_str()).copied().unwrap_or_default(),
                 header: Header::parse(text).ok()?.0,
             })
         })
@@ -123,12 +148,25 @@ fn open(files: &Snapshot) -> Vec<Task<'_>> {
     out
 }
 
+/// What is known about a branch, in words. It takes several calls of Git.
+fn branch_state(others: Option<&Others>, branch: &str) -> String {
+    match others.and_then(|o| o.state(branch)) {
+        Some(Left::Merged) => "which is merged".into(),
+        Some(Left::Gone) => "which nobody pushed so far or which is deleted".into(),
+        None => match others.and_then(|o| o.last(branch)) {
+            Some(last) => format!("last commit {last}"),
+            None => "of which nothing is known here".into(),
+        },
+    }
+}
+
 impl Task<'_> {
     fn branch(&self) -> Option<&str> {
         Scope::parse(self.header.scope.as_deref()?).ok()?.branch
     }
 
-    fn show(&self, files: &Snapshot, others: Option<&Others>, mine: bool) -> String {
+    /// `state` says how it stands with its branch, if that is another one.
+    fn show(&self, files: &Snapshot, state: Option<&String>) -> String {
         let mut out = format!(
             "- {} {} ({})\n",
             self.header.code, self.header.title, self.path
@@ -136,15 +174,7 @@ impl Task<'_> {
         let mut line = |words: String| {
             let _ = writeln!(out, "  {words}");
         };
-        if let Some(branch) = self.branch().filter(|_| !mine) {
-            let state = match others.and_then(|o| o.state(branch)) {
-                Some(Left::Merged) => "which is merged".into(),
-                Some(Left::Gone) => "which is not here".into(),
-                None => match others.and_then(|o| o.last(branch)) {
-                    Some(last) => format!("last commit {last}"),
-                    None => "of which nothing is known here".into(),
-                },
-            };
+        if let Some((branch, state)) = self.branch().zip(state) {
             line(format!("On the branch {branch}, {state}"));
         }
         if !self.after.is_empty() {
@@ -182,8 +212,10 @@ fn free(task: &Task) -> bool {
 
 /// What `undercar task` prints.
 pub fn list(files: &Snapshot) -> String {
-    let all = open(files);
+    let known = Known::new(files);
+    let all = open(&known);
     let others = Others::new(files.root());
+    let mut states: BTreeMap<&str, String> = BTreeMap::new();
     let own = need::branch(files);
     let mut parts: [Vec<String>; 5] = Default::default();
     for task in &all {
@@ -195,7 +227,11 @@ pub fn list(files: &Snapshot) -> String {
             t if t.header.status == "proposed" => 4,
             _ => 3,
         };
-        parts[at].push(task.show(files, others.as_ref(), mine));
+        let state = task.branch().filter(|_| !mine).map(|branch| {
+            let state = states.entry(branch);
+            &*state.or_insert_with(|| branch_state(others.as_ref(), branch))
+        });
+        parts[at].push(task.show(files, state));
     }
     let mut out = match all.len() {
         0 => "No open task. undercar new COMPONENT task TITLE --done-when LINE makes one\n".into(),
@@ -216,10 +252,15 @@ pub fn list(files: &Snapshot) -> String {
             let _ = write!(out, "\n{head}\n{}", tasks.concat());
         }
     }
-    let away = known(files);
-    let away = away
-        .values()
-        .filter(|(p, _, h)| is_task(p) && h.is_archived());
+    let broken: Vec<_> = known.broken.iter().filter(|p| is_task(p)).collect();
+    if !broken.is_empty() {
+        out += "\nNot counted, because the header cannot be read. undercar check says why:\n";
+    }
+    for path in broken {
+        let _ = writeln!(out, "- {path}");
+    }
+    let away = known.all.iter();
+    let away = away.filter(|(p, _, h)| is_task(p) && h.is_archived());
     let (done, rest): (Vec<_>, Vec<_>) =
         away.partition(|(_, _, h)| h.archived.as_ref().is_some_and(|a| a.done.is_some()));
     if !(done.is_empty() && rest.is_empty()) {
@@ -235,7 +276,7 @@ pub fn list(files: &Snapshot) -> String {
 
 /// One line for an agent whose branch has no task yet.
 pub(crate) fn brief(files: &Snapshot) -> Option<String> {
-    let n = open(files).iter().filter(|t| free(t)).count();
+    let n = open(&Known::new(files)).iter().filter(|t| free(t)).count();
     (n > 0).then(|| {
         format!(
             "{} can start. undercar task lists them, and who has the others.\n",
@@ -244,15 +285,44 @@ pub(crate) fn brief(files: &Snapshot) -> Option<String> {
     })
 }
 
-/// How to take a task that no branch has, for an agent whose person names it.
+/// What a task still waits for, for whoever starts or ends it all the same.
+pub fn waiting(files: &Snapshot, code: &str) -> Option<String> {
+    let known = Known::new(files);
+    let (_, text, h) = known.get(code)?;
+    let after = known.after(text, h);
+    (!after.is_empty()).then(|| format!("Look again: it waits for {}\n", after.join("; ")))
+}
+
+/// How a task stands that no work here has begun on, for an agent whose person names it.
 pub(crate) fn how(files: &Snapshot, path: &str) -> Option<String> {
     let (h, _) = Header::parse(files.text(path).filter(|_| is_task(path))?).ok()?;
-    (h.scope.is_none() && !h.is_archived()).then(|| {
-        format!(
-            "Before you work on it: undercar task start {}. At its end: undercar task done {0}\n",
-            h.code
-        )
-    })
+    if h.is_archived() {
+        return None;
+    }
+    let code = &h.code;
+    let mut out = String::new();
+    let scope = h.scope.as_deref().and_then(|s| Scope::parse(s).ok());
+    match scope.and_then(|s| s.branch) {
+        Some(branch) if need::branch(files).as_deref() == Some(branch) => return None,
+        Some(branch) => {
+            let state = branch_state(Others::new(files.root()).as_ref(), branch);
+            let _ = writeln!(out, "{code} is worked on at the branch {branch}, {state}.");
+        }
+        None if h.status == "proposed" => {
+            let _ = writeln!(
+                out,
+                "{code} is only suggested. After a person's yes: undercar task start {code} --by owner. At its end: undercar task done {code}"
+            );
+        }
+        None => {
+            let _ = writeln!(
+                out,
+                "Before you work on it: undercar task start {code}. At its end: undercar task done {code}"
+            );
+        }
+    }
+    out += &waiting(files, code).unwrap_or_default();
+    Some(out)
 }
 
 /// Puts a task away as done, if all that it lists holds. Returns whether it did.
@@ -263,7 +333,7 @@ pub fn done(
     words: Option<&str>,
     limit: Duration,
 ) -> Result<(String, bool)> {
-    let all = known(files);
+    let all = Known::new(files);
     let Some((path, text, header)) = all.get(code).filter(|(p, ..)| is_task(p)) else {
         return Err(format!("no task has the code {code}").into());
     };
@@ -271,7 +341,9 @@ pub fn done(
         return Err(format!("{code} is put away already").into());
     }
     let words = words.map(str::trim).filter(|w| !w.is_empty());
-    let proof = plan::prove(files, path, limit);
+    // Asked before the tests run, because they can leave files behind.
+    let changed = others::uncommitted(files.root(), &["."]);
+    let proof = plan::prove(files, path, words.is_some(), limit);
     if !proof.open.is_empty() {
         let mut out = format!("{code} is not done yet:\n");
         for one in &proof.open {
@@ -304,10 +376,11 @@ pub fn done(
     // A note on a branch of its own is no part of the work.
     let notes = files.config.as_ref().map(|c| format!("{}/", c.notes));
     let own = |p: &String| notes.as_ref().is_some_and(|n| p.starts_with(n));
-    match others::uncommitted(files.root(), &["."]) {
+    match changed {
         Some(all) if all.iter().all(own) => {}
         _ => commit += " and changes that were not committed",
     }
     let out = checkout.done(code, &commit, &why)?;
-    Ok((format!("{out}Done at {commit}: {why}\n"), true))
+    let after = waiting(files, code).unwrap_or_default();
+    Ok((format!("{out}Done at {commit}: {why}\n{after}"), true))
 }

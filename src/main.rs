@@ -837,7 +837,8 @@ fn command(args: &clap::ArgMatches) -> Result<bool> {
         let code = word("CODE").unwrap();
         if step == "start" {
             let text = checkout.start(code, word("by"), args.get_flag("take-over"))?;
-            print!("{text}");
+            let after = tasks::waiting(&Snapshot::worktree()?, code);
+            print!("{text}{}", after.unwrap_or_default());
             return Ok(true);
         }
         let files = Snapshot::worktree()?;
