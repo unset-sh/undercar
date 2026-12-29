@@ -27,8 +27,9 @@ const HOW: &str = "
 Look for what is wrong or missing in this change, measured by the task that you were given. If you were given none, say so first. Don't rely on what the author or a commit message says about the change.
 
 - Read the changed code and what calls it. Run tests or small examples where that settles a doubt.
+- Follow new code back to where the program itself uses it. If only tests do, that is a finding, unless the task asks for no more or others are meant to call it.
 - Change no file of the repository, and don't commit or push.
-- Report only what gives a wrong result, breaks a rule above, leaves out a part of the task or removes something that the task didn't ask to remove. Leave out style and wishes.
+- Report only what gives a wrong result, breaks a rule above, leaves out a part of the task, adds code that nothing uses or removes something that the task didn't ask to remove. Leave out style and wishes.
 
 **First answer for the task alone.** Give each thing that it asks for one line, in its own words: `done`, `partly` with what is left, or `missing`. Then name what the change does that the task didn't ask for. Give the file and line wherever there is code.
 
@@ -39,6 +40,8 @@ Look for what is wrong or missing in this change, measured by the task that you 
 - **What must hold afterwards.** Don't write the fix.
 
 If nothing is wrong, write \"Nothing found\" after the lines about the task, and name what you checked. Don't look for something to say.
+
+**In every case, name what you couldn't check, and why.** Don't count it as wrong or as fine. If there is nothing, say so.
 ";
 
 /// Functions, classes and other names that the changed files defined before and do not now.
