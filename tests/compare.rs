@@ -489,3 +489,59 @@ fn tests_with_one_name_are_told_apart_by_their_suite() {
         "{text}"
     );
 }
+
+#[test]
+fn plain_repairs_count_whatever_else_changed() {
+    let repo = Repo::new();
+    let quiet = r#","suppressions":[{"kind":"inSource"}]"#;
+    // Another one of the same rule was silenced long ago, and the line only got something in front.
+    repo.write(
+        "a.rs",
+        &CODE.replace("other_call()", "let _ = other_call()"),
+    );
+    repo.write("linting.md", "About our lint tools.");
+    let was = [
+        ("no-restricted-syntax", 1, ""),
+        ("used", 6, ""),
+        ("used", 2, quiet),
+    ];
+    let now = [
+        ("no-restricted-syntax", 1, ""),
+        ("used", 2, quiet),
+        ("other", 5, ""),
+    ];
+    repo.reports(
+        "results.sarif",
+        &sarif(&[run("Lint", &was)]),
+        &sarif(&[run("Lint", &now)]),
+    );
+    let (text, good) = repo.check();
+    assert_eq!(
+        text,
+        "  new (1)
+    Lint other in a.rs:5: about other
+  gone (1)
+    Lint used in a.rs:6: about used
+  1 problem as before"
+    );
+    assert!(!good);
+}
+
+#[test]
+fn a_small_file_that_is_gone_is_not_the_new_one_with_the_same_line() {
+    let repo = Repo::new();
+    repo.write("b.rs", &format!("{}{}", CODE, "// More.\n".repeat(20)));
+    fs::remove_file(repo.here.path().join("a.rs")).unwrap();
+    let was = sarif(&[run("Lint", &[("header", 1, "")])]);
+    repo.reports(
+        "results.sarif",
+        &was,
+        &was.replace("a.rs", "b.rs")
+            .replace("\"startLine\":1", "\"startLine\":9"),
+    );
+    let (text, good) = repo.check();
+    assert!(
+        text.contains("new (1)\n    Lint header in b.rs:9") && !good,
+        "{text}"
+    );
+}

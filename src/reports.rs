@@ -558,8 +558,9 @@ pub(crate) struct Sarif {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Run {
     pub tool: Tool,
-    /// Without a list, the tool did not get as far as looking. An empty one says that all is well.
-    pub results: Option<Vec<Finding>>,
+    /// The outer `None` means that the report does not have it, the inner one that it has `null`.
+    #[serde(default, deserialize_with = "given")]
+    results: Option<Option<Vec<Finding>>>,
     #[serde(default)]
     pub invocations: Option<Vec<Invocation>>,
     /// Which of several runs of one tool this is, such as one for each language.
@@ -567,6 +568,19 @@ pub(crate) struct Run {
     /// The files that a result can name by number.
     #[serde(default)]
     artifacts: Option<Vec<Listed>>,
+}
+
+fn given<'de, D: serde::Deserializer<'de>>(
+    from: D,
+) -> std::result::Result<Option<Option<Vec<Finding>>>, D::Error> {
+    Option::deserialize(from).map(Some)
+}
+
+impl Run {
+    /// Without a list, the tool did not get as far as looking. An empty one says that all is well.
+    pub fn results(&self) -> Option<&Vec<Finding>> {
+        self.results.as_ref()?.as_ref()
+    }
 }
 
 #[derive(Deserialize)]
@@ -740,11 +754,11 @@ fn sarif_report(text: &str, paths: &Paths, place: &Place) -> Result<Vec<String>>
     let all: Sarif = serde_json::from_str(text).map_err(|_| "it is not valid SARIF")?;
     let mut out = Vec::new();
     for run in all.runs {
-        if run.results.is_none() {
+        if matches!(run.results, Some(None)) {
             out.push(format!("{} did not finish", run.tool.driver.name));
         }
         let mut found = Vec::new();
-        for f in run.results.iter().flatten() {
+        for f in run.results().into_iter().flatten() {
             if f.quiet() || !f.counts() {
                 continue;
             }

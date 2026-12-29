@@ -72,8 +72,9 @@ const SETTINGS: [&str; 10] = [
     "ignore",
 ];
 /// Rules that say that a file could not be read as code.
-const UNREADABLE: [&str; 7] = [
-    "syntax",
+const UNREADABLE: [&str; 8] = [
+    "invalid-syntax",
+    "syntax-error",
     "parse-error",
     "parsing-error",
     "parse_error",
@@ -194,7 +195,10 @@ fn number(text: &str) -> Result<usize> {
         }
         (Kind::Problems, text) => {
             let all = serde_json::from_str::<Sarif>(text).map_err(|_| "it is not valid SARIF")?;
-            let found = all.runs.iter().flat_map(|r| r.results.iter().flatten());
+            let found = all
+                .runs
+                .iter()
+                .flat_map(|r| r.results().into_iter().flatten());
             found.filter(|f| f.counts() && !f.quiet()).count()
         }
         (Kind::Coverage, _) => 0,
@@ -485,7 +489,7 @@ impl Problem {
             line,
             text,
             quiet: f.quiet(),
-            unreadable: UNREADABLE.iter().any(|r| low.contains(r)),
+            unreadable: UNREADABLE.contains(&low.rsplit('/').next().unwrap_or(&low)),
             message,
         })
     }
@@ -563,9 +567,9 @@ fn by_tool(all: &[Run], paths: &Paths, files: &Snapshot) -> BTreeMap<(String, St
         said.troubles
             .extend(troubles.map(|t| words(&paths.plain(t))));
         said.runs += 1;
-        said.broken |= failed || run.results.is_none();
+        said.broken |= failed || run.results().is_none();
         said.version = driver.version();
-        for f in run.results.iter().flatten().filter(|f| f.counts()) {
+        for f in run.results().into_iter().flatten().filter(|f| f.counts()) {
             match Problem::new(f, run, paths, files) {
                 Some(problem) => said.found.push(problem),
                 None => said.lost += usize::from(!f.quiet()),
@@ -604,9 +608,9 @@ fn bare(line: &str) -> &str {
     }
 }
 
-/// Whether a line says enough to look for it in other files. `try:` is everywhere.
-fn tells(line: &str) -> bool {
-    line.chars().filter(|c| c.is_alphanumeric()).count() >= 6
+/// Letters and digits in a line. `try:` is everywhere, and tells nothing about another file.
+fn letters(line: &str) -> usize {
+    line.chars().filter(|c| c.is_alphanumeric()).count()
 }
 
 /// What the change did to the text of all files, to see whether the code behind a problem is gone.
@@ -690,15 +694,18 @@ impl<'a> Texts<'a> {
                     .map(|(l, n)| *n.min(new.get(l).unwrap_or(&0)))
                     .sum()
             };
-            let best = fresh
+            // Most files that get another name keep all of their text.
+            let whole = fresh
                 .iter()
-                .enumerate()
-                .map(|(i, (_, new))| (common(new), i))
-                .max();
-            if let Some((n, at)) = best
-                && n * 2 >= all
-                && n > 0
-            {
+                .position(|(p, _)| now.text(p) == then.text(path));
+            let best = || {
+                let all = fresh.iter().enumerate().filter_map(|(i, (_, new))| {
+                    let n = common(new);
+                    (n > 0 && n * 2 >= all.max(new.values().sum())).then_some((n, i))
+                });
+                all.max().map(|(_, i)| i)
+            };
+            if let Some(at) = whole.or_else(best) {
                 renamed.insert((*path).to_owned(), fresh.remove(at).0.to_owned());
             }
         }
@@ -729,7 +736,14 @@ impl<'a> Texts<'a> {
                 || !tool.is_empty() && name.contains(tool)
                 || SETTINGS.iter().any(|s| name.contains(s));
             // A program can have a file with such a name, too.
-            known && (!is_code(path) || name.contains("config") || name.contains("rc."))
+            let other = matches!(
+                &*name,
+                ".dockerignore" | ".npmignore" | ".helmignore" | ".prettierignore"
+            );
+            known
+                && !other
+                && !explains(path)
+                && (!is_code(path) || name.contains("config") || name.contains("rc."))
         })
     }
 
@@ -753,11 +767,11 @@ impl<'a> Texts<'a> {
         found
     }
 
-    /// How many lines hold this text, before in the one file and now in the other.
+    /// How many lines are this text, but for a comment, before in the one file and now in the other.
     fn inside(&self, old: &str, new: &str, text: &str) -> [usize; 2] {
         let count = |files: &Snapshot, path: &str| {
             let all = files.text(path).unwrap_or_default().lines();
-            all.filter(|l| l.contains(text)).count()
+            all.filter(|l| bare(l) == text).count()
         };
         [count(self.files[0], old), count(self.files[1], new)]
     }
@@ -825,12 +839,15 @@ fn one_tool(name: &str, then: Said, now: Said, files: &Texts, out: &mut Compared
             .map_or(path, String::as_str)
             .to_owned()
     };
-    let (_, mut old) = then.found.into_iter().partition::<Vec<_>, _>(|p| p.quiet);
+    let (mut hushed, mut old) = then.found.into_iter().partition::<Vec<_>, _>(|p| p.quiet);
     let (mut quiet, mut new) = now.found.into_iter().partition::<Vec<_>, _>(|p| p.quiet);
     let same =
         |o: &Problem, n: &Problem| o.rule == n.rule && o.text == n.text && here(&o.path) == n.path;
     out.still += pair(&mut old, &mut new, same).len();
     let near = |o: &Problem, n: &Problem| o.rule == n.rule && here(&o.path) == n.path;
+    // What was silenced before says nothing about a problem that was open.
+    pair(&mut hushed, &mut quiet, same);
+    pair(&mut hushed, &mut quiet, near);
     for p in pair(&mut old, &mut quiet, same)
         .into_iter()
         .chain(pair(&mut old, &mut quiet, near))
@@ -843,7 +860,8 @@ fn one_tool(name: &str, then: Said, now: Said, files: &Texts, out: &mut Compared
         let fewer = |[a, b]: [usize; 2]| b < a;
         o.rule == n.rule
             && o.text == n.text
-            && tells(text)
+            // `import os` in a new file is seldom the one that left another.
+            && letters(text) >= 12
             && fewer(files.inside(&o.path, &here(&o.path), text))
             && !fewer(files.anywhere(text))
     };
@@ -871,7 +889,7 @@ fn one_tool(name: &str, then: Said, now: Said, files: &Texts, out: &mut Compared
             () if there(files.inside(&p.path, &path, text)) => {
                 ", but its line is still there".to_owned()
             }
-            () if tells(text) && there(files.anywhere(text)) => {
+            () if letters(text) >= 6 && there(files.anywhere(text)) => {
                 ", but its line is in another file now".to_owned()
             }
             () if let Some(file) = setting => {
