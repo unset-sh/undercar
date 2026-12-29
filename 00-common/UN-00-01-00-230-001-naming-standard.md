@@ -47,12 +47,12 @@ After the code, a file name has up to four words that say what the note is about
 | --- | --- | --- |
 | `id`, `code` | The two names | all, written by `undercar new` |
 | `title` | One question or claim, and the same words as the heading | all |
-| `status` | `current` if it holds. `proposed` for a design or task without a yes yet, and in a few older decisions. `undercar archive` writes `archived` | all |
+| `status` | `current` if it holds. `proposed` for a design or task without a yes yet, and in a few older decisions. `undercar archive` and `undercar task done` write `archived` | all |
 | `by` | Who wrote it, or who decided. A person's name, `agent`, or both | all |
-| `files` | Where the note applies: paths, folders, patterns such as `src/*.rs`, or `PATH#function`. The hook shows a rule, decision, task or open question only there | 030, 120 without `scope`, 220, 230, 410, 520, 530 |
-| `scope` | `OWNER/NAME@BRANCH`: a task that says why this branch exists, made by `undercar new COMPONENT task TITLE --branch` | 120, only for a branch |
+| `files` | Where the note applies: paths, folders, patterns such as `src/*.rs`, or `PATH#function`. The hook shows a rule, decision or open question there, or if a person names it, and a task also with its branch | 030, 220, 230, 410, 520, 530 |
+| `scope` | `OWNER/NAME@BRANCH`: the branch that a task is worked on, written by `undercar task start` or `undercar new COMPONENT task TITLE --branch` | only in 120, and never needed |
 | `checked_by` | The tests that fail when someone breaks it, as `PATH` or `PATH#test` | |
-| `based_on` | Earlier notes that it rests on. Only the later note names the earlier one | |
+| `based_on` | Earlier notes that it rests on, and for a task also each task or question that has to end first. Only the later note names the earlier one | |
 | `issue` | The issue or pull request of the work | |
 | `sources` | Outside evidence as `{id: S1, url: ..., read: DATE, version: ...}`, cited in the text as `[S1]` | 330, unless it was measured here |
 | `verified` | `DATE at COMMIT`, when someone last compared the note with the code | 330, if it was measured here |
@@ -68,7 +68,7 @@ Every note is in `undercar/`, in one folder for each system. Archived notes of a
 | --- | --- |
 | `undercar/00-common` | Notes on topics that every repository has |
 | `undercar/02-retrieval` | Notes of system `02`. `[systems]` in `.undercar.toml` gives the name |
-| `undercar/archive` | Notes that no longer matter. `undercar archive` and `undercar restore` move them |
+| `undercar/archive` | Notes that no longer matter. `undercar archive`, `undercar task done` and `undercar restore` move them |
 | `undercar/templates` | One template for each type, to change as a repository likes |
 | `undercar/CODES.md` | The list of topics, types and tags |
 
@@ -86,7 +86,7 @@ There is no deeper level, because many topics have only one or two notes and fil
 - If two branches take the same number, the note with the older `id` keeps it. Move the other one.
 - `undercar move` gives a note a new code, moves its files to the right folder, updates every mention and link and keeps the old code under `was`. Links to old commits and recorded data stay as they are.
 - A component code is never given a new meaning. Mark it `status = "retired"` instead.
-- When an answer changes, edit the note. Git keeps the earlier one. Only a note that another takes over as a whole is archived, with `undercar archive CODE --replaced-by NEW`.
+- When an answer changes, edit the note. Git keeps the earlier one. A note that another takes over as a whole is archived, with `undercar archive CODE --replaced-by NEW`, and so is a task that is done or given up.
 
 ## Changing this standard
 
