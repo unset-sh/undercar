@@ -538,6 +538,15 @@ fn status_answers_in_every_state() {
     repo.write(".undercar.toml", &format!("aprove = []\n{settings}"));
     let out = repo.good(&["status"]);
     assert!(out.contains("missing a setting called aprove"), "{out}");
+    repo.good(&["status"]);
+    let git = fs::read_to_string(repo.0.path().join(".git/config")).unwrap();
+    repo.write(
+        ".git/config",
+        &format!("{git}[undercar \"sync\"]\n\tlgos = off\n"),
+    );
+    let out = repo.good(&["status"]);
+    assert!(out.contains("undercar.sync.lgos"), "{out}");
+    repo.write(".git/config", &git);
     repo.write(".undercar.toml", "product = 1\n");
     let out = repo.good(&["status"]);
     assert!(

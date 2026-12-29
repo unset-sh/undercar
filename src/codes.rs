@@ -332,7 +332,8 @@ impl Config {
                 value.filter(|v| !v.is_empty()).map(str::to_owned)
             };
             let status = field("status");
-            if !matches!(status.as_deref(), None | Some("proposed" | "retired")) {
+            let known = matches!(status.as_deref(), None | Some("proposed" | "retired"));
+            if !known || item.get("status").is_some() && status.is_none() {
                 return Err(
                     format!("component {code}: status can only be proposed or retired").into(),
                 );
@@ -428,6 +429,9 @@ impl Config {
                 let plain = |v: &String| !v.contains(['`', '\n', '\r']) && !v.trim().is_empty();
                 let list = list.filter(|l: &Vec<_>| !l.is_empty() && l.iter().all(plain));
                 let list = list.ok_or_else(|| format!("tool {name} needs a list of texts"))?;
+                if crate::tools::find(name).is_none() {
+                    unknown.push(format!("tools.{name}"));
+                }
                 tools.insert(name.to_owned(), list);
             }
         }
@@ -507,11 +511,14 @@ impl Config {
             }
             None => APPROVE.map(str::to_owned).to_vec(),
         };
-        let notes = doc.get("notes").and_then(|v| v.as_str());
+        let notes = match doc.get("notes") {
+            Some(item) => item.as_str().ok_or("notes must be the name of a folder")?,
+            None => "undercar",
+        };
         Ok(Self {
             name: text("name")?,
             product,
-            notes: notes.unwrap_or("undercar").trim_matches('/').into(),
+            notes: notes.trim_matches('/').into(),
             systems,
             related,
             components,

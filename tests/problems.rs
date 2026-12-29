@@ -115,10 +115,15 @@ fn every_broken_rule_is_reported() {
 
     // A misspelled setting does nothing, so it has to be said.
     let settings = fs::read_to_string(".undercar.toml").unwrap();
-    let wrong = "aprove = []\n[synk]\nlogs = \"off\"\n[systems]\n01 = \"x\"\n[components]\n01-01-01 = { name = \"a\", holds = \"b\", stauts = \"retired\" }\n";
+    let wrong = "aprove = []\n[synk]\nlogs = \"off\"\n[systems]\n01 = \"x\"\n[components]\n01-01-01 = { name = \"a\", holds = \"b\", stauts = \"retired\" }\n[tools]\ncheks = [\"make\"]\n";
     fs::write(".undercar.toml", settings + wrong).unwrap();
     let found = problems();
-    for name in ["aprove", "synk", "components.01-01-01.stauts"] {
+    for name in [
+        "aprove",
+        "synk",
+        "components.01-01-01.stauts",
+        "tools.cheks",
+    ] {
         let start = format!(".undercar.toml: {name} is no setting");
         assert!(found.iter().any(|p| p.starts_with(&start)), "{found:?}");
     }

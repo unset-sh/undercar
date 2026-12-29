@@ -289,16 +289,62 @@ fn tests_that_could_not_run_are_no_success() {
 }
 
 #[test]
-fn a_test_whose_program_crashes_after_it_is_no_success() {
-    let repo = Repo::new();
-    let late = "    std::thread::spawn(|| {\n        std::thread::sleep(std::time::Duration::from_millis(100));\n        std::process::abort()\n    });\n    assert_eq";
-    let test = GOOD.replacen("    assert_eq", late, 1);
+fn a_test_whose_program_ends_too_early_is_no_success() {
     // It is still running when the first one has answered.
     let slow = "\n#[test]\nfn starts_slowly_too() {\n    std::thread::sleep(std::time::Duration::from_secs(5));\n}\n";
-    repo.write(TESTS, &(test + slow));
+    for end in ["abort()", "exit(101)", "exit(0)"] {
+        let repo = Repo::new();
+        let late = format!(
+            "    std::thread::spawn(|| {{\n        std::thread::sleep(std::time::Duration::from_millis(100));\n        std::process::{end}\n    }});\n    assert_eq"
+        );
+        repo.write(TESTS, &(GOOD.replacen("    assert_eq", &late, 1) + slow));
+        let (good, page) = repo.summary();
+        assert!(!good, "{page}");
+        has(&page, &["its program ended before all of its tests did"]);
+    }
+}
+
+#[test]
+fn pytest_that_stops_by_itself_is_no_success() {
+    if lacks("pytest") {
+        return;
+    }
+    let repo = Repo::new();
+    repo.write(PYTEST.0, PYTEST.1);
+    repo.write(
+        "test_pump.py",
+        "# WA-01-01-01-220-001\ndef test_start():\n    assert 5 == 5\n",
+    );
+    let (good, page) = repo.summary();
+    assert!(good, "{page}");
+    repo.write(
+        "conftest.py",
+        "def pytest_sessionfinish(session):\n    session.exitstatus = 3\n",
+    );
     let (good, page) = repo.summary();
     assert!(!good, "{page}");
-    has(&page, &["its program crashed, maybe because of it"]);
+    has(&page, &["pytest itself stopped with an error"]);
+}
+
+#[test]
+fn a_summary_without_the_rules_is_not_complete() {
+    let repo = Repo::new();
+    repo.git(&["rm", "--quiet", "-r", "undercar"]);
+    repo.write(
+        ".undercar.toml",
+        &format!("branch = \"undercar\"\n{SETTINGS}"),
+    );
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "--quiet", "-m", "Move the notes"]);
+    repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    repo.write("src/lib.rs", "pub fn start() -> u8 {\n    2 + 3\n}\n");
+    let (good, page) = repo.summary();
+    assert!(!good, "{page}");
+    has(&page, &["**The rules are unknown,**"]);
+    has(
+        &repo.run(&["check", "--review"], "").1,
+        &["**The rules are unknown,**"],
+    );
 }
 
 #[test]
@@ -321,11 +367,32 @@ fn broken_settings_are_said_once_and_never_read_as_none() {
     fs::write(&path, [SETTINGS.as_bytes(), b"# caf\xe9\n"].concat()).unwrap();
     has(&repo.stop("b"), &["cannot be read"]);
     assert_eq!(repo.stop("b"), "");
-    assert!(!repo.run(&["check"], "").0);
+    assert_eq!(repo.run(&["check"], ""), (false, String::new()));
 
-    // Once repaired, the session goes on as if nothing had been.
+    // A commit that repairs them can be checked.
+    repo.git(&["commit", "--quiet", "-am", "Break them"]);
     repo.write(".undercar.toml", SETTINGS);
-    has(&repo.event("a", "PreToolUse", edit), &[RULE]);
+    let since = repo.run(&["check", "--since", "HEAD"], "");
+    has(&since.1, &["only what is new since"]);
+
+    // Once repaired, the session goes on as if nothing had been. Another fault is said again.
+    has(&repo.event("a", "PreToolUse", edit.clone()), &[RULE]);
+    repo.write(".undercar.toml", &format!("{SETTINGS}x = [\n"));
+    has(&repo.event("a", "PreToolUse", edit), &["cannot be read"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn linked_settings_count() {
+    let repo = Repo::new();
+    repo.git(&["mv", ".undercar.toml", "settings.toml"]);
+    std::os::unix::fs::symlink("settings.toml", repo.0.path().join(".undercar.toml")).unwrap();
+    std::os::unix::fs::symlink("../src/lib.rs", repo.0.path().join("undercar/README.md")).unwrap();
+    let (good, page) = repo.run(&["check"], "");
+    assert!(
+        page.contains("run undercar codes --write") && !page.contains("README.md:"),
+        "{good} {page}"
+    );
 }
 
 #[test]

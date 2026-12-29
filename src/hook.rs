@@ -2373,9 +2373,12 @@ pub fn answer(raw: &str, fallback: Option<&Path>) -> Result<Option<String>> {
     let log = Log::open(id, here)?;
     if let Err(why) = readable(&log.here.root) {
         let agent = input["agent_id"].as_str().unwrap_or_default();
-        let same = |r: &Row| r.event == Event::Failed && r.tool == SETTINGS && r.agent == agent;
+        // While they are broken the hook writes nothing else, so another line means a repair.
+        let mut mine = log.rows.iter().filter(|r| r.agent == agent);
+        let last = mine.rfind(|r| r.event != Event::Call);
+        let same = |r: &Row| r.event == Event::Failed && r.tool == SETTINGS && r.detail == why;
         // Only the person would see an error, and the agent would go on without any rule.
-        if event == "PostToolUse" || log.rows.iter().any(same) {
+        if event == "PostToolUse" || event != "SessionStart" && last.is_some_and(same) {
             return Ok(None);
         }
         log.add(&[Row {
@@ -2385,7 +2388,7 @@ pub fn answer(raw: &str, fallback: Option<&Path>) -> Result<Option<String>> {
             ..log.row(Event::Failed)
         }])?;
         let text = format!(
-            "WARNING: .undercar.toml cannot be read: {why}. Until it is repaired, you see no rule or note of this repository, and nothing checks the rules when you finish. Repair it if you broke it. If not, tell the person you work for.\n"
+            "WARNING: .undercar.toml cannot be read: {why}. Until it is repaired, you see no rule or note of this repository, and nothing checks the rules when you finish. Repair it if you broke it. If not, tell the person you work for, because this Undercar can also be too old for it.\n"
         );
         return Ok(Some(answered(event, &text)));
     }

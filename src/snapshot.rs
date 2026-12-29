@@ -110,15 +110,17 @@ pub fn setting(root: &Path, key: &str) -> Result<Option<String>> {
     Ok(value.map(|v| v.to_string()))
 }
 
-/// The names of all Git settings of this machine under `section.part`.
-pub fn settings(root: &Path, section: &str, part: &str) -> Result<Vec<String>> {
+/// The names of all Git settings of this machine in a section, such as `sync.logs`.
+pub fn settings(root: &Path, section: &str) -> Result<Vec<String>> {
     let repo = open(root)?;
     let config = repo.config_snapshot();
-    let all = config.sections_by_name(section).into_iter().flatten();
-    let all = all.filter(|s| s.header().subsection_name().is_some_and(|n| *n == *part));
-    Ok(all
-        .flat_map(|s| s.value_names().map(|n| n.to_string()).collect::<Vec<_>>())
-        .collect())
+    let mut all = Vec::new();
+    for part in config.sections_by_name(section).into_iter().flatten() {
+        let inside = part.header().subsection_name();
+        let inside = inside.map(|n| format!("{n}.")).unwrap_or_default();
+        all.extend(part.value_names().map(|n| format!("{inside}{n}")));
+    }
+    Ok(all)
 }
 
 /// The top folder, name and commit of a checkout, without reading its files.
@@ -379,13 +381,24 @@ impl Snapshot {
         uncommitted: usize,
         withheld: Vec<String>,
     ) -> Result<Self> {
-        // Settings that cannot be read are not the same as none, which would switch off every rule.
-        let config = files.get(".undercar.toml").map(|f| match &f.text {
-            Ok(raw) => Config::parse(raw),
-            Err(why) => Err((*why).into()),
-        });
-        let config = config.transpose();
-        let config = config.map_err(|e| format!("cannot read .undercar.toml: {e}"))?;
+        let config = match files.get(".undercar.toml").map(|f| &f.text) {
+            Some(Ok(raw)) => Some(Config::parse(raw)),
+            // Settings that cannot be read are not the same as none, which would switch off every
+            // rule. A link is followed as the hook does it. An old commit cannot be repaired.
+            Some(Err(why)) if worktree => {
+                let linked = repo.workdir().filter(|_| *why == "symbolic link");
+                let raw = linked.map(|root| std::fs::read_to_string(root.join(".undercar.toml")));
+                Some(match raw {
+                    Some(raw) => raw.map_err(Into::into).and_then(|raw| Config::parse(&raw)),
+                    None => Err((*why).into()),
+                })
+            }
+            _ => None,
+        };
+        let config = config.transpose().map_err(|e| match worktree {
+            true => format!("cannot read .undercar.toml: {e}"),
+            false => format!("cannot read .undercar.toml at commit {commit}: {e}"),
+        })?;
         let folder = repo.workdir().unwrap_or(repo.git_dir());
         let folder = std::fs::canonicalize(folder)?;
         let folder = folder.file_name().map(|n| n.to_string_lossy().into_owned());
@@ -418,6 +431,11 @@ impl Snapshot {
             }
         }
         Ok(out)
+    }
+
+    /// Whether the notes have branches of their own that are not here, so nobody knows the rules.
+    pub fn lacks_notes(&self) -> bool {
+        self.notes.as_ref().is_some_and(|n| n.free.is_none())
     }
 
     pub fn root(&self) -> &Path {

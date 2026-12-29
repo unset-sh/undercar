@@ -1167,12 +1167,27 @@ fn a_machine_can_keep_its_notes_and_still_get_those_of_others() {
 
     // Neither does a wrong name, which would leave on what someone switched off.
     place.git("b", &["config", "--unset", "undercar.sync.notes"]);
-    place.git("b", &["config", "undercar.sync.note", "off"]);
-    let text = place.says("b", &["sync"]);
-    assert!(text.contains("undercar.sync.note names no part"), "{text}");
-    assert_eq!(there(), before);
-    assert!(place.says("b", &["status"]).contains("undercar.sync.note "));
-    place.git("b", &["config", "--unset", "undercar.sync.note"]);
+    for wrong in ["sync.note", "syncs.notes", "sync", "notes"] {
+        let wrong = format!("undercar.{wrong}");
+        place.git("b", &["config", &wrong, "off"]);
+        let text = place.says("b", &["sync"]);
+        assert!(text.contains(&format!("setting {wrong}.")), "{text}");
+        assert_eq!(there(), before);
+        assert!(place.says("b", &["status"]).contains(&format!("{wrong}.")));
+        place.git("b", &["config", "--unset", &wrong]);
+    }
+    let settings = place.read("b", ".git/config");
+    place.write(
+        "b",
+        ".git/config",
+        &format!("{settings}[undercar \"sync\"]\n\tnotes\n"),
+    );
+    assert!(
+        place
+            .says("b", &["sync"])
+            .contains("must be off, fetch or both")
+    );
+    place.write("b", ".git/config", &settings);
     place.git("b", &["config", "undercar.sync.notes", "of"]);
 
     // Once it may send again, nothing is missing.

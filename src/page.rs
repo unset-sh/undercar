@@ -269,6 +269,9 @@ fn write(
             count(unclear.len(), "test")
         ));
     }
+    if page.now.lacks_notes() {
+        doubts.push("**The rules are unknown,** because the notes are not here. Run `undercar sync`, then this again.".into());
+    }
     if !without.is_empty() {
         doubts.push(format!(
             "**{} that it touches {} no test,** so only reading shows whether they still hold.",
@@ -428,5 +431,9 @@ pub fn summary(
         web: now.page(),
     };
     let tools = tools.unwrap_or_default();
-    Ok((write(&page, &proof, &review, &tools), all.verdict()))
+    let verdict = match all.verdict() {
+        Verdict::Good if now.lacks_notes() => Verdict::Open,
+        verdict => verdict,
+    };
+    Ok((write(&page, &proof, &review, &tools), verdict))
 }
