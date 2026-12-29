@@ -308,6 +308,17 @@ fn a_task_waits_for_others_for_an_answer_and_for_what_it_says() {
         &path,
         &(repo.read(&path) + "\n**Waits for:** the new valve\n"),
     );
+    let own = repo.read(&path);
+    // Without an empty line above it, it counts, too.
+    repo.write(&path, &own.replace("\n\n**Waits", "\nIt is old.\n**Waits"));
+    assert!(waits().contains("Waits for: the new valve"), "{}", waits());
+    let list = "\nIt is old.\n**Waits for:**\n- a pipe\n- a lid\n";
+    repo.write(
+        &path,
+        &own.replace("\n\n**Waits for:** the new valve\n", list),
+    );
+    assert!(waits().contains("Waits for: a pipe; a lid"), "{}", waits());
+    repo.write(&path, &own);
     let text = waits();
     assert!(
         text.contains(&second) && text.contains("Waits for: the new valve"),

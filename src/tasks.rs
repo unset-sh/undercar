@@ -115,7 +115,9 @@ impl<'a> Known<'a> {
 
 /// What a task waits for that no note stands for.
 fn words(text: &str) -> Vec<String> {
-    let (line, items) = after_label(text, "Waits for").unwrap_or_default();
+    // Right below other text, the label is no paragraph of its own, and it must count all the same.
+    let text = text.replace("\n**Waits for:**", "\n\n**Waits for:**");
+    let (line, items) = after_label(&text, "Waits for").unwrap_or_default();
     let all = std::iter::once(line).chain(items.into_iter().map(|(_, all)| all));
     all.filter(|w| !w.is_empty())
         .map(|w| short(&w, PART))
