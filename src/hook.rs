@@ -924,6 +924,16 @@ pub(crate) fn practice(
         }
         told.push(((*note).to_owned(), old));
     }
+    // Whoever goes on with this branch would otherwise write the same note again.
+    for later in files.later.iter().filter(|l| l.own && l.is_new()) {
+        if !seen(&later.place) && later.is_about(path) {
+            parts.push(format!(
+                "New and waiting for the code of this branch: {}",
+                later.place
+            ));
+            told.push((later.place.clone(), false));
+        }
+    }
     (!parts.is_empty()).then(|| (format!("For {path}. {}\n{doubts}", parts.join(". ")), told))
 }
 

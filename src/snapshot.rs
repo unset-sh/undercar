@@ -51,6 +51,8 @@ pub struct Snapshot {
     pub notes: Option<Notes>,
     /// What agents said about notes, guides and skills, the oldest first. They are not in `files`.
     pub marks: Vec<crate::marks::Mark>,
+    /// Texts of notes that wait for code. They are not in `files`.
+    pub later: Vec<crate::branch::Later>,
     pinned: RefCell<HashMap<(String, String), Pinned>>,
 }
 
@@ -418,16 +420,26 @@ impl Snapshot {
             github: None,
             notes: None,
             marks: Vec::new(),
+            later: Vec::new(),
             pinned: RefCell::default(),
         };
         out.add_notes()?;
         if let Some(config) = &out.config {
             let (marks, bad) = crate::marks::take(&mut out.files, &config.notes);
             out.marks = marks;
-            if bad > 0 {
-                let what = crate::report::count(bad, "file");
-                out.notices
-                    .push(format!("{what} in {}/marks/ cannot be read", config.notes));
+            let branch = || {
+                let head = out.repo.head_name().ok()??;
+                Some(head.shorten().to_string())
+            };
+            let (later, lost) = crate::branch::take(&mut out.files, &config.notes, branch);
+            out.later = later;
+            for (bad, place) in [(bad, "marks"), (lost, "waiting")] {
+                if bad > 0 {
+                    let what = crate::report::count(bad, "file");
+                    let place = format!("{}/{place}/", config.notes);
+                    out.notices
+                        .push(format!("{what} in {place} cannot be read"));
+                }
             }
         }
         Ok(out)

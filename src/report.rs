@@ -271,7 +271,16 @@ pub(crate) fn address(files: &Snapshot, index: &Index, raw: &str) -> Result<Addr
         return match index.notes.get(raw).map(Vec::as_slice) {
             Some([path]) => Ok(whole(path)),
             Some(paths) => Err(format!("{raw} names two notes: {}", paths.join(", ")).into()),
-            None => Err(format!("no note has the code {raw}").into()),
+            None => Err(
+                match files.later.iter().find(|l| l.own && l.code() == raw) {
+                    Some(l) => format!(
+                        "{raw} is new and waits for the code of this branch in {}. Read that file",
+                        l.place
+                    ),
+                    None => format!("no note has the code {raw}"),
+                }
+                .into(),
+            ),
         };
     }
     let raw = raw.strip_prefix("./").unwrap_or(raw);

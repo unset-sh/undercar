@@ -508,7 +508,10 @@ fn checkout_command() -> Command {
         .subcommand(
             Command::new("save")
                 .about("Share changed notes, and put changed rules on a branch for a pull request. Alone it shows what changed, and asks a person why")
-                .arg(arg!([WHY] ... "Why they changed, in one sentence. For different reasons, name notes before each: CODE CODE \"WHY\" CODE \"WHY\" \"WHY for the rest\"")),
+                .arg(arg!([WHY] ... "Why they changed, in one sentence. For different reasons, name notes before each: CODE CODE \"WHY\" CODE \"WHY\" \"WHY for the rest\""))
+                .arg(arg!(--wait "Keep the new texts safe, and show them to others once the code of this branch is merged"))
+                .arg(arg!(--merged <BRANCH> "Share the texts that wait for this branch, because its code is merged").conflicts_with_all(["WHY", "wait"]))
+                .arg(arg!(--drop <WHAT> "Take out a text that waits and that nobody needs any more, by its file, note or branch").conflicts_with_all(["WHY", "wait", "merged"])),
         )
         .subcommand(
             Command::new("mark")
@@ -737,12 +740,25 @@ fn command(args: &clap::ArgMatches) -> Result<bool> {
             .map_err(|_| "Undercar is not set up here. Run undercar init")?;
         let config = codes::Config::parse(&raw)?;
         let notes = branch::Notes::new(&root, &config)?;
+        if let Some(branch) = args.get_one::<String>("merged") {
+            let done = notes.merged_now(branch, WAIT)?;
+            print!("{}", done.text);
+            return Ok(done.good);
+        }
+        if let Some(what) = args.get_one::<String>("drop") {
+            let done = notes.drop_later(what, WAIT)?;
+            print!("{}", done.text);
+            return Ok(done.good);
+        }
         let words = args.get_many::<String>("WHY").unwrap_or_default();
         let words: Vec<_> = words.cloned().collect();
         let Some(edits) = reasons(&notes, &config, &words)? else {
             return Ok(false);
         };
-        let done = notes.save(&edits, WAIT)?;
+        let done = match args.get_flag("wait") {
+            true => notes.wait(edits, WAIT)?,
+            false => notes.save(&edits, WAIT)?,
+        };
         print!("{}", done.text);
         log::saved(&root, &done);
         return Ok(done.good);

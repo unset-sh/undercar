@@ -390,9 +390,12 @@ This keeps the history of the code free of notes. It is off by default. This rep
 ```sh
 undercar branch                          # moves the folder to undercar/notes and undercar/rules, on this machine only
 undercar save "Why the note changed"     # shares notes, and puts a changed rule on a branch for a person's yes
+undercar save --wait "Why"               # keeps a new text safe, and shows it to others once the code of this branch is merged
 undercar approve                         # shows changed rules and asks you, where there is no GitHub pull request
 undercar read CODE --history             # every version of a note, with its reason
 ```
+
+A text that waits is a file in `undercar/waiting/BRANCH/`, and the note stays as it was until the main branch has the code of your branch. Then the next `undercar sync` or session of anyone puts the text in its place, together with what others changed in the note since. After a squash or rebase nobody can tell from Git, so `undercar save --merged=BRANCH` does it. `undercar save --drop=BRANCH` throws a text away, and `undercar status` lists what waits.
 
 `undercar branch` prints what to push and which protection to set on the server. After that, `undercar sync` or the first tool call of an agent creates the folder in a fresh clone. [This note](https://github.com/unset-sh/undercar/blob/undercar/notes/01-notes/UN-01-02-01-010-001-notes-branches.md) explains how this works without GitHub or without a server, which notes need a person's yes, and what the move does not solve.
 

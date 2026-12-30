@@ -28,8 +28,10 @@ use std::{
 };
 
 mod claim;
+mod later;
 mod reasons;
 pub use claim::{Claim, Seen, taken};
+pub use later::{Later, code_of, take};
 use reasons::label;
 pub use reasons::{Edit, answer, assign, table};
 
@@ -766,6 +768,13 @@ impl<'a> Notes<'a> {
                 let _ = writeln!(out, "cannot fetch the notes: {e}");
             }
         }
+        let left = limit.saturating_sub(begin.elapsed());
+        let left = left.max(Duration::from_secs(1));
+        if good {
+            self.fetch_main(left);
+        }
+        // This moves only the shared branch. The folder follows below, as after any fetch.
+        let settled = !good || self.arrive_by_itself(left, &mut out);
         let git = self.code();
         let Some(target) = git.id(FREE) else {
             return Err(format!(
@@ -844,7 +853,7 @@ impl<'a> Notes<'a> {
         }
         Ok(Report {
             text: out,
-            good,
+            good: good && settled,
             lessons: Vec::new(),
             saved: Vec::new(),
         })
@@ -1362,6 +1371,8 @@ impl<'a> Notes<'a> {
             }
             if marked(&text) {
                 bad.push(format!("{path}: two versions are still to be joined"));
+            } else if let Some(what) = later::broken(path, &text) {
+                bad.push(format!("{path}: {what}"));
             }
         }
         let files = Snapshot::worktree_in(self.root)?;
@@ -1490,6 +1501,7 @@ impl<'a> Notes<'a> {
         };
         let mine = paths(false);
         self.refuse(&[&mine[..], &paths(true)].concat())?;
+        self.renew(&mine)?;
 
         let lessons = mine.iter().filter_map(|path| {
             let text = self.read(path)?;
@@ -1837,8 +1849,22 @@ impl<'a> Notes<'a> {
         Ok(Some(good))
     }
 
-    /// Every note that is shared, with rules that wait for approval.
+    /// Every note that is shared, with rules that wait for approval and new notes that wait for
+    /// their code.
     fn taken(&self) -> Result<BTreeMap<String, String>> {
+        let mut out = self.placed()?;
+        let new = self.later(&out).into_iter().filter(Later::is_new);
+        let new: Vec<_> = new.collect();
+        for later in new {
+            if let Some(id) = out.get(&later.place).cloned() {
+                out.entry(later.note).or_insert(id);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Every file that is shared, with rules that wait for approval.
+    fn placed(&self) -> Result<BTreeMap<String, String>> {
         let git = self.code();
         let waiting = git.run(&["for-each-ref", "--format=%(refname)", WAITING])?;
         let mut out = BTreeMap::new();
@@ -1913,6 +1939,14 @@ impl<'a> Notes<'a> {
                 true => head,
                 false => match self.join(&head, &target, out)? {
                     Ok(commit) => commit,
+                    Err(both) if both.iter().all(|p| self.is_plain_wait(p)) => {
+                        let _ = writeln!(
+                            out,
+                            "Not saved: {} was shared or dropped by someone else meanwhile. Your text is still in the file. Run undercar save again, and what you changed is shared too",
+                            both.join(", ")
+                        );
+                        return Ok(false);
+                    }
                     Err(both) => {
                         let _ = writeln!(
                             out,
@@ -2528,6 +2562,7 @@ pub fn status(root: &Path, config: &Config) -> Vec<(bool, String)> {
     {
         out.push((true, format!("edits from another folder that were never saved: git show {name}. To forget them: git update-ref -d {name}")));
     }
+    out.extend(notes.waits().into_iter().map(|w| (true, w)));
     if there {
         let changed = notes.edits().map_or(0, |c| c.len());
         out.push((
