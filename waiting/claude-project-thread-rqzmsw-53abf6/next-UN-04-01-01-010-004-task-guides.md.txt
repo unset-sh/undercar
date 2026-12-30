@@ -1,5 +1,5 @@
 Waits for: claude/project-thread-rqzmsw
-Code: ea3a632b2b71bae868b88e6af6bc6a17212b93c8
+Code: f57246f18f0da97db12958bd4a8eb6cf0e7ab490
 Note: 04-interfaces/UN-04-01-01-010-004-task-guides.md
 Base: 6339bac1f13763a88999980c9f4c59fe1a7aa653
 Since: 2026-12-30T18:47:26.469931437Z
@@ -44,7 +44,7 @@ A guide is a short text of advice for one kind of task, joined from up to three 
 - **`status: proposed`** works only in a person's own file. Agents get the text with "Suggested, not confirmed by a person". A shared text waits for its yes in a pull request instead.
 - **A guide that nobody approved yet** says so, as a rule does. Other checkouts keep the approved one.
 - **Mistakes in the repository's files** are listed by `undercar check`. Those in a person's own files appear only in `undercar guide`.
-- **The hook adds at most** 3,500 bytes of one guide and 5,000 of all guides to one call, and says where the rest is. With the first task, `start` comes first, then the guides that the repository or the person wrote or added to. A general text without additions comes last, so that it is the one that is only named. Claude Code cuts longer answers.
+- **The hook adds at most** 3,500 bytes of one guide and 5,000 of all guides to one call, and says where the rest is. With the first task, `start` comes first, then the guides that the repository wrote or added to, then those of the person. A general text without additions comes last, so that it is the first to be only named. Claude Code cuts longer answers.
 - **The log names a guide** that was shown or opened. If logs are shared, that includes the name of a person's own guide, but never its text.
 
 - **`writing` asks for the pyramid principle:** the main point first, then its reasons, then the details of each. The owner asked for it on 30 December 2026, in a file that everyone can change or switch off. It comes with the first task because no hook can see that an agent is about to answer a person. A client without the hook gets it only from `undercar guide writing`. No session has shown yet whether answers get better.
