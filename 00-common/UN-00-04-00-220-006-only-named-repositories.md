@@ -11,7 +11,7 @@ based_on: [UN-00-00-00-010-001]
 
 # Which repositories may Undercar read?
 
-**Only the one that an agent works in, and those that a person connected or named.** A repository can suggest another one in `.undercar.toml`, and nothing more.
+**Only the one that an agent works in, and those that a person connected or named.** A repository can suggest another one in `.undercar.toml`, and nothing more. When a person runs `undercar import hooks` at a terminal, it also reads the repositories that the hook settings of the named one list, to show what each hook runs.
 
 ## Violation
 
