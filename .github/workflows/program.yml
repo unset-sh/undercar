@@ -1,0 +1,39 @@
+# Builds Undercar from `main`, so that an agent in a cloud container can download it instead of
+# waiting for a build. scripts/cloud-start.sh does that. It publishes a file for everyone, so it
+# runs only when it is started by hand, and an agent asks the owner first.
+name: Program
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+# One at a time, because replacing the file takes it away for a moment.
+concurrency:
+  group: program
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          UNDERCAR_COMMIT=$(git rev-parse --short=10 HEAD)
+          export UNDERCAR_COMMIT
+          cargo build --release --locked
+          target/release/undercar --version
+          echo "$UNDERCAR_COMMIT" > target/release/commit
+          tar -czf undercar-linux-x64.tar.gz -C target/release undercar commit
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view program > /dev/null 2>&1 ||
+            gh release create program --prerelease --target "$GITHUB_SHA" --title "Ready-made program" \
+              --notes "Replaced now and then. The file says its commit inside. For cloud containers, see scripts/cloud-start.sh."
+          gh release upload program undercar-linux-x64.tar.gz --clobber
