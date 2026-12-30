@@ -56,6 +56,8 @@ Both are facts and cost nothing in a repository or on a computer without such a 
 
 **On the same day the owner agreed to one more addition:** [rules and situations that no changed test covers](UN-04-01-01-010-002-what-agents-see.md#rules-that-no-test-covered), just before a commit, each once and at most 2 of a kind. In a comparison of four tasks with and without this program, all agents had read the rule against leaving something out silently, and all broke it in the same command, in an output that they added later. A rule at the start comes before the agent knows what its change will do. The text holds nothing back. No agent has used it yet. After about 20 more pull requests, look in the log how often it came and whether tests were added after it. If it never helped, take it out.
 
+**On the same day the owner asked for one more addition:** [the writing guide](UN-04-01-01-010-004-task-guides.md), once with the first task, about 120 words that ask for the main point first, then its reasons, then their details. It appears by itself because no hook can see that an agent is about to write to a person, and few agents open a guide that is only named. A repository or a person can replace it or switch it off. No agent has used it yet.
+
 [Eight sessions with agents](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/05-evaluation/UN-05-01-01-320-002-did-8-agent-sessions-hook.md) used a hook that said more. It did not help, and most of what it showed was in the way:
 
 - It showed 38 notes, 10 of them repeats, and most had nothing to do with the task. Applied to the same sessions, the present rules leave 7.
