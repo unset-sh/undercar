@@ -105,6 +105,8 @@ impl World {
             .arg("hook")
             .env("UNDERCAR_HOME", self.0.path().join("home"))
             .env("XDG_CONFIG_HOME", self.0.path().join("home/config"))
+            // Cargo sets this too, but not for a test program that is started without it.
+            .env("UNDERCAR_LOAD", "0/1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
