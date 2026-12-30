@@ -2,7 +2,8 @@
 id: 01a2c4b5-8357-7318-ad9e-6b95dfc9e1fc
 code: UN-03-03-01-120-001
 title: "Notice a file that was deleted after a report was written"
-status: current
+status: archived
+archived: {from: current, done: "28abdd7e7095", reason: "2 lines only ticked off"}
 by: ["agent","owner"]
 files: ["src/compare.rs","src/reports.rs"]
 scope: "unset-sh/undercar@claude/project-thread-alvn0n"
@@ -16,5 +17,5 @@ scope: "unset-sh/undercar@claude/project-thread-alvn0n"
 
 **Done when:**
 
-- [ ] check --before does not count a problem or failed test as gone if a file was deleted after the report was written.
-- [ ] A test fails without the change.
+- [x] check --before does not count a problem or failed test as gone if a file was deleted after the report was written.
+- [x] A test fails without the change.
