@@ -1316,7 +1316,7 @@ fn choice(files: &Snapshot) -> (String, Vec<String>) {
     let (all, others): (Vec<_>, Vec<_>) = guides::all(files).into_iter().partition(Guide::quiet);
     let mut others: Vec<_> = others.into_iter().filter(|g| g.at_task).collect();
     // The rest of the notes makes sense only with this one, so it is never the one left out.
-    others.sort_by_key(|g| g.name != "start");
+    others.sort_by_key(|g| (g.name != "start", g.place()));
     let mut out = briefs(files, &others);
     let told = others.into_iter().map(|g| g.path).collect();
     let kinds = skills::kinds(files);
