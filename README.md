@@ -91,13 +91,15 @@ undercar task start UN-00-00-00-120-004    # you work on it, on the branch you a
 undercar task done UN-00-00-00-120-004     # puts it away if all under "Done when" holds
 ```
 
-- **Who has it** is a branch, because Git knows whether somebody still works there. `start` refuses a task that another branch has, and says when that one had its last commit. `--take-over` takes it anyway. Only a task whose branch is merged is free again.
+- **Who has it** is a branch, because Git knows whether somebody still works there. `start` refuses a task that another branch has, and says when that one took it and had its last commit. `--take-over` takes it anyway, once a person said that it was given up. Only a task whose branch is merged is free again.
 - **What it waits for:** each open task or question under `based_on`, which `--based-on` fills in, and whatever stands behind `**Waits for:**` in its text. Once the other one is done or answered, the list says that the task can start. If the other was put away without that, or can't be found, the list says so.
 - **Done needs a proof.** `done` compares the lines with your files and runs the tests they name. A tick counts only where nothing else can tell. A test that Undercar can't run needs the tick and `--proof`. A task without a list needs `--proof` with what shows it. The note keeps the commit and how many lines were checked or only ticked off. `undercar archive` puts away a task that was given up.
 - **A task that an agent thought of is a suggestion.** It can start once a person agrees: `undercar task start CODE --by Kim`. One made with `--by` and a person's name can start at once.
 - **A task has no copy of an issue.** `--issue LINK` leads there, and what people say about it stays there. Undercar doesn't ask GitHub whether the issue is closed.
 
-An agent whose branch has no task hears once per session how many can start. Others see your task and that you started it after `undercar save`, or your next push if the notes have no branch of their own. Until then two agents can start the same one.
+- **Others see at once that you started it,** if the notes have a branch of their own. `start` fetches them and shares only that one line, so other edits of the note stay yours. If two agents start the same task together, the Git server takes one, and the other hears who has it. Without the server, `start` says that others can't see it yet, and the next `undercar sync` or session shares it. If the notes have no branch of their own, others see it after your next push, and until then two agents can start the same one.
+
+An agent whose branch has no task hears once per session how many can start, and up to five that others work on. Work that nobody wrote down as a task stays invisible, and so does a new task until `undercar save`.
 
 ### See how far a change reaches
 

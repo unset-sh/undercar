@@ -12,6 +12,7 @@ use crate::{
     report::{count, learned},
     share,
     snapshot::{Here, Snapshot},
+    tasks,
 };
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -533,6 +534,9 @@ fn line(row: &Row) -> String {
                 ""
             };
             ("is shown", format!("{name}{old}"))
+        }
+        Event::Hint if row.detail == tasks::TOLD => {
+            ("is told", format!("who works on {}", row.target))
         }
         Event::Hint => ("is shown", format!("tests of {}", row.target)),
         Event::Call => (

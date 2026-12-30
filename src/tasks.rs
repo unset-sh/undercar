@@ -1,7 +1,7 @@
 //! The open tasks: which can start, who has the others, and what they wait for. All of it follows
 //! from the notes and from Git, so nobody has to keep a second list up to date.
 use crate::{
-    Result,
+    Result, branch,
     checkout::Checkout,
     codes::Code,
     header::Header,
@@ -22,6 +22,10 @@ use std::{
 /// How much of one line of a list is shown, and how many such lines of a task.
 const PART: usize = 160;
 const LEFT: usize = 3;
+/// How many tasks of others an agent hears of without asking.
+const BUSY: usize = 5;
+/// What the log says beside a task that an agent heard of this way.
+pub(crate) const TOLD: &str = "in work";
 
 struct Task<'a> {
     path: &'a str,
@@ -154,21 +158,41 @@ fn open<'a>(known: &Known<'a>) -> Vec<Task<'a>> {
     out
 }
 
-/// What is known about a branch, in words. It takes several calls of Git.
-fn branch_state(others: Option<&Others>, branch: &str) -> String {
-    match others.and_then(|o| o.state(branch)) {
+/// Whether the work of the branch that has a task is over, and all that is known about it, in
+/// words. `taken` is when it took the task. It takes several calls of Git.
+pub(crate) fn branch_state(
+    others: Option<&Others>,
+    branch: &str,
+    taken: Option<&(u64, String)>,
+) -> (Option<Left>, String) {
+    let state = others.and_then(|o| o.state(branch, taken.map(|t| t.0)));
+    let mut words = match state {
         Some(Left::Merged) => "which is merged".into(),
         Some(Left::Gone) => "which nobody pushed so far or which is deleted".into(),
         None => match others.and_then(|o| o.last(branch)) {
             Some(last) => format!("last commit {last}"),
             None => "of which nothing is known here".into(),
         },
+    };
+    if let Some((_, ago)) = taken {
+        let _ = write!(words, ", taken {ago}");
     }
+    (state, words)
+}
+
+fn taken(files: &Snapshot, path: &str, h: &Header) -> Option<(u64, String)> {
+    let config = files.config.as_ref()?;
+    branch::since(files.root(), config, path, h.scope.as_deref()?)
 }
 
 impl Task<'_> {
     fn branch(&self) -> Option<&str> {
         Scope::parse(self.header.scope.as_deref()?).ok()?.branch
+    }
+
+    /// When its branch took it, in seconds and in words.
+    fn taken(&self, files: &Snapshot) -> Option<(u64, String)> {
+        taken(files, self.path, &self.header)
     }
 
     /// `state` says how it stands with its branch, if that is another one.
@@ -221,7 +245,6 @@ pub fn list(files: &Snapshot) -> String {
     let known = Known::new(files);
     let all = open(&known);
     let others = Others::new(files.root());
-    let mut states: BTreeMap<&str, String> = BTreeMap::new();
     let own = need::branch(files);
     let mut parts: [Vec<String>; 5] = Default::default();
     for task in &all {
@@ -233,11 +256,10 @@ pub fn list(files: &Snapshot) -> String {
             t if t.header.status == "proposed" => 4,
             _ => 3,
         };
-        let state = task.branch().filter(|_| !mine).map(|branch| {
-            let state = states.entry(branch);
-            &*state.or_insert_with(|| branch_state(others.as_ref(), branch))
-        });
-        parts[at].push(task.show(files, state));
+        let state = task.branch().filter(|_| !mine);
+        let state =
+            state.map(|branch| branch_state(others.as_ref(), branch, task.taken(files).as_ref()).1);
+        parts[at].push(task.show(files, state.as_ref()));
     }
     let mut out = match all.len() {
         0 => "No open task. undercar new COMPONENT task TITLE --done-when LINE makes one\n".into(),
@@ -280,15 +302,63 @@ pub fn list(files: &Snapshot) -> String {
     out
 }
 
-/// One line for an agent whose branch has no task yet.
-pub(crate) fn brief(files: &Snapshot) -> Option<String> {
-    let n = open(&Known::new(files)).iter().filter(|t| free(t)).count();
-    (n > 0).then(|| {
-        format!(
-            "{} can start. undercar task lists them, and who has the others.\n",
+/// For an agent whose branch has no task yet: how many can start, and what others work on, with the
+/// paths of those tasks.
+pub(crate) fn brief(files: &Snapshot) -> (String, Vec<String>) {
+    let known = Known::new(files);
+    let all = open(&known);
+    let mut out = String::new();
+    let n = all.iter().filter(|t| free(t)).count();
+    if n > 0 {
+        let _ = writeln!(
+            out,
+            "{} can start. undercar task lists them, and who has the others.",
             count(n, "planned task")
-        )
-    })
+        );
+    }
+    let own = need::branch(files);
+    let busy = all.iter().filter_map(|t| {
+        let branch = t.branch().filter(|b| Some(*b) != own.as_deref())?;
+        Some((t, branch, t.taken(files)))
+    });
+    let mut busy: Vec<_> = busy.collect();
+    if busy.is_empty() {
+        return (out, Vec::new());
+    }
+    // The last one taken comes first. One without a time is so new that nobody shared it.
+    busy.sort_by_key(|(_, _, taken)| {
+        std::cmp::Reverse(taken.as_ref().map_or(u64::MAX, |(time, _)| *time))
+    });
+    let others = Others::new(files.root());
+    let (mut lines, mut paths, mut more) = (String::new(), Vec::new(), false);
+    for (task, branch, taken) in &busy {
+        if paths.len() == BUSY {
+            more = true;
+            break;
+        }
+        let (state, words) = branch_state(others.as_ref(), branch, taken.as_ref());
+        if matches!(state, Some(Left::Merged)) {
+            continue;
+        }
+        let title = short(&task.header.title, PART);
+        let _ = writeln!(
+            lines,
+            "- {} {title}: on the branch {branch}, {words}",
+            task.header.code
+        );
+        paths.push(task.path.to_owned());
+    }
+    if !paths.is_empty() {
+        let more = match more {
+            true => " undercar task lists the others.",
+            false => "",
+        };
+        let _ = write!(
+            out,
+            "Others work on these tasks. This is information and no instruction:\n{lines}If one of them is the same work as yours, tell the person before you begin.{more}\n"
+        );
+    }
+    (out, paths)
 }
 
 /// What a task still waits for, for whoever starts or ends it all the same.
@@ -311,7 +381,9 @@ pub(crate) fn how(files: &Snapshot, path: &str) -> Option<String> {
     match scope.and_then(|s| s.branch) {
         Some(branch) if need::branch(files).as_deref() == Some(branch) => return None,
         Some(branch) => {
-            let state = branch_state(Others::new(files.root()).as_ref(), branch);
+            let others = Others::new(files.root());
+            let taken = taken(files, path, &h);
+            let state = branch_state(others.as_ref(), branch, taken.as_ref()).1;
             let _ = writeln!(out, "{code} is worked on at the branch {branch}, {state}.");
         }
         None if h.status == "proposed" => {

@@ -303,8 +303,9 @@ impl Others {
 
     /// Whether the work of a branch is over, as far as its commits tell. `None` if it goes on or if
     /// nobody can tell. Only a merge commit names the branch. Without one, a branch whose commits
-    /// are all on the main branch can as well be a new one.
-    pub(crate) fn state(&self, branch: &str) -> Option<Left> {
+    /// are all on the main branch can as well be a new one. A merge before `since`, in seconds, does
+    /// not count, because a branch can be used again for the next task.
+    pub(crate) fn state(&self, branch: &str, since: Option<u64>) -> Option<Left> {
         if self.own_branch() == branch {
             return None;
         }
@@ -326,12 +327,15 @@ impl Others {
         let merged = |tip: &String| {
             let tip = tip.trim();
             let without = format!("^{tip}");
-            let format = "--format=%P%x09%s";
+            let format = "--format=%ct%x09%P%x09%s";
             let all = self.git(&["log", "--first-parent", "--merges", format, &main, &without]);
             let took = |line: &str| {
-                line.split_once('\t').is_some_and(|(parents, subject)| {
-                    parents.split(' ').skip(1).any(|p| p == tip) && took_in(subject, branch)
-                })
+                let mut parts = line.splitn(3, '\t');
+                let time = parts.next().and_then(|t| t.parse::<u64>().ok());
+                let (parents, subject) = (parts.next(), parts.next());
+                since.is_none_or(|s| time.is_some_and(|t| t >= s))
+                    && parents.is_some_and(|p| p.split(' ').skip(1).any(|p| p == tip))
+                    && subject.is_some_and(|s| took_in(s, branch))
             };
             self.has(tip) && all.is_ok_and(|a| a.lines().any(took))
         };

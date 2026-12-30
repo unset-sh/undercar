@@ -27,7 +27,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod claim;
 mod reasons;
+pub use claim::{Claim, Seen, since};
 use reasons::label;
 pub use reasons::{Edit, answer, assign, table};
 
@@ -70,6 +72,18 @@ impl Failed {
             .find_map(|t| self.0.lines().find(|l| l.contains(t)));
         let line = found.or_else(|| lines.next()).unwrap_or("git failed");
         line.trim().to_owned()
+    }
+
+    /// Whether a push came after that of someone else.
+    fn late(&self) -> bool {
+        let late = [
+            "fetch first",
+            "non-fast-forward",
+            "cannot lock ref",
+            "failed to update ref",
+            "incorrect old value",
+        ];
+        late.iter().any(|w| self.0.contains(w))
     }
 }
 
@@ -605,6 +619,15 @@ impl<'a> Notes<'a> {
         // Git may still read what this cannot.
         let text = read().ok();
         text.or_else(|| git.bytes(&["cat-file", "blob", id], None).ok())
+    }
+
+    /// Puts a text into Git, and returns its name there.
+    fn store(&self, text: &[u8]) -> Result<String> {
+        let file = tempfile::NamedTempFile::new()?;
+        fs::write(file.path(), text)?;
+        let file = file.path().to_str().ok_or("expected a UTF-8 path")?;
+        let args = ["hash-object", "-w", "--no-filters", "--", file];
+        Ok(self.git().run(&args)?)
     }
 
     fn files(&self) -> Result<BTreeSet<String>> {
@@ -1791,23 +1814,14 @@ impl<'a> Notes<'a> {
             }
             if shared {
                 let to = format!("{commit}:refs/heads/{}/notes", self.prefix);
-                if let Err(Failed(e)) = git.run(&["push", "--quiet", "origin", &to]) {
-                    let late = [
-                        "fetch first",
-                        "non-fast-forward",
-                        "cannot lock ref",
-                        "failed to update ref",
-                        "incorrect old value",
-                    ];
-                    if late.iter().any(|w| e.contains(w))
-                        && self.fetch(limit).is_ok_and(|w| w.is_none())
-                    {
+                if let Err(e) = git.run(&["push", "--quiet", "origin", &to]) {
+                    if e.late() && self.fetch(limit).is_ok_and(|w| w.is_none()) {
                         continue;
                     }
                     let _ = write!(
                         out,
                         "Saved on this machine only, because the server refused it or did not answer: {}. The next undercar sync or session shares it, unless the same notes have unsaved edits then\n{what}",
-                        Failed(e).reason()
+                        e.reason()
                     );
                     return Ok(false);
                 }
@@ -1858,10 +1872,7 @@ impl<'a> Notes<'a> {
                     text = all.into_bytes();
                 }
             }
-            let file = tempfile::NamedTempFile::new()?;
-            fs::write(file.path(), text)?;
-            let file = file.path().to_str().ok_or("expected a UTF-8 path")?;
-            let id = git.run(&["hash-object", "-w", "--no-filters", "--", file])?;
+            let id = self.store(&text)?;
             held.insert(renamed.get(&path).cloned().unwrap_or(path), id);
         }
         for (why, mut paths) in made {

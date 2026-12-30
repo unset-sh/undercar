@@ -260,10 +260,10 @@ fn checkout_command() -> Command {
                 .about("Show the open tasks: which can start, who has the others and what they wait for")
                 .subcommand(
                     Command::new("start")
-                        .about("Say that you work on a task, on the branch you are on")
+                        .about("Say that you work on a task, on the branch you are on. Others see it at once")
                         .arg(arg!(<CODE> "The task's code"))
                         .arg(arg!(--by <NAME> "The person who said that a suggested task may start"))
-                        .arg(arg!(--"take-over" "Take it from another branch that was given up")),
+                        .arg(arg!(--"take-over" "Take it from another branch, once a person said that it was given up")),
                 )
                 .subcommand(
                     Command::new("done")
@@ -843,7 +843,12 @@ fn command(args: &clap::ArgMatches) -> Result<bool> {
         let word = |key: &str| args.get_one::<String>(key).map(String::as_str);
         let code = word("CODE").unwrap();
         if step == "start" {
-            let text = checkout.start(code, word("by"), args.get_flag("take-over"))?;
+            if let Some(trouble) = checkout.refresh(WAIT)? {
+                eprint!("{trouble}");
+            }
+            // What the others did can have changed the files.
+            let checkout = Checkout::open()?;
+            let text = checkout.start(code, word("by"), args.get_flag("take-over"), WAIT)?;
             let after = tasks::waiting(&Snapshot::worktree()?, code);
             print!("{text}{}", after.unwrap_or_default());
             return Ok(true);
