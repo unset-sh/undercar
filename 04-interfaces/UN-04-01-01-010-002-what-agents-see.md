@@ -5,7 +5,7 @@ was: [UN-04-01-01-040-003]
 title: "What does an agent see without asking?"
 status: current
 by: agent
-files: [src/hook.rs, src/since.rs, src/others.rs, src/computer.rs, src/related.rs, src/ran.rs, src/built.rs, src/work.rs, src/need.rs, src/plan.rs]
+files: [src/hook.rs, src/remind.rs, src/since.rs, src/others.rs, src/computer.rs, src/related.rs, src/ran.rs, src/built.rs, src/work.rs, src/need.rs, src/plan.rs]
 based_on: [UN-04-01-01-010-001, UN-04-02-01-010-001, UN-01-02-01-010-002]
 ---
 
@@ -28,6 +28,7 @@ What an earlier agent left unfinished, the rules and requirements that its task 
 | Before a command that a guide names, such as `git add` | [The guide](UN-04-01-01-010-004-task-guides.md) for that kind of task, once. Guides that no command or file brings up are named with the first task |
 | Before `git commit`, after a review led to repairs | [A text that asks for the lesson](#the-lesson-after-a-review), once |
 | Before `git commit`, after at least 20 lines of repairs | [A text that asks for a second look](#a-second-look-at-repairs), once |
+| Before `git commit`, if rules about the changed files are untested | [Up to 2 rules and 2 lists of situations](#rules-that-no-test-covered), each once |
 | Before a command or a file, while the computer is overloaded | [One line](#an-overloaded-computer) with the load, and how to let a large run wait |
 | After a command | That it [ran no test, or used a built file that is out of date](#a-check-that-proves-nothing) |
 | After the client shortened its history | Up to 5 rules that the agent saw, first those for files that it changed, what its task still has to meet, and the need behind the branch |
@@ -108,6 +109,17 @@ No agent has used it in real work yet.
 - **It comes without need** if the helper only searched, or if another branch than the main one brought the lines without a merge commit.
 
 No agent has used it in real work yet.
+
+## Rules that no test covered
+
+`before_commit` in [remind.rs](../../src/remind.rs) names what the agent should look at once more before it commits: rules (220, 230) about files that the session changed and has not committed, and findings (410) with at least three points to try. The agent read them when it opened the first file, before it knew what its change would do.
+
+- **Silent about a note** if one of its test files changed: a test that the note names under `checked_by`, or one that names the note.
+- **Each note comes once for each agent,** also for helpers, because they can commit too. With more than 2 of a kind, the next commits bring the rest.
+- **It holds nothing back,** and `finish = false` turns it off.
+- **It cannot tell** whether a changed test covers what is new, and a test inside a source file does not count.
+
+On the four changes that the comparison of 30 December 2026 had shown, it named the rule that all agents had broken and the two lists that would have shown other faults, and nothing else. No agent has used it in real work yet.
 
 ## When an agent finishes
 
