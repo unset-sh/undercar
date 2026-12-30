@@ -281,6 +281,7 @@ Skills only for you go in `~/.config/undercar/skills/`.
 ```sh
 undercar watch                                     # what agents do here, as it happens
 undercar log                                       # which notes they were shown, what they lacked, what failed
+undercar log --last 5                              # only the 5 sessions that started last, such as after a change. Also with --csv
 undercar log --csv                                 # every event, for a spreadsheet or another program
 undercar sync                                      # also collects the logs of other machines, once that is on
 ```

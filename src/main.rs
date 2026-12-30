@@ -440,7 +440,11 @@ fn checkout_command() -> Command {
             Command::new("log")
                 .about("Show how agents used Undercar here, and what that says about the notes")
                 .arg(arg!(--csv "Print every event instead, as CSV"))
-                .arg(arg!(--all "With --csv, every repository").requires("csv")),
+                .arg(arg!(--all "With --csv, every repository").requires("csv"))
+                .arg(
+                    arg!(--last <N> "Only the N sessions that started last, such as those since a change. A session that is still running counts too")
+                        .value_parser(clap::value_parser!(u32).range(1..)),
+                ),
         )
         .subcommand(
             Command::new("watch").about("Show what agents do in this repository as it happens"),
@@ -661,10 +665,15 @@ fn command(args: &clap::ArgMatches) -> Result<bool> {
     if name == "log" {
         let here = snapshot::here(Path::new("."))?;
         let all = args.get_flag("all");
-        let (rows, bad) = usage::rows(&here.root, (!all).then_some(&here.name))?;
+        let last = args.get_one::<u32>("last").map(|n| *n as usize);
+        let logs = usage::read(&here.root, (!all).then_some(&here.name), last)?;
         match args.get_flag("csv") {
-            true => print!("{}", log::write(&rows, true)?),
-            false => print!("{}", usage::report(&Snapshot::worktree()?, &rows, bad)),
+            true => {
+                print!("{}", log::write(&logs.rows, true)?);
+                // Beside the table, so that a program can still read it.
+                eprint!("{}", logs.lacks());
+            }
+            false => print!("{}", usage::report(&Snapshot::worktree()?, &logs)),
         }
         return Ok(true);
     }

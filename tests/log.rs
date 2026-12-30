@@ -1180,3 +1180,79 @@ fn a_session_tells_its_branch_its_corrections_and_how_much_it_was_told() {
         "{shared}"
     );
 }
+
+/// A change to Undercar is judged by the sessions after it, so older ones must not count.
+#[test]
+fn the_newest_sessions_can_be_counted_alone() {
+    let all = origin("");
+    let here = Machine::clone(all.path(), "here");
+    let folder = here.home.join("log");
+    fs::create_dir_all(&folder).unwrap();
+    let head = "time,session,repository,commit,agent,event,tool,target,result,ms,detail";
+    let write = |name: &str, rows: &[&str]| {
+        let text = format!("{head}\n{}\n", rows.join("\n"));
+        fs::write(folder.join(format!("{name}.csv")), text).unwrap();
+    };
+    // It began first and went on longest, and one of its lines cannot be read.
+    write(
+        "a",
+        &[
+            "2026-12-01T08:00:00.000Z,old,org/water,,,start,claude,,,1,",
+            "2026-12-09T08:00:00.000Z,old,org/water,,,open,Read,src/old.rs,,1,",
+            "2026-12-09T08:00:01.000Z,old,org/water,,,open,Read,src/old.rs,,much,",
+        ],
+    );
+    // One session in two checkouts, so in two files.
+    write(
+        "b",
+        &["2026-12-03T08:00:00.000Z,mid,org/water,,,start,claude,,,1,"],
+    );
+    write(
+        "c",
+        &["2026-12-05T08:00:00.000Z,mid,org/water,,,open,Read,src/pump.rs,,1,"],
+    );
+    write(
+        "d",
+        &["2026-12-04T08:00:00.000Z,new,org/water,,,start,claude,,,1,"],
+    );
+    write(
+        "e",
+        &["2026-12-06T08:00:00.000Z,far,org/air,,,start,claude,,,1,"],
+    );
+
+    let sessions = |args: &[&str]| {
+        let csv = here.good(&[&["log", "--csv"], args].concat());
+        assert_eq!(csv.lines().next(), Some(head));
+        // What the table lacks comes beside it.
+        let rows = csv.lines().filter(|l| l.contains(",org/"));
+        let ids = rows.map(|l| l.split(',').nth(1).unwrap());
+        ids.map(str::to_owned).collect::<Vec<_>>()
+    };
+    assert_eq!(sessions(&["--last", "1"]), ["new"]);
+    assert_eq!(sessions(&["--last", "2"]), ["mid", "new", "mid"]);
+    assert_eq!(sessions(&["--last", "2", "--all"]), ["new", "far"]);
+    assert_eq!(sessions(&["--last", "9"]), sessions(&[]));
+
+    let csv = here.good(&["log", "--csv", "--last", "2"]);
+    let lacks = "Left out: 1 older session\n1 line in the logs of all sessions could not be read\n";
+    assert!(csv.ends_with(lacks), "{csv}");
+    let csv = here.good(&["log", "--csv"]);
+    assert!(csv.ends_with("\n1 line could not be read\n"), "{csv}");
+
+    let report = here.good(&["log", "--last", "2"]);
+    let first = "org/water: the 2 of 3 sessions that started last, 2026-12-03 to 2026-12-05\n";
+    assert!(report.starts_with(first), "{report}");
+    let bad = "\n1 line in the logs of all sessions could not be read\n";
+    assert!(report.contains(bad), "{report}");
+    assert!(!report.contains("never shown"), "{report}");
+    assert!(report.contains("not shown in these sessions"), "{report}");
+    assert!(report.ends_with("Last active: mid, new\n"), "{report}");
+
+    let report = here.good(&["log"]);
+    assert_eq!(here.good(&["log", "--last", "3"]), report);
+    assert!(report.starts_with("org/water: 3 sessions, "), "{report}");
+    assert!(report.contains("1 line could not be read"), "{report}");
+    for wrong in ["0", "-1", "few"] {
+        assert!(!here.run(&["log", "--last", wrong], None, "").0, "{wrong}");
+    }
+}

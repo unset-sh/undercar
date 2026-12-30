@@ -28,9 +28,56 @@ const LIST: usize = 10;
 /// Lines that `watch` starts with.
 const RECENT: usize = 20;
 
-/// The rows of every session, oldest first, and how many lines could not be read. They come from
-/// this machine and from the copy of the shared branch in the checkout at `root`.
-pub fn rows(root: &Path, repository: Option<&str>) -> Result<(Vec<Row>, usize)> {
+/// What the logs hold about the sessions that were asked for.
+pub struct Logs {
+    /// Oldest first.
+    pub rows: Vec<Row>,
+    /// Lines that could not be read, of all sessions, because such a line can hide whose it is.
+    bad: usize,
+    /// Older sessions that were not asked for.
+    older: usize,
+}
+
+impl Logs {
+    /// What the rows lack, for whoever reads only them.
+    pub fn lacks(&self) -> String {
+        let mut out = String::new();
+        if self.older > 0 {
+            let _ = writeln!(out, "Left out: {}", count(self.older, "older session"));
+        }
+        if self.bad > 0 {
+            let _ = writeln!(out, "{}", unread(self.bad, self.older > 0));
+        }
+        out
+    }
+}
+
+fn unread(bad: usize, part: bool) -> String {
+    let whose = if part {
+        " in the logs of all sessions"
+    } else {
+        ""
+    };
+    format!("{}{whose} could not be read", count(bad, "line"))
+}
+
+/// The sessions that started last, at most `last` of them. One that began earlier and still goes
+/// on is not new, because much of it can be from before a change that someone wants to judge.
+fn newest(rows: &[Row], last: usize) -> BTreeSet<String> {
+    let mut starts: BTreeMap<&str, &str> = BTreeMap::new();
+    for row in rows {
+        let start = starts.entry(&row.session).or_insert(&row.time);
+        *start = (*start).min(&row.time);
+    }
+    let mut starts: Vec<_> = starts.into_iter().collect();
+    starts.sort_by_key(|(id, time)| std::cmp::Reverse((*time, *id)));
+    let ids = starts.into_iter().take(last);
+    ids.map(|(id, _)| id.to_owned()).collect()
+}
+
+/// The rows of every session, or of the `last` newest. They come from this machine and from the
+/// copy of the shared branch in the checkout at `root`.
+pub fn read(root: &Path, repository: Option<&str>, last: Option<usize>) -> Result<Logs> {
     // A session's own machine has every line and every reason, so its file wins.
     let mut found: BTreeMap<_, _> = share::fetched(root).into_iter().collect();
     for path in log::files(&log::folder()?) {
@@ -45,7 +92,17 @@ pub fn rows(root: &Path, repository: Option<&str>) -> Result<(Vec<Row>, usize)> 
         all.extend(rows.into_iter().filter(wanted));
     }
     all.sort_by(|a, b| a.time.cmp(&b.time));
-    Ok((all, bad))
+    let mut older = 0;
+    if let Some(last) = last {
+        let chosen = newest(&all, last);
+        older = newest(&all, usize::MAX).len() - chosen.len();
+        all.retain(|r| chosen.contains(&r.session));
+    }
+    Ok(Logs {
+        rows: all,
+        bad,
+        older,
+    })
 }
 
 fn list<T>(out: &mut String, head: &str, items: &[T], line: impl Fn(&T) -> String) {
@@ -228,7 +285,9 @@ fn tokens(out: &mut String, rows: &[Row]) {
 }
 
 /// What the logs say about this repository, for the agent that improves it.
-pub fn report(here: &Snapshot, rows: &[Row], bad: usize) -> String {
+pub fn report(here: &Snapshot, logs: &Logs) -> String {
+    let Logs { rows, bad, older } = logs;
+    let (bad, older) = (*bad, *older);
     let mut out = String::new();
     let of = |event: Event| rows.iter().filter(move |r| r.event == event);
     let sessions: BTreeSet<&str> = rows.iter().map(|r| &*r.session).collect();
@@ -239,16 +298,29 @@ pub fn report(here: &Snapshot, rows: &[Row], bad: usize) -> String {
         );
     };
     let day = |r: &Row| r.time.get(..10).unwrap_or_default().to_owned();
+    let which = match older {
+        0 => count(sessions.len(), "session"),
+        n => format!(
+            "the {} of {} that started last",
+            sessions.len(),
+            count(sessions.len() + n, "session")
+        ),
+    };
     let _ = writeln!(
         out,
-        "{}: {}, {} to {}",
+        "{}: {which}, {} to {}",
         here.name,
-        count(sessions.len(), "session"),
         day(first),
         day(last)
     );
+    if older > 0 {
+        let _ = writeln!(
+            out,
+            "Marks and how often guidance was corrected come from the notes, so they are not limited to these sessions."
+        );
+    }
     if bad > 0 {
-        let _ = writeln!(out, "{} could not be read", count(bad, "line"));
+        let _ = writeln!(out, "{}", unread(bad, older > 0));
     }
     let nameless = rows.iter().filter(|r| !named(r) && lists_names(r.event));
     let nameless = nameless.count();
@@ -359,21 +431,20 @@ pub fn report(here: &Snapshot, rows: &[Row], bad: usize) -> String {
         .filter(|_| !hooked.is_empty())
         .filter(|p| hook::binding(here, p) && !shown.contains_key(p))
         .collect();
-    list(
-        &mut out,
-        "Rules, decisions and tasks that were never shown:",
-        &quiet,
-        |p| {
-            let links = index.from(p).filter(|l| l.origin == Origin::Files);
-            let files: Vec<_> = links.map(|l| &*l.to).collect();
-            let why = match files.iter().any(|f| used.contains_key(f)) {
-                _ if files.is_empty() => "names no file under files, so it cannot be",
-                true => "a file of it was opened, perhaps before the note existed",
-                false => "none of its files was opened",
-            };
-            format!("{p}: {why}")
-        },
-    );
+    let head = match older {
+        0 => "Rules, decisions and tasks that were never shown:",
+        _ => "Rules, decisions and tasks that were not shown in these sessions:",
+    };
+    list(&mut out, head, &quiet, |p| {
+        let links = index.from(p).filter(|l| l.origin == Origin::Files);
+        let files: Vec<_> = links.map(|l| &*l.to).collect();
+        let why = match files.iter().any(|f| used.contains_key(f)) {
+            _ if files.is_empty() => "names no file under files, so it cannot be",
+            true => "a file of it was opened, perhaps before the note existed",
+            false => "none of its files was opened",
+        };
+        format!("{p}: {why}")
+    });
 
     let mut bare: Vec<_> = used
         .iter()
@@ -507,7 +578,7 @@ pub fn report(here: &Snapshot, rows: &[Row], bad: usize) -> String {
          undercar log --csv lists every event, and the client keeps the whole session, for Claude \
          Code in ~/.claude/projects/*/SESSION.jsonl and for Codex under ~/.codex/sessions. \
          Suggest it as a pull request with that evidence, once it happened in several sessions. \
-         A person decides.\nNewest sessions: {}",
+         A person decides.\nLast active: {}",
         latest.join(", ")
     );
     out
@@ -576,7 +647,7 @@ fn line(row: &Row) -> String {
 pub fn watch(here: &Here) -> Result<()> {
     let repository = &*here.name;
     let folder = log::folder()?;
-    let (all, _) = rows(&here.root, Some(repository))?;
+    let all = read(&here.root, Some(repository), None)?.rows;
     let mut out = std::io::stdout();
     for row in &all[all.len().saturating_sub(RECENT)..] {
         println!("{}", line(row));
