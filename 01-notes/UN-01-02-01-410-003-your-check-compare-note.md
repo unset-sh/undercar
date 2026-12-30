@@ -1,9 +1,3 @@
-Waits for: claude/project-thread-764fdk
-Code: cd18553927dd90395531dfbd889e157e0ebc820f
-Note: 01-notes/UN-01-02-01-410-003-your-check-compare-note.md
-Base: new
-Since: 2026-12-30T19:07:46.875981714Z
-
 ---
 id: 01a2c859-6898-74c4-8551-e016507d7b35
 code: UN-01-02-01-410-003
