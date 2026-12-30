@@ -39,11 +39,29 @@ pub fn mode(root: &Path, config: Option<&Config>, part: &str) -> Result<Mode> {
         "notes" | "logs" => Mode::Both,
         _ => Mode::Fetch,
     });
-    let key = format!("undercar.sync.{part}");
-    let Some(own) = snapshot::setting(root, &key)? else {
-        return Ok(all);
+    // A misspelled setting would leave sending on, though someone switched it off.
+    let names = snapshot::settings(root, "undercar")?;
+    let known = |name: &String| {
+        format!("undercar.{name}").eq_ignore_ascii_case(share::AGREED)
+            || PARTS
+                .iter()
+                .any(|p| name.eq_ignore_ascii_case(&format!("sync.{p}")))
     };
-    let own = Mode::parse(&own);
+    if let Some(name) = names.iter().find(|n| !known(n)) {
+        let parts = PARTS.map(|p| format!("undercar.sync.{p}")).join(", ");
+        return Err(format!(
+            "this Undercar does not know the Git setting undercar.{name}. It knows {parts}"
+        )
+        .into());
+    }
+    let key = format!("undercar.sync.{part}");
+    let set = |n: &String| n.eq_ignore_ascii_case(&format!("sync.{part}"));
+    if !names.iter().any(set) {
+        return Ok(all);
+    }
+    // One without a value says nothing that can be followed.
+    let own = snapshot::setting(root, &key)?;
+    let own = own.and_then(|own| Mode::parse(&own));
     let own = own.ok_or_else(|| format!("the Git setting {key} must be off, fetch or both"))?;
     Ok(all.min(own))
 }

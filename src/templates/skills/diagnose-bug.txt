@@ -16,26 +16,28 @@ metadata:
 
 If the cause is plain at a first look, do only steps 1, 5, 6 and 7.
 
-1. **Make it fail on command.** Before you explain anything, find and run one command
-   that fails because of this bug. It checks the symptom that was reported, not only that
-   something went wrong. Cheap ways first: an existing test with the reported input, the
-   program itself, a saved request without its secrets. If the bug comes and goes, make it
-   fail more often with a loop, more load or a fixed time or seed, and note how often it does.
+1. **Make it fail on command.** Before explaining anything, find and run one command that
+   fails because of this bug. It checks the reported symptom, not only that something broke.
+   Cheap ways first: a test with the reported input, the program itself, a saved
+   request without its secrets. If it comes and goes, make it fail more often with a loop,
+   load or a fixed time or seed, and note how often.
    **If you can't make it fail, stop.** Say what you tried and ask for what is missing.
 2. **Make the case small.** Take away one input, setting or step at a time, and keep only
    what the failure needs.
-3. **Write down about three causes, each with what it predicts.** "If the cache is stale, the
-   failure is gone after emptying it." Recent changes come first. If you know a version that
-   worked, let `git bisect run` find the change with your command.
+3. **Write down three causes, each with what it predicts.** "If the cache is stale, the
+   failure is gone after emptying it." Recent changes first. If a version worked, let
+   `git bisect run` find the change with your command.
 4. **Try what rules out the most.** Change one thing per try, and print the real values.
-   Take back every wrong guess. After two failed fixes, test what both assumed.
-5. **Fix the first place that goes wrong,** which is often not where the failure shows.
-   Search every caller of the function that you change, and search once for the same mistake
-   elsewhere. Add a retry, default or extra check only if the state that it catches may exist.
-6. **Turn the failing case into a test,** at a level where the real fault happens. Run it
-   without the fix to see it fail. Then run the reported case, often enough that luck
-   can't explain the pass. If no test can reach the fault, say so.
-7. **Remove what you added to look around,** and write the cause into the commit, with the
-   causes that you ruled out.
+   Undo every wrong guess. After two failed fixes, test what both assumed. **If the bug
+   stays unsolved,** save the causes ruled out as a finding.
+5. **Fix the first place that goes wrong,** often not where the failure shows. Search every
+   caller of what you change, and once for the same mistake elsewhere. Add a retry, default
+   or extra check only if the state it catches may exist.
+6. **Turn the failing case into a test,** where the fault happens. See it fail without the
+   fix. Then run the reported case, often enough to rule out luck, and a few
+   close variants of its input. If the command from step 1 can't run, the bug isn't proven
+   fixed. If no test can reach the fault, say so.
+7. **Remove what you added to look around,** and write the cause into the commit, with those
+   ruled out.
 
 You are done when the cause fits in one sentence and explains everything that was reported.

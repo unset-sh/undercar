@@ -251,14 +251,43 @@ pub struct Config {
     pub branch: Option<String>,
     /// Types that change only with a person's yes, if notes have their own branches.
     approve: Vec<String>,
+    /// Names that Undercar does not know, such as `aprove`. They set nothing, which `check` and
+    /// `status` say. Reading goes on, because a newer Undercar can know more names.
+    pub unknown: Vec<String>,
 }
+
+/// Every name that `.undercar.toml` can have at the top.
+const NAMES: [&str; 15] = [
+    "name",
+    "product",
+    "notes",
+    "branch",
+    "approve",
+    "related",
+    "reports",
+    "systems",
+    "components",
+    "tags",
+    "tools",
+    "skills",
+    "hooks",
+    "log",
+    "sync",
+];
 
 /// Rules, decisions and designs. A wrong one would mislead every agent.
 const APPROVE: [&str; 6] = ["040", "210", "220", "230", "510", "520"];
 
 impl Config {
     pub fn parse(raw: &str) -> Result<Self> {
-        let doc = raw.parse::<toml_edit::DocumentMut>()?;
+        let doc = raw.parse::<toml_edit::DocumentMut>().map_err(|e| {
+            let line = e.span().map(|s| raw[..s.start].matches('\n').count() + 1);
+            let line = line.map(|l| format!(" in line {l}")).unwrap_or_default();
+            format!("invalid TOML{line}: {}", e.message().replace('\n', ", "))
+        })?;
+        let names = doc.iter().map(|(name, _)| name);
+        let names = names.filter(|n| !NAMES.contains(n));
+        let mut unknown: Vec<_> = names.map(str::to_owned).collect();
         let text = |key: &str| {
             doc.get(key)
                 .and_then(|v| v.as_str())
@@ -295,12 +324,16 @@ impl Config {
                 )
                 .into());
             }
+            let fields = item.as_table_like().into_iter().flat_map(|t| t.iter());
+            let fields = fields.filter(|(name, _)| !["name", "holds", "status"].contains(name));
+            unknown.extend(fields.map(|(name, _)| format!("components.{code}.{name}")));
             let field = |key: &str| {
                 let value = item.get(key).and_then(|v| v.as_str()).map(str::trim);
                 value.filter(|v| !v.is_empty()).map(str::to_owned)
             };
             let status = field("status");
-            if !matches!(status.as_deref(), None | Some("proposed" | "retired")) {
+            let known = matches!(status.as_deref(), None | Some("proposed" | "retired"));
+            if !known || item.get("status").is_some() && status.is_none() {
                 return Err(
                     format!("component {code}: status can only be proposed or retired").into(),
                 );
@@ -396,6 +429,9 @@ impl Config {
                 let plain = |v: &String| !v.contains(['`', '\n', '\r']) && !v.trim().is_empty();
                 let list = list.filter(|l: &Vec<_>| !l.is_empty() && l.iter().all(plain));
                 let list = list.ok_or_else(|| format!("tool {name} needs a list of texts"))?;
+                if crate::tools::find(name).is_none() {
+                    unknown.push(format!("tools.{name}"));
+                }
                 tools.insert(name.to_owned(), list);
             }
         }
@@ -475,11 +511,14 @@ impl Config {
             }
             None => APPROVE.map(str::to_owned).to_vec(),
         };
-        let notes = doc.get("notes").and_then(|v| v.as_str());
+        let notes = match doc.get("notes") {
+            Some(item) => item.as_str().ok_or("notes must be the name of a folder")?,
+            None => "undercar",
+        };
         Ok(Self {
             name: text("name")?,
             product,
-            notes: notes.unwrap_or("undercar").trim_matches('/').into(),
+            notes: notes.trim_matches('/').into(),
             systems,
             related,
             components,
@@ -494,6 +533,7 @@ impl Config {
             reports,
             branch,
             approve,
+            unknown,
         })
     }
 

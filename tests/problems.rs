@@ -107,4 +107,24 @@ fn every_broken_rule_is_reported() {
         }
     }
     assert_eq!(problems(), Vec::<String>::new());
+
+    // A note that nobody can read must not pass for one that is fine.
+    fs::write(&other, b"---\ncode: caf\xe9\n---\n").unwrap();
+    assert!(problems()[0].ends_with("is not UTF-8, so no agent sees it"));
+    fs::remove_file(&other).unwrap();
+
+    // A misspelled setting does nothing, so it has to be said.
+    let settings = fs::read_to_string(".undercar.toml").unwrap();
+    let wrong = "aprove = []\n[synk]\nlogs = \"off\"\n[systems]\n01 = \"x\"\n[components]\n01-01-01 = { name = \"a\", holds = \"b\", stauts = \"retired\" }\n[tools]\ncheks = [\"make\"]\n";
+    fs::write(".undercar.toml", settings + wrong).unwrap();
+    let found = problems();
+    for name in [
+        "aprove",
+        "synk",
+        "components.01-01-01.stauts",
+        "tools.cheks",
+    ] {
+        let start = format!(".undercar.toml: {name} is no setting");
+        assert!(found.iter().any(|p| p.starts_with(&start)), "{found:?}");
+    }
 }

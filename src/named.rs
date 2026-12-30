@@ -27,6 +27,9 @@ pub(crate) const UNLOADED: &str = "its file could not be loaded";
 /// What a test in a copy says if it did not reach an assertion that failed.
 pub(crate) const UNSURE: &str = "it stopped before an assertion failed";
 
+/// What a test of Rust says if it passed in a program that did not finish.
+const EARLY: &str = "its program ended before all of its tests did";
+
 /// Where tests run that are not run in the checkout.
 #[derive(Default)]
 pub struct Away {
@@ -324,7 +327,11 @@ struct Run<'a> {
 
 impl Run<'_> {
     /// Runs a command in a folder of the checkout. The outer error says why it did not work.
-    fn start(&self, folder: &str, argv: &[String]) -> std::result::Result<(bool, String), String> {
+    fn start(
+        &self,
+        folder: &str,
+        argv: &[String],
+    ) -> std::result::Result<(Option<i32>, String), String> {
         let left = self.until.saturating_duration_since(Instant::now());
         if left.is_zero() {
             return Err("there was no time left".into());
@@ -339,7 +346,7 @@ impl Run<'_> {
             .envs(self.away.env.iter().map(|(name, value)| (name, value)))
             .current_dir(place);
         match watch(&mut command, Some(left), self.away.group.as_deref()) {
-            Ok((Some(status), output)) => Ok((status.success(), output)),
+            Ok((Some(status), output)) => Ok((status.code(), output)),
             Ok((None, _)) => Err("it took too long".into()),
             Err(e) => Err(e.to_string()),
         }
@@ -384,17 +391,36 @@ impl Run<'_> {
         argv.extend(which.iter().map(|i| self.tests[*i].name.clone()));
         let (_, output) = self.start(folder, &argv)?;
         let mut lines = Vec::new();
+        // Each program says how many tests it runs, and at its end how they went.
+        let (mut part, mut parts, mut ended) = (0, Vec::new(), Vec::new());
+        let counts = |line: &str| {
+            let n = line
+                .strip_prefix("running ")
+                .and_then(|l| l.split_once(" test"));
+            n.is_some_and(|(n, rest)| n.parse::<usize>().is_ok() && matches!(rest, "" | "s"))
+        };
         let mut file = "";
         for line in output.lines().map(str::trim_start) {
             if let Some(rest) = line.strip_prefix("Running ") {
                 let rest = rest.strip_prefix("unittests ").unwrap_or(rest);
                 file = rest.split(" (").next().unwrap_or(rest);
+            } else if counts(line) {
+                part += 1;
+            } else if line.starts_with("test result: ") {
+                ended.push(part);
             } else if let Some((name, said)) = line
                 .strip_prefix("test ")
                 .and_then(|l| l.rsplit_once(" ... "))
             {
                 let name = name.split(" - ").next().unwrap_or(name);
                 lines.push((file, name, said));
+                parts.push(part);
+            }
+        }
+        // What a test started can bring the program down after its answer.
+        for ((_, _, said), part) in lines.iter_mut().zip(parts) {
+            if *said == "ok" && !ended.contains(&part) {
+                *said = EARLY;
             }
         }
         if lines.is_empty() && !output.contains("running 0 tests") {
@@ -449,6 +475,7 @@ impl Run<'_> {
             }
             let mine = mine.into_iter();
             mine.map(|(_, name, said)| match *said {
+                EARLY => Said::Unknown(EARLY.into()),
                 "ok" => Said::Passed,
                 said if said.starts_with("ignored") => Said::Skipped,
                 said if said.starts_with("FAILED")
@@ -522,26 +549,27 @@ impl Run<'_> {
         which.iter().map(worst).collect()
     }
 
-    /// Runs a tool that writes a report, and reads it.
+    /// Runs a tool that writes a report, and reads it. The number is how the tool ended.
     fn report(
         &self,
         folder: &str,
         argv: impl FnOnce(&str) -> Vec<String>,
-    ) -> std::result::Result<String, String> {
+    ) -> std::result::Result<(String, Option<i32>), String> {
         let place = match self.away.group.as_deref().and_then(Path::parent) {
             Some(copy) => tempfile::tempdir_in(copy),
             None => tempfile::tempdir(),
         };
         let place = place.map_err(|e| e.to_string())?;
         let report = place.path().join("report");
-        let (_, output) = self.start(folder, &argv(&report.to_string_lossy()))?;
-        fs::read_to_string(&report).map_err(|_| {
+        let (code, output) = self.start(folder, &argv(&report.to_string_lossy()))?;
+        let text = fs::read_to_string(&report).map_err(|_| {
             let mut lines = output.lines().rev().map(str::trim);
             let last = lines
                 .find(|l| !l.is_empty())
                 .unwrap_or("it wrote no report");
             format!("it wrote no report: {last}")
-        })
+        })?;
+        Ok((text, code))
     }
 
     /// `whole` says whether a case stands for the file of a test, which could not be loaded.
@@ -577,7 +605,7 @@ impl Run<'_> {
         let (folder, base) = found.ok_or("no pytest command is known here")?;
         let paths = self.paths(folder, which)?;
         let names: Vec<_> = which.iter().map(|i| self.tests[*i].name.as_str()).collect();
-        let report = self.report(folder, |report| {
+        let (report, code) = self.report(folder, |report| {
             // Folders that a person's command names would bring back every test.
             let here = self.files.root().join(folder);
             let base = base.iter().filter(|w| !here.join(w).exists());
@@ -609,11 +637,18 @@ impl Run<'_> {
             let file = full(test.path.trim_end_matches(".py"));
             !case.is_empty() && (file.ends_with(&case) || case.ends_with(&file))
         };
-        self.cases(which, &report, same, |test, case| {
+        let mut all = self.cases(which, &report, same, |test, case| {
             // It is one failed case with the module as its name.
             let name = case.name.rsplit('.').next();
             case.failed && case.class.is_empty() && name == Some(&stem(test))
-        })
+        })?;
+        // With 1 a test failed or too little code was covered. Above that pytest itself stopped.
+        if !matches!(code, Some(0 | 1)) {
+            for (_, said) in all.iter_mut().filter(|(_, s)| *s == Said::Passed) {
+                *said = Said::Unknown("pytest itself stopped with an error".into());
+            }
+        }
+        Ok(all)
     }
 
     /// The files of these tests as seen from a folder.
@@ -661,7 +696,7 @@ impl Run<'_> {
         };
         if let Some((folder, mut argv)) = runner("vitest") {
             let paths = self.paths(folder, which)?;
-            let report = self.report(folder, |report| {
+            let (report, _) = self.report(folder, |report| {
                 argv.push("run".into());
                 // vitest looks for this text in full paths.
                 argv.extend(paths.iter().map(|p| p[2..].to_owned()));
@@ -675,7 +710,7 @@ impl Run<'_> {
         }
         if let Some((folder, mut argv)) = runner("jest") {
             let paths = self.paths(folder, which)?;
-            let report = self.report(folder, |report| {
+            let (report, _) = self.report(folder, |report| {
                 argv.extend(["--json".into(), format!("--outputFile={report}")]);
                 argv.push(format!("--testNamePattern={names}"));
                 argv.push("--runTestsByPath".into());
@@ -739,7 +774,7 @@ impl Run<'_> {
         let node = node.filter(|w| w[..].first() == Some(&"node") && w.contains(&"--test"));
         let node = node.ok_or("only vitest, jest and node --test are known for JavaScript")?;
         let paths = self.paths(folder, which)?;
-        let report = self.report(folder, |report| {
+        let (report, _) = self.report(folder, |report| {
             let own = node
                 .iter()
                 .filter(|w| w.starts_with('-') && !w.starts_with("--test-"));

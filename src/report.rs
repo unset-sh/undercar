@@ -579,9 +579,9 @@ fn elsewhere(files: &Snapshot, index: &Index) -> (Vec<String>, Vec<String>) {
 /// Everything that must stop a merge: broken identity, wrong names and links to nothing.
 pub fn problems(files: &Snapshot, index: &Index) -> Vec<String> {
     let mut out = Vec::new();
-    if files.notes.as_ref().is_some_and(|n| n.free.is_none()) {
+    if files.lacks_notes() {
         return vec![
-            "the notes are not here, so nothing about them can be checked. Run undercar sync"
+            "the notes are not here, or not the approved rules, so nothing about them can be checked. Run undercar sync"
                 .into(),
         ];
     }
@@ -626,6 +626,19 @@ pub fn problems(files: &Snapshot, index: &Index) -> Vec<String> {
         // Without a naming list there are no names to check.
         return out;
     };
+    out.extend(config.unknown.iter().map(|name| {
+        format!(".undercar.toml: {name} is no setting of this Undercar, so it does nothing. It is misspelled, or Undercar is too old")
+    }));
+    for (path, file) in &files.files {
+        if let Err(why) = &file.text
+            && path.starts_with(&format!("{}/", config.notes))
+            && (Code::of_file(path).is_some() || config.is_guide(path) || config.is_skill(path))
+        {
+            out.push(format!(
+                "{path}: cannot be read, because it is {why}, so no agent sees it"
+            ));
+        }
+    }
     let (mut ids, mut names) = (BTreeMap::new(), BTreeMap::new());
     for (path, text) in files.texts().filter(|(p, _)| p.ends_with(".md")) {
         let named = Code::of_file(path);

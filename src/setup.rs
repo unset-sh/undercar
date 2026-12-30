@@ -890,6 +890,12 @@ pub fn status(root: &Path) -> String {
                     true,
                     &format!("settings in {CONFIG}, codes start with {}", config.product),
                 );
+                for name in &config.unknown {
+                    say(
+                        false,
+                        &format!("a setting called {name}, so that line in {CONFIG} does nothing"),
+                    );
+                }
                 Some(config)
             }
             Err(e) => {
@@ -913,6 +919,15 @@ pub fn status(root: &Path) -> String {
         let old = "run undercar upgrade";
         let codes = config.codes_path();
         let list = plan.read(&codes).ok().flatten();
+        let wrong = |part| crate::sync::mode(root, Some(config), part).err();
+        let wrong: BTreeSet<_> = crate::sync::PARTS
+            .into_iter()
+            .filter_map(wrong)
+            .map(|e| e.to_string())
+            .collect();
+        for e in wrong {
+            say(false, &format!("sending and fetching, because {e}"));
+        }
         for (good, what) in crate::branch::status(root, config) {
             say(good, &what);
         }

@@ -26,6 +26,12 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       # The notes are on the branches undercar/notes and undercar/rules. This creates undercar/.
       - run: cargo run --quiet --locked -- sync
+      # Some tests try Undercar on Python code. In CI they fail without it instead of being left out.
+      # Not with pipx, whose pytest ignores PYTHONPATH.
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/python"
+          "$RUNNER_TEMP/python/bin/pip" install --quiet pytest==9.2.0
+          echo "$RUNNER_TEMP/python/bin" >> "$GITHUB_PATH"
       - run: cargo test --locked --no-fail-fast
 
       # Broken names and links fail the job. Outdated notes only bring up a warning, because a

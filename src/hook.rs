@@ -2246,6 +2246,20 @@ pub(crate) fn settings(root: &Path) -> Option<Config> {
     Config::parse(&raw).ok()
 }
 
+/// How the log names settings that nobody can read.
+const SETTINGS: &str = "settings";
+
+/// Why the settings cannot be read, if there are any.
+fn readable(root: &Path) -> std::result::Result<(), String> {
+    let path = root.join(".undercar.toml");
+    match fs::read_to_string(&path) {
+        // A link that leads nowhere is not found either.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && !path.is_symlink() => Ok(()),
+        Err(e) => Err(e.to_string()),
+        Ok(raw) => Config::parse(&raw).map(drop).map_err(|e| e.to_string()),
+    }
+}
+
 /// Fetches the branches of others now and then, so that the next file can bring them up.
 fn fetch(log: &Log, rows: &mut Vec<Row>) {
     let last = log.rows.iter().rfind(|r| r.event == Event::Fetch);
@@ -2359,6 +2373,29 @@ pub fn answer(raw: &str, fallback: Option<&Path>) -> Result<Option<String>> {
         return Ok(None);
     }
     let log = Log::open(id, here)?;
+    if let Err(why) = readable(&log.here.root) {
+        let agent = input["agent_id"].as_str().unwrap_or_default();
+        // While they are broken the hook writes nothing else, so another line of it means a repair.
+        // Calls of Undercar come from the agent.
+        let own = |r: &Row| r.event != Event::Call && r.event != Event::Failed;
+        let mut mine = log.rows.iter().filter(|r| r.agent == agent);
+        let last = mine.rfind(|r| own(r) || r.tool == SETTINGS);
+        let same = |r: &Row| r.event == Event::Failed && r.detail == why;
+        // Only the person would see an error, and the agent would go on without any rule.
+        if event == "PostToolUse" || event != "SessionStart" && last.is_some_and(same) {
+            return Ok(None);
+        }
+        log.add(&[Row {
+            agent: agent.into(),
+            tool: SETTINGS.into(),
+            detail: why.clone(),
+            ..log.row(Event::Failed)
+        }])?;
+        let text = format!(
+            "WARNING: .undercar.toml cannot be read: {why}. Until it is repaired, you see no rule or note of this repository, and nothing checks the rules when you finish. Repair it if you broke it. If not, tell the person you work for, because this Undercar can also be too old for it.\n"
+        );
+        return Ok(Some(answered(event, &text)));
+    }
     if event == "PostToolUse" {
         // It comes after every command, so it does nothing else.
         let (text, rows) = after(&input, cwd, &log)?;
@@ -2465,12 +2502,15 @@ pub fn answer(raw: &str, fallback: Option<&Path>) -> Result<Option<String>> {
         // It reads the file, so this has to come after the last line.
         start(&log.here.root)?;
     }
-    Ok(said.map(|text| {
-        if stops {
-            return json!({ "decision": "block", "reason": text }).to_string();
-        }
-        context(event, &text)
-    }))
+    Ok(said.map(|text| answered(event, &text)))
+}
+
+/// The answer to an event: the reason not to stop yet, or a text for the agent.
+fn answered(event: &str, text: &str) -> String {
+    match event {
+        "Stop" => json!({ "decision": "block", "reason": text }).to_string(),
+        _ => context(event, text),
+    }
 }
 
 /// The answer that gives an agent a text.
