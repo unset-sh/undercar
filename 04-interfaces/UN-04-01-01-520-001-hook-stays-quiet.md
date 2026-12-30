@@ -4,7 +4,7 @@ code: UN-04-01-01-520-001
 title: "Why does the hook show so little, and almost nothing at the end?"
 status: current
 by: [owner, agent]
-files: [src/hook.rs, src/finish.rs, src/computer.rs, src/work.rs]
+files: [src/hook.rs, src/finish.rs, src/computer.rs, src/work.rs, src/tasks.rs]
 checked_by: [tests/hook.rs, tests/finish.rs]
 based_on: [UN-04-01-01-010-002]
 ---
@@ -51,6 +51,8 @@ Both are facts and cost nothing in a repository or on a computer without such a 
 **On the same day the owner agreed to another addition:** [how the person wants agents to work](UN-04-01-01-010-002-what-agents-see.md#how-the-person-wants-agents-to-work), from a private file of their own. No repository can say these things, so an agent guesses or asks. Each part comes only at its moment, and nothing comes without the file. It is guidance: holding a command back was rejected, because the clients have their own permissions for that. No agent has used it in real work yet.
 
 **On the same day the owner agreed to one more addition:** [the need behind a branch](UN-04-01-01-010-002-what-agents-see.md#the-need-behind-a-branch), once for each agent on that branch, and one request to write it down where work goes on without it. The owner had asked for records of the need behind requests, so that agents are guided better and time and tokens are saved. In 72 requests of another project, 16 had been misread, and not knowing what a good result looks like had cost most. That is one reader's judgment. The request exists because agents had written only one task and no handoff by themselves. In six finished branches a record at the start would have prevented no detour, so it stays only if it helps on the next ten.
+
+**On 30 December 2026 the owner agreed to another addition:** with the first task, an agent whose branch has no task hears of up to 5 tasks that other branches have, the last one taken first, and is asked to tell the person if one is the same work. In a trial, two agents started the same task and both were told that it was theirs. [Starting one now refuses the second](UN-04-01-01-010-009-open-tasks.md), but only for whoever knows that the task exists. The text calls itself information, because the titles come from others. No agent has used it yet. After about 20 more pull requests, count in the log how often it came and how often an agent then reported the same work. If it never helped, take it out.
 
 [Eight sessions with agents](https://github.com/unset-sh/undercar/blob/85a866aec4dba7a5638afba5c38fc345aaf15f9a/undercar/05-evaluation/UN-05-01-01-320-002-did-8-agent-sessions-hook.md) used a hook that said more. It did not help, and most of what it showed was in the way:
 
