@@ -1677,6 +1677,11 @@ fn touched(
     cwd: &Path,
     log: &Log,
 ) -> (BTreeSet<String>, BTreeSet<Change>) {
+    // Serena's `insert_after_symbol` names a function that stays as it is.
+    let tool = input["tool_name"].as_str().unwrap_or_default();
+    if tool.ends_with("insert_after_symbol") || tool.ends_with("insert_before_symbol") {
+        return Default::default();
+    }
     let input = &input["tool_input"];
     let Ok(text) = fs::read_to_string(log.here.root.join(path)) else {
         return Default::default();

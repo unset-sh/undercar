@@ -13,17 +13,19 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(crate) enum Change {
     /// These lines get another text or go away.
     Lines(Lines),
-    /// New lines come right below this one.
-    Below(usize),
+    /// New lines come right below the first of these. The second is the nearest line above that has
+    /// less indentation than they have, or 0.
+    Below(usize, usize),
 }
 
 impl Change {
     /// Whether it is in something with these lines. What is added between two functions is in
-    /// neither.
+    /// neither, but without closing braces a function can grow at its end.
     pub(crate) fn within(self, lines: Lines) -> bool {
         match self {
             Self::Lines(own) => overlap(own, lines),
-            Self::Below(line) => lines.0 <= line && line < lines.1,
+            Self::Below(line, _) if line < lines.1 => lines.0 <= line,
+            Self::Below(line, above) => line == lines.1 && lines.0 <= above,
         }
     }
 }
@@ -70,18 +72,37 @@ fn places(input: &Value, is_file: impl Fn(&str) -> bool) -> Vec<(String, String)
     out
 }
 
+fn indentation(line: &str) -> usize {
+    line.len() - line.trim_start().len()
+}
+
+/// The nearest of these lines that has less indentation than the first new one, counted from 1.
+fn above(lines: &[&str], new: &[&str]) -> usize {
+    let filled = |l: &&&str| !l.trim().is_empty();
+    let own = new.iter().find(filled).map_or(0, |l| indentation(l));
+    if own == 0 {
+        return 0;
+    }
+    let less = |l: &&str| filled(&l) && indentation(l) < own;
+    lines.iter().rposition(less).map_or(0, |at| at + 1)
+}
+
 /// Where the lines differ, without the same ones before and after them that only say where it is.
-fn changed(text: &str, breaks: &[usize], old: &str, new: &str) -> Vec<Change> {
+fn changed(text: &str, lines: &[&str], breaks: &[usize], old: &str, new: &str) -> Vec<Change> {
     let (was, now): (Vec<_>, Vec<_>) = (old.lines().collect(), new.lines().collect());
     let same = was.iter().zip(&now).take_while(|(a, b)| a == b).count();
     let left = was.len().min(now.len()) - same;
     let ends = was.iter().rev().zip(now.iter().rev());
     let after = ends.take(left).take_while(|(a, b)| a == b).count();
     let at = |(at, _)| {
-        let above = breaks.partition_point(|b| *b < at);
+        let before = breaks.partition_point(|b| *b < at);
+        let line = before + same;
         match same + after == was.len() {
-            true => Change::Below(above + same),
-            false => Change::Lines((above + same + 1, above + was.len() - after)),
+            true => {
+                let added = &now[same..now.len() - after];
+                Change::Below(line, above(&lines[..line.min(lines.len())], added))
+            }
+            false => Change::Lines((line + 1, before + was.len() - after)),
         }
     };
     text.match_indices(old).map(at).collect()
@@ -106,27 +127,70 @@ fn full_names(all: &[Symbol]) -> Vec<(String, Lines, bool)> {
     out
 }
 
+/// The lines of each function and type, with one line for each that it holds, because those are
+/// told by themselves. The number is where the line stands.
+fn own_lines<'a>(
+    lines: &[&'a str],
+    all: &'a [(String, Lines, bool)],
+) -> Vec<Vec<(usize, &'a str)>> {
+    let mut out = Vec::new();
+    for (i, (_, own, holds)) in all.iter().enumerate() {
+        let mut mine = Vec::new();
+        let mut next = own.0;
+        let mut push = |from: usize, to: usize| {
+            let part = lines.iter().enumerate().take(to).skip(from - 1);
+            mine.extend(
+                part.filter(|(_, l)| !l.trim().is_empty())
+                    .map(|(n, l)| (n + 1, *l)),
+            );
+        };
+        let mut held = Vec::new();
+        let inner = all[i + 1..]
+            .iter()
+            .take_while(|(_, l, _)| *holds && l.0 <= own.1);
+        for (name, inner, _) in inner {
+            if inner.0 >= next && inner.1 <= own.1 {
+                push(next, inner.0 - 1);
+                held.push((own.0, name.as_str()));
+                next = inner.1 + 1;
+            }
+        }
+        push(next, own.1);
+        mine.extend(held);
+        out.push(mine);
+    }
+    out
+}
+
 /// Where a whole new text for a file differs from the old one, told by the functions, because one
 /// new line at the top moves all others.
-fn rewritten(path: &str, old: &str, all: &[(String, Lines, bool)], new: &str) -> Vec<Change> {
+fn rewritten(path: &str, old: &[&str], all: &[(String, Lines, bool)], new: &str) -> Vec<Change> {
     let Some(Ok(now)) = symbols::symbols(path, new) else {
         return Vec::new();
     };
-    let body = |text: &str, lines: Lines| -> Vec<String> {
-        let own = text.lines().skip(lines.0 - 1).take(lines.1 + 1 - lines.0);
-        own.map(str::to_owned).collect()
-    };
-    let mut there: BTreeMap<String, Vec<Vec<String>>> = BTreeMap::new();
-    for (name, lines, _) in full_names(&now) {
-        there.entry(name).or_default().push(body(new, lines));
+    let now = full_names(&now);
+    let new: Vec<_> = new.lines().collect();
+    let mut there: BTreeMap<&str, Vec<Vec<(usize, &str)>>> = BTreeMap::new();
+    for ((name, ..), own) in now.iter().zip(own_lines(&new, &now)) {
+        there.entry(name).or_default().push(own);
     }
-    // A type with functions differs with each of them, and they are named themselves.
-    let leaves = all.iter().filter(|(.., holds)| !holds);
-    let differs = leaves.filter(|(name, lines, _)| {
-        let same = there.get(name).into_iter().flatten();
-        !same.into_iter().any(|b| *b == body(old, *lines))
-    });
-    differs.map(|(_, lines, _)| Change::Lines(*lines)).collect()
+    let mut out = Vec::new();
+    for ((name, lines, holds), own) in all.iter().zip(own_lines(old, all)) {
+        let others = there.get(name.as_str()).map_or(&[][..], Vec::as_slice);
+        if others
+            .iter()
+            .any(|o| o.len() == own.len() && o.iter().zip(&own).all(|(a, b)| a.1 == b.1))
+        {
+            continue;
+        }
+        // Only its own lines differ, not what it holds.
+        let first = others.first().map_or(0, |o| {
+            o.iter().zip(&own).take_while(|(a, b)| a.1 == b.1).count()
+        });
+        let at = own.get(first).map_or(lines.0, |(n, _)| *n);
+        out.push(Change::Lines(if *holds { (at, at) } else { *lines }));
+    }
+    out
 }
 
 /// The innermost functions and types that a call is about to change in a file, and the places.
@@ -155,15 +219,20 @@ pub(crate) fn functions(
     };
     let all = full_names(&all);
     let breaks: Vec<_> = text.match_indices('\n').map(|(at, _)| at).collect();
+    let lines: Vec<_> = text.lines().collect();
     let mut changes: BTreeSet<Change> = BTreeSet::new();
     for (old, new) in places {
-        changes.extend(changed(&text, &breaks, &old, &new));
+        changes.extend(changed(&text, &lines, &breaks, &old, &new));
     }
     if let Some(new) = whole {
-        changes.extend(rewritten(path, &text, &all, &new.replace("\r\n", "\n")));
+        changes.extend(rewritten(path, &lines, &all, &new.replace("\r\n", "\n")));
     }
     if let Some(name) = named {
-        let name = name.trim_start_matches('/').replace('/', ".");
+        // It gives the `impl` of a Rust function, which has no name of its own here.
+        let parts = name
+            .split('/')
+            .filter(|p| !p.is_empty() && !p.starts_with("impl ") && !p.starts_with("impl<"));
+        let name = parts.collect::<Vec<_>>().join(".");
         let own = |full: &str| full == name || full.ends_with(&format!(".{name}"));
         let own = all.iter().filter(|(full, ..)| own(full));
         changes.extend(own.map(|(_, lines, _)| Change::Lines(*lines)));
@@ -273,5 +342,39 @@ mod tests {
         let input = json!({ "relative_path": "a.py", "name_path": "B/go", "body": "x" });
         let text = "class A:\n    def go(self):\n        a()\n\nclass B:\n    def go(self):\n        b()\n";
         assert_eq!(found_in("a.py", text, input), ["B.go"]);
+        let input = json!({ "relative_path": "a.rs", "name_path": "impl S/two", "body": "x" });
+        assert_eq!(found(input), ["two"]);
+    }
+
+    #[test]
+    fn a_function_without_a_closing_brace_grows_at_its_end() {
+        let text = "class A:\n    def go(self):\n        a()\n\nclass B:\n    def go(self):\n        b()\n";
+        let edit = |old: &str, new: &str| {
+            let input = json!({ "file_path": "a.py", "old_string": old, "new_string": new });
+            found_in("a.py", text, input)
+        };
+        assert_eq!(edit("        a()", "        a()\n        c()"), ["A.go"]);
+        assert_eq!(edit("b()\n", "b()\n\n        c()\n"), ["B.go"]);
+        assert_eq!(edit("b()", "b()\n\n    def new(self):\n        c()"), ["B"]);
+        assert!(edit("b()", "b()\n\ndef new():\n    c()").is_empty());
+    }
+
+    #[test]
+    fn a_whole_new_text_changes_the_own_lines_of_what_holds_others() {
+        let write = |path: &str, old: &str, new: &str| {
+            let input = json!({ "file_path": path, "content": new });
+            found_in(path, old, input)
+        };
+        let text = "class A:\n    x = 1\n\n    def go(self):\n        a()\n\nclass B:\n    def go(self):\n        b()\n";
+        assert!(write("a.py", text, &format!("import x\n\n{text}")).is_empty());
+        assert_eq!(write("a.py", text, &text.replace("x = 1", "x = 2")), ["A"]);
+        assert_eq!(write("a.py", text, &text.replace("b()", "c()")), ["B.go"]);
+        let new = format!("{text}\n    def new(self):\n        c()\n");
+        assert_eq!(write("a.py", text, &new), ["B"]);
+        let text = "function App() {\n  const onClick = () => {\n    go();\n  };\n  return render(0);\n}\n";
+        assert_eq!(
+            write("a.js", text, &text.replace("render(0)", "render(1)")),
+            ["App"]
+        );
     }
 }
