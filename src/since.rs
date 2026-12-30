@@ -326,7 +326,7 @@ fn notes(
                 "- {code} no longer holds, it was archived{why} ({path})"
             );
         } else {
-            out += &line(files, index, path, "", None).unwrap_or_default();
+            out += &line(files, index, path, None).unwrap_or_default();
         }
         rows.push(shown(log, TOOL, path, "", ""));
     }
