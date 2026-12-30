@@ -366,7 +366,7 @@ fn a_report_older_than_a_deletion_is_not_compared() {
     };
     let gone = "gone (1)\n    test k one failed before, and passes";
     type Step = fn(&Path);
-    let steps: [(&str, Step); 5] = [
+    let steps: [(&str, Step); 6] = [
         ("lib/b.py", |at| {
             fs::remove_file(at.join("lib/b.py")).unwrap()
         }),
@@ -389,6 +389,18 @@ fn a_report_older_than_a_deletion_is_not_compared() {
             git(at, &["rm", "--quiet", "lib/new.py"]);
             git(at, &["commit", "--quiet", "-m", "three"]);
         }),
+        // No commit of this branch names it any more.
+        ("lib/new.py", |at| {
+            fs::write(at.join("lib/new.py"), "").unwrap();
+            git(at, &["checkout", "--quiet", "-b", "work"]);
+            git(at, &["add", "."]);
+            git(at, &["commit", "--quiet", "-m", "two"]);
+            git(at, &["rm", "--quiet", "lib/new.py"]);
+            git(
+                at,
+                &["commit", "--quiet", "--amend", "--allow-empty", "-m", "two"],
+            );
+        }),
     ];
     for (path, step) in steps {
         let repo = start(&["lib/b.py", "lib/a.py", "lib/deep/ä.py"]);
@@ -397,7 +409,17 @@ fn a_report_older_than_a_deletion_is_not_compared() {
         step(repo.here.path());
         let (text, _) = repo.check();
         let why = format!("junit.xml from now may be older than the deletion of {path}");
-        assert!(text.contains(&why) && !text.contains("gone"), "{text}");
+        assert!(text.contains(&why) && !text.contains("gone ("), "{text}");
+        assert!(text.contains("maybe gone: test k one failed"), "{text}");
+        // An old report is only a guess, so a new failure still counts.
+        repo.reports("junit.xml", &one(""), &one(FAILED));
+        age(&repo.here.path().join("junit.xml"), 60);
+        let (text, good) = repo.check();
+        assert!(text.contains(&why) && !good, "{text}");
+        assert!(
+            text.contains("test k one fails, and passed before"),
+            "{text}"
+        );
     }
 
     // Text that only explains is no code, and a file that went before the report is no reason.
@@ -410,6 +432,31 @@ fn a_report_older_than_a_deletion_is_not_compared() {
     age(&at.join("lib"), 70);
     let (text, _) = repo.check();
     assert!(text.contains(gone), "{text}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_deleted_file_with_an_odd_name_does_not_stop_the_check() {
+    use std::os::unix::ffi::OsStrExt;
+    let repo = Repo::new();
+    let odd = repo
+        .here
+        .path()
+        .join(std::ffi::OsStr::from_bytes(b"a\xff.py"));
+    fs::write(&odd, "").unwrap();
+    git(repo.here.path(), &["add", "."]);
+    git(repo.here.path(), &["commit", "--quiet", "-m", "two"]);
+    let one = |inside| junit(&[("one", inside)]);
+    repo.reports("junit.xml", &one(FAILED), &one(""));
+    fs::remove_file(odd).unwrap();
+    for path in ["junit.xml", "a.rs", ".gitignore", ".undercar.toml"] {
+        age(&repo.here.path().join(path), 60);
+    }
+    let (text, _) = repo.check();
+    assert!(
+        text.contains("may be older than the deletion of a\u{fffd}.py"),
+        "{text}"
+    );
 }
 
 #[test]
