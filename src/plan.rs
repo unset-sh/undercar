@@ -808,13 +808,16 @@ pub(crate) struct Proof {
     pub checked: usize,
     /// How many lines only have a tick, because nothing else can tell.
     pub ticked: usize,
-    /// Lines without a tick that only the words of whoever asks stand for.
-    pub told: Vec<String>,
+    /// How many sentences have a tick and name a test that passes. Whether the test shows what the
+    /// sentence says, only the tick tells.
+    pub passed: usize,
+    /// Lines whose test nothing here could run, so that only a tick and words stand for them.
+    pub not_run: Vec<String>,
 }
 
 /// Compares a task with the files and runs the tests that it names. `told` if whoever asks also
-/// says what shows it, which the note keeps. Those words stand for a line that nothing here can
-/// tell, and only with them can a tick stand for a test that nothing here can run.
+/// says what shows it, which the note keeps. Only then can a tick stand for a test that nothing
+/// here can run.
 pub(crate) fn prove(files: &Snapshot, path: &str, told: bool, limit: Duration) -> Proof {
     let lines = files.text(path).map(lines).unwrap_or_default();
     let mut out = Proof::default();
@@ -836,10 +839,6 @@ pub(crate) fn prove(files: &Snapshot, path: &str, told: bool, limit: Duration) -
                 out.ticked += 1;
                 continue;
             }
-            None if told => {
-                out.told.push(line.text.clone());
-                continue;
-            }
             None => {
                 out.open.push(format!("{} ({TICK})", line.text));
                 continue;
@@ -851,14 +850,10 @@ pub(crate) fn prove(files: &Snapshot, path: &str, told: bool, limit: Duration) -
             }
             Some(Ok(promise)) => promise,
         };
-        if promise.loose && !line.ticked {
-            out.open.push(format!("{} ({TICK})", line.text));
-            continue;
-        }
         if let What::Test(name, path) = &promise.what
             && let Ok(test) = test(files, name, path)
         {
-            tests.push((line, test));
+            tests.push(((line, promise.loose), test));
             continue;
         }
         match promise.state(files) {
@@ -872,14 +867,20 @@ pub(crate) fn prove(files: &Snapshot, path: &str, told: bool, limit: Duration) -
     }
     let (lines, tests): (Vec<_>, Vec<_>) = tests.into_iter().unzip();
     let said = named::run(files, &tests, Instant::now() + limit, &Away::default());
-    for (line, said) in lines.into_iter().zip(said) {
+    for ((line, loose), said) in lines.into_iter().zip(said) {
         let why = match said {
+            Said::Passed if loose && !line.ticked => format!("its test passes, {TICK}"),
+            Said::Passed if loose => {
+                out.passed += 1;
+                continue;
+            }
             Said::Passed => {
                 out.checked += 1;
                 continue;
             }
             Said::Unknown(_) if told && line.ticked => {
                 out.ticked += 1;
+                out.not_run.push(line.text.clone());
                 continue;
             }
             Said::Unknown(why) => format!(

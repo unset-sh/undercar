@@ -432,33 +432,38 @@ fn a_tick_does_not_stand_in_for_a_test_that_gave_no_answer() {
 }
 
 #[test]
-fn words_stand_for_lines_that_nothing_can_tell_and_not_for_a_test() {
+fn a_sentence_about_a_test_takes_the_test_and_a_tick() {
     let repo = Repo::new();
     let test = "The pump stops: test `it_stops` in `src/lib.rs`";
-    let more = [
-        "--by",
-        "owner",
-        "--done-when",
-        "It is quiet",
-        "--done-when",
-        test,
-    ];
-    let (code, path) = repo.task("Stop the pump", &more);
+    let (code, path) = repo.task("Stop the pump", &["--by", "owner", "--done-when", test]);
     let done = ["task", "done", &code, "--proof", "Heard nothing"];
-    // What the sentence says about the test takes a tick.
-    let text = repo.bad(&done);
-    assert!(
-        text.contains(&format!("- {test} (once it is so")) && !text.contains("quiet"),
-        "{text}"
-    );
-    let ticked = repo.read(&path).replace("[ ] The", "[x] The");
-    repo.write(&path, &ticked);
     let text = repo.bad(&done);
     assert!(text.contains("it fails: still running"), "{text}");
     repo.write("src/lib.rs", &LIB.replace("false", "true"));
+    let text = repo.bad(&done);
+    assert!(
+        text.contains("its test passes, once it is so, tick it off"),
+        "{text}"
+    );
+    // One that can't run is named before and after someone vouches for it.
+    let toml = repo.read("Cargo.toml");
+    let broken = format!("{toml}\n[dependencies]\nnone = {{ path = \"none\" }}\n");
+    repo.write("Cargo.toml", &broken);
+    let text = repo.bad(&done);
+    assert!(text.contains("can't run it"), "{text}");
+    let ticked = repo.read(&path).replace("[ ]", "[x]");
+    repo.write(&path, &ticked);
     let text = repo.good(&done);
-    let want = "1 line checked by Undercar, 1 line only on this word. Heard nothing\n- on your word: It is quiet\n";
-    assert!(text.contains(want), "{text}");
+    assert!(text.contains(&format!("stands for it: {test}")), "{text}");
+
+    let (code, path) = repo.task("Stop it again", &["--by", "owner", "--done-when", test]);
+    repo.write("Cargo.toml", &toml);
+    repo.write(&path, &repo.read(&path).replace("[ ]", "[x]"));
+    let text = repo.good(&["task", "done", &code]);
+    assert!(
+        text.contains("1 line ticked off with a test that passes"),
+        "{text}"
+    );
 }
 
 #[test]

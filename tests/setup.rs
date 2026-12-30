@@ -1274,7 +1274,7 @@ fn files_that_a_formatter_changed_are_not_out_of_date() {
 #[test]
 fn a_reader_who_stops_early_breaks_nothing() {
     let repo = Repo::new(&[]);
-    for args in [["status"], ["read"], ["--version"]] {
+    for args in [["status"], ["read"], ["watch"], ["--version"]] {
         let want = repo.run(&args).status.code();
         let (reader, writer) = std::io::pipe().unwrap();
         drop(reader);

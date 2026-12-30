@@ -270,7 +270,7 @@ fn checkout_command() -> Command {
                     Command::new("done")
                         .about("Put a task away as done, if all under \"Done when\" holds. Runs the tests that it names")
                         .arg(arg!(<CODE> "The task's code"))
-                        .arg(arg!(--proof <WORDS> "What shows it, for a task without such a list and for lines that are not ticked off")),
+                        .arg(arg!(--proof <WORDS> "What shows it, for a task without such a list or a test that Undercar can't run. Each line still needs its tick")),
                 ),
         )
         .subcommand(
