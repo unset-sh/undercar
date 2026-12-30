@@ -183,7 +183,7 @@ fn a_worktree_shares_connections_and_a_namesake_does_not() {
     );
 }
 
-// UN-00-04-00-220-001
+// UN-00-04-00-220-006
 #[test]
 fn a_config_can_suggest_but_not_connect() {
     let w = World::new();
@@ -207,7 +207,7 @@ fn a_config_can_suggest_but_not_connect() {
     assert!(!good && out.contains("related needs names"), "{out}");
 }
 
-// UN-00-04-00-220-001
+// UN-00-04-00-220-007
 #[test]
 #[cfg(unix)]
 fn sync_runs_no_hook_of_the_other_repository() {
@@ -233,7 +233,7 @@ fn sync_runs_no_hook_of_the_other_repository() {
     assert!(ran.exists());
 }
 
-// UN-00-04-00-220-001
+// UN-00-04-00-220-005
 #[test]
 fn sync_changes_no_branch_and_no_file() {
     let w = World::new();
@@ -267,7 +267,7 @@ fn sync_changes_no_branch_and_no_file() {
     assert!(out.contains("synced less than a minute ago"), "{out}");
 }
 
-// UN-00-04-00-220-001
+// UN-00-04-00-220-004
 #[test]
 fn a_copy_is_fetched_once_and_updated_only_by_sync() {
     let w = World::new();

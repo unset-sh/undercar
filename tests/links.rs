@@ -310,7 +310,7 @@ fn the_measured_commit_gives_the_measured_labels() {
     );
 }
 
-// UN-00-04-00-220-001
+// UN-00-04-00-220-010
 #[test]
 fn an_agent_sees_the_checkout_as_it_is() {
     let repo = repo();
@@ -414,7 +414,7 @@ fn check_stops_a_merge_only_for_new_damage() {
     assert!(text.contains("MUST BE FIXED (1)"), "{text}");
 }
 
-// UN-00-04-00-220-001
+// UN-00-04-00-220-002
 #[test]
 fn long_answers_say_what_they_leave_out() {
     let repo = repo();
@@ -489,7 +489,7 @@ fn results_and_old_notes_keep_their_citations() {
     assert!(has("result.md", &new) && has("old.md", &base));
 }
 
-// UN-00-04-00-220-001
+// UN-00-04-00-220-002
 #[test]
 fn archived_notes_are_left_out_of_links_and_counted() {
     let repo = repo();

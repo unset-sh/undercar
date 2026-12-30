@@ -480,7 +480,7 @@ fn a_renamed_rule_keeps_what_was_approved_since() {
     assert!(place.read("b", &rule).contains("never ever leak"));
 }
 
-// UN-00-04-00-220-001
+// UN-00-04-00-220-003
 #[test]
 fn a_copy_on_the_free_branch_does_not_hide_a_rule() {
     let place = Place::new();
@@ -1566,7 +1566,7 @@ fn a_draft_from_before_an_agent_came_is_left_alone() {
     assert!(good && server(FREE).contains("a text"));
 }
 
-// UN-00-04-00-220-001
+// UN-00-04-00-220-003
 #[test]
 fn a_rule_that_an_editor_committed_goes_to_a_person() {
     let place = Place::new();

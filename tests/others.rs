@@ -167,11 +167,12 @@ fn a_file_says_once_that_it_changed_on_another_branch() {
     assert!(git(&world.at("me"), &words).contains("+ONE"));
     assert_eq!(world.open("a", "pump.rs"), "");
     assert_eq!(world.open("a", "valve.rs"), "");
-    // UN-00-04-00-220-001: only Undercar's own copies moved.
+    // UN-00-04-00-220-004: only Undercar's own copies moved.
     assert_eq!(git(&world.at("me"), &["rev-parse", "origin/main"]), before);
     assert_eq!(git(&world.at("me"), &["branch", "-r"]).lines().count(), 2);
 }
 
+// UN-00-04-00-220-011
 #[test]
 fn a_branch_name_never_becomes_a_command() {
     let world = World::new();
