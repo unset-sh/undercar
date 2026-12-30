@@ -692,8 +692,7 @@ fn the_list_says_how_old_it_is_and_how_to_get_a_new_one() {
     assert!(text.contains("On the branch a, "), "{text}");
     assert!(!text.contains(advice), "{text}");
     assert!(
-        text.contains("Nobody knows when the branches were fetched")
-            && text.contains("git fetch origin brings them"),
+        text.contains("can be missing, unless you just ran git fetch origin"),
         "{text}"
     );
     // A fetch that fails does not count as one.
@@ -706,6 +705,26 @@ fn the_list_says_how_old_it_is_and_how_to_get_a_new_one() {
         "{text}"
     );
     assert!(text.contains(advice), "{text}");
+}
+
+#[test]
+fn a_rewritten_history_of_the_notes_is_named_in_the_list() {
+    let place = Place::new();
+    let made = place.git(
+        "a",
+        &["commit-tree", "refs/undercar/notes^{tree}", "-m", "New"],
+    );
+    let to = format!("{}:refs/heads/undercar/notes", made.trim());
+    place.git(
+        "a",
+        &["push", "--quiet", "--no-verify", "--force", "origin", &to],
+    );
+    place.run("b", &["sync", "notes"]);
+    let text = place.good("b", &["task"]);
+    assert!(text.contains("Ask a person which history"), "{text}");
+    assert!(!text.contains("then undercar task again"), "{text}");
+    let (_, text) = place.run("b", &["status"]);
+    assert!(text.contains("someone overwrote the history"), "{text}");
 }
 
 /// Such a branch stays refused, so the advice would never end.

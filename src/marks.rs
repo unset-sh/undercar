@@ -10,6 +10,7 @@ use crate::{
     header::Header,
     links::Source,
     log::{self, Event, Row},
+    others,
     report::{LEAD, count, short},
     skills,
     snapshot::Snapshot,
@@ -301,6 +302,14 @@ fn file_of(about: &str, session: &str) -> String {
     format!("marks/{}-{}", words(about), ending(session))
 }
 
+/// What a save says beside that it saved one thing, such as that a note got two versions.
+fn news(text: &str) -> &str {
+    match text.lines().count() > 2 {
+        true => text,
+        false => "",
+    }
+}
+
 /// Takes back the mark that this agent made. Returns what to say, and whether all went well.
 pub fn withdraw(
     files: &Snapshot,
@@ -359,6 +368,7 @@ pub fn withdraw(
     })?;
     if done.good && notes.send {
         out += "Whoever gets the newest notes no longer sees it. Its text stays in their history\n";
+        out += &news(&done.text);
     } else {
         out += &format!("Others may still see it:\n{}", done.text);
     }
@@ -453,7 +463,8 @@ pub fn mark(
         _ => "undercar log lists it for whoever improves it",
     };
     let mut out = format!("marked {} as {}. {effect}\n", target.name, says.name());
-    if known {
+    // Whoever runs what is printed must not run the name of a file.
+    if known && others::plain(&target.name) && !target.name.contains(' ') {
         out += &format!(
             "A mistake? undercar mark {} {WITHDRAW} takes it back\n",
             target.name
@@ -470,9 +481,10 @@ pub fn mark(
         edit.why = Some(format!("Mark {} as {}: {why}", target.name, says.name()));
     }
     let done = notes.save(&edits, limit)?;
-    if !done.good {
-        out += &done.text;
-    }
+    out += match done.good {
+        true => news(&done.text),
+        false => &done.text,
+    };
     Ok((out, done.good))
 }
 

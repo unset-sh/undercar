@@ -47,6 +47,10 @@ const MINE: &str = "refs/worktree/undercar/";
 const PLACED: &str = "refs/worktree/undercar-placed";
 /// Changed rules that wait for a person's yes, from every folder and clone.
 const WAITING: &str = "refs/undercar/change/";
+/// How the warning about a rewritten history begins.
+const OVERWRITTEN: &str = "WARNING: someone overwrote the history of";
+/// The files of marks. Only their own agent takes one out.
+const MARKS: &str = "marks/";
 /// The message of a commit that `undercar approve` makes.
 pub(crate) const APPROVED: &str = "Approve a changed rule";
 /// Rules without a yes that a sync names. An agent gets this text at its first task.
@@ -296,6 +300,11 @@ pub(crate) fn trouble(root: &Path) -> Option<String> {
     Some(why.lines().next().unwrap_or_default().to_owned())
 }
 
+/// Whether it failed because someone overwrote the notes, so that no other try helps.
+pub(crate) fn overwritten(why: &str) -> bool {
+    why.starts_with(OVERWRITTEN)
+}
+
 /// Holds when the newest notes were fetched, in seconds. The server had them at that time.
 fn fetched_file(root: &Path) -> Option<PathBuf> {
     beside(root, "undercar-notes-fetched")
@@ -460,7 +469,10 @@ impl<'a> Notes<'a> {
     /// Fetches both branches. A history that was rewritten on the server is not taken over.
     fn fetch(&self, limit: Duration) -> Result<Option<String>> {
         let done = self.fetch_now(limit);
-        self.remember(done.as_ref().err().map(ToString::to_string));
+        self.remember(match &done {
+            Ok(warning) => warning.clone(),
+            Err(e) => Some(e.to_string()),
+        });
         done
     }
 
@@ -516,7 +528,7 @@ impl<'a> Notes<'a> {
                     let _ = note();
                 }
                 Ok((!names.is_empty()).then(|| format!(
-                    "WARNING: someone overwrote the history of {} on the server. The notes here keep the old history. Ask a person which one is right",
+                    "{OVERWRITTEN} {} on the server. The notes here keep the old history. Ask a person which one is right",
                     names.join(" and ")
                 )))
             }
@@ -1037,8 +1049,11 @@ impl<'a> Notes<'a> {
         if !lost.is_empty()
             && let Some(kept) = self.kept()
         {
+            // What was saved by then and is gone now was taken out or renamed since.
+            let saved = git.tree(&format!("{kept}^"))?;
             for (path, id) in git.tree(&kept)? {
-                if !self.folder.join(&path).exists()
+                if !saved.contains_key(&path)
+                    && !self.folder.join(&path).exists()
                     && let Some(text) = self.blob(&id)
                 {
                     self.write(&path, &text)?;
@@ -2118,7 +2133,21 @@ impl<'a> Notes<'a> {
         self.show_beside(target, out)?;
         let args = ["diff", "--name-only", "--no-renames", "-z", target, &tree];
         let names = git.run(&args)?;
-        for path in names.split_terminator('\0') {
+        // A mark that was taken back is no lost note, so this stays saved for the next try.
+        let there = git.tree(&tree)?;
+        let names = names.split_terminator('\0');
+        let (back, names): (Vec<_>, Vec<_>) =
+            names.partition(|p| p.starts_with(MARKS) && !there.contains_key(*p));
+        if !back.is_empty() {
+            for path in back.iter().map(|p| self.folder.join(p)) {
+                if path.exists() {
+                    fs::remove_file(path)?;
+                }
+            }
+            let back: Vec<_> = back.into_iter().map(str::to_owned).collect();
+            self.record("Withdraw a mark", &back, &BTreeMap::new())?;
+        }
+        for path in names {
             if !edited.contains_key(path) {
                 git.run(&["restore", "--source", &tree, "--worktree", "--", path])
                     .or_else(|e| match git.tree(&tree) {
@@ -2478,10 +2507,13 @@ pub fn status(root: &Path, config: &Config) -> Vec<(bool, String)> {
         ),
     ));
     if let Some(why) = trouble(root) {
-        out.push((
-            false,
-            format!("newest notes, because the last fetch failed: {why}. When the server can be reached, run undercar sync"),
-        ));
+        let what = match overwritten(&why) {
+            true => why,
+            false => format!(
+                "newest notes, because the last fetch failed: {why}. When the server can be reached, run undercar sync"
+            ),
+        };
+        out.push((false, what));
     }
     let own = notes.unsaved().unwrap_or_default();
     let kept = git.run(&["for-each-ref", "--format=%(refname)", UNSAVED]);

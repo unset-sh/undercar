@@ -267,7 +267,9 @@ fn age(files: &Snapshot, others: Option<&Others>) -> String {
         Some(config) => {
             let (behind, origin) = (branch::behind(root, config), files.has_origin());
             let at = branch::fetched(root).filter(|_| origin);
-            let trouble = origin && branch::trouble(root).is_some();
+            let trouble = branch::trouble(root).filter(|_| origin);
+            let overwritten = trouble.as_deref().is_some_and(branch::overwritten);
+            let trouble = trouble.is_some();
             if let Some(at) = at {
                 let _ = write!(
                     out,
@@ -276,6 +278,10 @@ fn age(files: &Snapshot, others: Option<&Others>) -> String {
                 );
             } else if origin {
                 out += "The notes say who has a task. Nobody knows when they were fetched.";
+            }
+            if overwritten {
+                out += " Someone overwrote their history on the server, so who took a task since is not known here. Ask a person which history is right.\n";
+                return out;
             }
             if trouble {
                 out += " The last try failed, and undercar status says why.";
@@ -303,8 +309,8 @@ fn age(files: &Snapshot, others: Option<&Others>) -> String {
                 ago(at)
             ),
             None => format!(
-                "Nobody knows when the branches were fetched, so newer commits and merges can be missing. {}.\n",
-                others.renewed()
+                "Newer commits and merges can be missing, {}.\n",
+                others.unless()
             ),
         };
     }

@@ -292,10 +292,14 @@ pub fn report(here: &Snapshot, logs: &Logs) -> String {
     let of = |event: Event| rows.iter().filter(move |r| r.event == event);
     let sessions: BTreeSet<&str> = rows.iter().map(|r| &*r.session).collect();
     let (Some(first), Some(last)) = (rows.first(), rows.last()) else {
-        return format!(
+        let mut out = format!(
             "No agent has used Undercar in {} yet, as far as the logs on this machine say.\n",
             here.name
         );
+        if bad > 0 {
+            let _ = writeln!(out, "{}", unread(bad, false));
+        }
+        return out;
     };
     let day = |r: &Row| r.time.get(..10).unwrap_or_default().to_owned();
     let which = match older {

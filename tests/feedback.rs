@@ -779,3 +779,58 @@ fn a_withdrawal_that_a_lost_note_stops_says_so() {
         "{text}"
     );
 }
+
+#[test]
+fn a_withdrawal_survives_a_note_that_two_agents_changed() {
+    let place = Place::new();
+    let finding = at(FINDING);
+    let marks = || {
+        let all = ["ls-tree", "-r", "--name-only", "undercar/notes"];
+        place.git("hub.git", &all).matches("marks/").count()
+    };
+    place.says("b", "s", &["mark", RULE, "wrong", "It may."]);
+    fs::rename(place.at("hub.git"), place.at("away.git")).unwrap();
+    let old = fs::read_to_string(place.at("b").join(&finding)).unwrap();
+    let last = old.lines().last().unwrap();
+    place.swap("b", &finding, last, "Text of b.");
+    place.run("b", "s", &["save", "B"]);
+    fs::rename(place.at("away.git"), place.at("hub.git")).unwrap();
+    place.swap("c", &finding, last, "Text of c.");
+    place.good("c", &["save", "C"]);
+    let out = place.run("b", "s", &["mark", RULE, "withdraw"]);
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(
+        !out.status.success() && text.contains("changed the same lines"),
+        "{text}"
+    );
+    // What it advises works, and takes the mark along.
+    place.write("b", &finding, &old.replace(last, "Text of both."));
+    place.says("b", "s", &["save", "Both"]);
+    assert_eq!(marks(), 0);
+
+    // A draft that gets two versions is named, although the mark itself was shared.
+    place.good("c", &["sync", "notes"]);
+    place.swap("b", &finding, "Text of both.", "Draft of b.");
+    place.swap("c", &finding, "Text of both.", "Newer text of c.");
+    place.good("c", &["save", "C again"]);
+    let text = place.says("b", "s", &["mark", DECISION, "wrong", "No."]);
+    assert!(text.contains("Both versions are now in the file"), "{text}");
+}
+
+#[test]
+fn a_repaired_folder_brings_no_withdrawn_mark_back() {
+    let place = Place::new();
+    place.says("c", "s", &["mark", DECISION, "wrong", "No."]);
+    place.good("b", &["sync", "notes"]);
+    place.swap("b", &at(FINDING), "\n---\n", "\n---\n\nA draft.\n");
+    // Another save here keeps the draft with all that is in the folder.
+    place.says("b", "t", &["mark", RULE, "right", "Yes."]);
+    place.says("c", "s", &["mark", DECISION, "withdraw"]);
+    place.good("b", &["sync", "notes"]);
+    fs::remove_file(place.at("b").join(at(RULE))).ok();
+    fs::remove_file(place.at("b").join(at(FINDING))).unwrap();
+    let text = place.good("b", &["sync", "notes"]);
+    assert!(text.contains("restored"), "{text}");
+    let marks = fs::read_dir(place.at("b/notes/marks")).unwrap().count();
+    assert_eq!(marks, 1, "only the one of t");
+}

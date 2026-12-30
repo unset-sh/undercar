@@ -361,11 +361,11 @@ impl Others {
         branch::seconds(&file?)
     }
 
-    /// What brings the newest branches here.
-    pub(crate) fn renewed(&self) -> &'static str {
+    /// When the branches are the newest, although nobody knows when they were fetched.
+    pub(crate) fn unless(&self) -> &'static str {
         match self.prefix == COPIES {
-            true => "The next session here fetches them",
-            false => "git fetch origin brings them",
+            true => "until the next session here fetches the branches",
+            false => "unless you just ran git fetch origin",
         }
     }
 
