@@ -4,7 +4,8 @@ code: UN-01-02-01-010-001
 title: "How can notes live on a branch of their own?"
 status: current
 by: agent
-files: [src/branch.rs, src/branch/reasons.rs, src/sync.rs]
+files: [src/branch.rs, src/branch/reasons.rs, src/branch/later.rs, src/sync.rs]
+checked_by: [tests/branch.rs, tests/wait.rs]
 based_on: [UN-00-04-00-220-001, UN-04-01-01-010-002]
 tags: [network]
 ---
@@ -41,6 +42,19 @@ A reason belongs to a group of notes. If one decision changed five notes, one se
 - **A commit with Git or an editor in the notes folder counts too.** Its message is the reason, and the next `undercar sync`, `undercar save` or session shares it. Rules are taken out of such a commit and go to a pull request.
 
 **One command shares without a save:** [`undercar task start`](../04-interfaces/UN-04-01-01-010-009-open-tasks.md) sends at once who has a task, and nothing else.
+
+## A note about code that is not merged yet
+
+A saved note is public at once, but its code can wait for days. Of four agents that were watched on 30 December 2026, two shared their note too early and two left it only on their machine. `undercar save --wait "WHY"` does neither ([later.rs](../../src/branch/later.rs)).
+
+- **The new text becomes a file of its own,** `waiting/BRANCH/next-NOTE.md.txt`, on the branch with the notes. The note itself stays as it was. So the text is saved, sent and joined like any other file, and nobody is shown it. An agent on that branch is told where it is.
+- **To change it, edit that file** and run `undercar save "WHY"`. The save writes the present commit of the branch into it, because the new text can be about newer code.
+- **It takes its place by itself** in the first `undercar sync` or session of anyone after the main branch has that commit, in one step with the end of the file. What others changed in the note meanwhile is joined. If both changed the same lines, the text goes on waiting, and `undercar save --merged=BRANCH` puts both versions into its file.
+- **After a squash, rebase or amend nobody can tell from Git,** so somebody has to say it with the same command. `undercar status` lists what waits, and `undercar save --drop=BRANCH` takes a text out.
+- **Only a text can wait.** A new name, a new type and an archived note are shared at once. A rule waits for its yes anyway.
+- **A new note that waits is not found by a search,** also not on its own branch. The hook names it at the files that it is about.
+
+**Tried and dropped:** a branch of its own for the notes of each code branch, with the new text left in the folder. In a review, texts vanished, an old text came back as the present one, and one file stopped all fetching, because each machine had to know which version it had. As plain files in the shared branch, they need no such knowledge.
 
 ## Without GitHub
 
