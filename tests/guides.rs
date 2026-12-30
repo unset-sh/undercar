@@ -251,6 +251,52 @@ fn the_start_guide_comes_once_with_the_first_task_and_a_repository_adds_to_it() 
 }
 
 #[test]
+fn the_writing_guide_comes_with_the_first_task_and_can_be_changed_or_switched_off() {
+    let ask = |repo: &Repo| repo.hook("UserPromptSubmit", json!({ "prompt": "Do it" }));
+    let repo = Repo::new();
+    let text = ask(&repo);
+    order(
+        &text,
+        &["You don't have to search first", "The main point first"],
+    );
+    assert!(!text.contains("fits too"), "{text}");
+    assert!(!text.contains("Write statements"), "{text}");
+    // Where not all fit, one that the repository wrote goes before it.
+    let long = "- One more line.\n".repeat(180);
+    repo.here(
+        "zeal",
+        &format!("---\nwhen: you begin\nat: task\n---\n{long}"),
+    );
+    // Lines of a person don't change that.
+    for session in ["t", "u"] {
+        let text = repo.hook(
+            "UserPromptSubmit",
+            json!({ "prompt": "Do it", "session_id": session }),
+        );
+        assert!(text.contains(long.trim_end()), "{text}");
+        assert!(text.contains("fits too: undercar guide writing"), "{text}");
+        repo.mine("writing", "Say it in French.\n");
+    }
+    let own = "---\nreplaces: true\n---\nTell it as a story.\n";
+    for mine in [false, true] {
+        let write = |repo: &Repo, text: &str| match mine {
+            true => repo.mine("writing", text),
+            false => repo.here("writing", text),
+        };
+        let repo = Repo::new();
+        write(&repo, own);
+        let text = ask(&repo);
+        assert!(text.contains("Tell it as a story"), "{text}");
+        assert!(!text.contains("The main point first"), "{text}");
+        let repo = Repo::new();
+        write(&repo, "---\nstatus: archived\n---\n");
+        let text = ask(&repo);
+        assert!(text.contains("search first"), "{text}");
+        assert!(!text.contains("guide writing"), "{text}");
+    }
+}
+
+#[test]
 fn a_person_can_switch_a_guide_off_for_themselves_only() {
     let repo = Repo::new();
     repo.mine("git", "---\nstatus: archived\n---\n");
