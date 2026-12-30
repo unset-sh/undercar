@@ -19,6 +19,7 @@ The agent that made the change starts one helper with a fresh view. The helper g
 
 - **How to see the change:** the `git diff` command and the changed files. The helper reads the change itself, so the page stays short.
 - **What already looks wrong:** what [the check at the end](UN-04-01-01-010-002-what-agents-see.md) finds, such as a failing test of a rule, or a test or file that is gone.
+- **Notes that a changed test leaves behind.** If a test that belongs to a note was rewritten or removed and the text of the note was not changed, the note is named. `undercar check --since` says the same to the author. It takes the text that the note had when the work started, because both versions have the notes of today. [A study](https://arxiv.org/abs/2612.40537) found that about 10% of its pairs of requirement and test contradicted each other. Whether naming the note helps here isn't known yet.
 - **What is no longer defined** in the changed files, such as a function. Agents sometimes remove a feature to settle a complaint about it.
 - **Rules and decisions** about the changed files, with the options that a decision rejected.
 - **First the task alone:** one line for each thing that it asks for, done, partly or missing, with its place in the code. Then what the change does that nobody asked for. One list for everything hid a missing part behind small faults.
