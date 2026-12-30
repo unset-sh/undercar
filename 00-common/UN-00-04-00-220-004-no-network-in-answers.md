@@ -15,12 +15,13 @@ based_on: [UN-00-00-00-010-001]
 
 | What | When | How long an agent waits |
 | --- | --- | --- |
-| `undercar connect` with an address or `github`, `undercar sync`, `undercar import`, `undercar install tools` | a person, their scheduler or a setup script runs them. When an agent runs `import`, it fetches nothing | |
+| `undercar connect` with an address or `github`, `undercar sync`, `undercar import`, `undercar install tools`, and the offer to install tools in `undercar init` and `undercar tools` | a person, their scheduler or a setup script runs them. When an agent runs `import`, it fetches nothing | |
 | `undercar collect` | an agent may run it too. It reads the settings of the named projects from GitHub, with the person's own sign-in and only with requests that change nothing. No hook starts it | |
 | `undercar task start` | first does what `undercar sync notes` does, then pushes who has the task, or two agents could take the same one | |
 | `undercar save`, `undercar mark` | share notes, if these have branches of their own | |
 | `undercar approve` | a person runs it at a terminal. It fetches the changed rules and pushes the ones that the person agreed to | |
 | The hook fetches the notes, and pushes saved ones that the server lacks | if notes have branches of their own, at the first task or tool call of a session, and at a person's message after a pause of more than 10 minutes | at most 10 seconds for each of the two |
+| Whatever fetches the notes also fetches the main branch of the code, into a reference of its own | only if a text about code that was not merged yet waits for it | part of the same 10 seconds |
 | The hook [fetches the other branches](../04-interfaces/UN-04-01-01-010-019-others-changes.md) | at the start of a session and at most every 10 minutes. It writes only `refs/undercar/heads/*` | not at all, or at most 5 seconds after such a pause |
 | The hook starts `undercar sync logs` | with `share` under `[log]`, as a process of its own | not at all |
 

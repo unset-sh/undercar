@@ -11,10 +11,11 @@ based_on: [UN-00-00-00-010-001]
 
 # May Undercar run code of a repository, or call a model?
 
-**It never calls a language model, and it runs no code of a repository, with two exceptions: the tests of a rule at the end of the work, and new and changed tests in `undercar check --summary`.** Both hold only for the repository that an agent works in, and the owner agreed to both on 23 December 2026:
+**It never calls a language model, and it runs no code of a repository, with three exceptions: the tests of a rule at the end of the work, new and changed tests in `undercar check --summary`, and the tests that a task names in `undercar task done`.** All hold only for the repository that an agent works in. The owner agreed to the first two on 23 December 2026. An agent added the third with the list of tasks:
 
 - **[The check at the end](../04-interfaces/UN-04-01-01-010-017-at-the-end.md)** runs the tests that name a rule, and reads the results of earlier test runs.
 - **`undercar check --summary`** runs the new and changed tests of a change on the code before and after it, to see whether they prove anything. It does that in a temporary copy ([proof.rs](../../src/proof.rs)), which it deletes, and tells Cargo, uv, pip and npm to stay offline. The checkout and its Git data stay as they are.
+- **[`undercar task done`](../04-interfaces/UN-04-01-01-010-009-open-tasks.md)** runs the tests that the task names under "Done when", in the checkout.
 
 The [two small models that rank search results](../02-retrieval/UN-02-02-01-520-001-search-ranking.md) are part of the program and write no text.
 
