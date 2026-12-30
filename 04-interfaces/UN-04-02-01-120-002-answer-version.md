@@ -5,6 +5,7 @@ title: "Answer undercar --version"
 status: current
 by: ["agent","owner"]
 files: ["src/main.rs"]
+scope: "unset-sh/undercar@claude/project-thread-ppm0hh"
 ---
 
 # Answer undercar --version
