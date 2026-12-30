@@ -1,8 +1,8 @@
 //! What others changed at the same time: on branches that are not merged yet, and on the main
 //! branch since this work began. Git knows both, as far as somebody pushed them.
 use crate::{
-    Result,
-    connect::clean_git,
+    Result, branch,
+    connect::{clean_git, now},
     git, git_output,
     log::{Event, Row},
     report::short,
@@ -11,7 +11,7 @@ use crate::{
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Child, Stdio},
     time::{Duration, Instant, SystemTime},
 };
@@ -45,6 +45,13 @@ pub fn fetch(root: &Path) -> Option<Child> {
         return None;
     }
     let mut git = clean_git(root);
+    // Nobody waits for the end, so Git itself notes when it began, once all of it worked. Git runs
+    // an alias with a shell that it brings along, also on Windows.
+    let keep = r#"!f() { git "$@" && printf %s "$UNDERCAR_BEGAN" > "$UNDERCAR_FETCHED"; }; f"#;
+    git.args(["-c", &format!("alias.undercar-fetch={keep}")])
+        .arg("undercar-fetch")
+        .env("UNDERCAR_BEGAN", now().to_string())
+        .env("UNDERCAR_FETCHED", fetched_file(root)?);
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut git, 0);
     git.args(["fetch", "--quiet", "--prune", "--no-tags"])
@@ -56,6 +63,12 @@ pub fn fetch(root: &Path) -> Option<Child> {
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     git.spawn().ok()
+}
+
+/// Holds when the copies of the branches were fetched, in seconds.
+fn fetched_file(root: &Path) -> Option<PathBuf> {
+    // Git uses it from the folder of the repository.
+    std::path::absolute(branch::beside(root, "undercar-branches-fetched")?).ok()
 }
 
 /// Waits for a fetch. One that takes longer goes on by itself, and the next call sees it.
@@ -340,6 +353,20 @@ impl Others {
             self.has(tip) && all.is_ok_and(|a| a.lines().any(took))
         };
         tips.iter().all(merged).then_some(Left::Merged)
+    }
+
+    /// When the branches that this knows were fetched. `None` if nobody knows.
+    pub(crate) fn fetched(&self) -> Option<u64> {
+        let file = fetched_file(Path::new(&self.root)).filter(|_| self.prefix == COPIES);
+        branch::seconds(&file?)
+    }
+
+    /// What brings the newest branches here.
+    pub(crate) fn renewed(&self) -> &'static str {
+        match self.prefix == COPIES {
+            true => "The next session here fetches them",
+            false => "git fetch origin brings them",
+        }
     }
 
     /// How long ago somebody last committed on a branch. `None` if it is not here.

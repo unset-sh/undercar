@@ -5,7 +5,7 @@ use crate::{
     Result,
     checkout::rename,
     codes::{Code, Config},
-    connect::clean_git,
+    connect::{self, clean_git},
     environment,
     header::Header,
     hook::comes_with_files,
@@ -290,13 +290,46 @@ fn trouble_file(root: &Path) -> Option<PathBuf> {
     beside(root, "undercar-fetch-failed")
 }
 
+/// Why the last fetch of the notes failed, in one line. `None` if it worked.
+pub(crate) fn trouble(root: &Path) -> Option<String> {
+    let why = fs::read_to_string(trouble_file(root)?).ok()?;
+    Some(why.lines().next().unwrap_or_default().to_owned())
+}
+
+/// Holds when the newest notes were fetched, in seconds. The server had them at that time.
+fn fetched_file(root: &Path) -> Option<PathBuf> {
+    beside(root, "undercar-notes-fetched")
+}
+
+/// When the notes were fetched last. `None` if nobody knows, as after a plain `git fetch`.
+pub(crate) fn fetched(root: &Path) -> Option<u64> {
+    seconds(&fetched_file(root)?)
+}
+
+/// The time in a file. One that is still to come, as after a changed clock, says nothing.
+pub(crate) fn seconds(file: &Path) -> Option<u64> {
+    let time = fs::read_to_string(file).ok()?.trim().parse().ok()?;
+    (time <= connect::now()).then_some(time)
+}
+
+/// Whether the folder shows older notes than this clone has, because an edit is in the way or
+/// another folder fetched them.
+pub(crate) fn behind(root: &Path, config: &Config) -> bool {
+    let folder = root.join(&config.notes);
+    let git = Git {
+        folder: &folder,
+        index: None,
+    };
+    mounted(root, config) && git.id(FREE).is_some_and(|new| !git.has(&new, "HEAD"))
+}
+
 /// Git's folder, which all worktrees of a clone share.
 fn common(root: &Path) -> Result<PathBuf> {
     Ok(crate::snapshot::open(root)?.common_dir().to_owned())
 }
 
 /// A file of Undercar in Git's folder.
-fn beside(root: &Path, name: &str) -> Option<PathBuf> {
+pub(crate) fn beside(root: &Path, name: &str) -> Option<PathBuf> {
     Some(common(root).ok()?.join(name))
 }
 
@@ -433,6 +466,8 @@ impl<'a> Notes<'a> {
 
     fn fetch_now(&self, limit: Duration) -> Result<Option<String>> {
         let git = self.code();
+        // What others share while Git still fetches may be missing.
+        let begin = connect::now();
         if git.run(&["config", "remote.origin.url"]).is_err() {
             return Ok(None);
         }
@@ -460,8 +495,13 @@ impl<'a> Notes<'a> {
             &every,
             &logs,
         ];
+        // Without it the task list says that nobody knows, which is no reason to stop.
+        let note = || fetched_file(self.root).map(|f| fs::write(f, begin.to_string()));
         match git.bytes(&[&args[..], &more].concat(), Some(limit)) {
-            Ok(_) => Ok(None),
+            Ok(_) => {
+                let _ = note();
+                Ok(None)
+            }
             Err(Failed(text)) if text.contains("[rejected]") => {
                 let of = |name: &str| {
                     let mut lines = text.lines().filter(|l| l.contains("[rejected]"));
@@ -471,6 +511,10 @@ impl<'a> Notes<'a> {
                     .into_iter()
                     .filter(|n| of(&format!("/{n}")));
                 let names: Vec<_> = names.map(|n| format!("{}/{n}", self.prefix)).collect();
+                // Git takes the others even if it refuses a rewritten branch of a changed rule.
+                if names.is_empty() {
+                    let _ = note();
+                }
                 Ok((!names.is_empty()).then(|| format!(
                     "WARNING: someone overwrote the history of {} on the server. The notes here keep the old history. Ask a person which one is right",
                     names.join(" and ")
@@ -2166,7 +2210,7 @@ impl<'a> Notes<'a> {
     /// Where a person agrees to a change. The title of a new pull request is filled in.
     fn place_of(&self, branch: &str, why: Option<&str>) -> String {
         let to = format!("{}/{branch}", self.prefix);
-        let Some(place) = crate::connect::web(self.root) else {
+        let Some(place) = connect::web(self.root) else {
             return format!("It is on {to} and a person agrees to it with undercar approve");
         };
         let url = format!("{place}/compare/{}/rules...{to}?expand=1", self.prefix);
@@ -2322,7 +2366,7 @@ pub struct Change {
 impl Notes<'_> {
     /// The changed rules that wait, for a server without pull requests or no server at all.
     pub fn waiting(&self, limit: Duration) -> Result<Vec<Change>> {
-        if let Some(place) = crate::connect::web(self.root) {
+        if let Some(place) = connect::web(self.root) {
             return Err(format!(
                 "changed rules are approved by merging their pull requests into {}/rules: {place}/pulls",
                 self.prefix
@@ -2433,8 +2477,7 @@ pub fn status(root: &Path, config: &Config) -> Vec<(bool, String)> {
             config.notes
         ),
     ));
-    if let Some(why) = trouble_file(root).and_then(|f| fs::read_to_string(f).ok()) {
-        let why = why.lines().next().unwrap_or_default();
+    if let Some(why) = trouble(root) {
         out.push((
             false,
             format!("newest notes, because the last fetch failed: {why}. When the server can be reached, run undercar sync"),

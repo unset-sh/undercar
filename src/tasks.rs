@@ -4,6 +4,7 @@ use crate::{
     Result, branch,
     checkout::Checkout,
     codes::Code,
+    connect::{ago, now},
     header::Header,
     interview::{answer, is_question},
     links::Source,
@@ -26,6 +27,9 @@ const LEFT: usize = 3;
 const BUSY: usize = 5;
 /// What the log says beside a task that an agent heard of this way.
 pub(crate) const TOLD: &str = "in work";
+
+/// For so many seconds after a fetch, the list asks for no new one.
+const FRESH: u64 = 60;
 
 struct Task<'a> {
     path: &'a str,
@@ -251,6 +255,62 @@ fn free(task: &Task) -> bool {
     task.branch().is_none() && task.after.is_empty() && task.header.status == "current"
 }
 
+/// How far the list can be trusted, because an answer never uses the network. `others` is there if
+/// the list says how a branch stands.
+fn age(files: &Snapshot, others: Option<&Others>) -> String {
+    let mut out = String::new();
+    let root = files.root();
+    match files.config.as_ref().filter(|c| c.branch.is_some()) {
+        None => {
+            out += "Who has a task is what the files here say. If another branch started one, that shows only once it is merged here.\n"
+        }
+        Some(config) => {
+            let (behind, origin) = (branch::behind(root, config), files.has_origin());
+            let at = branch::fetched(root).filter(|_| origin);
+            let trouble = origin && branch::trouble(root).is_some();
+            if let Some(at) = at {
+                let _ = write!(
+                    out,
+                    "The notes say who has a task. They were fetched {}.",
+                    ago(at)
+                );
+            } else if origin {
+                out += "The notes say who has a task. Nobody knows when they were fetched.";
+            }
+            if trouble {
+                out += " The last try failed, and undercar status says why.";
+            }
+            if behind {
+                if !out.is_empty() {
+                    out.push(' ');
+                }
+                out += "This folder shows older notes than this clone has.";
+            }
+            // Whoever just fetched them would otherwise be sent in a circle.
+            let fresh = at.is_some_and(|at| now().saturating_sub(at) < FRESH);
+            if behind || trouble || origin && !fresh {
+                out += " Someone may have taken a task since. Before you choose one, run undercar sync notes, then undercar task again.";
+            }
+            if !out.is_empty() {
+                out.push('\n');
+            }
+        }
+    }
+    if let Some(others) = others {
+        out += &match others.fetched() {
+            Some(at) => format!(
+                "The branches were fetched {}. Newer commits and merges are missing.\n",
+                ago(at)
+            ),
+            None => format!(
+                "Nobody knows when the branches were fetched, so newer commits and merges can be missing. {}.\n",
+                others.renewed()
+            ),
+        };
+    }
+    out
+}
+
 /// What `undercar task` prints.
 pub fn list(files: &Snapshot) -> String {
     let known = Known::new(files);
@@ -278,11 +338,9 @@ pub fn list(files: &Snapshot) -> String {
     }
     let mut out = match all.len() {
         0 => "No open task. undercar new COMPONENT task TITLE --done-when LINE makes one\n".into(),
-        n => format!(
-            "{}, and branches as of the last fetch\n",
-            count(n, "open task")
-        ),
+        n => format!("{}\n", count(n, "open task")),
     };
+    out += &age(files, others.as_ref().filter(|_| !parts[1].is_empty()));
     let heads = [
         "On your branch:",
         "On other branches:",

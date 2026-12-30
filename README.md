@@ -98,6 +98,7 @@ undercar task done UN-00-00-00-120-004     # puts it away if all under "Done whe
 - **A task has no copy of an issue.** `--issue LINK` leads there, and what people say about it stays there. Undercar doesn't ask GitHub whether the issue is closed.
 
 - **Others see at once that you started it,** if the notes have a branch of their own. `start` fetches them and shares only that one line, so other edits of the note stay yours. If two agents start the same task together, the Git server takes one, and the other hears who has it. If the server doesn't answer, `start` changes nothing and says so, because nobody can tell whether the task is free. If the notes have no branch of their own, others see it after your next push, and until then two agents can start the same one.
+- **The list doesn't ask the server.** So `undercar task` says when the notes and branches were fetched, and whether the last try failed. Unless the notes just came, it tells you to run `undercar sync notes` and then `undercar task` again before you choose.
 
 An agent whose branch has no task hears once per session how many can start, and up to five that others work on. Work that nobody wrote down as a task stays invisible, and so does a new task until `undercar save`.
 
