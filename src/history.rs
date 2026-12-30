@@ -186,6 +186,48 @@ pub fn newer(files: &Snapshot, path: &str) -> Option<String> {
     }
 }
 
+/// The commit that the notes on one of their branches had when the work after `before` began,
+/// because both versions have the notes of today.
+pub(crate) fn began(files: &Snapshot, before: &Snapshot, tip: ObjectId) -> Option<ObjectId> {
+    let repo = files.repository();
+    // A rebase keeps the time of the author, and a merge of the main branch makes `before` young.
+    let written = |id| {
+        let commit = repo.find_commit(id).ok()?;
+        Some(commit.author().ok()?.seconds())
+    };
+    let own = repo.rev_walk([files.commit]).with_hidden([before.commit]);
+    let own = own.all().into_iter().flatten().flatten().map(|c| c.id);
+    let start = own.filter_map(written);
+    let base = repo.find_commit(before.commit).ok()?.time().ok()?.seconds;
+    let start = start.chain([base]).min()?;
+    let mut id = tip;
+    loop {
+        let commit = repo.find_commit(id).ok()?;
+        if commit.time().ok()?.seconds <= start {
+            return Some(id);
+        }
+        // The oldest that is here, such as in a shallow clone, tells nothing about before.
+        id = commit.parent_ids().next()?.detach();
+    }
+}
+
+/// The text of a note in a commit of its branch. Empty if it was not there.
+pub(crate) fn text_at(files: &Snapshot, commit: ObjectId, path: &str) -> Option<String> {
+    let (repo, (_, inside)) = (files.repository(), files.home_of(path));
+    let tree = repo.find_commit(commit).ok()?.tree().ok()?;
+    let read = |id| String::from_utf8(repo.find_object(id).ok()?.data.clone()).ok();
+    if let Some(entry) = tree.lookup_entry_by_path(inside).ok()? {
+        return read(entry.object_id());
+    }
+    // It had another name then.
+    let note = |text: &str| Some(Header::parse(text).ok()?.0.id);
+    let ours = note(files.text(path)?)?;
+    let all = tree.traverse().breadthfirst.files().ok()?.into_iter();
+    let mut all = all.filter(|e| e.filepath.ends_with(b".md"));
+    let old = all.find_map(|e| read(e.oid).filter(|t| note(t) == Some(ours)));
+    Some(old.unwrap_or_default())
+}
+
 /// Whether the history of this code ever had a file.
 pub fn had(files: &Snapshot, path: &str) -> bool {
     let walk = files.repository().rev_walk([files.commit]).all();

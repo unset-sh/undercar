@@ -28,7 +28,8 @@ You look at how the work went, and not again at the result. The person decides w
    it.
 4. **Ask of each what caused it.** "I overlooked it" is no cause. Why was it easy to overlook?
 5. **Keep only what counts next time.** It can come up again, someone would act differently
-   because of it, and it isn't written anywhere yet. Usually one to three things are left, and
+   because of it, and it isn't written anywhere yet. Guidance changes only when two cases have the
+   same cause. Record a single case as what happened. Usually one to three things are left, and
    sometimes none.
 6. **Choose the best place for each,** the first that fits:
    - a check, test, default or better message, if a program can notice it

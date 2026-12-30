@@ -3,6 +3,7 @@ use crate::{
     Result,
     codes::{Code, TYPES},
     compare, fields,
+    finish::{kept_since, plain},
     graph::{self, Tags},
     guides,
     header::{Header, declared},
@@ -860,6 +861,16 @@ fn compared(files: &Snapshot, since: Option<&Snapshot>, before: Option<&Path>) -
         }
     }
     if let Some(then) = began {
+        let kept = kept_since(files, then);
+        if !kept.is_empty() {
+            text += "\nTEST CHANGED OR GONE, but not the note that it checked. Is the note still right? If not, correct it\n";
+        }
+        for note in kept {
+            let _ = writeln!(text, "  {} ({})", note.path, plain(&note.note));
+            for test in note.tests {
+                let _ = writeln!(text, "      {}", plain(&test));
+            }
+        }
         let size = size::size(files, then);
         if !size.is_empty() {
             let _ = writeln!(text, "\nSIZE of your change: {}", size.join("; "));
