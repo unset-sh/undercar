@@ -137,9 +137,12 @@ impl Guide {
         !self.at_task && self.files.is_empty() && self.commands.is_empty()
     }
 
-    /// Whether nobody added anything to the text of the program.
-    pub(crate) fn general(&self) -> bool {
-        self.parts.iter().all(|(from, _)| *from == From::Program)
+    /// Its place where not all fit: first what the repository wrote or added to, then what the
+    /// person did, then a text of the program alone.
+    pub(crate) fn place(&self) -> usize {
+        let has = |from| self.parts.iter().any(|(f, _)| *f == from);
+        let order = [From::Repository, From::Person];
+        order.into_iter().position(has).unwrap_or(order.len())
     }
 
     /// The first of its commands that a shell command runs.

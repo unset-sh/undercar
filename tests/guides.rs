@@ -267,12 +267,16 @@ fn the_writing_guide_comes_with_the_first_task_and_can_be_changed_or_switched_of
         "zeal",
         &format!("---\nwhen: you begin\nat: task\n---\n{long}"),
     );
-    let text = repo.hook(
-        "UserPromptSubmit",
-        json!({ "prompt": "Do it", "session_id": "t" }),
-    );
-    assert!(text.contains(long.trim_end()), "{text}");
-    assert!(text.contains("fits too: undercar guide writing"), "{text}");
+    // Lines of a person don't change that.
+    for session in ["t", "u"] {
+        let text = repo.hook(
+            "UserPromptSubmit",
+            json!({ "prompt": "Do it", "session_id": session }),
+        );
+        assert!(text.contains(long.trim_end()), "{text}");
+        assert!(text.contains("fits too: undercar guide writing"), "{text}");
+        repo.mine("writing", "Say it in French.\n");
+    }
     let own = "---\nreplaces: true\n---\nTell it as a story.\n";
     for mine in [false, true] {
         let write = |repo: &Repo, text: &str| match mine {
