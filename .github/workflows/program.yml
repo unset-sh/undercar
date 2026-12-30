@@ -34,6 +34,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view program > /dev/null 2>&1 ||
-            gh release create program --prerelease --target "$GITHUB_SHA" --title "Newest build of main" \
+            gh release create program --prerelease --target "$GITHUB_SHA" --title "Ready-made program" \
               --notes "Replaced now and then. The file says its commit inside. For cloud containers, see scripts/cloud-start.sh."
           gh release upload program undercar-linux-x64.tar.gz --clobber

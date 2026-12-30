@@ -34,8 +34,12 @@ download() {
 
 build() {
     # Also after a download, because the agent's own first build and tests then take seconds.
-    ${ready:+nice} cargo build --locked || return
-    [ -n "$ready" ] || place target/debug || return
+    # It can fail then, because the agent may already be changing the code.
+    if [ -n "$ready" ]; then
+        nice cargo build --locked
+    else
+        cargo build --locked && place target/debug || return
+    fi
     # A cloud clone can lack the older commits, which some tests and the log's outcomes need.
     [ "$(git rev-parse --is-shallow-repository)" = true ] && git fetch --quiet --unshallow
     [ "$ready" = "$UNDERCAR_COMMIT" ] && return
