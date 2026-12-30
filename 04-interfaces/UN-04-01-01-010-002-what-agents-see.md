@@ -31,6 +31,7 @@ What an earlier agent left unfinished, the rules and requirements that its task 
 | Before a command or a file, while the computer is overloaded | [One line](#an-overloaded-computer) with the load, and how to let a large run wait |
 | After a command | That it [ran no test, or used a built file that is out of date](#a-check-that-proves-nothing) |
 | After the client shortened its history | Up to 5 rules that the agent saw, first those for files that it changed, what its task still has to meet, and the need behind the branch |
+| `.undercar.toml` cannot be read | One warning, at whatever moment comes first, because no rule or note appears until it is repaired |
 | The agent finishes | Nothing, unless a test that names a touched rule did not pass, or its commits conflict with the main branch |
 
 - **Only what the code cannot show.** These are the types 120 (task), 210, 220 and 230 (rules), and 510 and 520 (decisions). Of a runbook (110), a finding (410), a concept (010) and a code note (030), only the title appears. `undercar links` lists the other notes about a file.
