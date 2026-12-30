@@ -507,7 +507,7 @@ fn a_text_that_was_dropped_and_written_again_is_shared_whole() {
 }
 
 #[test]
-fn an_earlier_change_is_sent_before_a_text_waits() {
+fn an_earlier_change_has_to_be_sent_before_a_text_waits() {
     let place = Place::new();
     place.write("a", OLD, &long("It pumps.", "It stops."));
     place.good("a", &["save", "Longer"]);
@@ -519,11 +519,17 @@ fn an_earlier_change_is_sent_before_a_text_waits() {
     let new = long("It pumps twice.", "It stops at once.");
     place.write("b", OLD, &new);
     let text = place.bad("b", &["save", "--wait", "Twice"]);
-    assert!(text.contains("has to be sent first"), "{text}");
+    assert!(text.contains("only on this machine"), "{text}");
     assert_eq!(place.read("b", OLD), new);
     fs::rename(place.at("away.git"), place.at("hub.git")).unwrap();
     place.swap("a", OLD, "Two.", "Two or three.");
     place.good("a", &["save", "Three"]);
+    place.bad("b", &["save", "--wait", "Twice"]);
+    assert_eq!(place.read("b", OLD), new);
+    // The message says to take it out, and to write it again once the earlier one is there.
+    place.swap("b", OLD, "pumps twice", "pumps");
+    place.good("b", &["sync", "notes"]);
+    place.swap("b", OLD, "pumps", "pumps twice");
     place.good("b", &["save", "--wait", "Twice"]);
     let shared = place.shared(OLD);
     assert!(shared.contains("at once") && shared.contains("Two or three"));

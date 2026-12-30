@@ -211,49 +211,6 @@ impl Open {
 }
 
 impl Notes<'_> {
-    /// Sends earlier changes of these notes that are saved only here. Others could not join a text
-    /// that was written from one that they never get. The edits come back on top. Returns why not.
-    fn send_first(&self, paths: &[String], limit: Duration) -> Result<Option<String>> {
-        let git = self.git();
-        let (head, target) = (git.id("HEAD"), git.id(FREE));
-        let (head, target) = (head.ok_or("no commit")?, target.ok_or("no notes branch")?);
-        if git.has(&head, &target) {
-            return Ok(None);
-        }
-        let (saved, shared) = (git.tree(&head)?, git.tree(&target)?);
-        let first = paths.iter().find(|p| saved.get(*p) != shared.get(*p));
-        let Some(first) = first.filter(|p| saved.contains_key(*p)) else {
-            return Ok(None);
-        };
-        let mut aside = Vec::new();
-        for path in paths {
-            let old = saved.get(path).and_then(|id| self.blob(id));
-            if let (Some(old), Some(text)) = (old, self.read(path)) {
-                aside.push((path, old, text));
-            }
-        }
-        for (path, old, _) in &aside {
-            self.write(path, old)?;
-        }
-        let sent = self.deliver(&head, &target, limit);
-        let good = matches!(sent, Ok(None));
-        for (path, old, text) in aside {
-            let now = self.read(path).filter(|now| good && now.as_bytes() != old);
-            let text = match now {
-                // Two versions of a line are refused later, and stay in the file until then.
-                Some(now) => self.both(&old, now.as_bytes(), text.as_bytes())?.0,
-                None => text,
-            };
-            self.write(path, text.as_bytes())?;
-        }
-        Ok(sent?.map(|why| {
-            format!(
-                "An earlier change of {} is saved only on this machine and has to be sent first, but {why}",
-                label(first)
-            )
-        }))
-    }
-
     /// What waits in a commit of the notes.
     pub(super) fn later(&self, tree: &BTreeMap<String, String>) -> Vec<Later> {
         let files = tree.iter().filter(|(p, _)| p.starts_with(PLACE));
@@ -304,11 +261,6 @@ impl Notes<'_> {
             // that shows later, and then both are joined.
             let _ = self.fetch(limit);
             let git = self.git();
-            let own = edits.iter().filter(chosen).filter(|e| e.gone.is_empty());
-            let own: Vec<_> = own.map(|e| e.path.clone()).collect();
-            if let Some(why) = self.send_first(&own, limit)? {
-                return fail(why);
-            }
             let saved = git.tree("HEAD")?;
             let shared = match git.id(FREE) {
                 Some(id) => git.tree(&id)?,
@@ -321,6 +273,9 @@ impl Notes<'_> {
                     edit.path.clone_from(&new);
                 }
             }
+            // Others could not join a text that was written from one that they never get.
+            let unsent = git.id("HEAD").zip(git.id(FREE));
+            let unsent = unsent.is_some_and(|(head, free)| !git.has(&head, &free));
             let chosen: Vec<_> = edits.iter().filter(chosen).collect();
             let paths: Vec<_> = chosen.iter().map(|e| e.path.clone()).collect();
             self.refuse(&paths)?;
@@ -349,6 +304,12 @@ impl Notes<'_> {
                     ));
                 }
                 let base = saved.get(&edit.path).cloned();
+                if unsent && base.as_ref() != shared.get(&edit.path) {
+                    return fail(format!(
+                        "An earlier change of {} is saved only on this machine. Take the new text out of the note and keep it elsewhere, run undercar sync notes, then write it again. Saving it without --wait would show it to everyone",
+                        edit.label()
+                    ));
+                }
                 let later = Later {
                     place,
                     branch: branch.clone(),
