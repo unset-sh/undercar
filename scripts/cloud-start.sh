@@ -22,11 +22,12 @@ place() {
         mv "$folder/.undercar-new" "$folder/undercar"
 }
 
-# Leaves the commit of the downloaded program in $ready.
+# Leaves the commit of the downloaded program in $ready. The agent waits for this, so it gets one
+# try and 10 seconds. It normally takes a few.
 download() {
     [ "$(uname -sm)" = "Linux x86_64" ] || return
     new=$(mktemp -d) || return
-    curl -fsSL --retry 1 --max-time 20 -o "$new/program.tar.gz" "$program" &&
+    curl -fsSL --max-time 10 -o "$new/program.tar.gz" "$program" &&
         tar -xzf "$new/program.tar.gz" -C "$new" && place "$new" && ready=$(cat "$new/commit")
     rm -rf "$new"
 }
