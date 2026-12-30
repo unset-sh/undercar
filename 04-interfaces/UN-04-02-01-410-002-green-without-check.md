@@ -17,7 +17,7 @@ Checks here were green when nothing had been checked. Before you call a check do
 - the program ends early after a good answer, with status 0 too, or a quiet option hides which program answered
 - the output is cut at the start
 
-A test that returns early because a program is missing looks passed. Six did that in CI for days. Let it fail where `CI` is set.
+A test that returns early because a program is missing looks passed. Six did that in CI. Let it fail where `CI` is set.
 
 **Seen with:** pull request 268, 29 December 2026. The first repair of the crashed test program brought the same fault back when Cargo ran with `-q`.
 
