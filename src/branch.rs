@@ -300,7 +300,8 @@ pub(crate) fn trouble(root: &Path) -> Option<String> {
     Some(why.lines().next().unwrap_or_default().to_owned())
 }
 
-/// Whether it failed because someone overwrote the notes, so that no other try helps.
+/// Whether it is no failure but a warning that someone overwrote a history. No other try helps
+/// then, and the branches that it does not name were fetched.
 pub(crate) fn overwritten(why: &str) -> bool {
     why.starts_with(OVERWRITTEN)
 }
@@ -523,8 +524,8 @@ impl<'a> Notes<'a> {
                     .into_iter()
                     .filter(|n| of(&format!("/{n}")));
                 let names: Vec<_> = names.map(|n| format!("{}/{n}", self.prefix)).collect();
-                // Git takes the others even if it refuses a rewritten branch of a changed rule.
-                if names.is_empty() {
+                // Git takes the others even if it refuses a rewritten one.
+                if !of("/notes") {
                     let _ = note();
                 }
                 Ok((!names.is_empty()).then(|| format!(
@@ -1049,11 +1050,11 @@ impl<'a> Notes<'a> {
         if !lost.is_empty()
             && let Some(kept) = self.kept()
         {
-            // What was saved by then and is gone now was taken out or renamed since.
-            let saved = git.tree(&format!("{kept}^"))?;
             for (path, id) in git.tree(&kept)? {
-                if !saved.contains_key(&path)
-                    && !self.folder.join(&path).exists()
+                // What was ever saved and is gone now was taken out or renamed since.
+                let saved = || git.run(&["log", "-1", "--format=%H", "HEAD", "--", &path]);
+                if !self.folder.join(&path).exists()
+                    && saved().is_ok_and(|s| s.is_empty())
                     && let Some(text) = self.blob(&id)
                 {
                     self.write(&path, &text)?;
@@ -2139,13 +2140,15 @@ impl<'a> Notes<'a> {
         let (back, names): (Vec<_>, Vec<_>) =
             names.partition(|p| p.starts_with(MARKS) && !there.contains_key(*p));
         if !back.is_empty() {
-            for path in back.iter().map(|p| self.folder.join(p)) {
-                if path.exists() {
-                    fs::remove_file(path)?;
+            let range = format!("{target}..{head}");
+            for path in back {
+                let file = self.folder.join(path);
+                if file.exists() {
+                    fs::remove_file(file)?;
                 }
+                let why = git.run(&["log", "-1", "--format=%s", &range, "--", path])?;
+                self.record(&why, &[path.to_owned()], &BTreeMap::new())?;
             }
-            let back: Vec<_> = back.into_iter().map(str::to_owned).collect();
-            self.record("Withdraw a mark", &back, &BTreeMap::new())?;
         }
         for path in names {
             if !edited.contains_key(path) {

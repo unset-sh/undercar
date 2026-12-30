@@ -304,9 +304,10 @@ fn file_of(about: &str, session: &str) -> String {
 
 /// What a save says beside that it saved one thing, such as that a note got two versions.
 fn news(text: &str) -> &str {
-    match text.lines().count() > 2 {
-        true => text,
-        false => "",
+    let one = text.starts_with("Saved ") && text.lines().count() <= 2;
+    match one || text == "nothing to save\n" {
+        true => "",
+        false => text,
     }
 }
 

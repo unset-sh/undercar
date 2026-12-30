@@ -725,6 +725,23 @@ fn a_rewritten_history_of_the_notes_is_named_in_the_list() {
     assert!(!text.contains("then undercar task again"), "{text}");
     let (_, text) = place.run("b", &["status"]);
     assert!(text.contains("someone overwrote the history"), "{text}");
+
+    // The rules alone say nothing about who has a task, so everything goes on.
+    let place = Place::new();
+    let made = place.git(
+        "a",
+        &["commit-tree", "refs/undercar/rules^{tree}", "-m", "New"],
+    );
+    let to = format!("{}:refs/heads/undercar/rules", made.trim());
+    let push = ["push", "--quiet", "--no-verify", "--force", "origin", &to];
+    place.git("a", &push);
+    fs::remove_file(place.at("b/.git/undercar-notes-fetched")).unwrap();
+    place.run("b", &["sync", "notes"]);
+    let text = place.good("b", &["task"]);
+    assert!(text.contains("were fetched less than a minute"), "{text}");
+    assert!(!text.contains("overwrote"), "{text}");
+    let (good, text) = place.start("b");
+    assert!(good, "{text}");
 }
 
 /// Such a branch stays refused, so the advice would never end.

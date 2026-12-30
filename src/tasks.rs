@@ -268,8 +268,10 @@ fn age(files: &Snapshot, others: Option<&Others>) -> String {
             let (behind, origin) = (branch::behind(root, config), files.has_origin());
             let at = branch::fetched(root).filter(|_| origin);
             let trouble = branch::trouble(root).filter(|_| origin);
-            let overwritten = trouble.as_deref().is_some_and(branch::overwritten);
-            let trouble = trouble.is_some();
+            let warning = trouble.as_deref().filter(|why| branch::overwritten(why));
+            // The rules say nothing about who has a task.
+            let overwritten = warning.is_some_and(|why| why.contains("/notes"));
+            let trouble = trouble.is_some() && warning.is_none();
             if let Some(at) = at {
                 let _ = write!(
                     out,
@@ -280,8 +282,7 @@ fn age(files: &Snapshot, others: Option<&Others>) -> String {
                 out += "The notes say who has a task. Nobody knows when they were fetched.";
             }
             if overwritten {
-                out += " Someone overwrote their history on the server, so who took a task since is not known here. Ask a person which history is right.\n";
-                return out;
+                out += " Someone overwrote their history on the server, so who took a task since is not known here. Ask a person which history is right.";
             }
             if trouble {
                 out += " The last try failed, and undercar status says why.";
@@ -294,7 +295,7 @@ fn age(files: &Snapshot, others: Option<&Others>) -> String {
             }
             // Whoever just fetched them would otherwise be sent in a circle.
             let fresh = at.is_some_and(|at| now().saturating_sub(at) < FRESH);
-            if behind || trouble || origin && !fresh {
+            if behind || !overwritten && (trouble || origin && !fresh) {
                 out += " Someone may have taken a task since. Before you choose one, run undercar sync notes, then undercar task again.";
             }
             if !out.is_empty() {

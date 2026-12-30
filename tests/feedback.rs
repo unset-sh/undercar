@@ -807,6 +807,11 @@ fn a_withdrawal_survives_a_note_that_two_agents_changed() {
     place.write("b", &finding, &old.replace(last, "Text of both."));
     place.says("b", "s", &["save", "Both"]);
     assert_eq!(marks(), 0);
+    let whys = place.git("hub.git", &["log", "--format=%s", "undercar/notes"]);
+    assert!(
+        whys.contains(&format!("Withdraw a mark on {RULE}")),
+        "{whys}"
+    );
 
     // A draft that gets two versions is named, although the mark itself was shared.
     place.good("c", &["sync", "notes"]);
@@ -831,6 +836,16 @@ fn a_repaired_folder_brings_no_withdrawn_mark_back() {
     fs::remove_file(place.at("b").join(at(FINDING))).unwrap();
     let text = place.good("b", &["sync", "notes"]);
     assert!(text.contains("restored"), "{text}");
+    let marks = fs::read_dir(place.at("b/notes/marks")).unwrap().count();
+    assert_eq!(marks, 1, "only the one of t");
+
+    // One that was new when the draft was kept, and saved and taken back since.
+    place.says("b", "u", &["mark", DECISION, "wrong", "No."]);
+    place.good("c", &["sync", "notes"]);
+    place.says("c", "u", &["mark", DECISION, "withdraw"]);
+    place.good("b", &["sync", "notes"]);
+    fs::remove_file(place.at("b").join(at(FINDING))).unwrap();
+    place.good("b", &["sync", "notes"]);
     let marks = fs::read_dir(place.at("b/notes/marks")).unwrap().count();
     assert_eq!(marks, 1, "only the one of t");
 }
