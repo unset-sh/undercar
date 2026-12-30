@@ -224,7 +224,7 @@ status: archived                 # switches the guide off
 
 Lines only for you go in `~/.config/undercar/guides/git.md`. They hold in every repository on your machine and are never shared.
 
-For example, the writing guide asks agents to put the main point first, then the reasons, then the details of each. This is known as the pyramid principle. If you want another way, write yours in `undercar/guides/writing.md` with `replaces: true`, or switch the guide off with `status: archived`. The same file in `~/.config/undercar/guides/` does it for you alone.
+For example, the writing guide asks agents to put the main point first, then the reasons, then the details of each. This is known as the pyramid principle. If you want another way, write yours in `undercar/guides/writing.md` with `replaces: true`, or switch the guide off with `status: archived`. The same file in `~/.config/undercar/guides/` does it for you alone, except that what the repository wrote there stays.
 
 If you work for several organizations, say in the header which one a file is for. `status: proposed` tells agents that you have not agreed to it yet:
 

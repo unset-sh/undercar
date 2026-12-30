@@ -137,6 +137,11 @@ impl Guide {
         !self.at_task && self.files.is_empty() && self.commands.is_empty()
     }
 
+    /// Whether nobody added anything to the text of the program.
+    pub(crate) fn general(&self) -> bool {
+        self.parts.iter().all(|(from, _)| *from == From::Program)
+    }
+
     /// The first of its commands that a shell command runs.
     pub fn called(&self, command: &str) -> Option<&str> {
         let mut all = self.commands.iter().map(String::as_str);
