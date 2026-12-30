@@ -1,6 +1,7 @@
 ---
 id: 01a2a5e7-88ec-7422-8824-d5de7014100a
-code: UN-01-02-01-410-001
+code: UN-01-02-01-430-001
+was: [UN-01-02-01-410-001]
 title: "Did you try your change to saving while someone else saves, and with a broken header?"
 status: current
 by: agent
@@ -29,5 +30,3 @@ Three reviews of changes to how notes are saved found 18 faults, and most came f
 - **A text that must be refused, with a line break in it.** In the JSON of a mark the break is written as `\n`, so a word after it begins with an `n` and a search for that word finds nothing. Check the words as they were typed too, and see that a refused mark leaves no file, because the next save would send it.
 
 **Seen with:** the reviews before [pull request 167](https://github.com/unset-sh/undercar/pull/167), [173](https://github.com/unset-sh/undercar/pull/173) and [189](https://github.com/unset-sh/undercar/pull/189), on 23 December 2026, and [277](https://github.com/unset-sh/undercar/pull/277) and [the one for waiting notes](https://github.com/unset-sh/undercar/pull/278) on 30 December. All these faults were repaired, most of them with a test in `tests/branch.rs` or `tests/feedback.rs`.
-
-**Fix:** none needed. Add a situation when a review finds a new one.

@@ -13,7 +13,7 @@ tags: [security]
 
 From one private YAML file in Undercar's folder on that computer, which `undercar environment` reads. No repository can say where a homelab is or what runs in which virtual machine, and none may hold it. The owner asked for the list and for a template with instructions on 24 December 2026. An agent chose the rest.
 
-**Example:** a person writes "deploy it to the homelab". The hook says only that the list knows `homelab`. The agent runs `undercar environment homelab` and sees how to get in, what to be careful with, and when someone last checked that.
+**Example:** a person writes "deploy it to the homelab". The hook says only that the list knows `homelab`, because otherwise the agent would have to guess that. The agent runs `undercar environment homelab` and sees how to get in, what to be careful with, and when someone last checked that.
 
 - **[The template](../../src/templates/environment.txt)** explains each field. `undercar environment --new` writes it, readable only by its owner, and never replaces a file. Its examples are comments, so nobody takes them for real.
 - **A key is never in it,** only where it is kept. A value that looks like a password is left out, and the answer names the field. No error shows a line of the file, although the YAML package would. The check knows common forms and not every password.

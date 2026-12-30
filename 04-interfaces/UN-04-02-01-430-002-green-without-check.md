@@ -1,6 +1,7 @@
 ---
 id: 01a2c446-9e97-70f4-bb63-899a46385547
-code: UN-04-02-01-410-002
+code: UN-04-02-01-430-002
+was: [UN-04-02-01-410-002]
 title: "Did you try your check with nothing to check, and with a result that cannot be read?"
 status: current
 by: "agent"

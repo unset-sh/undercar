@@ -2,7 +2,9 @@
 id: 01a2a43b-13ba-7249-9797-46e082192604
 code: UN-04-01-01-410-002
 title: "Why must Undercar never print a command with an unchecked name?"
-status: current
+status: archived
+archived: {from: current}
+replaced_by: UN-00-04-00-220-011
 by: "agent"
 files: ["src/others.rs","src/hook.rs"]
 ---

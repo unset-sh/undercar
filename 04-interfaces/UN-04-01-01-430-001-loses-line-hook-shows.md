@@ -1,6 +1,7 @@
 ---
 id: 01a2a71d-ceda-7524-a8f4-1ab96e624615
-code: UN-04-01-01-410-005
+code: UN-04-01-01-430-001
+was: [UN-04-01-01-410-005]
 title: "Does a line that the hook shows once reach every agent that needs it? Try eight moments"
 status: current
 by: "agent"
@@ -22,5 +23,3 @@ Often not. All tests of a new line passed, and a fresh review then lost it in fi
 - **The text gets too long.** What is cut has to be the least important of all lines, and not only of the last part.
 
 **Seen with:** the lines of `undercar work` in [the hook](../../src/hook.rs), with `undercar hook` fed the JSON of each moment.
-
-**Fix:** none needed there any more. [A test](../../tests/hook.rs) goes through the first three.

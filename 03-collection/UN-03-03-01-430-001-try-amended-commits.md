@@ -1,6 +1,7 @@
 ---
 id: 01a2c4cf-4ce2-7567-a7db-9fb6d7e6c7e1
-code: UN-03-03-01-410-001
+code: UN-03-03-01-430-001
+was: [UN-03-03-01-410-001]
 title: "To judge whether a report is old, try an amended commit and a deleted file with an odd name"
 status: current
 by: "agent"
@@ -17,5 +18,3 @@ Undercar has to guess whether a file went after a report was written, because no
 - **A new failure in a report that may be old.** A guess must never hide it or let the check pass.
 
 **Seen with:** the review before the repair of [the task](UN-03-03-01-120-001-deleted-after-report.md), on 30 December 2026.
-
-**Fix:** none needed. Add a situation when a review finds a new one.

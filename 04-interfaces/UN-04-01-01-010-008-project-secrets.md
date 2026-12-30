@@ -13,7 +13,7 @@ tags: [security]
 
 From `secretspec.toml` in the repository, which lists the names and never needs a value. [SecretSpec](https://github.com/cachix/secretspec) gives a command the values from a keychain or password manager. The owner asked for "some kind of lockfile for secrets" that agents can reuse, and agreed to SecretSpec, on 24 December 2026. An agent chose the rest.
 
-**Example:** the file names `PAY_KEY`. With its first task, an agent hears that name once, and `secretspec run --reason "WHY" -- COMMAND`. It never needs to see the key.
+**Example:** the file names `PAY_KEY`. With its first task, an agent hears that name once, and `secretspec run --reason "WHY" -- COMMAND`. Later would be too late, because it would have searched `.env` files by then. It never needs to see the key.
 
 - **[The hook](../../src/secrets.rs) passes on names only.** It takes the file in the agent's folder or the nearest one above, as SecretSpec does, and names other folders that have one.
 - **A new file is read from the disk,** because everything else keeps back new files with such a name. `search` and `read` still do, or a default value in it could be shown.

@@ -29,7 +29,7 @@ It runs `undercar mark NAME wrong "WHY"`, `useless` or `right`, and the next age
 
 **Not this:** a finding (410) says what is wrong with the program. A mark says what is wrong with a note.
 
-The doubt also stands with the note in `undercar read`, `links` and `search`, and below the one line about findings. An agent that saw the note earlier hears of it [when a person writes again](../04-interfaces/UN-04-01-01-010-002-what-agents-see.md#what-changed-since-it-last-looked).
+The doubt also stands with the note in `undercar read`, `links` and `search`, and below the one line about findings. An agent that saw the note earlier hears of it [when a person writes again](../04-interfaces/UN-04-01-01-010-013-changed-since.md).
 
 Agents often run commands side by side. So each `mark`, `save` and `sync` in one clone waits until the other is done, or one would undo the other's commit.
 

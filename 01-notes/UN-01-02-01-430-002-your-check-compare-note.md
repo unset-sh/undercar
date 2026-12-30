@@ -1,6 +1,7 @@
 ---
 id: 01a2c859-6898-74c4-8551-e016507d7b35
-code: UN-01-02-01-410-003
+code: UN-01-02-01-430-002
+was: [UN-01-02-01-410-003]
 title: "Does your check compare a note with an earlier version?"
 status: current
 by: "agent"
@@ -19,5 +20,3 @@ Both versions of the code show the notes of today, because notes have branches o
 - **`check --review` and `check --summary`** leave out what is about notes on another branch, in `Finish::own`. A test whose notes lie in the code doesn't see that.
 
 **Seen with:** two reviews of [pull request 282](https://github.com/unset-sh/undercar/pull/282) on 30 December 2026. They found most of these after the author's own tests had passed.
-
-**Fix:** none needed. Add a situation when a review finds a new one.

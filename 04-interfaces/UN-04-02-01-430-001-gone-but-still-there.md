@@ -1,6 +1,7 @@
 ---
 id: 01a2bda8-bbfb-7103-929c-8a045529055b
-code: UN-04-02-01-410-001
+code: UN-04-02-01-430-001
+was: [UN-04-02-01-410-001]
 title: "Can a check say that something is gone although it isn't? Try ten situations"
 status: current
 by: "agent"
