@@ -1684,6 +1684,10 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
     if late(&now) && !has_task && files.config.as_ref().is_none_or(|c| c.task) {
         let (words, told) = tasks::brief(&files);
         text += &words;
+        // A tool that names no file of the repository leaves no line, and the text came again.
+        if late(&rows) {
+            rows.push(row(Event::Run, ""));
+        }
         rows.extend(told.into_iter().map(|target| Row {
             detail: tasks::TOLD.into(),
             ..row(Event::Hint, &target)

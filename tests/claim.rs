@@ -408,6 +408,13 @@ fn an_agent_that_got_undercar_after_its_task_hears_it_with_its_first_tool() {
     assert!(!place.hook("b", "both", helper).contains("planned task"));
     assert!(place.hook("b", "both", tool()).contains("planned task"));
     assert!(!place.hook("b", "both", tool()).contains("planned task"));
+    // A file elsewhere, which names nothing of the repository, does not bring it again.
+    let mut helper = tool();
+    helper["agent_id"] = "helper".into();
+    place.hook("b", "elsewhere", helper);
+    let far = || json!({ "hook_event_name": "PreToolUse", "tool_name": "Read", "tool_input": { "file_path": "/etc/hostname" } });
+    assert!(place.hook("b", "elsewhere", far()).contains("planned task"));
+    assert!(!place.hook("b", "elsewhere", far()).contains("planned task"));
     let settings = place.read("b", ".undercar.toml");
     let off = format!("{settings}\n[hooks]\ntask = false\n");
     place.write("b", ".undercar.toml", &off);
