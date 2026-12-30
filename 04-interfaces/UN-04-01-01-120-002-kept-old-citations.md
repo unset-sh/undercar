@@ -5,6 +5,7 @@ title: "Stop warning that a note cites a gone file when the citation is an old v
 status: current
 by: ["agent","owner"]
 files: ["src/hook.rs"]
+scope: "unset-sh/undercar@claude/project-thread-sjunam"
 ---
 
 # Stop warning that a note cites a gone file when the citation is an old version kept on purpose
