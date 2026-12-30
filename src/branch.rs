@@ -1051,8 +1051,9 @@ impl<'a> Notes<'a> {
             && let Some(kept) = self.kept()
         {
             for (path, id) in git.tree(&kept)? {
-                // What was ever saved and is gone now was taken out or renamed since.
-                let saved = || git.run(&["log", "-1", "--format=%H", "HEAD", "--", &path]);
+                // A saved text that is gone now was taken out or renamed since. A draft was not.
+                let object = format!("--find-object={id}");
+                let saved = || git.run(&["log", "-1", "--format=%H", &object, "HEAD", "--", &path]);
                 if !self.folder.join(&path).exists()
                     && saved().is_ok_and(|s| s.is_empty())
                     && let Some(text) = self.blob(&id)

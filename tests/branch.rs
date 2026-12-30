@@ -691,6 +691,27 @@ fn unsaved_notes_survive_old_code_and_removed_worktrees() {
 }
 
 #[test]
+fn a_draft_comes_back_although_its_file_had_been_saved_and_renamed() {
+    let place = Place::new();
+    let other = FREE.replace(".md", "-new.md");
+    let rename = |from: &str, to: &str| {
+        fs::rename(place.at("a").join(from), place.at("a").join(to)).unwrap();
+    };
+    rename(FREE, &other);
+    place.good("a", &["save", "A better name"]);
+    rename(&other, FREE);
+    place.swap("a", FREE, "Run cargo.", "Run cargo. A draft.");
+    // This keeps a copy of what nobody saved.
+    place.good("a", &["mark", "XX-00-04-00-220-001", "right", "Held today"]);
+    fs::remove_file(place.at("a").join(FREE)).unwrap();
+    fs::remove_file(place.at("a").join(RULE)).unwrap();
+    let text = place.good("a", &["sync", "notes"]);
+    assert!(place.exists("a", RULE), "{text}");
+    assert!(place.exists("a", FREE), "{text}");
+    assert!(place.read("a", FREE).contains("A draft."), "{text}");
+}
+
+#[test]
 fn a_note_about_unmerged_code_does_not_stop_others() {
     let place = Place::new();
     place.clone("b");
