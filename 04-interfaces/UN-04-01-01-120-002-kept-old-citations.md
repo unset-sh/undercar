@@ -14,6 +14,6 @@ Agents that open `src/hook.rs` or `src/main.rs` read ", cites a file that is gon
 
 **Done when:**
 
-- [ ] The hook no longer says "cites a file that is gone" for a link to a file at a commit where it still is, as UN-04-01-01-520-001 and UN-04-01-01-520-002 have them.
-- [ ] It still says so for a file that is really missing.
-- [ ] A test fails without the change.
+- [x] The hook no longer says "cites a file that is gone" for a link to a file at a commit where it still is, as UN-04-01-01-520-001 and UN-04-01-01-520-002 have them.
+- [x] It still says so if the file with cited lines is gone. An ordinary link to a missing file is reported by `undercar check` and not by the hook, as before.
+- [x] test `old_code_is_named_on_every_way_to_a_note` in `tests/hook.rs`, which fails without the change
