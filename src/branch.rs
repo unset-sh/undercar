@@ -5,7 +5,7 @@ use crate::{
     Result,
     checkout::rename,
     codes::{Code, Config},
-    connect::clean_git,
+    connect::{self, clean_git},
     environment,
     header::Header,
     hook::comes_with_files,
@@ -47,6 +47,10 @@ const MINE: &str = "refs/worktree/undercar/";
 const PLACED: &str = "refs/worktree/undercar-placed";
 /// Changed rules that wait for a person's yes, from every folder and clone.
 const WAITING: &str = "refs/undercar/change/";
+/// How the warning about a rewritten history begins.
+const OVERWRITTEN: &str = "WARNING: someone overwrote the history of";
+/// The files of marks. Only their own agent takes one out.
+const MARKS: &str = "marks/";
 /// The message of a commit that `undercar approve` makes.
 pub(crate) const APPROVED: &str = "Approve a changed rule";
 /// Rules without a yes that a sync names. An agent gets this text at its first task.
@@ -290,13 +294,52 @@ fn trouble_file(root: &Path) -> Option<PathBuf> {
     beside(root, "undercar-fetch-failed")
 }
 
+/// Why the last fetch of the notes failed, in one line. `None` if it worked.
+pub(crate) fn trouble(root: &Path) -> Option<String> {
+    let why = fs::read_to_string(trouble_file(root)?).ok()?;
+    Some(why.lines().next().unwrap_or_default().to_owned())
+}
+
+/// Whether it is no failure but a warning that someone overwrote a history. No other try helps
+/// then, and the branches that it does not name were fetched.
+pub(crate) fn overwritten(why: &str) -> bool {
+    why.starts_with(OVERWRITTEN)
+}
+
+/// Holds when the newest notes were fetched, in seconds. The server had them at that time.
+fn fetched_file(root: &Path) -> Option<PathBuf> {
+    beside(root, "undercar-notes-fetched")
+}
+
+/// When the notes were fetched last. `None` if nobody knows, as after a plain `git fetch`.
+pub(crate) fn fetched(root: &Path) -> Option<u64> {
+    seconds(&fetched_file(root)?)
+}
+
+/// The time in a file. One that is still to come, as after a changed clock, says nothing.
+pub(crate) fn seconds(file: &Path) -> Option<u64> {
+    let time = fs::read_to_string(file).ok()?.trim().parse().ok()?;
+    (time <= connect::now()).then_some(time)
+}
+
+/// Whether the folder shows older notes than this clone has, because an edit is in the way or
+/// another folder fetched them.
+pub(crate) fn behind(root: &Path, config: &Config) -> bool {
+    let folder = root.join(&config.notes);
+    let git = Git {
+        folder: &folder,
+        index: None,
+    };
+    mounted(root, config) && git.id(FREE).is_some_and(|new| !git.has(&new, "HEAD"))
+}
+
 /// Git's folder, which all worktrees of a clone share.
 fn common(root: &Path) -> Result<PathBuf> {
     Ok(crate::snapshot::open(root)?.common_dir().to_owned())
 }
 
 /// A file of Undercar in Git's folder.
-fn beside(root: &Path, name: &str) -> Option<PathBuf> {
+pub(crate) fn beside(root: &Path, name: &str) -> Option<PathBuf> {
     Some(common(root).ok()?.join(name))
 }
 
@@ -391,6 +434,22 @@ impl<'a> Notes<'a> {
         }
     }
 
+    /// Whether the folder has a file, or had it when it was last saved.
+    pub fn has(&self, path: &str) -> bool {
+        let saved = || self.git().tree("HEAD").is_ok_and(|t| t.contains_key(path));
+        self.folder.join(path).exists() || saved()
+    }
+
+    /// Whether a file was taken out here, and the shared notes still have it as far as this
+    /// machine knows.
+    pub fn leaves(&self, path: &str) -> bool {
+        let git = self.git();
+        let there = |commit: &str| git.tree(commit).is_ok_and(|t| t.contains_key(path));
+        let base = git.run(&["merge-base", "HEAD", FREE]);
+        // One that was never here only came with a fetch.
+        !self.has(path) && there(FREE) && base.is_ok_and(|b| there(&b))
+    }
+
     fn read(&self, path: &str) -> Option<String> {
         fs::read_to_string(self.folder.join(path)).ok()
     }
@@ -411,12 +470,17 @@ impl<'a> Notes<'a> {
     /// Fetches both branches. A history that was rewritten on the server is not taken over.
     fn fetch(&self, limit: Duration) -> Result<Option<String>> {
         let done = self.fetch_now(limit);
-        self.remember(done.as_ref().err().map(ToString::to_string));
+        self.remember(match &done {
+            Ok(warning) => warning.clone(),
+            Err(e) => Some(e.to_string()),
+        });
         done
     }
 
     fn fetch_now(&self, limit: Duration) -> Result<Option<String>> {
         let git = self.code();
+        // What others share while Git still fetches may be missing.
+        let begin = connect::now();
         if git.run(&["config", "remote.origin.url"]).is_err() {
             return Ok(None);
         }
@@ -444,8 +508,13 @@ impl<'a> Notes<'a> {
             &every,
             &logs,
         ];
+        // Without it the task list says that nobody knows, which is no reason to stop.
+        let note = || fetched_file(self.root).map(|f| fs::write(f, begin.to_string()));
         match git.bytes(&[&args[..], &more].concat(), Some(limit)) {
-            Ok(_) => Ok(None),
+            Ok(_) => {
+                let _ = note();
+                Ok(None)
+            }
             Err(Failed(text)) if text.contains("[rejected]") => {
                 let of = |name: &str| {
                     let mut lines = text.lines().filter(|l| l.contains("[rejected]"));
@@ -455,8 +524,12 @@ impl<'a> Notes<'a> {
                     .into_iter()
                     .filter(|n| of(&format!("/{n}")));
                 let names: Vec<_> = names.map(|n| format!("{}/{n}", self.prefix)).collect();
+                // Git takes the others even if it refuses a rewritten one.
+                if !of("/notes") {
+                    let _ = note();
+                }
                 Ok((!names.is_empty()).then(|| format!(
-                    "WARNING: someone overwrote the history of {} on the server. The notes here keep the old history. Ask a person which one is right",
+                    "{OVERWRITTEN} {} on the server. The notes here keep the old history. Ask a person which one is right",
                     names.join(" and ")
                 )))
             }
@@ -978,7 +1051,11 @@ impl<'a> Notes<'a> {
             && let Some(kept) = self.kept()
         {
             for (path, id) in git.tree(&kept)? {
+                // A saved text that is gone now was taken out or renamed since. A draft was not.
+                let object = format!("--find-object={id}");
+                let saved = || git.run(&["log", "-1", "--format=%H", &object, "HEAD", "--", &path]);
                 if !self.folder.join(&path).exists()
+                    && saved().is_ok_and(|s| s.is_empty())
                     && let Some(text) = self.blob(&id)
                 {
                     self.write(&path, &text)?;
@@ -1306,6 +1383,21 @@ impl<'a> Notes<'a> {
     /// Shares the edits that have a reason, each reason in a commit of its own, and puts changed
     /// rules on branches for pull requests, one for each reason. Edits without one stay here.
     pub fn save(&self, edits: &[Edit], limit: Duration) -> Result<Report> {
+        self.save_without(None, edits, limit)
+    }
+
+    /// Takes a mark out of the shared notes. No other file may leave them.
+    pub fn withdraw(&self, mark: &str, why: &str, limit: Duration) -> Result<Report> {
+        self.save_without(Some((mark, why)), &[], limit)
+    }
+
+    /// Saves edits, and also takes out a mark if one is given, with the reason.
+    fn save_without(
+        &self,
+        mark: Option<(&str, &str)>,
+        edits: &[Edit],
+        limit: Duration,
+    ) -> Result<Report> {
         if !mounted(self.root, self.config) {
             return Err("there is no notes folder here yet. Run undercar sync".into());
         }
@@ -1336,7 +1428,10 @@ impl<'a> Notes<'a> {
         let head = git.id("HEAD").ok_or("the notes folder has no commit")?;
         self.check_commits(&head, &git.id(FREE).ok_or("no notes branch")?)?;
         let (rules, ours) = (self.rules()?, git.tree(&head)?);
-        if let Some(path) = self.lost()?.first() {
+        let mut lost = self.lost()?;
+        // Whoever deleted the file of the mark by hand wanted the same.
+        lost.retain(|p| mark.is_none_or(|(m, _)| m != p));
+        if let Some(path) = lost.first() {
             return Err(format!(
                 "nothing was saved. {path} is gone, and notes are archived instead of deleted. undercar sync brings it back"
             ).into());
@@ -1354,6 +1449,22 @@ impl<'a> Notes<'a> {
                 return Err(format!(
                     "nothing was saved. {code} is an approved rule, and moving it to a type without approval would retire it. Archive it instead"
                 ).into());
+            }
+        }
+
+        if let Some((path, why)) = mark.filter(|(path, _)| !self.leaves(path)) {
+            let file = self.folder.join(path);
+            if !self.has(path) {
+                return Err("another call has already withdrawn this mark".into());
+            }
+            if file.exists() {
+                fs::remove_file(file)?;
+            }
+            self.record(why, &[path.to_owned()], &BTreeMap::new())?;
+            // Otherwise a later repair of the folder would bring it back from there.
+            match self.unsaved_tree()? {
+                Some(_) => self.keep()?,
+                None => drop(git.run(&["update-ref", "-d", &self.unsaved()?])),
             }
         }
 
@@ -1484,7 +1595,8 @@ impl<'a> Notes<'a> {
             text: out,
             // Whoever only had somebody else's draft here saved nothing. An edit that is no longer
             // one was saved by another call while this one waited.
-            good: good && (left.is_empty() || edits.iter().any(|e| e.why.is_some())),
+            good: good
+                && (mark.is_some() || left.is_empty() || edits.iter().any(|e| e.why.is_some())),
             lessons,
             saved,
         })
@@ -1772,7 +1884,12 @@ impl<'a> Notes<'a> {
             let names: BTreeSet<_> = names.split_terminator('\0').map(label).collect();
             let why = git.run(&["log", "-1", "--format=%s", commit])?;
             let names: Vec<_> = names.into_iter().collect();
-            let _ = writeln!(out, "  {}: {}", few(&names), crate::import::lines(&why));
+            let why = crate::import::lines(&why);
+            let _ = match names.is_empty() {
+                // It only took something out, and says so itself.
+                true => writeln!(out, "  {why}"),
+                false => writeln!(out, "  {}: {why}", few(&names)),
+            };
         }
         Ok(out)
     }
@@ -2018,7 +2135,23 @@ impl<'a> Notes<'a> {
         self.show_beside(target, out)?;
         let args = ["diff", "--name-only", "--no-renames", "-z", target, &tree];
         let names = git.run(&args)?;
-        for path in names.split_terminator('\0') {
+        // A mark that was taken back is no lost note, so this stays saved for the next try.
+        let there = git.tree(&tree)?;
+        let names = names.split_terminator('\0');
+        let (back, names): (Vec<_>, Vec<_>) =
+            names.partition(|p| p.starts_with(MARKS) && !there.contains_key(*p));
+        if !back.is_empty() {
+            let range = format!("{target}..{head}");
+            for path in back {
+                let file = self.folder.join(path);
+                if file.exists() {
+                    fs::remove_file(file)?;
+                }
+                let why = git.run(&["log", "-1", "--format=%s", &range, "--", path])?;
+                self.record(&why, &[path.to_owned()], &BTreeMap::new())?;
+            }
+        }
+        for path in names {
             if !edited.contains_key(path) {
                 git.run(&["restore", "--source", &tree, "--worktree", "--", path])
                     .or_else(|e| match git.tree(&tree) {
@@ -2110,7 +2243,7 @@ impl<'a> Notes<'a> {
     /// Where a person agrees to a change. The title of a new pull request is filled in.
     fn place_of(&self, branch: &str, why: Option<&str>) -> String {
         let to = format!("{}/{branch}", self.prefix);
-        let Some(place) = crate::connect::web(self.root) else {
+        let Some(place) = connect::web(self.root) else {
             return format!("It is on {to} and a person agrees to it with undercar approve");
         };
         let url = format!("{place}/compare/{}/rules...{to}?expand=1", self.prefix);
@@ -2266,7 +2399,7 @@ pub struct Change {
 impl Notes<'_> {
     /// The changed rules that wait, for a server without pull requests or no server at all.
     pub fn waiting(&self, limit: Duration) -> Result<Vec<Change>> {
-        if let Some(place) = crate::connect::web(self.root) {
+        if let Some(place) = connect::web(self.root) {
             return Err(format!(
                 "changed rules are approved by merging their pull requests into {}/rules: {place}/pulls",
                 self.prefix
@@ -2377,12 +2510,14 @@ pub fn status(root: &Path, config: &Config) -> Vec<(bool, String)> {
             config.notes
         ),
     ));
-    if let Some(why) = trouble_file(root).and_then(|f| fs::read_to_string(f).ok()) {
-        let why = why.lines().next().unwrap_or_default();
-        out.push((
-            false,
-            format!("newest notes, because the last fetch failed: {why}. When the server can be reached, run undercar sync"),
-        ));
+    if let Some(why) = trouble(root) {
+        let what = match overwritten(&why) {
+            true => why,
+            false => format!(
+                "newest notes, because the last fetch failed: {why}. When the server can be reached, run undercar sync"
+            ),
+        };
+        out.push((false, what));
     }
     let own = notes.unsaved().unwrap_or_default();
     let kept = git.run(&["for-each-ref", "--format=%(refname)", UNSAVED]);

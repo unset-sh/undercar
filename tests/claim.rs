@@ -658,3 +658,169 @@ fn words_of_others_start_no_line_in_what_an_agent_hears() {
         "{text}"
     );
 }
+
+#[test]
+fn the_list_says_how_old_it_is_and_how_to_get_a_new_one() {
+    let place = Place::new();
+    let stamp = place.at("b/.git/undercar-notes-fetched");
+    let advice = "run undercar sync notes, then undercar task again";
+    let list = || place.good("b", &["task"]);
+    let text = list();
+    assert!(text.contains("were fetched less than a minute"), "{text}");
+    assert!(!text.contains(advice), "{text}");
+    // Someone takes the task, and this clone has not heard of it for three hours.
+    assert!(place.start("a").0);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let now = now.unwrap().as_secs();
+    fs::write(&stamp, (now - 3 * 3600).to_string()).unwrap();
+    let text = list();
+    assert!(text.contains("were fetched 3 hours ago."), "{text}");
+    assert!(
+        text.contains(advice) && text.contains("Can start."),
+        "{text}"
+    );
+    // Neither a clock that was changed nor a fetch by an older Undercar makes it look new.
+    fs::write(&stamp, (now + 3600).to_string()).unwrap();
+    assert!(list().contains("Nobody knows when they were fetched"));
+    fs::remove_file(&stamp).unwrap();
+    let text = list();
+    assert!(text.contains("Nobody knows when they were"), "{text}");
+    assert!(text.contains(advice), "{text}");
+    // What it advises helps.
+    place.good("b", &["sync", "notes"]);
+    let text = list();
+    assert!(text.contains("On the branch a, "), "{text}");
+    assert!(!text.contains(advice), "{text}");
+    assert!(
+        text.contains("can be missing, unless you just ran git fetch origin"),
+        "{text}"
+    );
+    // A fetch that fails does not count as one.
+    fs::write(&stamp, (now - 7200).to_string()).unwrap();
+    place.git("b", &["config", "remote.origin.url", "../gone.git"]);
+    place.run("b", &["sync", "notes"]);
+    let text = list();
+    assert!(
+        text.contains("fetched 2 hours ago. The last try failed"),
+        "{text}"
+    );
+    assert!(text.contains(advice), "{text}");
+}
+
+#[test]
+fn a_rewritten_history_of_the_notes_is_named_in_the_list() {
+    let place = Place::new();
+    let made = place.git(
+        "a",
+        &["commit-tree", "refs/undercar/notes^{tree}", "-m", "New"],
+    );
+    let to = format!("{}:refs/heads/undercar/notes", made.trim());
+    place.git(
+        "a",
+        &["push", "--quiet", "--no-verify", "--force", "origin", &to],
+    );
+    place.run("b", &["sync", "notes"]);
+    let text = place.good("b", &["task"]);
+    assert!(text.contains("Ask a person which history"), "{text}");
+    assert!(!text.contains("then undercar task again"), "{text}");
+    let (_, text) = place.run("b", &["status"]);
+    assert!(text.contains("someone overwrote the history"), "{text}");
+
+    // The rules alone say nothing about who has a task, so everything goes on.
+    let place = Place::new();
+    let made = place.git(
+        "a",
+        &["commit-tree", "refs/undercar/rules^{tree}", "-m", "New"],
+    );
+    let to = format!("{}:refs/heads/undercar/rules", made.trim());
+    let push = ["push", "--quiet", "--no-verify", "--force", "origin", &to];
+    place.git("a", &push);
+    fs::remove_file(place.at("b/.git/undercar-notes-fetched")).unwrap();
+    place.run("b", &["sync", "notes"]);
+    let text = place.good("b", &["task"]);
+    assert!(text.contains("were fetched less than a minute"), "{text}");
+    assert!(!text.contains("overwrote"), "{text}");
+    let (good, text) = place.start("b");
+    assert!(good, "{text}");
+}
+
+/// Such a branch stays refused, so the advice would never end.
+#[test]
+fn a_rewritten_branch_of_a_changed_rule_makes_the_list_no_older() {
+    let place = Place::new();
+    let push = |force: &str| {
+        let made = place.git("a", &["commit-tree", "main^{tree}", "-m", force]);
+        let to = format!("{}:refs/heads/undercar/change/x", made.trim());
+        place.git(
+            "a",
+            &["push", "--quiet", "--no-verify", force, "origin", &to],
+        );
+    };
+    push("--no-force");
+    place.good("b", &["sync", "notes"]);
+    push("--force");
+    fs::remove_file(place.at("b/.git/undercar-notes-fetched")).unwrap();
+    place.good("b", &["sync", "notes"]);
+    let text = place.good("b", &["task"]);
+    assert!(text.contains("were fetched less than a minute"), "{text}");
+}
+
+#[test]
+fn the_list_does_not_send_an_agent_in_a_circle_when_an_edit_is_in_the_way() {
+    let place = Place::new();
+    let mine = place.read("b", TASK) + "\nMy own line.\n";
+    place.write("b", TASK, &mine);
+    assert!(place.start("a").0);
+    let (_, text) = place.run("b", &["sync", "notes"]);
+    assert!(text.contains("Run undercar save to join both"), "{text}");
+    assert!(place.good("b", &["task"]).contains("shows older notes"));
+    place.good("b", &["save", "Add a line"]);
+    let text = place.good("b", &["task"]);
+    assert!(text.contains("On the branch a, "), "{text}");
+    assert!(!text.contains("shows older notes"), "{text}");
+}
+
+#[test]
+fn the_list_says_when_the_folder_is_older_than_the_last_fetch() {
+    let place = Place::new();
+    place.git("b", &["worktree", "add", "--quiet", "-b", "c", "../c"]);
+    place.good("c", &["sync", "notes"]);
+    assert!(place.start("a").0);
+    // The folders of a clone share what was fetched, and each shows it only after its own sync.
+    place.good("b", &["sync", "notes"]);
+    let text = place.good("c", &["task"]);
+    assert!(
+        text.contains("This folder shows older notes")
+            && text.contains("run undercar sync notes, then undercar task again"),
+        "{text}"
+    );
+    place.good("c", &["sync", "notes"]);
+    let text = place.good("c", &["task"]);
+    assert!(text.contains("On the branch a, "), "{text}");
+    assert!(!text.contains("This folder shows older"), "{text}");
+}
+
+#[test]
+fn the_list_says_when_the_branches_were_fetched() {
+    let place = Place::new();
+    assert!(place.start("a").0);
+    let began = std::time::Instant::now();
+    // The first call of a session fetches the notes, and the branches in the background.
+    place.first("b", "Go on");
+    let stamp = place.at("b/.git/undercar-branches-fetched");
+    while !fs::read_to_string(&stamp).is_ok_and(|t| !t.is_empty()) {
+        assert!(began.elapsed().as_secs() < 20, "nothing was noted");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let text = place.good("b", &["task"]);
+    assert!(
+        text.contains("The branches were fetched less than a minute ago"),
+        "{text}"
+    );
+    // A fetch that fails leaves the time as it was.
+    fs::write(&stamp, "1").unwrap();
+    place.git("b", &["config", "remote.origin.url", "../gone.git"]);
+    place.first("b", "Go on");
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    assert_eq!(fs::read_to_string(&stamp).unwrap(), "1");
+}

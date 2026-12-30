@@ -10,6 +10,7 @@ use crate::{
     header::Header,
     links::Source,
     log::{self, Event, Row},
+    others,
     report::{LEAD, count, short},
     skills,
     snapshot::Snapshot,
@@ -22,6 +23,8 @@ use std::{
     time::Duration,
 };
 
+/// The word for taking back one's own mark, in the place of a verdict.
+pub const WITHDRAW: &str = "withdraw";
 /// How many agents have to find a note useless for a file before only its title is left there.
 const ENOUGH: usize = 2;
 
@@ -227,7 +230,8 @@ fn named(files: &Snapshot) -> Vec<(String, String, String)> {
     guides.chain(skills::shared(files)).collect()
 }
 
-fn target(files: &Snapshot, raw: &str) -> Result<(Target, String)> {
+/// Finds what a call named. A new mark needs a text that others see too, and an old one does not.
+fn target(files: &Snapshot, raw: &str, new: bool) -> Result<(Target, String)> {
     let raw = raw.strip_prefix("./").unwrap_or(raw);
     let code = Code::parse(raw).or_else(|| Code::of_file(raw));
     if let Some(code) = code {
@@ -238,10 +242,10 @@ fn target(files: &Snapshot, raw: &str) -> Result<(Target, String)> {
             .text(path)
             .ok_or_else(|| format!("{path} was not read"))?;
         let (header, _) = Header::parse(text)?;
-        if header.is_archived() {
+        if new && header.is_archived() {
             return Err(format!("{code} is archived, so no agent is shown it").into());
         }
-        if files.files[path].uncommitted {
+        if new && files.files[path].uncommitted {
             if files
                 .notes
                 .as_ref()
@@ -292,6 +296,86 @@ pub fn ending(session: &str) -> String {
     format!("{}.json", words(session))
 }
 
+/// The file of the mark that one agent made about something, in the notes folder. There is one for
+/// each session and note, so whoever changes their mind replaces their own word.
+fn file_of(about: &str, session: &str) -> String {
+    format!("marks/{}-{}", words(about), ending(session))
+}
+
+/// What a save says beside that it saved one thing, such as that a note got two versions.
+fn news(text: &str) -> &str {
+    let one = text.starts_with("Saved ") && text.lines().count() <= 2;
+    match one || text == "nothing to save\n" {
+        true => "",
+        false => text,
+    }
+}
+
+/// Takes back the mark that this agent made. Returns what to say, and whether all went well.
+pub fn withdraw(
+    files: &Snapshot,
+    raw: &str,
+    why: Option<&str>,
+    limit: Duration,
+) -> Result<(String, bool)> {
+    let config = files
+        .config
+        .as_ref()
+        .ok_or("Undercar is not set up here. Run undercar init")?;
+    let session = log::session().ok_or(
+        "Undercar knows whose a mark is by the session of the client, and there is none here. So it can't tell which one is yours",
+    )?;
+    let (target, _) = target(files, raw, false)?;
+    let mut reason = format!("Withdraw a mark on {}", target.name);
+    if let Some(why) = why.map(str::trim).filter(|w| !w.is_empty()) {
+        if let Some(what) = branch::private(why) {
+            return Err(
+                format!("nothing was withdrawn. The reason looks as if it holds {what}").into(),
+            );
+        }
+        reason += &format!(": {why}");
+    }
+    let name = file_of(&target.about, &session);
+    let at = files.root().join(&config.notes).join(&name);
+    let notes = match config.branch.is_some() {
+        true => Some(Notes::new(files.root(), config)?),
+        false => None,
+    };
+    // A withdrawal that did not reach the server is repeated until it does.
+    let mine = |n: &Notes| n.has(&name) || n.leaves(&name);
+    if !notes.as_ref().map_or_else(|| at.exists(), mine) {
+        return Err(format!(
+            "this session has no mark on {} here. If you made it in another checkout, run undercar sync notes first. A mark of someone else can only be answered with right",
+            target.name
+        )
+        .into());
+    }
+    let old = fs::read_to_string(&at).ok();
+    let old = old.and_then(|t| serde_json::from_str::<Mark>(&t).ok());
+    let said = old.map_or_else(String::new, |m| match m.files.is_empty() {
+        true => format!(", which said {}", m.says.name()),
+        false => format!(", which said {} at {}", m.says.name(), m.files.join(", ")),
+    });
+    let mut out = format!("withdrew your mark on {}{said}. ", target.name);
+    let Some(notes) = notes else {
+        fs::remove_file(at)?;
+        out += &format!("{}/{name} leaves with your next commit\n", config.notes);
+        return Ok((out, true));
+    };
+    let done = notes.withdraw(&name, &reason, limit).map_err(|e| {
+        // The steps before it are those of every save.
+        e.to_string()
+            .replacen("nothing was saved", "nothing was withdrawn", 1)
+    })?;
+    if done.good && notes.send {
+        out += "Whoever gets the newest notes no longer sees it. Its text stays in their history\n";
+        out += news(&done.text);
+    } else {
+        out += &format!("Others may still see it:\n{}", done.text);
+    }
+    Ok((out, done.good))
+}
+
 /// Writes a mark down and shares it like a note. Returns what to say, and whether all went well.
 pub fn mark(
     files: &Snapshot,
@@ -309,7 +393,7 @@ pub fn mark(
     if why.is_empty() {
         return Err("say why, in one sentence".into());
     }
-    let (target, path) = target(files, raw)?;
+    let (target, path) = target(files, raw, true)?;
     let session = log::session();
     let mut places = Vec::new();
     if says == Verdict::Useless && target.note {
@@ -333,9 +417,9 @@ pub fn mark(
         }
         places.push(place);
     }
-    // One file for each session and note, so whoever changes their mind replaces their own word.
+    let known = session.is_some();
     let who = session.unwrap_or_else(|| uuid::Uuid::now_v7().to_string());
-    let name = format!("marks/{}-{}", words(&target.about), ending(&who));
+    let name = file_of(&target.about, &who);
     let at = files.root().join(&config.notes).join(&name);
     if let Ok(old) = fs::read_to_string(&at)
         && let Ok(old) = serde_json::from_str::<Mark>(&old)
@@ -380,6 +464,13 @@ pub fn mark(
         _ => "undercar log lists it for whoever improves it",
     };
     let mut out = format!("marked {} as {}. {effect}\n", target.name, says.name());
+    // Whoever runs what is printed must not run the name of a file.
+    if known && others::plain(&target.name) && !target.name.contains(' ') {
+        out += &format!(
+            "A mistake? undercar mark {} {WITHDRAW} takes it back\n",
+            target.name
+        );
+    }
     let Some(notes) = notes else {
         out += &format!("{}/{name} goes into your next commit\n", config.notes);
         return Ok((out, true));
@@ -391,9 +482,10 @@ pub fn mark(
         edit.why = Some(format!("Mark {} as {}: {why}", target.name, says.name()));
     }
     let done = notes.save(&edits, limit)?;
-    if !done.good {
-        out += &done.text;
-    }
+    out += match done.good {
+        true => news(&done.text),
+        false => &done.text,
+    };
     Ok((out, done.good))
 }
 

@@ -98,6 +98,7 @@ undercar task done UN-00-00-00-120-004     # puts it away if all under "Done whe
 - **A task has no copy of an issue.** `--issue LINK` leads there, and what people say about it stays there. Undercar doesn't ask GitHub whether the issue is closed.
 
 - **Others see at once that you started it,** if the notes have a branch of their own. `start` fetches them and shares only that one line, so other edits of the note stay yours. If two agents start the same task together, the Git server takes one, and the other hears who has it. If the server doesn't answer, `start` changes nothing and says so, because nobody can tell whether the task is free. If the notes have no branch of their own, others see it after your next push, and until then two agents can start the same one.
+- **The list doesn't ask the server.** So `undercar task` says when the notes and branches were fetched, and whether the last try failed. Unless the notes just came, it tells you to run `undercar sync notes` and then `undercar task` again before you choose.
 
 An agent whose branch has no task hears once per session how many can start, and up to five that others work on. Work that nobody wrote down as a task stays invisible, and so does a new task until `undercar save`.
 
@@ -280,6 +281,7 @@ Skills only for you go in `~/.config/undercar/skills/`.
 ```sh
 undercar watch                                     # what agents do here, as it happens
 undercar log                                       # which notes they were shown, what they lacked, what failed
+undercar log --last 5                              # only the 5 sessions that started last, such as after a change. Also with --csv
 undercar log --csv                                 # every event, for a spreadsheet or another program
 undercar sync                                      # also collects the logs of other machines, once that is on
 ```
@@ -375,7 +377,7 @@ undercar codes --write
 
 - `new` creates a note with the next free number from the template of its type in [undercar/templates](https://github.com/unset-sh/undercar/tree/undercar/rules/templates), which you can change. `--name` gives two to four words for its file name. Without it they come from the title. `--file` names what the note is about: a path, a folder, a pattern or `PATH#NAME`. `--based-on` needs the code of an existing note. `--by` names who decided, if not whoever runs the command. `--branch` makes a task about [the branch you are on](#the-need-behind-a-branch). `--done-when` and `--issue` are for [tasks](#keep-track-of-tasks).
 - `move` gives a note a new code, renames its files and updates every mention. Links to old commits and recorded CSV or JSON data stay as they are, and the command lists what it left.
-- `mark CODE wrong "WHY"` tells the next agent that a note may be wrong, before anyone has corrected it. `useless "WHY" --file PATH` says that it doesn't help with this file, and `right "HOW YOU CHECKED"` ends a doubt. A mark counts until the words of the note change. Shared notes carry it to everyone at once.
+- `mark CODE wrong "WHY"` tells the next agent that a note may be wrong, before anyone has corrected it. `useless "WHY" --file PATH` says that it doesn't help with this file, and `right "HOW YOU CHECKED"` ends a doubt. `mark CODE withdraw` takes back a mark that the same session made by mistake. A mark counts until the words of the note change. Shared notes carry it to everyone at once.
 - `list` prints the notes, and `list --tag security` or `--type 220` only some of them. A new tag needs one line under `[tags]` in `.undercar.toml`.
 - `codes` prints the list of components, types and tags. Use `--write` after changing `.undercar.toml`.
 

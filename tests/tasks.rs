@@ -206,6 +206,7 @@ fn a_task_belongs_to_one_branch_until_that_is_given_up() {
     repo.commit();
     repo.on("else");
     let list = repo.good(&["task"]);
+    assert!(list.contains("shows only once it is merged here"), "{list}");
     let away = part(&list, "On other branches");
     assert!(
         away.contains(&code) && away.contains("On the branch stop, last commit"),

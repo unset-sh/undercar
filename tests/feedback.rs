@@ -610,3 +610,242 @@ fn what_an_agent_saves_hides_nothing_from_it_that_others_changed() {
     assert!(!text.contains(RULE), "its own mark is no news: {text}");
     assert_eq!(place.asks("b", "s"), "", "once");
 }
+
+#[test]
+fn an_agent_takes_back_only_its_own_mark() {
+    let place = Place::new();
+    let marks = || {
+        let all = ["ls-tree", "-r", "--name-only", "undercar/notes"];
+        place.git("hub.git", &all).matches("marks/").count()
+    };
+    let fails = |clone: &str, session: &str, args: &[&str], why: &str| {
+        let out = place.run(clone, session, args);
+        let text = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(!out.status.success() && text.contains(why), "{text}");
+    };
+    let back = ["mark", DECISION, "withdraw"];
+    let text = place.says("b", "s", &["mark", DECISION, "wrong", "Seven works too."]);
+    assert!(
+        text.contains(&format!("undercar mark {DECISION} withdraw")),
+        "{text}"
+    );
+    place.says("b", "t", &["mark", DECISION, "wrong", "Eight works too."]);
+    // Neither somebody else nor a call without a session can take one back.
+    place.good("c", &["sync", "notes"]);
+    fails("c", "u", &back, "this session has no mark on");
+    fails("c", "", &back, "by the session of the client");
+    fails("b", "t", &["mark", DECISION, "wrong"], "WHY");
+    let place_too = [&back[..], &["--file", "src/pump.rs"]].concat();
+    fails("b", "t", &place_too, "Leave out --file");
+    let key = format!("The key is AKIA{}", "A".repeat(16));
+    fails("b", "t", &[&back[..], &[&key]].concat(), "an AWS key");
+    assert_eq!(marks(), 2);
+
+    // An edit of the same note that nobody saved is no obstacle, and stays unsaved.
+    place.swap("b", &at(DECISION), "Ten broke", "Eleven broke");
+    let text = place.says("b", "t", &[&back[..], &["Wrong note."]].concat());
+    assert!(
+        text.starts_with(&format!(
+            "withdrew your mark on {DECISION}, which said wrong."
+        )),
+        "{text}"
+    );
+    let last = place.git("hub.git", &["log", "-1", "--format=%s", "undercar/notes"]);
+    assert_eq!(
+        last.trim(),
+        format!("Withdraw a mark on {DECISION}: Wrong note.")
+    );
+    let status = place.git("b/notes", &["status", "--short"]);
+    assert!(
+        status.contains(DECISION) && !status.contains("marks/"),
+        "{status}"
+    );
+    place.good("c", &["sync", "notes"]);
+    let text = place.open("c", "v", "src/pump.rs");
+    assert!(
+        text.contains("Seven works too.") && !text.contains("Eight"),
+        "{text}"
+    );
+    fails("b", "t", &back, "this session has no mark on");
+
+    // Whoever deleted the file by hand gets the same. The other clone then has no doubt left.
+    fs::remove_dir_all(place.at("b/notes/marks")).unwrap();
+    place.says("b", "s", &back);
+    assert_eq!(marks(), 0);
+    place.good("c", &["sync", "notes"]);
+    let text = place.open("c", "w", "src/pump.rs");
+    assert!(!text.contains("Doubted"), "{text}");
+    assert!(!place.good("c", &["log"]).contains("works too"));
+
+    // Afterwards the same agent can say something else, and take that back too.
+    let valve = ["--file", "src/valve.rs"];
+    let useless = ["mark", FINDING, "useless", "Only about pumps."];
+    place.says("b", "s", &[&useless[..], &valve].concat());
+    let text = place.says("b", "s", &["mark", FINDING, "withdraw"]);
+    assert!(text.contains("said useless at src/valve.rs."), "{text}");
+    place.says("b", "s", &["mark", FINDING, "right", "I ran it."]);
+    let text = place.says("b", "s", &["mark", FINDING, "withdraw"]);
+    assert!(text.contains("which said right."), "{text}");
+    assert_eq!(marks(), 0);
+}
+
+#[test]
+fn a_mark_can_be_taken_back_without_the_server_and_beside_other_calls() {
+    let place = Place::new();
+    place.says("b", "s", &["mark", DECISION, "wrong", "Seven."]);
+    fs::rename(place.at("hub.git"), place.at("away.git")).unwrap();
+    let out = place.run("b", "s", &["mark", DECISION, "withdraw"]);
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(
+        !out.status.success() && text.contains("Others may still see it"),
+        "{text}"
+    );
+    assert!(text.contains("\n  Withdraw a mark on"), "no name: {text}");
+    // A mark that never left this machine goes as well.
+    place.run("b", "s", &["mark", RULE, "wrong", "Never sent."]);
+    place.run("b", "s", &["mark", RULE, "withdraw"]);
+    let text = place.open("b", "t", "src/pump.rs");
+    assert!(!text.contains("Doubted"), "{text}");
+    fs::rename(place.at("away.git"), place.at("hub.git")).unwrap();
+    // Someone else saves first.
+    place.says("c", "u", &["mark", FINDING, "wrong", "The filter."]);
+    place.good("b", &["sync", "notes"]);
+    let all = ["ls-tree", "-r", "--name-only", "undercar/notes"];
+    let marks = || place.git("hub.git", &all).matches("marks/").count();
+    assert_eq!(marks(), 1);
+
+    // Whoever repeats it once the server is back sends it. Someone else has none to repeat.
+    place.says("b", "s", &["mark", DECISION, "wrong", "Six."]);
+    fs::rename(place.at("hub.git"), place.at("away.git")).unwrap();
+    for _ in 0..2 {
+        let out = place.run("b", "s", &["mark", DECISION, "withdraw"]);
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert!(text.contains("Others may still see it"), "{text}");
+    }
+    fs::rename(place.at("away.git"), place.at("hub.git")).unwrap();
+    assert_eq!(marks(), 2);
+    let other = place.run("b", "t", &["mark", DECISION, "withdraw"]);
+    assert!(!other.status.success());
+    let text = place.says("b", "s", &["mark", DECISION, "withdraw"]);
+    assert!(text.contains("no longer sees it"), "{text}");
+    assert_eq!(marks(), 1);
+
+    for session in ["x", "y"] {
+        place.says("b", session, &["mark", DECISION, "wrong", "No."]);
+    }
+    std::thread::scope(|scope| {
+        let place = &place;
+        for session in ["x", "y"] {
+            scope.spawn(move || place.says("b", session, &["mark", DECISION, "withdraw"]));
+        }
+        scope.spawn(|| place.good("b", &["sync", "notes"]));
+        scope.spawn(|| place.says("b", "z", &["mark", RULE, "wrong", "No."]));
+        scope.spawn(|| place.says("c", "u", &["mark", FINDING, "withdraw"]));
+    });
+    assert_eq!(marks(), 1);
+}
+
+#[test]
+fn a_mark_in_a_repository_without_notes_branches_leaves_with_the_next_commit() {
+    let place = Place::new();
+    fs::create_dir(place.at("d")).unwrap();
+    place.git("d", &["init", "--quiet", "-b", "main"]);
+    let settings = "name = \"org/app\"\nproduct = \"XX\"\nnotes = \"notes\"\n";
+    place.write("d", ".undercar.toml", settings);
+    place.write("d", "src/pump.rs", "fn drain() {}\n");
+    let text = note(FINDING, 12, "Why is it slow?", "by: agent\n", "It sticks.");
+    place.write("d", &at(FINDING), &text);
+    place.commit("d", "First");
+    place.says("d", "s", &["mark", FINDING, "wrong", "The filter."]);
+    let text = place.says("d", "s", &["mark", FINDING, "withdraw"]);
+    assert!(text.contains("leaves with your next commit"), "{text}");
+    assert_eq!(place.git("d", &["status", "--short"]), "");
+}
+
+#[test]
+fn a_withdrawal_that_a_lost_note_stops_says_so() {
+    let place = Place::new();
+    place.says("b", "s", &["mark", DECISION, "wrong", "Seven."]);
+    fs::remove_file(
+        place
+            .at("b/notes")
+            .join(at(FINDING).trim_start_matches("notes/")),
+    )
+    .unwrap();
+    let out = place.run("b", "s", &["mark", DECISION, "withdraw"]);
+    let text = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(
+        !out.status.success() && text.contains("nothing was withdrawn"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_withdrawal_survives_a_note_that_two_agents_changed() {
+    let place = Place::new();
+    let finding = at(FINDING);
+    let marks = || {
+        let all = ["ls-tree", "-r", "--name-only", "undercar/notes"];
+        place.git("hub.git", &all).matches("marks/").count()
+    };
+    place.says("b", "s", &["mark", RULE, "wrong", "It may."]);
+    fs::rename(place.at("hub.git"), place.at("away.git")).unwrap();
+    let old = fs::read_to_string(place.at("b").join(&finding)).unwrap();
+    let last = old.lines().last().unwrap();
+    place.swap("b", &finding, last, "Text of b.");
+    place.run("b", "s", &["save", "B"]);
+    fs::rename(place.at("away.git"), place.at("hub.git")).unwrap();
+    place.swap("c", &finding, last, "Text of c.");
+    place.good("c", &["save", "C"]);
+    let out = place.run("b", "s", &["mark", RULE, "withdraw"]);
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(
+        !out.status.success() && text.contains("changed the same lines"),
+        "{text}"
+    );
+    // What it advises works, and takes the mark along.
+    place.write("b", &finding, &old.replace(last, "Text of both."));
+    place.says("b", "s", &["save", "Both"]);
+    assert_eq!(marks(), 0);
+    let whys = place.git("hub.git", &["log", "--format=%s", "undercar/notes"]);
+    assert!(
+        whys.contains(&format!("Withdraw a mark on {RULE}")),
+        "{whys}"
+    );
+
+    // A draft that gets two versions is named, although the mark itself was shared.
+    place.good("c", &["sync", "notes"]);
+    place.swap("b", &finding, "Text of both.", "Draft of b.");
+    place.swap("c", &finding, "Text of both.", "Newer text of c.");
+    place.good("c", &["save", "C again"]);
+    let text = place.says("b", "s", &["mark", DECISION, "wrong", "No."]);
+    assert!(text.contains("Both versions are now in the file"), "{text}");
+}
+
+#[test]
+fn a_repaired_folder_brings_no_withdrawn_mark_back() {
+    let place = Place::new();
+    place.says("c", "s", &["mark", DECISION, "wrong", "No."]);
+    place.good("b", &["sync", "notes"]);
+    place.swap("b", &at(FINDING), "\n---\n", "\n---\n\nA draft.\n");
+    // Another save here keeps the draft with all that is in the folder.
+    place.says("b", "t", &["mark", RULE, "right", "Yes."]);
+    place.says("c", "s", &["mark", DECISION, "withdraw"]);
+    place.good("b", &["sync", "notes"]);
+    fs::remove_file(place.at("b").join(at(RULE))).ok();
+    fs::remove_file(place.at("b").join(at(FINDING))).unwrap();
+    let text = place.good("b", &["sync", "notes"]);
+    assert!(text.contains("restored"), "{text}");
+    let marks = fs::read_dir(place.at("b/notes/marks")).unwrap().count();
+    assert_eq!(marks, 1, "only the one of t");
+
+    // One that was new when the draft was kept, and saved and taken back since.
+    place.says("b", "u", &["mark", DECISION, "wrong", "No."]);
+    place.good("c", &["sync", "notes"]);
+    place.says("c", "u", &["mark", DECISION, "withdraw"]);
+    place.good("b", &["sync", "notes"]);
+    fs::remove_file(place.at("b").join(at(FINDING))).unwrap();
+    place.good("b", &["sync", "notes"]);
+    let marks = fs::read_dir(place.at("b/notes/marks")).unwrap().count();
+    assert_eq!(marks, 1, "only the one of t");
+}

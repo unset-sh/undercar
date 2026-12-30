@@ -82,7 +82,8 @@ impl Notes<'_> {
                 self.write(&path, here.as_bytes())?;
                 return Ok((Seen::Here(why.into()), path));
             }
-            let failed = trouble_file(self.root).is_some_and(|f| f.exists());
+            // One that was overwritten refuses the push below.
+            let failed = trouble(self.root).is_some_and(|why| !overwritten(&why));
             if shared && failed {
                 return Err(unknown("the notes could not be fetched"));
             }
