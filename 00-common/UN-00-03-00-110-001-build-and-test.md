@@ -49,7 +49,6 @@ cargo test --locked
 - **Many unrelated tests fail at once:** look at the free space first with `df -h .`. A full disk looks like broken tests, because each test writes a repository of its own. `cargo clean` frees the most.
 
 - **Only `the_measured_commit_gives_the_measured_labels` fails:** your change is not the cause. It fails in every copy whose `origin` is a local folder or missing, because it compares links with the address of this repository. In a throwaway copy with the full history, `git remote set-url origin https://github.com/unset-sh/undercar.git` makes it pass. Otherwise leave it and say so. Agents worked this out again in 11 recorded sessions.
-- **`undercar --version` is refused:** there is no such option. `undercar status` names the version in its first line.
 
 ## In CI
 
