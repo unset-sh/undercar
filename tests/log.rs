@@ -549,7 +549,7 @@ fn logs_of_two_machines_meet_on_a_branch_and_nothing_else_moves() {
     }
 }
 
-// UN-00-04-00-220-001
+// UN-00-04-00-220-002
 #[test]
 fn files_whose_names_were_not_shared_are_not_counted_as_one() {
     let all = origin("\n[log]\nshare = \"origin\"\n");
@@ -782,8 +782,7 @@ fn numbers_of_a_session_are_logged_and_shared_without_its_text() {
     assert!(!shared.contains("hunter2"), "{shared}");
 }
 
-/// Logs can be public, so this also checks UN-00-04-00-220-001: a command, a person's own skill
-/// and a skill that is not committed yet stay out.
+/// Logs can be public: a command, a person's own skill and a skill that is not committed yet stay out.
 #[test]
 fn followed_runbooks_and_loaded_skills_are_logged_by_name_only() {
     let all = origin("\n[log]\nshare = \"origin\"\n");

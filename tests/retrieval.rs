@@ -9,7 +9,7 @@ fn run(program: &str, args: &[&str]) -> String {
     String::from_utf8(out.stdout).unwrap()
 }
 
-// UN-00-04-00-220-001
+// UN-00-04-00-220-008
 #[test]
 fn an_old_version_names_its_commit_and_matches_git_line_by_line() {
     const OLD: &str = "232d4f08ec2a4eeafec57627f67df5b9bf20974c";
