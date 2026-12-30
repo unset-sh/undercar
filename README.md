@@ -202,7 +202,7 @@ The question that most work waits for comes first, with how it is today, the opt
 
 ### Guides for kinds of tasks
 
-A guide is a short text for one kind of task. Undercar brings general ones for the start of any task, Git, code and research. The start guide appears once, with the first task. The Git guide appears with the first `git add` or `git commit`, the code guide with the first file of code, and the research guide is named at the start.
+A guide is a short text for one kind of task. Undercar brings general ones for the start of any task, writing, Git, code and research. The start guide and the writing guide appear once, with the first task. The Git guide appears with the first `git add` or `git commit`, the code guide with the first file of code, and the research guide is named at the start.
 
 ```sh
 undercar guide        # what there is, and where each part comes from
@@ -223,6 +223,8 @@ status: archived                 # switches the guide off
 ```
 
 Lines only for you go in `~/.config/undercar/guides/git.md`. They hold in every repository on your machine and are never shared.
+
+For example, the writing guide asks agents to put the main point first, then the reasons, then the details of each. This is known as the pyramid principle. If you want another way, write yours in `undercar/guides/writing.md` with `replaces: true`, or switch the guide off with `status: archived`. The same file in `~/.config/undercar/guides/` does it for you alone.
 
 If you work for several organizations, say in the header which one a file is for. `status: proposed` tells agents that you have not agreed to it yet:
 

@@ -1,0 +1,34 @@
+---
+title: "Writing"
+status: current
+when: "you write something that a person will read"
+at: task
+---
+
+# Writing
+
+**Build what a person will read as a pyramid,** such as a reply, a report, a plan or a document:
+
+1. **The main point first,** in one or two sentences: the answer, the result, or what you need from
+   them. Someone who stops there knows the most important thing.
+2. **Then the few reasons that carry it.** Each says something of its own, and together they
+   are enough to believe it.
+3. **Under each reason its details:** the number, example, file or link that shows it.
+
+Doubt that could change the main point stands with it, not at the end. Steps to follow stay in
+their order, and a given form or template keeps its own.
+
+## Build it
+
+- **Find the question** that the reader has, and answer that one. If you can't say the answer in
+  a sentence or two, you don't know it yet, so don't start to write.
+- **Write statements, not topics.** "The import fails on empty files" can carry details. "Notes
+  on the import" can't.
+- **Group what belongs together,** and put above each group what follows from it. A group holds
+  things of one kind, in an order that the reader can see: by weight, time or place.
+- **Test it from the top:** each statement raises a question, and what stands below answers it.
+  What answers no question goes out, also how you found it.
+- **A short answer needs no levels.** One sentence can be all of it.
+- **A text that lives from its path,** such as a story or a lesson, may keep its end for the end.
+
+The order comes from Barbara Minto's book "The Pyramid Principle".

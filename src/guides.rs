@@ -23,11 +23,12 @@ use std::{
 /// Stands above a text that no person has agreed to yet.
 const SUGGESTED: &str = "(Suggested, not confirmed by a person.)\n";
 
-const GENERAL: [(&str, &str); 4] = [
+const GENERAL: [(&str, &str); 5] = [
     ("code", include_str!("templates/guides/code.txt")),
     ("git", include_str!("templates/guides/git.txt")),
     ("research", include_str!("templates/guides/research.txt")),
     ("start", include_str!("templates/guides/start.txt")),
+    ("writing", include_str!("templates/guides/writing.txt")),
 ];
 /// What an agent gets of one guide by itself. The general texts take about half of it.
 pub const MAX: usize = 3_500;
