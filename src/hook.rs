@@ -7,7 +7,9 @@ use crate::{
     branch::Notes,
     built, client,
     codes::{self, Code, Config},
-    computer, environment, finish,
+    computer,
+    edited::{self, Change},
+    environment, finish,
     guides::{self, Guide},
     header::Header,
     history::{self, Revert},
@@ -699,11 +701,12 @@ pub(crate) fn line(
 
 /// The rules, decisions and planned work about a file, without those that `seen` knows. Returns
 /// a few lines, and the notes in them with whether each is out of date. `None` if there is
-/// nothing to say.
+/// nothing to say. Those in `near` come first.
 pub(crate) fn about(
     files: &Snapshot,
     index: &Index,
     path: &str,
+    near: &BTreeSet<String>,
     seen: impl Fn(&str) -> bool,
 ) -> Option<(String, Vec<(String, bool)>)> {
     // Opening a note is already reading it.
@@ -740,7 +743,10 @@ pub(crate) fn about(
             made.and_then(|t| jiff::Timestamp::from_second(t.to_unix().0.cast_signed()).ok());
         let made = made.map(|t| t.strftime("%Y-%m-%d").to_string());
         let last = made.max(known.checked.map(str::to_owned));
-        (!is_rule(from), useless, wide, shaky, Reverse(last), *from)
+        // It comes when that function changes.
+        let apart = links.iter().all(|l| l.lines.is_some());
+        let first = (!near.contains(*from), !is_rule(from), useless, apart);
+        (first, wide, shaky, Reverse(last), *from)
     });
     let mut out = format!("{} about {path}:\n", count(notes.len(), "Undercar note"));
     let mut told = Vec::new();
@@ -768,6 +774,44 @@ fn heard<'a>(rows: impl IntoIterator<Item = &'a Row>) -> bool {
 
 pub(crate) fn is_finding(files: &Snapshot, path: &str) -> bool {
     Code::of_file(path).is_some_and(|c| c.kind == "410") && role(files, path) == Role::Note
+}
+
+/// The type that lists what to try before a change is done.
+pub(crate) const SITUATIONS: &str = "430";
+const SITUATIONS_LINE: &str = "Situations to try";
+
+pub(crate) fn is_situations(files: &Snapshot, path: &str) -> bool {
+    Code::of_file(path).is_some_and(|c| c.kind == SITUATIONS) && role(files, path) == Role::Note
+}
+
+/// The title of a note with how sure it is and how to open it, and the doubt of another agent.
+fn titled(files: &Snapshot, index: &Index, note: &str, text: &str, h: &Header) -> (String, String) {
+    let known = Standing::of(files, text, h);
+    let status = match h.status.as_str() {
+        "current" => "",
+        status => &format!("{status}, "),
+    };
+    let line = format!(
+        "{} [{status}{}{}] undercar read {}",
+        h.title,
+        standing(files, index, note, h, &known),
+        citations(files, index, note),
+        h.code
+    );
+    let doubt = known.warning(&h.code);
+    (line, doubt.map_or(String::new(), |d| format!("  {d}\n")))
+}
+
+/// All lists of situations to try for a file, with their titles.
+pub(crate) fn situations(files: &Snapshot, index: &Index, path: &str) -> String {
+    let from: BTreeSet<_> = index.about(path).map(|l| l.from.as_str()).collect();
+    let all = from.into_iter().filter(|p| is_situations(files, p));
+    let all = all.filter_map(|p| {
+        let text = files.text(p)?;
+        let (line, doubt) = titled(files, index, p, text, &Header::parse(text).ok()?.0);
+        Some(format!("Situations to try for {path}: {line}\n{doubt}"))
+    });
+    all.collect()
 }
 
 /// Whether an agent was already shown a note of one of these types because of a file.
@@ -805,7 +849,8 @@ pub(crate) fn finding(
         (1, _) => "",
         (_, 0) if all.iter().all(|(other, _)| other.id <= h.id) => ", the newest",
         (_, 0) => ", the newest that was of use here",
-        _ => ", the newest that you have not seen",
+        // Whoever changes a function hears only of those about it, and there can be newer ones.
+        _ => ", one that you have not seen",
     };
     let rest = match all.len() {
         1 => String::new(),
@@ -845,19 +890,20 @@ const EXPLAIN: [&str; 2] = ["010", "030"];
 /// and a design or a piece of research only to whoever asks.
 pub fn comes_with_files(path: &str) -> bool {
     Code::of_file(path).is_some_and(|c| {
-        let own = ["110", "120", "410"].contains(&c.kind) || c.kind.starts_with('5');
+        let own = ["110", "120", "410", SITUATIONS].contains(&c.kind) || c.kind.starts_with('5');
         own || RULES.contains(&c.kind) || EXPLAIN.contains(&c.kind)
     })
 }
 
 /// One line for an agent that starts to work on a file: the runbook that shows how to try it, the
-/// newest attempt that was dropped, and the note that explains how it works. Only titles, because
-/// all can be out of date. None has to be looked for, because nobody searches for what they don't
-/// know about.
+/// newest attempt that was dropped, the situations to try and the note that explains how it works.
+/// Only titles, because all can be out of date. None has to be looked for, because nobody searches
+/// for what they don't know about. Those in `near` come first.
 pub(crate) fn practice(
     files: &Snapshot,
     index: &Index,
     path: &str,
+    near: &BTreeSet<String>,
     seen: impl Fn(&str) -> bool,
 ) -> Option<(String, Vec<(String, bool)>)> {
     if Code::of_file(path).is_some() {
@@ -871,58 +917,59 @@ pub(crate) fn practice(
         let text = files.text(p)?;
         Some((p, text, Header::parse(text).ok()?.0))
     });
-    let (mut runbooks, mut dropped, mut explained) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut runbooks, mut dropped) = (Vec::new(), Vec::new());
+    let (mut situations, mut explained) = (Vec::new(), Vec::new());
     for (note, text, header) in new {
         if Code::of_file(note).is_some_and(|c| c.kind == "110") {
             runbooks.push((note, text, header));
         } else if is_finding(files, note) && was_dropped(text) {
             dropped.push((note, text, header));
+        } else if is_situations(files, note) {
+            situations.push((note, text, header));
         } else if Code::of_file(note).is_some_and(|c| EXPLAIN.contains(&c.kind)) {
             explained.push((note, text, header));
         }
     }
     // The one that is about the fewest files fits best.
-    for all in [&mut runbooks, &mut explained] {
+    for all in [&mut runbooks, &mut situations, &mut explained] {
         all.sort_by_cached_key(|(note, text, h)| {
             let known = Standing::of(files, text, h);
             let wide = index.from(note).filter(|l| l.origin == Origin::Files);
             let checked = known.checked.map(str::to_owned);
             let last = (wide.count(), Reverse(checked), *note);
-            (known.useless(path), known.doubt.is_some(), last)
+            let mut apart = index.about(path).filter(|l| l.from == **note);
+            let apart = apart.all(|l| l.lines.is_some());
+            let first = (!near.contains(*note), known.useless(path));
+            (first, known.doubt.is_some(), apart, last)
         });
     }
     // The id begins with the time at which the note was created.
-    dropped.sort_by_cached_key(|(_, text, h)| {
+    dropped.sort_by_cached_key(|(note, text, h)| {
         let known = Standing::of(files, text, h);
-        (known.useless(path), Reverse(h.id))
+        (!near.contains(*note), known.useless(path), Reverse(h.id))
     });
     let (mut parts, mut told, mut doubts) = (Vec::new(), Vec::new(), String::new());
     let all = [
         ("Runbook", runbooks),
         ("Tried before and dropped", dropped),
+        (SITUATIONS_LINE, situations),
         ("Explained in", explained),
     ];
     for (what, notes) in all {
         let Some((note, text, h)) = notes.first() else {
             continue;
         };
-        let known = Standing::of(files, text, h);
-        let old = stale(index, note);
-        let status = match h.status.as_str() {
-            "current" => "",
-            status => &format!("{status}, "),
+        let (line, doubt) = titled(files, index, note, text, h);
+        // Each of them can hold what breaks this change.
+        let more = match notes.len() - 1 {
+            more if more > 0 && what == SITUATIONS_LINE => {
+                format!(" ({more} more: undercar links {path})")
+            }
+            _ => String::new(),
         };
-        let words = citations(files, index, note);
-        parts.push(format!(
-            "{what}: {} [{status}{}{words}] undercar read {}",
-            h.title,
-            standing(files, index, note, h, &known),
-            h.code
-        ));
-        if let Some(doubt) = known.warning(&h.code) {
-            let _ = writeln!(doubts, "  {doubt}");
-        }
-        told.push(((*note).to_owned(), old));
+        parts.push(format!("{what}: {line}{more}"));
+        doubts += &doubt;
+        told.push(((*note).to_owned(), stale(index, note)));
     }
     // Whoever goes on with this branch would otherwise write the same note again.
     for later in files.later.iter().filter(|l| l.own && l.is_new()) {
@@ -1025,12 +1072,14 @@ fn of_file<'a>(
     files: &Snapshot,
     index: &Index,
     path: &str,
+    near: &BTreeSet<String>,
     mine: impl Iterator<Item = &'a Row> + Clone,
     seen: impl Fn(&str) -> bool,
 ) -> Vec<(String, Vec<(String, bool)>)> {
-    let practice = match told(mine.clone(), path, &["110", "410", "010", "030"]) {
+    let kinds = ["110", "410", SITUATIONS, "010", "030"];
+    let practice = match told(mine.clone(), path, &kinds) {
         true => None,
-        false => practice(files, index, path, &seen),
+        false => practice(files, index, path, near, &seen),
     };
     // An attempt that was dropped is a finding too, and one line about it is enough.
     let named = |note: &str| {
@@ -1042,7 +1091,7 @@ fn of_file<'a>(
         false => finding(files, index, path, |n| seen(n) || named(n)),
     };
     let first = [
-        about(files, index, path, &seen),
+        about(files, index, path, near, &seen),
         undecided(files, index, path, &seen),
     ];
     let all = first.into_iter().chain([practice, finding]);
@@ -1082,7 +1131,12 @@ fn tried(files: &Snapshot, index: &Index, paths: &[&str]) -> String {
     let reverts = history::reverts(files, paths).ok();
     let noted = files.texts().any(|(p, _)| binding(files, p));
     // A finding has a line of its own, and two lines about one file are too many.
-    let known = |note: &str| binding(files, note) || is_finding(files, note) || is_question(note);
+    let known = |note: &str| {
+        binding(files, note)
+            || is_finding(files, note)
+            || is_situations(files, note)
+            || is_question(note)
+    };
     let mut out = String::new();
     for path in paths {
         let revert = reverts.as_ref().map(|r| r.get(*path));
@@ -1457,7 +1511,7 @@ fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
     for path in paths.into_iter().take(FILES) {
         let known = |note: &str| seen.contains(note) || rows.iter().any(|r| r.target == note);
         let mine = log.rows.iter().filter(|r| r.agent.is_empty());
-        let both = of_file(&files, &index, path, mine, known);
+        let both = of_file(&files, &index, path, &BTreeSet::new(), mine, known);
         for (words, told) in both {
             text += &words;
             rows.extend(
@@ -1592,6 +1646,62 @@ fn again(log: &Log) -> Result<(Option<String>, Vec<Row>)> {
     Ok(((!text.is_empty()).then_some(text), rows))
 }
 
+/// Whether the header of a note names a function of this file. To read all links takes ten times as
+/// long, and that would slow down each change.
+fn by_function(root: &Path, path: &str) -> bool {
+    fn holds(folder: &Path, name: &str) -> bool {
+        let all = fs::read_dir(folder).into_iter().flatten().flatten();
+        let mut all = all.filter_map(|e| Some((e.file_type().ok()?, e.path())));
+        // A link could lead back to a folder above.
+        all.any(|(kind, p)| match kind.is_dir() {
+            true => holds(&p, name),
+            false => {
+                kind.is_file()
+                    && p.extension().is_some_and(|e| e == "md")
+                    && fs::read_to_string(p).is_ok_and(|t| {
+                        let t = t.replace("\r\n", "\n");
+                        t.split_once("\n---\n")
+                            .is_some_and(|(h, _)| h.contains(name))
+                    })
+            }
+        })
+    }
+    let name = format!("{path}#");
+    settings(root).is_none_or(|c| holds(&root.join(c.notes), &name))
+}
+
+/// The functions of a file that this call is about to change, and where.
+fn touched(
+    input: &Value,
+    path: &str,
+    cwd: &Path,
+    log: &Log,
+) -> (BTreeSet<String>, BTreeSet<Change>) {
+    // Serena's `insert_after_symbol` names a function that stays as it is.
+    let tool = input["tool_name"].as_str().unwrap_or_default();
+    if tool.ends_with("insert_after_symbol") || tool.ends_with("insert_before_symbol") {
+        return Default::default();
+    }
+    let input = &input["tool_input"];
+    let Ok(text) = fs::read_to_string(log.here.root.join(path)) else {
+        return Default::default();
+    };
+    let at = input["command"].as_str().map(|c| walk(c, cwd).1);
+    let at = at.as_deref().unwrap_or(cwd);
+    let is_file = |word: &str| inside(word, at, &log.here.root).as_deref() == Some(path);
+    edited::functions(path, &text, input, is_file)
+}
+
+/// The notes that name a function which one of these changes is in.
+fn near(index: &Index, path: &str, changes: &BTreeSet<Change>) -> BTreeSet<String> {
+    let hit = |l: &&Link| {
+        let mut all = changes.iter();
+        l.lines.is_some_and(|have| all.any(|c| c.within(have)))
+    };
+    let found = index.about(path).filter(hit);
+    found.map(|l| l.from.clone()).collect()
+}
+
 /// What to say before a tool runs, and what to write down about it.
 fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Row>)> {
     // A subagent has not seen what its parent was told.
@@ -1647,7 +1757,20 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
     let known = paths.iter().filter(counts).filter(judged);
     rows.extend(known.map(|p| row(event, p)));
     rows.extend(fresh.iter().map(|p| row(Event::New, p)));
-    let nothing = new.is_empty() && fresh.is_empty() && guided.is_empty();
+    // The agent has seen the notes about a function once it changed it.
+    let knows = |rows: &[Row], path: &str, name: &str| {
+        let mut mine = rows.iter().filter(|r| r.agent == agent);
+        mine.any(|r| said_before(r, Event::Function, path, name))
+    };
+    let mut functions = BTreeMap::new();
+    let edited = paths.iter().filter(counts).filter(|_| changes(tool));
+    for path in edited.filter(|p| by_function(&log.here.root, p)) {
+        let (names, places) = touched(input, path, cwd, log);
+        if names.iter().any(|n| !knows(&log.rows, path, n)) {
+            functions.insert(path, (names, places));
+        }
+    }
+    let nothing = new.is_empty() && fresh.is_empty() && guided.is_empty() && functions.is_empty();
     // Undercar can arrive after the task was given, as in a cloud session that builds it first. A
     // helper's first tool doesn't count, because the agent that has the task has to hear of others.
     let late = |rows: &[Row]| {
@@ -1675,6 +1798,10 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
         .into_iter()
         .filter(|p| !seen.contains(p.as_str()))
         .collect();
+    functions.retain(|path, (names, _)| {
+        names.retain(|n| !knows(&now, path, n));
+        !names.is_empty()
+    });
     let mut text = String::new();
     if first && let Some((words, told)) = handoffs(&files, &index) {
         text += &words;
@@ -1720,7 +1847,9 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
             let mut own = rows.iter().filter(own);
             seen.contains(note) || own.any(|r| r.file() == Some(note))
         };
-        let both = of_file(&files, &index, path, mine.iter().copied(), known);
+        let changing = functions.get(*path);
+        let near = changing.map_or_else(BTreeSet::new, |(_, places)| near(&index, path, places));
+        let both = of_file(&files, &index, path, &near, mine.iter().copied(), known);
         for (words, told) in both {
             text += &words;
             rows.extend(told.into_iter().map(|(note, old)| Row {
@@ -1746,6 +1875,34 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
                 ..row(Event::Hint, &target)
             }));
         }
+    }
+    // A file that was seen before brings only what is about the function.
+    for (path, (names, places)) in functions.iter().filter(|(p, _)| !new.contains(p)) {
+        let near = near(&index, path, places);
+        let own = |r: &&Row| r.agent == agent;
+        let known = |note: &str| {
+            let mut own = rows.iter().filter(own);
+            !near.contains(note) || seen.contains(note) || own.any(|r| r.file() == Some(note))
+        };
+        let found = of_file(&files, &index, path, &near, std::iter::empty(), known);
+        if !found.is_empty() {
+            let names: Vec<_> = names.iter().map(String::as_str).collect();
+            let _ = writeln!(text, "You are about to change {}.", names.join(", "));
+        }
+        for (words, told) in found {
+            text += &words;
+            rows.extend(told.into_iter().map(|(note, old)| Row {
+                result: age(old).into(),
+                detail: (*path).clone(),
+                ..row(Event::Shown, &note)
+            }));
+        }
+    }
+    for (path, (names, _)) in &functions {
+        rows.extend(names.iter().map(|name| Row {
+            detail: name.clone(),
+            ..row(Event::Function, path)
+        }));
     }
     if heard(&rows) && !heard(mine.iter().copied()) {
         text += OBJECT;
@@ -2150,7 +2307,7 @@ fn lesson(input: &Value, log: &Log, new: &[Row]) -> Result<Option<(String, Row)>
     // The agent knows how, also where notes are part of the code and need no `save`.
     let finding = |r: &&&Row| {
         matches!(r.event, Event::Saved | Event::Change | Event::New)
-            && Code::of_file(&r.target).is_some_and(|c| c.kind == "410")
+            && Code::of_file(&r.target).is_some_and(|c| [SITUATIONS, "410"].contains(&c.kind))
     };
     if rows.iter().any(|r| finding(&r)) {
         return Ok(None);
@@ -2168,20 +2325,20 @@ fn lesson(input: &Value, log: &Log, new: &[Row]) -> Result<Option<(String, Row)>
             .collect::<Vec<_>>()
     };
     let notes: BTreeSet<_> = files.iter().flat_map(about).collect();
-    let notes = notes.iter().filter(|n| is_finding(&all, n));
+    let notes = notes.iter().filter(|n| is_situations(&all, n));
     let codes = notes.filter_map(|n| Some(Header::parse(all.text(n)?).ok()?.0.code));
     let codes: Vec<_> = codes.take(NOTES).collect();
     let save = config.branch.map_or("", |_| ", then undercar save");
     let place = match codes.is_empty() {
-        true => "Make a finding".to_owned(),
+        true => "Make a note of its own".to_owned(),
         false => format!(
-            "Add it to a finding that fits ({}), or make one",
+            "Add it to a note that fits ({}), or make one",
             codes.join(", ")
         ),
     };
     Ok(Some((
         format!(
-            "Files changed after a helper looked at your work. If it found a situation that broke the change, save it now for the next agent: what to try, not how you repaired it. {place}: undercar new COMPONENT finding \"TITLE\" --file PATH{save}. If nobody else can meet it, save nothing.\n"
+            "Files changed after a helper looked at your work. If it found a situation that broke the change, save it now for the next agent: what to try, not how you repaired it. {place}: undercar new COMPONENT situations \"TITLE\" --file PATH{save}. If nobody else can meet it, save nothing.\n"
         ),
         log.row(Event::Asked),
     )))

@@ -10,7 +10,9 @@ use serde::de::IgnoredAny;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Types that are about certain files, so that an agent sees them there.
-const PLACED: [&str; 6] = ["030", "220", "230", "410", "520", "530"];
+const PLACED: [&str; 7] = ["030", "220", "230", "410", "430", "520", "530"];
+/// Words of a note that answers one question. Few that are longer do.
+pub(crate) const LONG: usize = 600;
 
 /// The sources that a text cites, such as `1` for `[S1]`. An example in code cites nothing.
 fn cited(body: &str) -> BTreeSet<String> {
@@ -108,6 +110,13 @@ pub fn problems(header: &Header, text: &str, yaml: usize) -> Vec<String> {
     out
 }
 
+/// How many words a note has, if it has so many that it hardly answers only one question.
+pub(crate) fn long(header: &Header, text: &str) -> Option<usize> {
+    let body = text.split_once("\n---\n").map_or(text, |(_, body)| body);
+    let words = body.split_whitespace().count();
+    (words > LONG && !header.is_archived()).then_some(words)
+}
+
 /// What a reader should look at, though it stops nothing.
 pub fn hints(config: &Config, header: &Header, text: &str, template: Option<&str>) -> Vec<String> {
     let mut out = Vec::new();
@@ -128,6 +137,11 @@ pub fn hints(config: &Config, header: &Header, text: &str, template: Option<&str
     let asks = template.is_some_and(|t| prompts(t).any(|p| text.contains(p)));
     if asks && !header.is_archived() {
         out.push("a question of the template is still in it. Answer it or take it out".into());
+    }
+    if let Some(words) = long(header, text) {
+        out.push(format!(
+            "it has {words} words, and an agent that needs one part reads all of them. If it answers more than one question, give each a note of its own that names its files or functions"
+        ));
     }
     out
 }
@@ -198,6 +212,20 @@ mod tests {
             let found = look(kind, extra, body);
             assert!(found.iter().any(|p| p.contains(want)), "{want}: {found:?}");
         }
+    }
+
+    #[test]
+    fn a_note_with_many_words_is_named_until_it_is_archived() {
+        let note = |status: &str, words: usize| {
+            let text = format!(
+                "---\nid: 01a28b06-1b78-7707-8f3c-74f5967f2faa\ncode: AB-01-01-01-010-001\ntitle: Why?\nstatus: {status}\n---\n\n{}\n",
+                "word ".repeat(words)
+            );
+            long(&Header::parse(&text).unwrap().0, &text)
+        };
+        assert_eq!(note("current", LONG), None);
+        assert_eq!(note("current", LONG + 1), Some(LONG + 1));
+        assert_eq!(note("archived", LONG + 1), None);
     }
 
     #[test]

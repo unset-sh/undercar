@@ -31,6 +31,8 @@ pub enum Event {
     /// The agent was shown the closest tests of the file `target`, or what the note in `detail`
     /// says about the test `target`.
     Hint,
+    /// The agent was about to change the function `detail` of `target`.
+    Function,
     /// The agent called Undercar itself. `tool` is the call.
     Call,
     /// A test that names the rule `target` ran, or should have. `detail` names the test.

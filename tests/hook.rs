@@ -356,7 +356,7 @@ fn a_finding_is_named_in_one_line() {
     repo.hook("PreToolUse", newest);
     let text = repo.hook("PreToolUse", sub("d"));
     assert!(
-        text.contains("2 findings about src/pump.rs, the newest that you have not seen: ")
+        text.contains("2 findings about src/pump.rs, one that you have not seen: ")
             && text.contains("410-003"),
         "{text}"
     );
@@ -2105,7 +2105,7 @@ fn a_lesson_is_asked_for_once_at_the_commit_after_a_review_led_to_repairs() {
         let repo = Repo::new();
         repo.write(".undercar.toml", &format!("name = \"org/water\"\nproduct = \"WA\"\n{more}\n[systems]\n01 = \"pumps\"\n\n[components]\n01-01-01 = {{ name = \"Pump\", holds = \"the pump\" }}\n"));
         repo.write("README.md", "Pumps.\n");
-        repo.cite(4, "current", "410");
+        repo.cite(4, "current", "430");
         repo
     };
     let run = |repo: &Repo, command: &str| repo.tool(json!({ "command": command }));
@@ -2130,7 +2130,7 @@ fn a_lesson_is_asked_for_once_at_the_commit_after_a_review_led_to_repairs() {
     }
     let text = commit(&repo);
     assert!(
-        text.contains(ASK) && text.contains("(WA-01-01-01-410-004)"),
+        text.contains(ASK) && text.contains("(WA-01-01-01-430-004)"),
         "{text}"
     );
     // Notes are part of the code here, so there is nothing to save.
@@ -2139,7 +2139,7 @@ fn a_lesson_is_asked_for_once_at_the_commit_after_a_review_led_to_repairs() {
     assert!(!commit(&repo).contains(ASK), "only once");
 
     // Agent, tool and file of each call, and whether the commit after them brings the text.
-    let finding = "undercar/WA-01-01-01-410-004-slow.md";
+    let finding = "undercar/WA-01-01-01-430-004-slow.md";
     type Calls<'a> = &'a [(&'a str, &'a str, &'a str)];
     let cases: [(&str, bool, Calls); 6] = [
         (
@@ -2227,7 +2227,7 @@ fn a_lesson_is_asked_for_once_at_the_commit_after_a_review_led_to_repairs() {
         act(&repo, "", "Edit", pump);
         act(&repo, "a", "Read", pump);
         act(&repo, "", "Edit", pump);
-        let more = "undercar/WA-01-01-01-410-005-more.md";
+        let more = "undercar/WA-01-01-01-430-005-more.md";
         act(
             &repo,
             "",
@@ -2249,13 +2249,13 @@ fn a_lesson_is_asked_for_once_at_the_commit_after_a_review_led_to_repairs() {
     std::thread::sleep(std::time::Duration::from_millis(20));
     repo.write(pump, "// pump\nfn start() { run(6) }\n");
     let text = commit(&repo);
-    assert!(text.contains(ASK) && text.contains("410-004"), "{text}");
+    assert!(text.contains(ASK) && text.contains("430-004"), "{text}");
 }
 
 #[test]
 fn a_commit_brings_back_the_rules_and_situations_that_no_changed_test_covers() {
     const RULE: &str = "WA-01-01-01-220-001";
-    const LIST: &str = "WA-01-01-01-410-002";
+    const LIST: &str = "WA-01-01-01-430-002";
     let settings = |more: &str| {
         format!(
             "name = \"org/water\"\nproduct = \"WA\"\n{more}\n[systems]\n01 = \"pumps\"\n\n[components]\n01-01-01 = {{ name = \"Pump\", holds = \"the pump\" }}\n"
@@ -2277,10 +2277,7 @@ fn a_commit_brings_back_the_rules_and_situations_that_no_changed_test_covers() {
     let new = |more: &str| {
         let repo = Repo::new();
         repo.write(".undercar.toml", &settings(more));
-        repo.cite(2, "current", "410");
-        let list = "undercar/WA-01-01-01-410-002-slow.md";
-        let text = fs::read_to_string(repo.0.path().join(list)).unwrap();
-        repo.write(list, &(text + "\n- **Twice.**\n- **Dry.**\n- **Cold.**\n"));
+        repo.cite(2, "current", "430");
         // It tells what happened once, and has nothing to try.
         repo.cite(3, "current", "410");
         repo.write("tests/pump.rs", "#[test]\nfn runs() {}\n");
@@ -2339,4 +2336,116 @@ fn a_commit_brings_back_the_rules_and_situations_that_no_changed_test_covers() {
     let repo = new("[hooks]\nfinish = false\n");
     edit(&repo, "src/pump.rs");
     assert!(!commit(&repo, "").contains(RULE), "switched off");
+}
+
+#[test]
+fn an_edit_brings_the_notes_about_its_function() {
+    const PUMP: &str =
+        "fn start() {\n    run(5)\n}\n\nfn stop() {\n    run(0)\n}\n\nfn wait() {\n    run(1)\n}\n";
+    let repo = Repo::new();
+    repo.write("src/pump.rs", PUMP);
+    let note = |n: u8, kind: &str, title: &str, file: &str| {
+        repo.write(
+            &format!("undercar/WA-01-01-01-{kind}-00{n}-slow.md"),
+            &format!(
+                "---\nid: {ID}{n}\ncode: WA-01-01-01-{kind}-00{n}\ntitle: {title}\nby: agent\nstatus: current\nfiles: [\"{file}\"]\n---\n\n# {title}\n\nText.\n"
+            ),
+        );
+    };
+    for n in 1..4 {
+        note(n, "220", "Whole?", "src/pump.rs");
+    }
+    note(4, "520", "Why does it stop?", "src/pump.rs#stop");
+    note(5, "010", "How does it stop?", "src/pump.rs#stop");
+    note(6, "430", "Did you stop it twice?", "src/pump.rs#stop");
+    note(7, "010", "How does all of it work?", "src/pump.rs");
+    let edit = |agent: &str, old: &str, new: &str| {
+        let input = json!({ "file_path": "src/pump.rs", "old_string": old, "new_string": new });
+        let call = json!({ "agent_id": agent, "tool_name": "Edit", "tool_input": input });
+        repo.hook("PreToolUse", call)
+    };
+    let open = |agent: &str| {
+        let call = json!({ "agent_id": agent, "tool_name": "Read", "tool_input": { "file_path": "src/pump.rs" } });
+        repo.hook("PreToolUse", call)
+    };
+    // To open the file brings what is about all of it, and counts the rest.
+    let text = open("a");
+    assert!(
+        text.contains("1 more: undercar links src/pump.rs"),
+        "{text}"
+    );
+    assert!(!text.contains("520-004"), "{text}");
+    assert!(
+        text.contains("Explained in: How does all of it work?"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Situations to try: Did you stop it twice?"),
+        "{text}"
+    );
+    assert_eq!(edit("a", "run(5)", "run(6)"), "", "nothing is about it");
+    let text = edit("a", "run(0)", "run(2)");
+    assert!(text.starts_with("You are about to change stop.\n1 Undercar note about src/pump.rs:\n- WA-01-01-01-520-004"), "{text}");
+    assert!(text.contains("Explained in: How does it stop?"), "{text}");
+    assert!(!text.contains("430-006"), "it was named before: {text}");
+    assert_eq!(edit("a", "run(0)", "run(3)"), "", "once");
+    // Where there are settings, notes are searched for the file first.
+    repo.write(".undercar.toml", "name = \"org/water\"\nproduct = \"WA\"\n\n[systems]\n01 = \"pumps\"\n\n[components]\n01-01-01 = { name = \"Pump\", holds = \"the pump\" }\n");
+    // An agent that changes a file at once gets them first.
+    let text = edit("b", "run(0)", "run(2)");
+    let first = text.lines().nth(1).unwrap_or_default();
+    assert!(first.starts_with("- WA-01-01-01-520-004"), "{text}");
+    assert!(text.contains("Explained in: How does it stop?"), "{text}");
+    // A patch names the function too.
+    open("c");
+    let patch = "*** Begin Patch\n*** Update File: src/pump.rs\n@@\n fn stop() {\n-    run(0)\n+    run(2)\n }\n*** End Patch";
+    let call =
+        json!({ "agent_id": "c", "tool_name": "apply_patch", "tool_input": { "command": patch } });
+    let text = repo.hook("PreToolUse", call);
+    assert!(text.contains("520-004"), "{text}");
+    // Of calls at the same time, one shows them.
+    open("d");
+    let all: Vec<String> = std::thread::scope(|scope| {
+        let calls: Vec<_> = (0..4)
+            .map(|_| scope.spawn(|| edit("d", "run(0)", "run(2)")))
+            .collect();
+        calls.into_iter().map(|c| c.join().unwrap()).collect()
+    });
+    let told = all.iter().filter(|t| t.contains("about to change")).count();
+    assert_eq!(told, 1, "{all:?}");
+    // The rest of the lists is counted, and a skill says who doubts one.
+    note(8, "430", "Did you stop it dry?", "src/pump.rs#stop");
+    let text = open("e");
+    assert!(
+        text.contains("430-006 (1 more: undercar links src/pump.rs)")
+            || text.contains("430-008 (1 more: undercar links src/pump.rs)"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_type_and_its_function_are_told_apart() {
+    let repo = Repo::new();
+    fs::remove_file(repo.0.path().join("undercar/WA-01-01-01-220-001-slow.md")).unwrap();
+    repo.write("a.py", "class A:\n    x = 1\n    def go(self):\n        a()\n\nclass B:\n    def go(self):\n        b()\n");
+    for (n, name) in [(2, "A"), (3, "B")] {
+        repo.cite(n, "current", "520");
+        let path = format!("undercar/WA-01-01-01-520-00{n}-slow.md");
+        let text = fs::read_to_string(repo.0.path().join(&path)).unwrap();
+        repo.write(
+            &path,
+            &text.replace("[src/pump.rs]", &format!("[\"a.py#{name}\"]")),
+        );
+    }
+    let edit = |agent: &str, old: &str| {
+        let input = json!({ "file_path": "a.py", "old_string": old, "new_string": "new()" });
+        let call = json!({ "agent_id": agent, "tool_name": "Edit", "tool_input": input });
+        repo.hook("PreToolUse", call)
+    };
+    let text = edit("a", "a()");
+    let (own, other) = (text.find("520-002").unwrap(), text.find("520-003").unwrap());
+    assert!(own < other, "{text}");
+    let text = edit("b", "b()");
+    let (own, other) = (text.find("520-003").unwrap(), text.find("520-002").unwrap());
+    assert!(own < other, "{text}");
 }

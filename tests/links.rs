@@ -420,6 +420,7 @@ fn long_answers_say_what_they_leave_out() {
     let repo = repo();
     let dir = repo.path();
     fs::write(dir.join("a.rs"), "fn one() {}\nfn one() {}\n").unwrap();
+    fs::write(dir.join("plain.txt"), "x\n").unwrap();
     for i in 0..53 {
         fs::write(dir.join(format!("{i:02}.md")), "[a](a.rs)\n\n[a](a.rs)\n").unwrap();
     }
@@ -438,7 +439,8 @@ fn long_answers_say_what_they_leave_out() {
         ("a.rs:9", "has no line 9"),
         ("a.rs#none", "defines no"),
         ("a.rs#one", "more than once"),
-        ("00.md#x", "cannot find functions"),
+        ("00.md#x", "has no section"),
+        ("plain.txt#x", "cannot find functions"),
         ("AB-01-01-01-040-001", "no note has the code"),
     ] {
         let out = run(dir, &["links", target]);

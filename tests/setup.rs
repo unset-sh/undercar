@@ -1083,7 +1083,7 @@ fn init_shows_only_what_changes_and_where_decisions_are_already() {
     );
     assert!(!text.contains("hooks in .claude"), "{text}");
     assert!(
-        text.contains("create undercar/templates/ with 13 files: 010-concept.md, "),
+        text.contains("create undercar/templates/ with 14 files: 010-concept.md, "),
         "{text}"
     );
     assert!(text.lines().count() < 100, "{text}");

@@ -1,11 +1,11 @@
 //! What an agent should look at once more before it commits: the rules about the files that it
-//! changed, and the findings that list situations to try, if none of their own tests changed. It
+//! changed, and the situations to try, if none of their own tests changed. It
 //! read them when it opened the first file, long before it knew what its change would do.
 use crate::{
     codes::Code,
     finish::naming,
     header::Header,
-    hook::{RULES, was_dropped},
+    hook::{RULES, SITUATIONS},
     links::{Index, Origin, Source},
     log::{Event, Row},
     marks::Standing,
@@ -17,16 +17,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Notes of each kind in one text. The rest is counted.
 const NOTES: usize = 2;
-/// So many points in a finding are a list of situations, and not only its story.
-const LIST: usize = 3;
 /// Enough for the first sentences of a rule.
 const WORDS: usize = 300;
-
-/// Whether a finding lists several things to try.
-fn lists(note: &str) -> bool {
-    let points = note.lines().filter(|l| l.starts_with("- "));
-    points.count() >= LIST && !was_dropped(note)
-}
 
 /// The files with the tests of this note: the ones that it names, and the ones that name it.
 fn tests(files: &Snapshot, header: &Header) -> BTreeSet<String> {
@@ -64,11 +56,11 @@ pub(crate) fn before_commit(
             }
         }
     }
-    let (mut rules, mut findings) = (Vec::new(), Vec::new());
+    let (mut rules, mut situations) = (Vec::new(), Vec::new());
     for (note, paths) in about {
         let kind = Code::of_file(note).map_or(String::new(), |c| c.kind.to_string());
         let rule = RULES.contains(&&*kind);
-        if !rule && kind != "410" || role(files, note) != Role::Note || told(note) {
+        if !rule && kind != SITUATIONS || role(files, note) != Role::Note || told(note) {
             continue;
         }
         let Some(text) = files.text(note) else {
@@ -84,13 +76,13 @@ pub(crate) fn before_commit(
             .any(|t| changed.contains(&**t) && (is_test(t) || !paths.contains(&&**t)));
         // A doubted note is for whoever has the time to look into it.
         let doubted = Standing::of(files, text, &header).doubt.is_some();
-        if header.status != "current" || tested || doubted || !rule && !lists(text) {
+        if header.status != "current" || tested || doubted {
             continue;
         }
         let words = lead(text, WORDS).filter(|_| rule);
         let words = words.map_or(String::new(), |w| format!(" {w}"));
         let line = format!("- {} {}{words}\n", header.code, header.title);
-        let all = if rule { &mut rules } else { &mut findings };
+        let all = if rule { &mut rules } else { &mut situations };
         // Most of the change first, then the newest. The id begins with the time.
         all.push((paths.len(), header.id, line, note.to_owned()));
     }
@@ -103,7 +95,7 @@ pub(crate) fn before_commit(
         ),
         (
             "Situations that broke earlier changes of these files. Try those that your change can meet:",
-            findings,
+            situations,
         ),
     ] {
         if all.is_empty() {
