@@ -142,7 +142,16 @@ impl Place {
 
     fn first(&self, clone: &str, prompt: &str) -> String {
         let id = uuid::Uuid::now_v7().to_string();
-        let input = json!({ "hook_event_name": "UserPromptSubmit", "session_id": id, "cwd": self.at(clone), "prompt": prompt });
+        self.hook(
+            clone,
+            &id,
+            json!({ "hook_event_name": "UserPromptSubmit", "prompt": prompt }),
+        )
+    }
+
+    fn hook(&self, clone: &str, session: &str, mut input: serde_json::Value) -> String {
+        input["session_id"] = session.into();
+        input["cwd"] = self.at(clone).to_str().unwrap().into();
         let mut run = self.undercar(clone, &["hook"]);
         let mut child = run.stdin(Stdio::piped()).spawn().unwrap();
         let mut stdin = child.stdin.take().unwrap();
@@ -369,6 +378,32 @@ fn a_new_agent_hears_what_others_work_on() {
     // An agent that has its own task looks for none.
     place.good("b", &["task", "start", "XX-00-00-00-120-007"]);
     assert!(!place.first("b", "Go on").contains("Others work"));
+}
+
+#[test]
+fn an_agent_that_got_undercar_after_its_task_hears_it_with_its_first_tool() {
+    let place = Place::new();
+    place.write(
+        "a",
+        "notes/00-common/XX-00-00-00-120-002-more.md",
+        &task(2, "Part 2"),
+    );
+    place.good("a", &["save", "Plan"]);
+    place.start("a");
+    let tool = || json!({ "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": { "command": "ls" } });
+    let text = place.hook("b", "late", tool());
+    assert!(
+        text.contains("1 planned task can start")
+            && text.contains("Stop the pump: on the branch a"),
+        "{text}"
+    );
+    assert!(!place.hook("b", "late", tool()).contains("planned task"));
+    // One that heard it with its task does not hear it again.
+    let prompt = json!({ "hook_event_name": "UserPromptSubmit", "prompt": "Stop the noise" });
+    assert!(place.hook("b", "early", prompt).contains("planned task"));
+    assert!(!place.hook("b", "early", tool()).contains("planned task"));
+    place.good("b", &["task", "start", "XX-00-00-00-120-002"]);
+    assert!(!place.hook("b", "own", tool()).contains("Others work"));
 }
 
 #[test]

@@ -1672,6 +1672,13 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
         rows.push(row(Event::Shown, &path));
     } else if first {
         text += &unrecorded(&files, log, &now, false, &mut rows);
+        // Undercar can arrive after the task was given, as in a cloud session that builds it first.
+        let (words, told) = tasks::brief(&files);
+        text += &words;
+        rows.extend(told.into_iter().map(|target| Row {
+            detail: tasks::TOLD.into(),
+            ..row(Event::Hint, &target)
+        }));
     }
     for path in &new {
         // After a shell command it is looked at again, because the command can build it.
