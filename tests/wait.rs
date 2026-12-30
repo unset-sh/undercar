@@ -539,3 +539,31 @@ fn an_earlier_change_has_to_be_sent_before_a_text_waits() {
     place.good("a", &["sync", "notes"]);
     assert_eq!(place.shared(OLD), shared.replace("pumps", "pumps twice"));
 }
+
+#[test]
+fn a_note_that_was_saved_with_its_rewritten_test_is_not_named() {
+    let place = Place::new();
+    let test = |n: u8| format!("// {CODE}\n#[test]\nfn pumps() {{\n    assert_eq!(1, {n});\n}}\n");
+    place.write("b", "tests/pump.rs", &test(1));
+    place.git("b", &["add", "tests"]);
+    place.code("b", "one");
+    place.write("b", "tests/pump.rs", &test(2));
+    let named = || {
+        let text = place.good("b", &["check", "--since", "HEAD"]);
+        text.contains(&format!("  {OLD} ({CODE}: "))
+    };
+    assert!(named());
+    // Git counts whole seconds.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+
+    place.write("b", OLD, &note(1, 1, "It pumps twice."));
+    assert!(!named(), "it is edited here");
+    place.good("b", &["save", "--wait", "Twice"]);
+    assert_eq!(place.read("b", OLD), note(1, 1, "It pumps."));
+    assert!(!named(), "its new text waits");
+    place.good("b", &["save", "--drop", CODE]);
+    assert!(named());
+    place.write("b", OLD, &note(1, 1, "It pumps twice."));
+    place.good("b", &["save", "Twice"]);
+    assert!(!named(), "it is shared, so both versions have it");
+}

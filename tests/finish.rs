@@ -723,6 +723,81 @@ fn a_test_counts_that_only_the_rule_names() {
 }
 
 #[test]
+fn a_rewritten_test_names_the_note_that_it_checks() {
+    let repo = Repo::new();
+    let decision = NOTE.replace("-220-", "-520-");
+    let note = fs::read_to_string(repo.0.path().join(NOTE)).unwrap();
+    // The code of the rule stands in one test, and the decision names the other one.
+    let other = note
+        .replace("220-001", "520-001")
+        .replace("000001", "000002")
+        .replace("How fast?", "Why so slow?")
+        .replace(
+            "files:",
+            &format!("checked_by: [\"{TESTS}#other\"]\nfiles:"),
+        );
+    repo.write(&decision, &other);
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "--quiet", "-m", "y"]);
+    repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    let check = || repo.run(&["check", "--since", "HEAD"], "").1;
+    let review = || repo.run(&["check", "--review"], "").1;
+    let silent = |why: &str| {
+        for text in [check(), review(), repo.summary().1] {
+            assert!(!text.contains("that it checks"), "{why}:\n{text}");
+        }
+    };
+    silent("nothing changed");
+
+    let rewritten = GOOD.replace("5,", "7,").replace("< 9", "> 9");
+    repo.write(TESTS, &rewritten);
+    has(
+        &check(),
+        &[
+            "\nTEST CHANGED, but not the note that it checks. ",
+            &format!("\n  {NOTE} (WA-01-01-01-220-001: How fast?)\n      {TESTS}#starts_slowly\n"),
+            &format!("\n  {decision} (WA-01-01-01-520-001: Why so slow?)\n      {TESTS}#other\n"),
+        ],
+    );
+    has(
+        &review(),
+        &[
+            "the note that it checks was not",
+            &format!("WA-01-01-01-220-001: How fast? ({TESTS}#starts_slowly)"),
+        ],
+    );
+    has(
+        &repo.summary().1,
+        &["**A test was changed, but not the note that it checks.**"],
+    );
+
+    // Whoever changed the note too has thought of it.
+    repo.write(NOTE, &note.replace("5 steps", "7 steps"));
+    let text = check();
+    assert!(!text.contains("#starts_slowly"), "{text}");
+    has(&text, &["#other"]);
+    repo.write(NOTE, &note);
+
+    // Neither a comment nor one more line takes back what the test asked for.
+    repo.write(
+        TESTS,
+        &GOOD.replace("    assert", "    // Why.\n    assert"),
+    );
+    silent("a comment");
+    let more = "\"too fast\");\n";
+    let more = GOOD.replace(more, &format!("{more}    assert!(true);\n"));
+    repo.write(TESTS, &more);
+    silent("one more line");
+
+    // A note that no longer counts asks for nothing.
+    repo.write(TESTS, &rewritten);
+    for (path, text) in [(NOTE, &note), (decision.as_str(), &other)] {
+        repo.write(path, &text.replace("status: current", "status: superseded"));
+    }
+    silent("old notes");
+}
+
+#[test]
 fn node_runs_one_test_by_its_name() {
     let repo = Repo::new();
     for path in ["Cargo.toml", TESTS] {

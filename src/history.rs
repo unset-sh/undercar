@@ -162,10 +162,16 @@ pub fn history(files: &Snapshot, path: &str, name: Option<&str>, days: u64) -> R
 /// The day on which a note on a branch of its own last changed, if this code is clearly older.
 pub fn newer(files: &Snapshot, path: &str) -> Option<String> {
     const MARGIN: i64 = 24 * 60 * 60;
+    let code = files.repository().find_commit(files.commit).ok()?;
+    let time = changed_after(files, path, code.time().ok()?.seconds + MARGIN)?;
+    Some(time.format_or_unix(gix::date::time::format::SHORT))
+}
+
+/// When a note on a branch of its own last changed, if that was after this second.
+fn changed_after(files: &Snapshot, path: &str, after: i64) -> Option<gix::date::Time> {
     files.notes.as_ref()?;
     files.config.as_ref()?.on_branch(path)?;
     let repo = files.repository();
-    let code = repo.find_commit(files.commit).ok()?.time().ok()?.seconds;
     let (tip, inside) = files.home_of(path);
     let blob = |id: ObjectId| {
         let tree = repo.find_commit(id).ok()?.tree().ok()?;
@@ -175,15 +181,27 @@ pub fn newer(files: &Snapshot, path: &str) -> Option<String> {
     loop {
         let commit = repo.find_commit(id).ok()?;
         let time = commit.time().ok()?;
-        if time.seconds <= code + MARGIN {
+        if time.seconds <= after {
             return None;
         }
         let parent = commit.parent_ids().next().map(|p| p.detach());
         match parent {
             Some(parent) if blob(parent) == Some(now) => id = parent,
-            _ => return Some(time.format_or_unix(gix::date::time::format::SHORT)),
+            _ => return Some(time),
         }
     }
+}
+
+/// Whether a note on a branch of its own changed since the work after `before` began. Such a note
+/// is the same in both versions, because each has the notes of today.
+pub(crate) fn noted_since(files: &Snapshot, before: &Snapshot, path: &str) -> bool {
+    let repo = files.repository();
+    let time = |id| Some(repo.find_commit(id).ok()?.time().ok()?.seconds);
+    // A later merge of the main branch makes `before` younger than the first commit here.
+    let own = repo.rev_walk([files.commit]).with_hidden([before.commit]);
+    let own = own.all().into_iter().flatten().flatten().map(|c| c.id);
+    let began = own.chain([before.commit]).filter_map(time).min();
+    began.is_some_and(|began| changed_after(files, path, began).is_some())
 }
 
 /// Whether the history of this code ever had a file.

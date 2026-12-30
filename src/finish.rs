@@ -4,6 +4,7 @@ use crate::{
     codes::Code,
     guides::is_code,
     header::Header,
+    history::noted_since,
     hook::RULES,
     links::{Index, Origin, Source, matching},
     named::{Away, Said, Test, run, skipped_groups, skips, tests},
@@ -87,6 +88,8 @@ pub(crate) enum Why {
     TestEdited,
     /// It checks all that it did, and more.
     TestExtended,
+    /// A test of the rule, decision or other note was edited, and its text was not.
+    NoteKept,
     FileGone,
     Data,
     Package,
@@ -123,6 +126,9 @@ impl Why {
                 "**An earlier test was changed,** so it may allow what it caught before"
             }
             Self::TestExtended => "**An earlier test checks more**",
+            Self::NoteKept => {
+                "**A test was changed, but not the note that it checks.** Does the note still say what the test expects?"
+            }
             Self::FileGone => "**A file was deleted**",
             Self::Data => "**Stored data changes,** which can be hard to undo",
             Self::Package => "**New code from outside** comes in",
@@ -152,6 +158,9 @@ impl Point {
             Why::TestSkipped => format!("A test is now skipped: `{what}`"),
             Why::TestGone => format!("A test is gone: `{what}`"),
             Why::TestEdited | Why::TestExtended => format!("An earlier test was edited: `{what}`"),
+            Why::NoteKept => format!(
+                "A test was edited, and the note that it checks was not. Does the note still say what the test expects? {what}"
+            ),
             Why::FileGone => format!("A file is deleted: `{what}`"),
             Why::Data => format!("Stored data changes, which can be hard to undo: `{what}`"),
             Why::Package => format!("A new package: `{what}` in `{}`", plain(&self.path)),
@@ -229,12 +238,23 @@ fn span(now: &str, before: &str) -> Option<(usize, usize)> {
 
 /// The rules in force, by their path.
 fn rules(files: &Snapshot) -> BTreeMap<&str, (Header, &str)> {
-    let all = files.texts().filter(|(path, _)| {
-        let kind = crate::codes::Code::of_file(path).map(|c| c.kind);
-        kind.is_some_and(|k| RULES.contains(&k)) && role(files, path) == Role::Note
-    });
+    let mut all = notes(files);
+    all.retain(|path, _| Code::of_file(path).is_some_and(|c| RULES.contains(&c.kind)));
+    all
+}
+
+/// Every note that counts now, by its path.
+fn notes(files: &Snapshot) -> BTreeMap<&str, (Header, &str)> {
+    let all = files
+        .texts()
+        .filter(|(path, _)| Code::of_file(path).is_some() && role(files, path) == Role::Note);
     let all = all.filter_map(|(path, text)| Some((path, (Header::parse(text).ok()?.0, text))));
     all.filter(|(_, (h, _))| h.status == "current").collect()
+}
+
+/// What a rule says: the body alone, because a new link in the header changes no rule.
+fn said(text: &str) -> Option<&str> {
+    text.splitn(3, "---").nth(2)
 }
 
 /// The tests that name one of these codes.
@@ -683,64 +703,24 @@ fn builds(path: &str) -> bool {
     !explains(path) && Code::of_file(path).is_none() && (settings || !is_code(path))
 }
 
-/// Compares the checkout with an earlier version, and runs the tests of the touched rules.
-pub fn look(now: &Snapshot, before: &Snapshot, limit: Duration) -> Finish {
-    look_again(now, before, limit, |_, _| false)
+/// What a change did to the tests.
+struct Tests {
+    /// What needs eyes.
+    points: Vec<Point>,
+    /// Those that say something else now, by the name that `id` writes.
+    edited: BTreeSet<String>,
+    /// The same, as they are now.
+    altered: Vec<Test>,
+    new: Vec<Test>,
 }
 
-/// The same, but leaves out each rule whose tests `passed` at this version, by path and version.
-pub fn look_again(
-    now: &Snapshot,
-    before: &Snapshot,
-    limit: Duration,
-    passed: impl Fn(&str, &str) -> bool,
-) -> Finish {
-    let all_changed = changed(now, before);
-    let changed: BTreeSet<_> = all_changed.iter().map(String::as_str).collect();
+/// Compares the tests of the changed files one by one.
+fn compared(now: &Snapshot, before: &Snapshot, changed: &BTreeSet<&str>) -> Tests {
     let mut first = Vec::new();
-
-    let (rules_before, rules_now) = (rules(before), rules(now));
-    let ids: BTreeMap<_, _> = rules_now
-        .iter()
-        .map(|(p, (h, t))| (h.id, (*p, *t)))
-        .collect();
-    for (was, (old, text)) in &rules_before {
-        // The body alone, because a new link in the header changes no rule.
-        let said = |t: &str| t.splitn(3, "---").nth(2).map(str::to_owned);
-        let what = match ids.get(&old.id) {
-            None => Why::RuleGone,
-            Some((_, new)) if said(new) != said(text) => Why::RuleEdited,
-            Some(_) => continue,
-        };
-        first.push(Point {
-            why: what,
-            what: format!("{}: {}", old.code, old.title),
-            path: match ids.get(&old.id) {
-                Some((path, ..)) => (*path).to_owned(),
-                None => (*was).to_owned(),
-            },
-            lines: ids.get(&old.id).and_then(|(_, new)| span(new, text)),
-        });
-    }
-
-    // An agent can turn anything into a rule, so a person should see each new one.
-    let known: BTreeSet<_> = rules_before.values().map(|(h, _)| h.id).collect();
-    for (path, (new, _)) in rules_now
-        .iter()
-        .filter(|(_, (h, _))| !known.contains(&h.id))
-    {
-        first.push(Point {
-            why: Why::RuleNew,
-            what: format!("{}: {}", new.code, new.title),
-            path: (*path).to_owned(),
-            lines: None,
-        });
-    }
-
     // Tests by file and name, to compare them one by one.
     let mut old = BTreeMap::new();
     let mut new = BTreeMap::new();
-    for path in &changed {
+    for path in changed {
         for (files, all) in [(before, &mut old), (now, &mut new)] {
             let mut times = BTreeMap::new();
             for test in tests(path, files.text(path).unwrap_or_default()) {
@@ -791,6 +771,144 @@ pub fn look_again(
             lines: Some(at.lines),
         });
     }
+    let new = new
+        .into_iter()
+        .filter(|(name, _)| !old.contains_key(name))
+        .map(|(_, test)| test)
+        .collect();
+    Tests {
+        points: first,
+        edited,
+        altered,
+        new,
+    }
+}
+
+/// A note whose text is as before, though a test of it was edited.
+pub(crate) struct Kept {
+    pub(crate) path: String,
+    /// Its code and title.
+    pub(crate) note: String,
+    /// Those tests, by the name that `id` writes.
+    pub(crate) tests: Vec<String>,
+}
+
+/// The notes that may no longer say what their tests expect. A test that only checks more
+/// takes nothing back.
+fn kept(now: &Snapshot, before: &Snapshot, points: &[Point]) -> Vec<Kept> {
+    let edited = points.iter().filter(|p| p.why == Why::TestEdited);
+    let edited: BTreeSet<_> = edited.map(|p| (&p.path, &p.what)).collect();
+    if edited.is_empty() {
+        return Vec::new();
+    }
+    let files: BTreeSet<_> = edited.iter().map(|(path, _)| *path).collect();
+    let files = files.into_iter();
+    let all = files.flat_map(|p| tests(p, before.text(p).unwrap_or_default()));
+    let edited: Vec<_> = all
+        .map(|t| (id(&t), t.text))
+        .filter(|(name, _)| edited.iter().any(|(_, what)| *what == name))
+        .collect();
+    let notes_now = notes(now);
+    let was = notes(before);
+    let same = was.values().filter_map(|(old, text)| {
+        let (path, (new, now)) = notes_now.iter().find(|(_, (h, _))| h.id == old.id)?;
+        (said(now) == said(text)).then_some((path, new, old))
+    });
+    let all = same.map(|(path, new, old)| {
+        let codes = std::iter::once(&old.code).chain(&old.was);
+        let tests = edited.iter().filter(|(name, text)| {
+            old.checked_by.contains(name) || codes.clone().any(|c| text.contains(c.as_str()))
+        });
+        let tests: BTreeSet<_> = tests.map(|(name, _)| name.clone()).collect();
+        Kept {
+            path: (*path).to_owned(),
+            note: format!("{}: {}", new.code, new.title),
+            tests: tests.into_iter().collect(),
+        }
+    });
+    // Whoever changed the note too has thought of it, also if its new text still waits.
+    let waits = |k: &Kept| {
+        let id = notes_now.get(k.path.as_str()).map(|(h, _)| h.id);
+        now.later.iter().any(|l| l.own && l.about() == id)
+    };
+    all.filter(|k| !k.tests.is_empty())
+        .filter(|k| !waits(k) && !noted_since(now, before, &k.path))
+        .collect()
+}
+
+/// The same for two versions, without a run of any test.
+pub(crate) fn kept_since(now: &Snapshot, before: &Snapshot) -> Vec<Kept> {
+    let changed = changed(now, before);
+    let changed = changed.iter().map(String::as_str).collect();
+    kept(now, before, &compared(now, before, &changed).points)
+}
+
+/// Compares the checkout with an earlier version, and runs the tests of the touched rules.
+pub fn look(now: &Snapshot, before: &Snapshot, limit: Duration) -> Finish {
+    look_again(now, before, limit, |_, _| false)
+}
+
+/// The same, but leaves out each rule whose tests `passed` at this version, by path and version.
+pub fn look_again(
+    now: &Snapshot,
+    before: &Snapshot,
+    limit: Duration,
+    passed: impl Fn(&str, &str) -> bool,
+) -> Finish {
+    let all_changed = changed(now, before);
+    let changed: BTreeSet<_> = all_changed.iter().map(String::as_str).collect();
+    let mut first = Vec::new();
+
+    let (rules_before, rules_now) = (rules(before), rules(now));
+    let ids: BTreeMap<_, _> = rules_now
+        .iter()
+        .map(|(p, (h, t))| (h.id, (*p, *t)))
+        .collect();
+    for (was, (old, text)) in &rules_before {
+        let what = match ids.get(&old.id) {
+            None => Why::RuleGone,
+            Some((_, new)) if said(new) != said(text) => Why::RuleEdited,
+            Some(_) => continue,
+        };
+        first.push(Point {
+            why: what,
+            what: format!("{}: {}", old.code, old.title),
+            path: match ids.get(&old.id) {
+                Some((path, ..)) => (*path).to_owned(),
+                None => (*was).to_owned(),
+            },
+            lines: ids.get(&old.id).and_then(|(_, new)| span(new, text)),
+        });
+    }
+
+    // An agent can turn anything into a rule, so a person should see each new one.
+    let known: BTreeSet<_> = rules_before.values().map(|(h, _)| h.id).collect();
+    for (path, (new, _)) in rules_now
+        .iter()
+        .filter(|(_, (h, _))| !known.contains(&h.id))
+    {
+        first.push(Point {
+            why: Why::RuleNew,
+            what: format!("{}: {}", new.code, new.title),
+            path: (*path).to_owned(),
+            lines: None,
+        });
+    }
+
+    let compared = compared(now, before, &changed);
+    first.extend(compared.points);
+    first.extend(kept(now, before, &first).into_iter().map(|k| {
+        let more = match k.tests.len() {
+            1 => String::new(),
+            n => format!(" and {} more", n - 1),
+        };
+        Point {
+            why: Why::NoteKept,
+            what: format!("{} ({}{more})", k.note, k.tests[0]),
+            path: k.path,
+            lines: None,
+        }
+    }));
     for path in &changed {
         let groups = |files: &Snapshot| skipped_groups(path, files.text(path).unwrap_or_default());
         let (old, new) = (groups(before), groups(now));
@@ -925,13 +1043,9 @@ pub fn look_again(
         changed: all_changed.iter().cloned().collect(),
         rules: rules.collect(),
         first,
-        altered,
-        edited,
-        new: new
-            .into_iter()
-            .filter(|(name, _)| !old.contains_key(name))
-            .map(|(_, test)| test)
-            .collect(),
+        altered: compared.altered,
+        edited: compared.edited,
+        new: compared.new,
     }
 }
 
