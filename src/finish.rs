@@ -4,7 +4,7 @@ use crate::{
     codes::Code,
     guides::is_code,
     header::Header,
-    history::noted_since,
+    history::began,
     hook::RULES,
     links::{Index, Origin, Source, matching},
     named::{Away, Said, Test, run, skipped_groups, skips, tests},
@@ -88,7 +88,7 @@ pub(crate) enum Why {
     TestEdited,
     /// It checks all that it did, and more.
     TestExtended,
-    /// A test of the rule, decision or other note was edited, and its text was not.
+    /// A test of the rule, decision or other note was edited or is gone, and its text is as before.
     NoteKept,
     FileGone,
     Data,
@@ -127,7 +127,7 @@ impl Why {
             }
             Self::TestExtended => "**An earlier test checks more**",
             Self::NoteKept => {
-                "**A test was changed, but not the note that it checks.** Does the note still say what the test expects?"
+                "**A test was changed or removed, but not the note that it checked.** Is the note still right?"
             }
             Self::FileGone => "**A file was deleted**",
             Self::Data => "**Stored data changes,** which can be hard to undo",
@@ -159,7 +159,7 @@ impl Point {
             Why::TestGone => format!("A test is gone: `{what}`"),
             Why::TestEdited | Why::TestExtended => format!("An earlier test was edited: `{what}`"),
             Why::NoteKept => format!(
-                "A test was edited, and the note that it checks was not. Does the note still say what the test expects? {what}"
+                "A test was edited or is gone, and the note that it checked is as before. Is the note still right? {what}"
             ),
             Why::FileGone => format!("A file is deleted: `{what}`"),
             Why::Data => format!("Stored data changes, which can be hard to undo: `{what}`"),
@@ -712,6 +712,8 @@ struct Tests {
     /// The same, as they are now.
     altered: Vec<Test>,
     new: Vec<Test>,
+    /// Earlier ones, as they were, that no longer ask for all that they did.
+    lost: Vec<Test>,
 }
 
 /// Compares the tests of the changed files one by one.
@@ -740,6 +742,7 @@ fn compared(now: &Snapshot, before: &Snapshot, changed: &BTreeSet<&str>) -> Test
         .collect();
     let mut edited = BTreeSet::new();
     let mut altered = Vec::new();
+    let mut lost = Vec::new();
     for (name, test) in &old {
         let mut other = |same: &dyn Fn(&Test) -> bool| {
             let at = free.iter().position(|t| t.name == test.name && same(t));
@@ -764,6 +767,21 @@ fn compared(now: &Snapshot, before: &Snapshot, changed: &BTreeSet<&str>) -> Test
             }
             Some(_) => continue,
         };
+        let less = match why {
+            // Only a new name takes nothing back.
+            Why::TestGone => new
+                .values()
+                .all(|t| code(&t.text.replace(&t.name, &test.name)) != code(&test.text)),
+            // One that is only switched off has all its lines and one more.
+            Why::TestSkipped => {
+                let mut lines = at.text.lines();
+                !test.text.lines().all(|l| lines.any(|n| n == l))
+            }
+            why => why == Why::TestEdited,
+        };
+        if less {
+            lost.push(test.clone());
+        }
         first.push(Point {
             why,
             what: id(test),
@@ -781,10 +799,11 @@ fn compared(now: &Snapshot, before: &Snapshot, changed: &BTreeSet<&str>) -> Test
         edited,
         altered,
         new,
+        lost,
     }
 }
 
-/// A note whose text is as before, though a test of it was edited.
+/// A note whose text is as before, though a test of it was rewritten or is gone.
 pub(crate) struct Kept {
     pub(crate) path: String,
     /// Its code and title.
@@ -793,54 +812,48 @@ pub(crate) struct Kept {
     pub(crate) tests: Vec<String>,
 }
 
-/// The notes that may no longer say what their tests expect. A test that only checks more
-/// takes nothing back.
-fn kept(now: &Snapshot, before: &Snapshot, points: &[Point]) -> Vec<Kept> {
-    let edited = points.iter().filter(|p| p.why == Why::TestEdited);
-    let edited: BTreeSet<_> = edited.map(|p| (&p.path, &p.what)).collect();
-    if edited.is_empty() {
+/// The notes that may no longer say what is true, because of these tests.
+fn kept(now: &Snapshot, before: &Snapshot, lost: &[Test]) -> Vec<Kept> {
+    if lost.is_empty() {
         return Vec::new();
     }
-    let files: BTreeSet<_> = edited.iter().map(|(path, _)| *path).collect();
-    let files = files.into_iter();
-    let all = files.flat_map(|p| tests(p, before.text(p).unwrap_or_default()));
-    let edited: Vec<_> = all
-        .map(|t| (id(&t), t.text))
-        .filter(|(name, _)| edited.iter().any(|(_, what)| *what == name))
-        .collect();
     let notes_now = notes(now);
-    let was = notes(before);
-    let same = was.values().filter_map(|(old, text)| {
-        let (path, (new, now)) = notes_now.iter().find(|(_, (h, _))| h.id == old.id)?;
-        (said(now) == said(text)).then_some((path, new, old))
-    });
-    let all = same.map(|(path, new, old)| {
-        let codes = std::iter::once(&old.code).chain(&old.was);
-        let tests = edited.iter().filter(|(name, text)| {
-            old.checked_by.contains(name) || codes.clone().any(|c| text.contains(c.as_str()))
-        });
-        let tests: BTreeSet<_> = tests.map(|(name, _)| name.clone()).collect();
-        Kept {
-            path: (*path).to_owned(),
-            note: format!("{}: {}", new.code, new.title),
-            tests: tests.into_iter().collect(),
-        }
-    });
-    // Whoever changed the note too has thought of it, also if its new text still waits.
-    let waits = |k: &Kept| {
-        let id = notes_now.get(k.path.as_str()).map(|(h, _)| h.id);
-        now.later.iter().any(|l| l.own && l.about() == id)
+    // Whoever changed the note too has thought of it, also if its new text still waits. Without
+    // a branch, as in CI, nobody knows for which one it does.
+    let loose = now.repository().head_name().is_ok_and(|n| n.is_none());
+    let waits = |id| {
+        let mut later = now.later.iter().filter(|l| l.own || loose);
+        later.any(|l| l.about() == Some(id))
     };
-    all.filter(|k| !k.tests.is_empty())
-        .filter(|k| !waits(k) && !noted_since(now, before, &k.path))
-        .collect()
+    let mut out = Vec::new();
+    for (old, text) in notes(before).values() {
+        let codes = std::iter::once(&old.code).chain(&old.was);
+        let ours = lost.iter().filter(|t| {
+            old.checked_by.contains(&id(t)) || codes.clone().any(|c| t.text.contains(c.as_str()))
+        });
+        let tests: BTreeSet<_> = ours.map(id).collect();
+        let here = notes_now.iter().find(|(_, (h, _))| h.id == old.id);
+        let Some((path, (new, now_text))) = here.filter(|_| !tests.is_empty()) else {
+            continue;
+        };
+        let was = began(now, before, path);
+        let same = |t: &str| said(t) == said(now_text);
+        if same(text) && was.is_none_or(|t| same(&t)) && !waits(old.id) {
+            out.push(Kept {
+                path: (*path).to_owned(),
+                note: format!("{}: {}", new.code, new.title),
+                tests: tests.into_iter().collect(),
+            });
+        }
+    }
+    out
 }
 
 /// The same for two versions, without a run of any test.
 pub(crate) fn kept_since(now: &Snapshot, before: &Snapshot) -> Vec<Kept> {
     let changed = changed(now, before);
     let changed = changed.iter().map(String::as_str).collect();
-    kept(now, before, &compared(now, before, &changed).points)
+    kept(now, before, &compared(now, before, &changed).lost)
 }
 
 /// Compares the checkout with an earlier version, and runs the tests of the touched rules.
@@ -897,7 +910,7 @@ pub fn look_again(
 
     let compared = compared(now, before, &changed);
     first.extend(compared.points);
-    first.extend(kept(now, before, &first).into_iter().map(|k| {
+    first.extend(kept(now, before, &compared.lost).into_iter().map(|k| {
         let more = match k.tests.len() {
             1 => String::new(),
             n => format!(" and {} more", n - 1),
@@ -1075,7 +1088,9 @@ impl Finish {
             elsewhere.is_none() || now.files.get(path).is_some_and(|f| f.uncommitted)
         };
         self.changed.retain(|p| own(p));
-        self.first.retain(|p| own(&p.path));
+        // That one is about a note which did not change.
+        self.first
+            .retain(|p| p.why == Why::NoteKept || own(&p.path));
     }
 
     pub(crate) fn verdict(&self) -> Verdict {

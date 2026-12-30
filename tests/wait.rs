@@ -549,8 +549,12 @@ fn a_note_that_was_saved_with_its_rewritten_test_is_not_named() {
     place.code("b", "one");
     place.write("b", "tests/pump.rs", &test(2));
     let named = || {
-        let text = place.good("b", &["check", "--since", "HEAD"]);
-        text.contains(&format!("  {OLD} ({CODE}: "))
+        let all = [["--since", "HEAD"], ["--review", "--since=HEAD"]].map(|args| {
+            let text = place.run("b", &["check", args[0], args[1]]).1;
+            text.contains(&format!("{CODE}: "))
+        });
+        assert_eq!(all[0], all[1], "both say the same");
+        all[0]
     };
     assert!(named());
     // Git counts whole seconds.
@@ -561,9 +565,34 @@ fn a_note_that_was_saved_with_its_rewritten_test_is_not_named() {
     place.good("b", &["save", "--wait", "Twice"]);
     assert_eq!(place.read("b", OLD), note(1, 1, "It pumps."));
     assert!(!named(), "its new text waits");
+    place.git("b", &["switch", "--quiet", "--detach"]);
+    assert!(!named(), "also without a branch, as in CI");
+    place.git("b", &["switch", "--quiet", "b"]);
     place.good("b", &["save", "--drop", CODE]);
     assert!(named());
-    place.write("b", OLD, &note(1, 1, "It pumps twice."));
+    place.git("b", &["add", "tests"]);
+    place.git("b", &["commit", "--quiet", "-m", "two"]);
+    let named = |since: &str| {
+        let text = place.good("b", &["check", "--since", since]);
+        text.contains(&format!("{CODE}: "))
+    };
+    let tagged = |text: &str| note(1, 1, text).replace("by:", "tags: [x]\nby:");
+    place.write("b", OLD, &tagged("It pumps."));
+    place.good("b", &["save", "Tag"]);
+    assert!(named("HEAD~1"), "its text is as before");
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    place.write("b", OLD, &tagged("It pumps twice."));
     place.good("b", &["save", "Twice"]);
-    assert!(!named(), "it is shared, so both versions have it");
+    assert!(!named("HEAD~1"), "it is shared, so both versions have it");
+
+    // The main branch moves on, and the work with it.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    place.git("m", &["commit", "--quiet", "--allow-empty", "-m", "x"]);
+    place.git("m", &["push", "--quiet", "origin", "main"]);
+    place.git("b", &["fetch", "--quiet", "origin"]);
+    place.git(
+        "b",
+        &["rebase", "--quiet", "HEAD~2", "--onto", "origin/main"],
+    );
+    assert!(!named("HEAD~1"), "a rebase keeps when the work was written");
 }

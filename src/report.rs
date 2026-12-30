@@ -863,7 +863,7 @@ fn compared(files: &Snapshot, since: Option<&Snapshot>, before: Option<&Path>) -
     if let Some(then) = began {
         let kept = kept_since(files, then);
         if !kept.is_empty() {
-            text += "\nTEST CHANGED, but not the note that it checks. Does the note still say what the test expects? If not, correct it\n";
+            text += "\nTEST CHANGED OR GONE, but not the note that it checked. Is the note still right? If not, correct it\n";
         }
         for note in kept {
             let _ = writeln!(text, "  {} ({})", note.path, plain(&note.note));

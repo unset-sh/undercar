@@ -744,7 +744,7 @@ fn a_rewritten_test_names_the_note_that_it_checks() {
     let review = || repo.run(&["check", "--review"], "").1;
     let silent = |why: &str| {
         for text in [check(), review(), repo.summary().1] {
-            assert!(!text.contains("that it checks"), "{why}:\n{text}");
+            assert!(!text.contains("that it checked"), "{why}:\n{text}");
         }
     };
     silent("nothing changed");
@@ -754,7 +754,7 @@ fn a_rewritten_test_names_the_note_that_it_checks() {
     has(
         &check(),
         &[
-            "\nTEST CHANGED, but not the note that it checks. ",
+            "\nTEST CHANGED OR GONE, but not the note that it checked. ",
             &format!("\n  {NOTE} (WA-01-01-01-220-001: How fast?)\n      {TESTS}#starts_slowly\n"),
             &format!("\n  {decision} (WA-01-01-01-520-001: Why so slow?)\n      {TESTS}#other\n"),
         ],
@@ -762,13 +762,13 @@ fn a_rewritten_test_names_the_note_that_it_checks() {
     has(
         &review(),
         &[
-            "the note that it checks was not",
+            "the note that it checked is as before",
             &format!("WA-01-01-01-220-001: How fast? ({TESTS}#starts_slowly)"),
         ],
     );
     has(
         &repo.summary().1,
-        &["**A test was changed, but not the note that it checks.**"],
+        &["**A test was changed or removed, but not the note that it checked.**"],
     );
 
     // Whoever changed the note too has thought of it.
@@ -788,6 +788,20 @@ fn a_rewritten_test_names_the_note_that_it_checks() {
     let more = GOOD.replace(more, &format!("{more}    assert!(true);\n"));
     repo.write(TESTS, &more);
     silent("one more line");
+
+    repo.write(TESTS, &GOOD.replace("starts_slowly", "starts_calmly"));
+    silent("a new name");
+    repo.write(TESTS, &GOOD.replace("#[test]", "#[test]\n#[ignore]"));
+    silent("only switched off");
+    let named = [
+        rewritten.replace("starts_slowly", "starts_calmly"),
+        rewritten.replace("#[test]", "#[test]\n#[ignore]"),
+        String::new(),
+    ];
+    for text in named {
+        repo.write(TESTS, &text);
+        has(&check(), &["(WA-01-01-01-220-001: How fast?)"]);
+    }
 
     // A note that no longer counts asks for nothing.
     repo.write(TESTS, &rewritten);
