@@ -15,7 +15,7 @@ use crate::{
 };
 use pulldown_cmark::{Event, Parser, Tag};
 use std::{
-    cell::OnceCell,
+    cell::RefCell,
     collections::{BTreeMap, BTreeSet},
     fs,
     io::Write,
@@ -242,7 +242,7 @@ fn goes_on(line: &str) -> bool {
 }
 
 /// Gives a field of a header one line with this value, in place of all that it had.
-fn set(text: &str, name: &str, value: &str) -> String {
+pub(crate) fn set(text: &str, name: &str, value: &str) -> String {
     let end = match text.split_inclusive('\n').next() {
         Some(first) if first.ends_with("\r\n") => "\r\n",
         _ => "\n",
@@ -592,27 +592,40 @@ impl Checkout {
         }
     }
 
+    /// The branches that have a task, as far as was known here before anything is fetched. A
+    /// person who said that a task was given up can only have meant one of them.
+    pub fn holders(&self, code: &str) -> Result<Vec<String>> {
+        if self.config.branch.is_some() {
+            let Some(code) = Code::parse(code) else {
+                return Ok(Vec::new());
+            };
+            return Notes::new(&self.root, &self.config)?.holders(&code);
+        }
+        let notes = self.notes().0.into_iter();
+        let notes = notes.filter(|n| n.header.code == code);
+        Ok(notes.filter_map(|n| n.header.scope).collect())
+    }
+
     /// Writes down that a task is worked on here, and tells the others at once if the notes have a
-    /// branch of their own. `by` is a person who said that it may start.
+    /// branch of their own. `by` is a person who said that it may start. The task may be taken
+    /// from those in `given_up`.
     pub fn start(
         &self,
         code: &str,
         by: Option<&str>,
-        take_over: bool,
+        given_up: &[String],
         limit: Duration,
     ) -> Result<String> {
         let notes = self.notes().0;
         let note = one(&notes, code)?;
-        if Code::parse(code).is_none_or(|c| c.kind != need::KIND) {
-            return Err(format!("{code} is no task").into());
-        }
+        let parsed = Code::parse(code).filter(|c| c.kind == need::KIND);
+        let parsed = parsed.ok_or_else(|| format!("{code} is no task"))?;
         if by == Some("agent") {
             return Err("only a person can say that a suggested task may start".into());
         }
         let scope = self.scope(code)?;
-        // Whoever may take it over saw one branch there, and not one that came in between.
-        let first = OnceCell::new();
-        let check = |text: &str| -> Result<()> {
+        let from = RefCell::new(None);
+        let check = |text: &str, shared: bool| -> Result<()> {
             let (h, _) = Header::parse(text)?;
             if h.is_archived() {
                 return Err(
@@ -622,45 +635,58 @@ impl Checkout {
             if h.status == "proposed" && by.is_none() {
                 return Err(format!("{code} is only a suggestion so far. If a person said yes to it, add --by with their name, or owner").into());
             }
-            let agreed = take_over && *first.get_or_init(|| h.scope.clone()) == h.scope;
-            let Some(old) = h.scope.as_deref().filter(|s| *s != scope && !agreed) else {
+            let Some(old) = h.scope.as_deref().filter(|s| *s != scope && shared) else {
                 return Ok(());
             };
             let branch = Scope::parse(old)?.branch.unwrap_or(old);
-            let taken = branch::since(&self.root, &self.config, &note.path, old);
+            if given_up.iter().any(|g| g == old) {
+                from.replace(Some(tasks::name(branch)));
+                return Ok(());
+            }
             let others = Others::new(&self.root);
+            let taken = branch::taken(&self.root, &self.config);
             // One that is not here may be new and not pushed yet.
-            match tasks::branch_state(others.as_ref(), branch, taken.as_ref()) {
+            match tasks::branch_state(others.as_ref(), branch, taken.get(code)) {
                 (Some(Left::Merged), _) => Ok(()),
-                (_, state) => Err(format!("{code} is worked on at the branch {branch}, {state}. Nothing was changed. Take other work, or ask the person you work for whether that was given up. undercar task start --help says how to take it over then").into()),
+                (_, state) => Err(format!("{code} is worked on at the branch {}, {state}. Nothing was changed. Take other work, or ask the person you work for whether that was given up. undercar task start --help says how to take it over then", tasks::name(branch)).into()),
             }
         };
         let edit = |text: &str| self.claimed(text, &note.path, &scope, by);
-        let whole = format!("{code} is worked on here now, in {}", note.path);
-        let inside = note.path.strip_prefix(&format!("{}/", self.config.notes));
-        let (Some(_), Some(inside)) = (&self.config.branch, inside) else {
-            let text = self.read(&note.path).ok_or("cannot read the note")?;
-            check(&text)?;
-            fs::write(self.root.join(&note.path), edit(&text)?)?;
-            return Ok(format!(
-                "{whole}. Others see it once you commit and push that\n"
-            ));
-        };
-        let claim = Claim {
-            check: &check,
-            edit: &edit,
-            why: &format!("Start {code}"),
-        };
-        let notes = Notes::new(&self.root, &self.config)?;
-        Ok(match notes.claim(inside, note.header.id, &claim, limit)? {
-            Seen::Everyone => format!("{whole}. Others can see it\n"),
-            Seen::Clone => {
-                format!("{whole}. Every folder of this repository on this machine can see it\n")
+        let (seen, path) = match self.config.branch {
+            Some(_) => {
+                let claim = Claim {
+                    code: &parsed,
+                    id: note.header.id,
+                    check: &check,
+                    edit: &edit,
+                    why: &format!("Start {code}"),
+                };
+                let notes = Notes::new(&self.root, &self.config)?;
+                let (seen, path) = notes.claim(&claim, limit)?;
+                let seen = match seen {
+                    Seen::Everyone => ". Others can see it\n".into(),
+                    Seen::Clone => {
+                        ". Every folder of this repository on this machine can see it\n".into()
+                    }
+                    Seen::Here(why) => format!(
+                        "\nTaken on this machine only, and others can't see it yet: {why}\n"
+                    ),
+                };
+                (seen, format!("{}/{path}", self.config.notes))
             }
-            Seen::Here(why) => {
-                format!("{whole}\nTaken on this machine only, and others can't see it yet: {why}\n")
+            None => {
+                let text = self.read(&note.path).ok_or("cannot read the note")?;
+                check(&text, true)?;
+                fs::write(self.root.join(&note.path), edit(&text)?)?;
+                let seen = ". Others see it once you commit and push that\n";
+                (seen.into(), note.path.clone())
             }
-        })
+        };
+        let from = from.take().map(|b| format!(", taken from the branch {b}"));
+        Ok(format!(
+            "{code} is worked on here now, in {path}{}{seen}",
+            from.unwrap_or_default()
+        ))
     }
 
     /// The text of a task that the branch in `scope` has, and that a person agreed to.

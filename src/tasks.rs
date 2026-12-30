@@ -180,19 +180,30 @@ pub(crate) fn branch_state(
     (state, words)
 }
 
-fn taken(files: &Snapshot, path: &str, h: &Header) -> Option<(u64, String)> {
-    let config = files.config.as_ref()?;
-    branch::since(files.root(), config, path, h.scope.as_deref()?)
+/// When each task was taken, by code.
+fn taken(files: &Snapshot) -> BTreeMap<String, (u64, String)> {
+    let config = files.config.as_ref();
+    config
+        .map(|c| branch::taken(files.root(), c))
+        .unwrap_or_default()
+}
+
+/// Words of others for a line of an answer. They cannot start a line of their own.
+fn line(words: &str) -> String {
+    short(&words.replace(char::is_control, " "), PART)
+}
+
+/// A branch as an answer names it.
+pub(crate) fn name(branch: &str) -> String {
+    match others::plain(branch) {
+        true => line(branch),
+        false => "with an unusual name".into(),
+    }
 }
 
 impl Task<'_> {
     fn branch(&self) -> Option<&str> {
         Scope::parse(self.header.scope.as_deref()?).ok()?.branch
-    }
-
-    /// When its branch took it, in seconds and in words.
-    fn taken(&self, files: &Snapshot) -> Option<(u64, String)> {
-        taken(files, self.path, &self.header)
     }
 
     /// `state` says how it stands with its branch, if that is another one.
@@ -205,7 +216,7 @@ impl Task<'_> {
             let _ = writeln!(out, "  {words}");
         };
         if let Some((branch, state)) = self.branch().zip(state) {
-            line(format!("On the branch {branch}, {state}"));
+            line(format!("On the branch {}, {state}", name(branch)));
         }
         if !self.after.is_empty() {
             line(format!("Waits for: {}", self.after.join("; ")));
@@ -246,6 +257,10 @@ pub fn list(files: &Snapshot) -> String {
     let all = open(&known);
     let others = Others::new(files.root());
     let own = need::branch(files);
+    let taken = match all.iter().any(|t| t.branch().is_some()) {
+        true => taken(files),
+        false => BTreeMap::new(),
+    };
     let mut parts: [Vec<String>; 5] = Default::default();
     for task in &all {
         let mine = task.branch().is_some() && task.branch() == own.as_deref();
@@ -257,8 +272,8 @@ pub fn list(files: &Snapshot) -> String {
             _ => 3,
         };
         let state = task.branch().filter(|_| !mine);
-        let state =
-            state.map(|branch| branch_state(others.as_ref(), branch, task.taken(files).as_ref()).1);
+        let state = state
+            .map(|branch| branch_state(others.as_ref(), branch, taken.get(&task.header.code)).1);
         parts[at].push(task.show(files, state.as_ref()));
     }
     let mut out = match all.len() {
@@ -319,28 +334,28 @@ pub(crate) fn brief(files: &Snapshot) -> (String, Vec<String>) {
     let own = need::branch(files);
     let busy = all.iter().filter_map(|t| {
         let branch = t.branch().filter(|b| Some(*b) != own.as_deref())?;
-        Some((t, branch, t.taken(files)))
+        Some((t, branch))
     });
     let mut busy: Vec<_> = busy.collect();
     if busy.is_empty() {
         return (out, Vec::new());
     }
     // The last one taken comes first. One without a time is so new that nobody shared it.
-    busy.sort_by_key(|(_, _, taken)| {
-        std::cmp::Reverse(taken.as_ref().map_or(u64::MAX, |(time, _)| *time))
-    });
+    let taken = taken(files);
+    let when = |task: &Task| taken.get(&task.header.code);
+    busy.sort_by_key(|(task, _)| std::cmp::Reverse(when(task).map_or(u64::MAX, |t| t.0)));
     let others = Others::new(files.root());
     let (mut lines, mut paths, mut more) = (String::new(), Vec::new(), false);
-    for (task, branch, taken) in &busy {
+    for (task, branch) in &busy {
         if paths.len() == BUSY {
             more = true;
             break;
         }
-        let (state, words) = branch_state(others.as_ref(), branch, taken.as_ref());
+        let (state, words) = branch_state(others.as_ref(), branch, when(task));
         if matches!(state, Some(Left::Merged)) {
             continue;
         }
-        let title = short(&task.header.title, PART);
+        let (title, branch) = (line(&task.header.title), name(branch));
         let _ = writeln!(
             lines,
             "- {} {title}: on the branch {branch}, {words}",
@@ -382,8 +397,7 @@ pub(crate) fn how(files: &Snapshot, path: &str) -> Option<String> {
         Some(branch) if need::branch(files).as_deref() == Some(branch) => return None,
         Some(branch) => {
             let others = Others::new(files.root());
-            let taken = taken(files, path, &h);
-            let state = branch_state(others.as_ref(), branch, taken.as_ref()).1;
+            let state = branch_state(others.as_ref(), branch, taken(files).get(code)).1;
             let _ = writeln!(out, "{code} is worked on at the branch {branch}, {state}.");
         }
         None if h.status == "proposed" => {

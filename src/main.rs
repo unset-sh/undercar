@@ -843,12 +843,16 @@ fn command(args: &clap::ArgMatches) -> Result<bool> {
         let word = |key: &str| args.get_one::<String>(key).map(String::as_str);
         let code = word("CODE").unwrap();
         if step == "start" {
+            let given_up = match args.get_flag("take-over") {
+                true => checkout.holders(code)?,
+                false => Vec::new(),
+            };
             if let Some(trouble) = checkout.refresh(WAIT)? {
                 eprint!("{trouble}");
             }
             // What the others did can have changed the files.
             let checkout = Checkout::open()?;
-            let text = checkout.start(code, word("by"), args.get_flag("take-over"), WAIT)?;
+            let text = checkout.start(code, word("by"), &given_up, WAIT)?;
             let after = tasks::waiting(&Snapshot::worktree()?, code);
             print!("{text}{}", after.unwrap_or_default());
             return Ok(true);

@@ -289,11 +289,12 @@ pub(crate) fn left(files: &Snapshot) -> Vec<String> {
     let Some(others) = Others::new(files.root()) else {
         return Vec::new();
     };
+    let config = files.config.as_ref();
+    let taken = config.map(|c| branch::taken(files.root(), c));
+    let taken = taken.unwrap_or_default();
     let found = found.filter_map(|(path, _, h)| {
         let scope = Scope::parse(h.scope.as_deref()?).ok()?;
-        let config = files.config.as_ref();
-        let taken = config.and_then(|c| branch::since(files.root(), c, path, h.scope.as_deref()?));
-        let what = match others.state(scope.branch?, taken.map(|t| t.0))? {
+        let what = match others.state(scope.branch?, taken.get(&h.code).map(|t| t.0))? {
             // Whoever wrote it may not have pushed the branch yet.
             Left::Gone if young(&h) => return None,
             Left::Gone => "is not here",
