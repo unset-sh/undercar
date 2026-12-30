@@ -579,7 +579,7 @@ pub fn watch(here: &Here) -> Result<()> {
     let (all, _) = rows(&here.root, Some(repository))?;
     let mut out = std::io::stdout();
     for row in &all[all.len().saturating_sub(RECENT)..] {
-        writeln!(out, "{}", line(row))?;
+        println!("{}", line(row));
     }
     if !out.is_terminal() {
         return Ok(());

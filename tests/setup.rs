@@ -1270,3 +1270,30 @@ fn files_that_a_formatter_changed_are_not_out_of_date() {
             .any(|(path, _)| path.to_string().contains("hooks.json"))
     );
 }
+
+#[test]
+fn a_reader_who_stops_early_breaks_nothing() {
+    let repo = Repo::new(&[]);
+    for args in [["status"], ["read"], ["watch"], ["--version"]] {
+        let want = repo.run(&args).status.code();
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let mut command = Command::new(env!("CARGO_BIN_EXE_undercar"));
+        command.args(args).current_dir(repo.0.path());
+        command.env("UNDERCAR_HOME", repo.0.path().join(".git/home"));
+        let out = command
+            .stdout(writer)
+            .stderr(std::process::Stdio::piped())
+            .output()
+            .unwrap();
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(!error.contains("panicked"), "{args:?}: {error}");
+        assert_eq!(out.status.code(), want, "{args:?}: {error}");
+    }
+}
+
+#[test]
+fn it_says_its_version() {
+    let text = Repo::new(&[]).good(&["--version"]);
+    assert_eq!(text, format!("undercar {}\n", env!("CARGO_PKG_VERSION")));
+}

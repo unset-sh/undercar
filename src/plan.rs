@@ -21,6 +21,8 @@ use std::{
 const PLACES: usize = 3;
 const FORM: &str = "Write it like: no text `NAME` in `PATH`, or test `NAME` in `PATH`";
 
+const TICK: &str = "once it is so, tick it off with [x]";
+
 /// One line of the list.
 pub(crate) struct Line {
     /// As the note has it, without its tick.
@@ -33,6 +35,8 @@ pub(crate) struct Line {
 struct Promise {
     /// Whether it has to be there, or gone.
     there: bool,
+    /// Whether a test stands in a sentence. What the sentence says about it takes a tick as well.
+    loose: bool,
     what: What,
 }
 
@@ -67,7 +71,7 @@ fn path(raw: &str) -> Option<String> {
 }
 
 /// `` no text `a` in `b` ``, `` text `a` ``, `` no file `a` ``, `` package `a` `` or
-/// `` test `a` in `b` ``.
+/// `` test `a` in `b` ``, the last also inside a sentence.
 fn promise(line: &str) -> Option<Result<Promise, ()>> {
     let first = line.chars().next()?;
     let line = first.to_lowercase().to_string() + &line[first.len_utf8()..];
@@ -76,13 +80,22 @@ fn promise(line: &str) -> Option<Result<Promise, ()>> {
         Some(rest) => (false, rest),
         None => (true, line),
     };
+    // The test of a sentence that marks nothing else, so that no second one is missed.
+    let sentence = || match line.split('`').collect::<Vec<_>>()[..] {
+        [_, name, " in ", place, _] if there && !name.trim().is_empty() => Some(Promise {
+            there,
+            loose: true,
+            what: What::Test(name.to_owned(), path(place)?),
+        }),
+        _ => None,
+    };
     let (kind, rest) = rest.split_once(' ')?;
     if !matches!(kind, "text" | "file" | "package" | "test") {
-        // Only the exact form gets the test run, and a tick must not stand in for that.
+        // A tick must not stand in for a run of the test.
         let before = line.split('`').next().unwrap_or_default().to_lowercase();
         let mut words = before.split(|c: char| !c.is_alphanumeric());
         let test = words.any(|w| matches!(w, "test" | "tests")) && line.contains("` in `");
-        return test.then_some(Err(()));
+        return test.then(|| sentence().ok_or(()));
     }
     let text = kind == "text";
     let Some(rest) = rest.strip_prefix('`') else {
@@ -107,7 +120,10 @@ fn promise(line: &str) -> Option<Result<Promise, ()>> {
             }
             None => Some(What::File(place(rest)?)),
         });
-    Some(what.map(|what| Promise { there, what }).ok_or(()))
+    let loose = false;
+    let exact = what.map(|what| Promise { there, loose, what });
+    let found = exact.or_else(|| sentence().filter(|_| kind == "test"));
+    Some(found.ok_or(()))
 }
 
 /// Which part of a note the reader is in.
@@ -792,6 +808,11 @@ pub(crate) struct Proof {
     pub checked: usize,
     /// How many lines only have a tick, because nothing else can tell.
     pub ticked: usize,
+    /// How many sentences have a tick and name a test that passes. Whether the test shows what the
+    /// sentence says, only the tick tells.
+    pub passed: usize,
+    /// Lines whose test nothing here could run, so that only a tick and words stand for them.
+    pub not_run: Vec<String>,
 }
 
 /// Compares a task with the files and runs the tests that it names. `told` if whoever asks also
@@ -819,9 +840,7 @@ pub(crate) fn prove(files: &Snapshot, path: &str, told: bool, limit: Duration) -
                 continue;
             }
             None => {
-                let text = &line.text;
-                out.open
-                    .push(format!("{text} (once it is so, tick it off with [x])"));
+                out.open.push(format!("{} ({TICK})", line.text));
                 continue;
             }
             Some(Err(())) => {
@@ -834,7 +853,7 @@ pub(crate) fn prove(files: &Snapshot, path: &str, told: bool, limit: Duration) -
         if let What::Test(name, path) = &promise.what
             && let Ok(test) = test(files, name, path)
         {
-            tests.push((line, test));
+            tests.push(((line, promise.loose), test));
             continue;
         }
         match promise.state(files) {
@@ -848,14 +867,20 @@ pub(crate) fn prove(files: &Snapshot, path: &str, told: bool, limit: Duration) -
     }
     let (lines, tests): (Vec<_>, Vec<_>) = tests.into_iter().unzip();
     let said = named::run(files, &tests, Instant::now() + limit, &Away::default());
-    for (line, said) in lines.into_iter().zip(said) {
+    for ((line, loose), said) in lines.into_iter().zip(said) {
         let why = match said {
+            Said::Passed if loose && !line.ticked => format!("its test passes, {TICK}"),
+            Said::Passed if loose => {
+                out.passed += 1;
+                continue;
+            }
             Said::Passed => {
                 out.checked += 1;
                 continue;
             }
             Said::Unknown(_) if told && line.ticked => {
                 out.ticked += 1;
+                out.not_run.push(line.text.clone());
                 continue;
             }
             Said::Unknown(why) => format!(
@@ -885,6 +910,10 @@ mod tests {
             "no package `pg`",
             "package `@scope/name`.",
             "test `it stops` in `src/pump.test.ts`",
+            "Test: `a` in `b`",
+            "The test `a` in `b` passes",
+            "A test fails without the change: `a` in `b`.",
+            "test `a` in `b`, which fails without the change",
         ] {
             assert!(matches!(promise(good), Some(Ok(_))), "{good}");
         }
@@ -901,10 +930,9 @@ mod tests {
             "no package `a b`",
             "package `a` in `b`",
             "test `a`",
-            "Test: `a` in `b`",
-            "tests `a` in `b`",
-            "The test `a` in `b` passes",
-            "Unit test `a` in `b`",
+            "tests `a` in `b` and `c` in `d`",
+            "The tests `a` and `c` in `b`",
+            "The test `a` in `../b` passes",
             "no test `a` in `b`",
         ] {
             assert!(matches!(promise(wrong), Some(Err(()))), "{wrong}");

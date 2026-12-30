@@ -453,6 +453,7 @@ pub fn done(
     let mut why = Vec::new();
     for (n, how) in [
         (proof.checked, "checked by Undercar"),
+        (proof.passed, "ticked off with a test that passes"),
         (proof.ticked, "only ticked off"),
     ] {
         if n > 0 {
@@ -474,5 +475,15 @@ pub fn done(
     }
     let out = checkout.done(code, &commit, &why)?;
     let after = waiting(files, code).unwrap_or_default();
-    Ok((format!("{out}Done at {commit}: {why}\n{after}"), true))
+    let mut not_run = String::new();
+    for line in &proof.not_run {
+        let _ = writeln!(
+            not_run,
+            "- Undercar could not run the test, so only your word stands for it: {line}"
+        );
+    }
+    Ok((
+        format!("{out}Done at {commit}: {why}\n{not_run}{after}"),
+        true,
+    ))
 }

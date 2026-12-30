@@ -398,14 +398,17 @@ fn a_tick_does_not_stand_in_for_a_test_that_gave_no_answer() {
     let (code, path) = repo.task("Stop the pump", &["--by", "owner", "--done-when", test]);
     let good = repo.read(&path).replace("[ ]", "[x]");
     let done = ["task", "done", &code];
-    for wrong in [
-        "Test: `it_stops` in `src/lib.rs`",
-        "the test `it_stops` in `src/lib.rs` passes",
-    ] {
-        repo.write(&path, &good.replace(test, wrong));
-        let text = repo.bad(&done);
-        assert!(text.contains("not understood"), "{text}");
-    }
+    // In a sentence, the test runs as well.
+    let sentence = "The pump stops: test `it_stops` in `src/lib.rs`, which is new.";
+    repo.write(&path, &good.replace(test, sentence));
+    let text = repo.bad(&done);
+    assert!(text.contains("it fails: still running"), "{text}");
+    repo.write(
+        &path,
+        &good.replace(test, "tests `it_stops` and `b` in `src/lib.rs`"),
+    );
+    let text = repo.bad(&done);
+    assert!(text.contains("not understood"), "{text}");
     repo.write(&path, &good);
     let toml = repo.read("Cargo.toml");
     repo.write(
@@ -426,6 +429,41 @@ fn a_tick_does_not_stand_in_for_a_test_that_gave_no_answer() {
     );
     let text = repo.bad(&["task", "done", &code, "--proof", "It looks good"]);
     assert!(text.contains(test), "{text}");
+}
+
+#[test]
+fn a_sentence_about_a_test_takes_the_test_and_a_tick() {
+    let repo = Repo::new();
+    let test = "The pump stops: test `it_stops` in `src/lib.rs`";
+    let (code, path) = repo.task("Stop the pump", &["--by", "owner", "--done-when", test]);
+    let done = ["task", "done", &code, "--proof", "Heard nothing"];
+    let text = repo.bad(&done);
+    assert!(text.contains("it fails: still running"), "{text}");
+    repo.write("src/lib.rs", &LIB.replace("false", "true"));
+    let text = repo.bad(&done);
+    assert!(
+        text.contains("its test passes, once it is so, tick it off"),
+        "{text}"
+    );
+    // One that can't run is named before and after someone vouches for it.
+    let toml = repo.read("Cargo.toml");
+    let broken = format!("{toml}\n[dependencies]\nnone = {{ path = \"none\" }}\n");
+    repo.write("Cargo.toml", &broken);
+    let text = repo.bad(&done);
+    assert!(text.contains("can't run it"), "{text}");
+    let ticked = repo.read(&path).replace("[ ]", "[x]");
+    repo.write(&path, &ticked);
+    let text = repo.good(&done);
+    assert!(text.contains(&format!("stands for it: {test}")), "{text}");
+
+    let (code, path) = repo.task("Stop it again", &["--by", "owner", "--done-when", test]);
+    repo.write("Cargo.toml", &toml);
+    repo.write(&path, &repo.read(&path).replace("[ ]", "[x]"));
+    let text = repo.good(&["task", "done", &code]);
+    assert!(
+        text.contains("1 line ticked off with a test that passes"),
+        "{text}"
+    );
 }
 
 #[test]
