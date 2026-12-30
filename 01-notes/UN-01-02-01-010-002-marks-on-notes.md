@@ -23,6 +23,7 @@ It runs `undercar mark NAME wrong "WHY"`, `useless` or `right`, and the next age
 - **It counts only for the words that it was made about.** Once someone changes the visible text, old marks are over by themselves, so nobody has to clean up. A new link, header or file name changes nothing.
 - **A rule is never shortened or moved down.** An agent can say that it is wrong or useless, but only a person changes it.
 - **One agent has one voice for each note.** Its later mark replaces the earlier one.
+- **An agent can take back its own mark** with `undercar mark NAME withdraw`, with or without a reason. The file of the mark leaves the notes branch, so whoever gets the newest notes no longer sees it. An earlier mark that it replaced does not come back. The answer to each mark names this command. Nobody can withdraw the mark of another session, only answer a doubt with `right`.
 - **Each mark is a small file in `marks/` of the notes branch,** with the ID of the note, the reason and the time. So agents never change the same file, and a mark is shared at once, without a pull request. It names no person and no session. The reason is as public as the notes. An agent hears that before it writes one, and a text that looks like a secret is refused.
 - **Guides, skills and other files can be marked too,** a guide or skill by its name. No agent is shown these marks. `undercar log` lists all of them for whoever improves the notes, and `undercar check` names doubts about notes that a change touches.
 
@@ -39,7 +40,8 @@ Behind each note, an agent sees whether a person or an agent wrote it and what s
 ## Limits
 
 - Nobody checks whether a mark is right. A wrong one costs the next agent a look.
-- Without a session of a client, each call counts as another agent.
+- Without a session of a client, each call counts as another agent, and none of them can withdraw a mark. Nor can anyone withdraw a mark on a file that was renamed or deleted since, or on a note with a broken header.
+- A withdrawn mark stays in the Git history of the notes. An agent that already saw it is not told.
 - Any change of the visible text ends a doubt, also one that doesn't answer it.
 - In a release build, a mark took 4 seconds in this repository, most of it for reading the notes before and after.
 - No agent has used marks in real work yet.
