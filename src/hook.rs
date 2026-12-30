@@ -542,31 +542,29 @@ pub(crate) fn related<'a>(files: &Snapshot, index: &'a Index, path: &str) -> BTr
     all.filter(|p| *p != path && guidance(files, p)).collect()
 }
 
-/// Whether the code that a link cites is no longer there or has changed.
+/// Whether the lines that a link cites are no longer there or have changed. A link to a whole file
+/// at a commit still shows what it means after the file is removed, so it casts no doubt on a note.
 fn outdated(link: &Link) -> bool {
     let lines = link.pin.as_ref().is_some_and(|p| p.lines.is_some());
-    link.trust == Trust::Gone || lines && link.trust == Trust::Changed
+    lines && matches!(link.trust, Trust::Changed | Trust::Gone)
 }
 
-/// Whether code that a note cites has changed, seen from `path`. Lines count in every file. A
-/// whole file elsewhere does not, because a note can name a file that was removed on purpose.
-fn stale(index: &Index, note: &str, path: &str) -> bool {
-    let lines = |l: &Link| l.pin.as_ref().is_some_and(|p| p.lines.is_some());
-    let mut all = index.from(note).filter(|l| lines(l) || l.to == path);
-    all.any(outdated)
+/// Whether code that a note cites has changed or is gone.
+fn stale(index: &Index, note: &str) -> bool {
+    index.from(note).any(outdated)
 }
 
-/// What to say about the code that a note cites, seen from `path`. Empty if all is well.
-pub(crate) fn citations(files: &Snapshot, index: &Index, note: &str, path: &str) -> &'static str {
+/// What to say about the code that a note cites. Empty if all is well.
+pub(crate) fn citations(files: &Snapshot, index: &Index, note: &str) -> &'static str {
     // Nobody expects the text of a repository that is not connected.
     let unseen = |l: &Link| {
         let own = |p: &Pin| p.lines.is_some() && p.repo.eq_ignore_ascii_case(&files.name);
         l.trust == Trust::Unverified && l.pin.as_ref().is_some_and(own)
     };
-    let gone = |l: &Link| l.trust == Trust::Gone;
-    if stale(index, note, path) {
+    let old = |trust| index.from(note).any(|l| outdated(l) && l.trust == trust);
+    if old(Trust::Changed) {
         ", cites code that has changed since"
-    } else if index.from(note).any(gone) {
+    } else if old(Trust::Gone) {
         ", cites a file that is gone"
     } else if index.from(note).any(unseen) {
         ", cites code that cannot be checked here"
@@ -602,7 +600,7 @@ fn elsewhere(
         };
         let lead = lead(text, LEAD).unwrap_or_default();
         // The situation is still the same, but the advice may be old.
-        let old = citations(files, index, other, "");
+        let old = citations(files, index, other);
         let _ = writeln!(
             out,
             "  In another situation: {} {lead} ({other}{old})",
@@ -637,15 +635,14 @@ pub(crate) fn standing(
 
 /// One note as an agent sees it. If the code that it cites has changed, only its title is left,
 /// because the rest may be wrong by now. A rule still holds, and the change may break it.
-/// `at` is the file from which the note is seen, or nothing. `file` is the one that brought it up.
+/// `file` is the one that brought it up.
 pub(crate) fn line(
     files: &Snapshot,
     index: &Index,
     path: &str,
-    at: &str,
     file: Option<&str>,
 ) -> Option<String> {
-    let old = stale(index, path, at);
+    let old = stale(index, path);
     let text = files.text(path)?;
     let (h, _) = Header::parse(text).ok()?;
     let known = Standing::of(files, text, &h);
@@ -670,7 +667,7 @@ pub(crate) fn line(
     if let Some(lead) = lead(text, LEAD).filter(|_| whole) {
         let _ = write!(out, " {lead}");
     }
-    let mut words = citations(files, index, path, at).to_owned();
+    let mut words = citations(files, index, path).to_owned();
     if let Some(file) = idle {
         words += &marks::shortened(known.useless(file));
     }
@@ -750,8 +747,8 @@ pub(crate) fn about(
     let here: Vec<_> = notes.iter().take(NOTES).map(|(from, _)| *from).collect();
     for from in &here {
         // A link to a whole file says nothing about its text, and almost every file changes.
-        let old = stale(index, from, path);
-        out += &line(files, index, from, path, Some(path))?;
+        let old = stale(index, from);
+        out += &line(files, index, from, Some(path))?;
         out += &elsewhere(files, index, from, &here, &seen);
         told.push(((*from).to_owned(), old));
     }
@@ -814,8 +811,8 @@ pub(crate) fn finding(
         1 => String::new(),
         _ => format!(". All: undercar links {path}"),
     };
-    let old = stale(index, note, path);
-    let words = citations(files, index, note, path);
+    let old = stale(index, note);
+    let words = citations(files, index, note);
     let known = Standing::of(files, files.text(note)?, h);
     let status = match h.status.as_str() {
         "current" => "",
@@ -910,12 +907,12 @@ pub(crate) fn practice(
             continue;
         };
         let known = Standing::of(files, text, h);
-        let old = stale(index, note, path);
+        let old = stale(index, note);
         let status = match h.status.as_str() {
             "current" => "",
             status => &format!("{status}, "),
         };
-        let words = citations(files, index, note, path);
+        let words = citations(files, index, note);
         parts.push(format!(
             "{what}: {} [{status}{}{words}] undercar read {}",
             h.title,
@@ -983,10 +980,10 @@ fn testing(files: &Snapshot, index: &Index, path: &str, rows: &[&Row]) -> Option
                 "How tests run here: {} [{}{}] undercar read {}",
                 h.title,
                 standing(files, index, note, &h, &known),
-                citations(files, index, note, path),
+                citations(files, index, note),
                 h.code
             );
-            new = Some((note.to_owned(), stale(index, note, path)));
+            new = Some((note.to_owned(), stale(index, note)));
         }
         // Such as how long one of them takes. Each test brings one line, and only once.
         let mut lines = Vec::new();
@@ -1055,8 +1052,8 @@ pub(crate) fn undecided(
     let all: Vec<_> = from.into_iter().filter(open).collect();
     let (mut out, mut told) = (String::new(), Vec::new());
     for note in all.iter().take(OPEN) {
-        out += &line(files, index, note, path, Some(path)).unwrap_or_default();
-        told.push(((*note).to_owned(), stale(index, note, path)));
+        out += &line(files, index, note, Some(path)).unwrap_or_default();
+        told.push(((*note).to_owned(), stale(index, note)));
     }
     if all.len() > OPEN {
         let _ = writeln!(
@@ -1440,12 +1437,12 @@ fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
         if !new || !(binding(&files, note) || is_question(note)) {
             continue;
         }
-        text += &line(&files, &index, note, "", None).unwrap_or_default();
+        text += &line(&files, &index, note, None).unwrap_or_default();
         let known = |p: &str| seen.contains(p) || rows.iter().any(|r| r.target == p);
         text += &elsewhere(&files, &index, note, &asked, known);
         last += &open_requirements(&files, note).unwrap_or_default();
         last += &tasks::how(&files, note).unwrap_or_default();
-        rows.push(shown(log, TOOL, note, "", age(stale(&index, note, ""))));
+        rows.push(shown(log, TOOL, note, "", age(stale(&index, note))));
     }
     for path in paths.into_iter().take(FILES) {
         let known = |note: &str| seen.contains(note) || rows.iter().any(|r| r.target == note);
@@ -1555,8 +1552,8 @@ fn again(log: &Log) -> Result<(Option<String>, Vec<Row>)> {
     let (mut text, mut rows) = (String::new(), Vec::new());
     for row in order.iter().take(AGAIN) {
         // The code may have changed since the note was shown.
-        text += &line(&files, &index, &row.target, &row.detail, None).unwrap_or_default();
-        let old = age(stale(&index, &row.target, &row.detail));
+        text += &line(&files, &index, &row.target, None).unwrap_or_default();
+        let old = age(stale(&index, &row.target));
         rows.push(shown(log, TOOL, &row.target, &row.detail, old));
     }
     if !text.is_empty() {

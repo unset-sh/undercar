@@ -1041,15 +1041,21 @@ fn old_code_is_named_on_every_way_to_a_note() {
             "{text}"
         );
     }
-    // A file that a note cites as a whole may be gone on purpose.
-    repo.write(
-        note,
-        &two.replace("#L2", "").replace("pump.rs, ", "valve.rs, "),
-    );
+    // A link to a whole file at a commit still shows what it means once the file is removed.
+    let valve = two.replace("pump.rs, ", "valve.rs, ");
+    repo.write(note, &valve.replace("#L2", ""));
     fs::remove_file(repo.0.path().join("src/pump.rs")).unwrap();
     for text in ways("d") {
-        assert!(text.contains(", cites a file that is gone"), "{text}");
+        assert!(
+            text.contains("220-001") && !text.contains(", cites"),
+            "{text}"
+        );
         assert!(text.contains("protect the"), "{text}");
+    }
+    // Lines are cited because they say what holds now, so without their file the note is in doubt.
+    repo.write(note, &valve);
+    for text in ways("e") {
+        assert!(text.contains(", cites a file that is gone"), "{text}");
     }
 }
 

@@ -587,7 +587,7 @@ pub fn search(files: &Snapshot, question: &str, filter: &Filter) -> Result<Strin
         let _ = write!(out, "\n{}. ", n + 1);
         if let Some(title) = &hit.title {
             let index = indexes.entry(at).or_insert_with(|| Index::build(there));
-            let old = hook::citations(there, index, &p.path, "");
+            let old = hook::citations(there, index, &p.path);
             let _ = write!(out, "{title}{old}\n   ");
         }
         out += &place(&path, Some((p.start, p.end)));
