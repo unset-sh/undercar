@@ -638,8 +638,12 @@ impl Run<'_> {
             argv.push(format!("--junitxml={report}"));
             argv.extend(["-k".into(), names.join(" or ")]);
             argv.extend(paths);
+            // Not a program that only starts pytest, such as Poetry. The copy could hide what it
+            // needs itself.
             #[cfg(unix)]
-            if let Some(start) = self.listening(&here, &argv[0]) {
+            if argv[0] == "pytest"
+                && let Some(start) = self.listening(&here, "pytest")
+            {
                 argv.splice(..1, start);
             }
             argv
@@ -1035,7 +1039,6 @@ mod unit {
     }
 
     #[cfg(unix)]
-    #[cfg(unix)]
     #[test]
     fn only_a_plain_first_line_of_python_is_changed() {
         let to = |line: &str| deaf(format!("{line}\nimport sys\n").as_bytes()).map(|w| w.join(" "));
@@ -1059,6 +1062,7 @@ mod unit {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn colors_and_links_of_a_terminal_are_left_out() {
         let print = r"printf '\033[1;31mred\033[0m \033]8;;https://a.b\033\\link\033]8;;\033\\\n\033]0;open\nred'";

@@ -1550,15 +1550,10 @@ fn a_pytest_that_ignores_pythonpath_proves_a_test_too() {
         ],
     );
     let programs = tempfile::tempdir().unwrap();
-    let pytest = programs.path().join("pytest");
-    let all = fs::Permissions::from_mode(0o755);
-    // `-E` as pipx writes it.
-    for options in ["-E", "-sE", "-I"] {
-        let text = format!(
-            "#!{python} {options}\nimport sys\nfrom pytest import console_main\nsys.exit(console_main())\n"
-        );
-        fs::write(&pytest, text).unwrap();
-        fs::set_permissions(&pytest, all.clone()).unwrap();
+    let run = |name: &str, options: &str, code: &str| {
+        let program = programs.path().join(name);
+        fs::write(&program, format!("#!{python} {options}\n{code}")).unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
         let out = Command::new(env!("CARGO_BIN_EXE_undercar"))
             .args(["check", "--summary"])
             .current_dir(repo.0.path())
@@ -1566,11 +1561,21 @@ fn a_pytest_that_ignores_pythonpath_proves_a_test_too() {
             .env("PATH", format!("{}:{path}", programs.path().display()))
             .output()
             .unwrap();
+        fs::remove_file(&program).unwrap();
         has(
             &String::from_utf8(out.stdout).unwrap(),
             &["**1 new or changed test failed on the old code and passed on the new:** `test_fix`"],
         );
+    };
+    let code = "import sys\nfrom pytest import console_main\nsys.exit(console_main())\n";
+    // `-E` as pipx writes it.
+    for options in ["-E", "-sE", "-I"] {
+        run("pytest", options, code);
     }
+    // One that only starts pytest keeps its options, because the copy could hide what it needs.
+    repo.write("poetry.lock", "");
+    let poetry = "import os, sys\nassert sys.flags.ignore_environment\nos.execv(sys.executable, [sys.executable, '-m', *sys.argv[2:]])\n";
+    run("poetry", "-E", poetry);
 }
 
 #[cfg(unix)]
