@@ -4,7 +4,7 @@
 use crate::{
     Result,
     finish::{changed, explains},
-    git,
+    git, git_output,
     links::Source,
     near::is_code,
     report::count,
@@ -139,6 +139,65 @@ fn later(files: &Snapshot, root: &Path, report: &str) -> Option<String> {
     let mut code = files.files.keys().filter(|p| !explains(p) && *p != report);
     code.find(|p| modified(&root.join(p)).is_some_and(|t| t > written))
         .cloned()
+}
+
+/// The file that may have been deleted after a report was written. Nothing says when a file went,
+/// only when its folder last gained or lost one. A file that was in no commit and is not staged
+/// goes unseen.
+fn deleted(files: &Snapshot, base: &str, report: &str) -> Result<Option<String>> {
+    let root = files.root();
+    let Some(written) = modified(&root.join(report)) else {
+        return Ok(None);
+    };
+    let place = root.to_string_lossy();
+    // Names of files need not be UTF-8.
+    let run = |args: &[&str]| -> Result<Vec<u8>> {
+        let out = git_output(&[&["-C", &place], args].concat())?;
+        match out.status.success() {
+            true => Ok(out.stdout),
+            false => Err(String::from_utf8_lossy(&out.stderr).into_owned().into()),
+        }
+    };
+    let quiet = "--no-show-signature";
+    let moves = ["log", "-g", quiet, "--date=unix", "--format=%H %gd", "HEAD"];
+    let moves = run(&moves).unwrap_or_default();
+    let moves = String::from_utf8_lossy(&moves);
+    // What was already gone from the commit that the report was made on, went before it. Commits
+    // since then count also if an amend replaced them.
+    let (mut on, mut since) = (base, BTreeSet::from(["HEAD"]));
+    for line in moves.lines() {
+        let Some((commit, time)) = line.split_once(" HEAD@{") else {
+            continue;
+        };
+        if time
+            .trim_end_matches('}')
+            .parse()
+            .is_ok_and(|t: u64| t < written)
+        {
+            on = commit;
+            break;
+        }
+        since.insert(commit);
+    }
+    let names = ["--no-renames", "--name-only", "-z"];
+    let mut all = run(&[&["diff", "--diff-filter=D"], &names[..], &[on, "--"]].concat())?;
+    let since: Vec<_> = since.into_iter().collect();
+    let log = [&["log", "-m", quiet, "--format="], &names[..], &since];
+    all.extend(run(&[&log.concat()[..], &["--not", on, "--"]].concat())?);
+    all.extend(run(&["ls-files", "--deleted", "-z"])?);
+    let later = |name: &&[u8]| {
+        let Ok(path) = gix::path::from_byte_slice(name) else {
+            return false;
+        };
+        let path = root.join(path);
+        let mut folders = path.ancestors().skip(1);
+        // A folder that lost its last file is often gone as well.
+        fs::symlink_metadata(&path).is_err()
+            && folders.find_map(modified).is_some_and(|t| t > written)
+    };
+    let text = |name: &[u8]| String::from_utf8_lossy(name).into_owned();
+    let mut all = all.split(|b| *b == 0).filter(|n| !n.is_empty());
+    Ok(all.find(|n| !explains(&text(n)) && later(n)).map(text))
 }
 
 /// Whether the folder is a checkout of its own. It then has to be the version before the change.
@@ -287,6 +346,13 @@ pub(crate) fn reports(now: &Snapshot, then: &Snapshot, folder: &Path) -> Result<
             out.unsure.push(why);
             continue;
         }
+        let doubt = deleted(now, &then.commit.to_string(), report)?;
+        if let Some(path) = &doubt {
+            out.unsure.push(format!(
+                "{report} from now may be older than the deletion of {path}. Run the tool again, and if this line stays, commit the deletion first"
+            ));
+        }
+        let sure = out.gone.len();
         let paths = [Paths::of(then, &folder, report), Paths::new(now, report)];
         let done = match (kind(old), kind(new)) {
             ((Kind::Tests, old), (Kind::Tests, new)) => tests([old, new], &paths, report, &mut out),
@@ -297,6 +363,12 @@ pub(crate) fn reports(now: &Snapshot, then: &Snapshot, folder: &Path) -> Result<
         };
         if let Err(why) = done {
             out.unsure.push(format!("{report} was not compared: {why}"));
+        }
+        // A problem that is new stays one, because an old report is only a guess.
+        if doubt.is_some() {
+            let gone = out.gone.split_off(sure);
+            let gone = gone.iter().map(|line| format!("maybe gone: {line}"));
+            out.unsure.extend(gone);
         }
     }
     if !seen {

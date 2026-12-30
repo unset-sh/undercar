@@ -337,6 +337,146 @@ fn reports_about_other_code_are_not_compared() {
     }
 }
 
+/// Sets the time of a file or folder to this many seconds ago.
+fn age(path: &Path, seconds: u64) {
+    let then = std::time::SystemTime::now() - std::time::Duration::from_secs(seconds);
+    fs::File::open(path).unwrap().set_modified(then).unwrap();
+}
+
+#[test]
+fn a_report_older_than_a_deletion_is_not_compared() {
+    let one = |inside| junit(&[("one", inside)]);
+    // Files are 90 seconds old and the report 60. What a step deletes, went just now.
+    let start = |lib: &[&str]| {
+        let repo = Repo::new();
+        let at = repo.here.path();
+        fs::create_dir_all(at.join("lib/deep")).unwrap();
+        for path in lib {
+            repo.write(path, "x = 1\n");
+        }
+        git(at, &["add", "."]);
+        git(at, &["commit", "--quiet", "--amend", "-m", "one"]);
+        repo.reports("junit.xml", &one(FAILED), &one(""));
+        let own = [".undercar.toml", ".gitignore", "a.rs", "lib/deep", "lib"];
+        for path in lib.iter().chain(&own) {
+            age(&at.join(path), 90);
+        }
+        age(&at.join("junit.xml"), 60);
+        repo
+    };
+    let gone = "gone (1)\n    test k one failed before, and passes";
+    type Step = fn(&Path);
+    let steps: [(&str, Step); 6] = [
+        ("lib/b.py", |at| {
+            fs::remove_file(at.join("lib/b.py")).unwrap()
+        }),
+        ("lib/b.py", |at| {
+            git(at, &["checkout", "--quiet", "-b", "work"]);
+            git(at, &["rm", "--quiet", "lib/b.py"]);
+            git(at, &["commit", "--quiet", "-m", "two"]);
+        }),
+        ("lib/b.py", |at| git(at, &["mv", "lib/b.py", "lib/c.py"])),
+        // The folder goes with its only file.
+        ("lib/deep/ä.py", |at| {
+            fs::remove_dir_all(at.join("lib/deep")).unwrap();
+        }),
+        // It came and went on this branch, so the version before never had it.
+        ("lib/new.py", |at| {
+            git(at, &["checkout", "--quiet", "-b", "work"]);
+            fs::write(at.join("lib/new.py"), "").unwrap();
+            git(at, &["add", "."]);
+            git(at, &["commit", "--quiet", "-m", "two"]);
+            git(at, &["rm", "--quiet", "lib/new.py"]);
+            git(at, &["commit", "--quiet", "-m", "three"]);
+        }),
+        // No commit of this branch names it any more.
+        ("lib/new.py", |at| {
+            fs::write(at.join("lib/new.py"), "").unwrap();
+            git(at, &["checkout", "--quiet", "-b", "work"]);
+            git(at, &["add", "."]);
+            git(at, &["commit", "--quiet", "-m", "two"]);
+            git(at, &["rm", "--quiet", "lib/new.py"]);
+            git(
+                at,
+                &["commit", "--quiet", "--amend", "--allow-empty", "-m", "two"],
+            );
+        }),
+    ];
+    for (path, step) in steps {
+        let repo = start(&["lib/b.py", "lib/a.py", "lib/deep/ä.py"]);
+        let (text, _) = repo.check();
+        assert!(text.contains(gone), "{text}");
+        step(repo.here.path());
+        let (text, _) = repo.check();
+        let why = format!("junit.xml from now may be older than the deletion of {path}");
+        assert!(text.contains(&why) && !text.contains("gone ("), "{text}");
+        assert!(text.contains("maybe gone: test k one failed"), "{text}");
+        // An old report is only a guess, so a new failure still counts.
+        repo.reports("junit.xml", &one(""), &one(FAILED));
+        age(&repo.here.path().join("junit.xml"), 60);
+        let (text, good) = repo.check();
+        assert!(text.contains(&why) && !good, "{text}");
+        assert!(
+            text.contains("test k one fails, and passed before"),
+            "{text}"
+        );
+    }
+
+    // Text that only explains is no code, and a file that went before the report is no reason.
+    let repo = start(&["lib/b.py", "lib/a.py", "lib/read.md"]);
+    let at = repo.here.path();
+    fs::remove_file(at.join("lib/read.md")).unwrap();
+    let (text, _) = repo.check();
+    assert!(text.contains(gone), "{text}");
+    fs::remove_file(at.join("lib/b.py")).unwrap();
+    age(&at.join("lib"), 70);
+    let (text, _) = repo.check();
+    assert!(text.contains(gone), "{text}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_deleted_file_with_an_odd_name_does_not_stop_the_check() {
+    use std::os::unix::ffi::OsStrExt;
+    let repo = Repo::new();
+    let odd = repo
+        .here
+        .path()
+        .join(std::ffi::OsStr::from_bytes(b"a\xff.py"));
+    fs::write(&odd, "").unwrap();
+    git(repo.here.path(), &["add", "."]);
+    git(repo.here.path(), &["commit", "--quiet", "-m", "two"]);
+    let one = |inside| junit(&[("one", inside)]);
+    repo.reports("junit.xml", &one(FAILED), &one(""));
+    fs::remove_file(odd).unwrap();
+    for path in ["junit.xml", "a.rs", ".gitignore", ".undercar.toml"] {
+        age(&repo.here.path().join(path), 60);
+    }
+    let (text, _) = repo.check();
+    assert!(
+        text.contains("may be older than the deletion of a\u{fffd}.py"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_deletion_committed_before_the_report_is_no_reason_to_doubt_it() {
+    let repo = Repo::new();
+    let at = repo.here.path();
+    git(at, &["checkout", "--quiet", "-b", "work"]);
+    git(at, &["rm", "--quiet", "a.rs"]);
+    git(at, &["commit", "--quiet", "-m", "two"]);
+    let one = |inside| junit(&[("one", inside)]);
+    repo.reports("junit.xml", &one(FAILED), &one(""));
+    // Another tool writes its file into the same folder later.
+    let ahead = std::time::SystemTime::now() + std::time::Duration::from_secs(30);
+    let set = |path: &Path, time| fs::File::open(path).unwrap().set_modified(time).unwrap();
+    set(&at.join("junit.xml"), ahead);
+    set(at, ahead + std::time::Duration::from_secs(30));
+    let (text, _) = repo.check();
+    assert!(text.contains("failed before, and passes"), "{text}");
+}
+
 #[test]
 fn the_page_for_a_pull_request_has_all_three() {
     let repo = Repo::new();
