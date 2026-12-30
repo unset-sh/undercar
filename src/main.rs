@@ -508,10 +508,12 @@ fn checkout_command() -> Command {
         )
         .subcommand(
             Command::new("mark")
-                .about("Tell the next agents that a note, guide or skill is wrong, useless or right. The reason is shared at once, like a note")
+                .about("Tell the next agents that a note, guide or skill is wrong, useless or right, or take back your own mark. The reason is shared at once, like a note")
                 .arg(arg!(<TARGET> "A note's code, the name of a guide or skill, or a path"))
-                .arg(arg!(<VERDICT> "What it was").value_parser(marks::Verdict::NAMES))
-                .arg(arg!(<WHY> "What is wrong, why it did not help, or how you checked it"))
+                .arg(arg!(<VERDICT> "What it was, or withdraw to take back what you said")
+                    .value_parser(["wrong", "useless", "right", marks::WITHDRAW]))
+                .arg(arg!([WHY] "What is wrong, why it did not help, or how you checked it. Only withdraw needs none")
+                    .required_if_eq_any(marks::Verdict::NAMES.map(|v| ("VERDICT", v))))
                 .arg(arg!(--file <PATH> "Where it was useless, if not at the file that brought it up")),
         )
         .subcommand(
@@ -697,8 +699,18 @@ fn command(args: &clap::ArgMatches) -> Result<bool> {
     if name == "mark" {
         let word = |key: &str| args.get_one::<String>(key).map(String::as_str);
         let need = |key: &str| word(key).unwrap_or_default();
-        let says = marks::Verdict::parse(need("VERDICT")).ok_or("expected a verdict")?;
         let files = Snapshot::worktree()?;
+        if need("VERDICT") == marks::WITHDRAW {
+            if word("file").is_some() {
+                return Err(
+                    "withdraw takes back the whole mark, for every file. Leave out --file".into(),
+                );
+            }
+            let (text, good) = marks::withdraw(&files, need("TARGET"), word("WHY"), WAIT)?;
+            print!("{text}");
+            return Ok(good);
+        }
+        let says = marks::Verdict::parse(need("VERDICT")).ok_or("expected a verdict")?;
         let (text, good) = marks::mark(
             &files,
             need("TARGET"),

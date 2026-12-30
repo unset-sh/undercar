@@ -391,6 +391,22 @@ impl<'a> Notes<'a> {
         }
     }
 
+    /// Whether the folder has a file, or had it when it was last saved.
+    pub fn has(&self, path: &str) -> bool {
+        let saved = || self.git().tree("HEAD").is_ok_and(|t| t.contains_key(path));
+        self.folder.join(path).exists() || saved()
+    }
+
+    /// Whether a file was taken out here, and the shared notes still have it as far as this
+    /// machine knows.
+    pub fn leaves(&self, path: &str) -> bool {
+        let git = self.git();
+        let there = |commit: &str| git.tree(commit).is_ok_and(|t| t.contains_key(path));
+        let base = git.run(&["merge-base", "HEAD", FREE]);
+        // One that was never here only came with a fetch.
+        !self.has(path) && there(FREE) && base.is_ok_and(|b| there(&b))
+    }
+
     fn read(&self, path: &str) -> Option<String> {
         fs::read_to_string(self.folder.join(path)).ok()
     }
@@ -1306,6 +1322,21 @@ impl<'a> Notes<'a> {
     /// Shares the edits that have a reason, each reason in a commit of its own, and puts changed
     /// rules on branches for pull requests, one for each reason. Edits without one stay here.
     pub fn save(&self, edits: &[Edit], limit: Duration) -> Result<Report> {
+        self.save_without(None, edits, limit)
+    }
+
+    /// Takes a mark out of the shared notes. No other file may leave them.
+    pub fn withdraw(&self, mark: &str, why: &str, limit: Duration) -> Result<Report> {
+        self.save_without(Some((mark, why)), &[], limit)
+    }
+
+    /// Saves edits, and also takes out a mark if one is given, with the reason.
+    fn save_without(
+        &self,
+        mark: Option<(&str, &str)>,
+        edits: &[Edit],
+        limit: Duration,
+    ) -> Result<Report> {
         if !mounted(self.root, self.config) {
             return Err("there is no notes folder here yet. Run undercar sync".into());
         }
@@ -1336,7 +1367,10 @@ impl<'a> Notes<'a> {
         let head = git.id("HEAD").ok_or("the notes folder has no commit")?;
         self.check_commits(&head, &git.id(FREE).ok_or("no notes branch")?)?;
         let (rules, ours) = (self.rules()?, git.tree(&head)?);
-        if let Some(path) = self.lost()?.first() {
+        let mut lost = self.lost()?;
+        // Whoever deleted the file of the mark by hand wanted the same.
+        lost.retain(|p| mark.is_none_or(|(m, _)| m != p));
+        if let Some(path) = lost.first() {
             return Err(format!(
                 "nothing was saved. {path} is gone, and notes are archived instead of deleted. undercar sync brings it back"
             ).into());
@@ -1354,6 +1388,22 @@ impl<'a> Notes<'a> {
                 return Err(format!(
                     "nothing was saved. {code} is an approved rule, and moving it to a type without approval would retire it. Archive it instead"
                 ).into());
+            }
+        }
+
+        if let Some((path, why)) = mark.filter(|(path, _)| !self.leaves(path)) {
+            let file = self.folder.join(path);
+            if !self.has(path) {
+                return Err("another call has already withdrawn this mark".into());
+            }
+            if file.exists() {
+                fs::remove_file(file)?;
+            }
+            self.record(why, &[path.to_owned()], &BTreeMap::new())?;
+            // Otherwise a later repair of the folder would bring it back from there.
+            match self.unsaved_tree()? {
+                Some(_) => self.keep()?,
+                None => drop(git.run(&["update-ref", "-d", &self.unsaved()?])),
             }
         }
 
@@ -1484,7 +1534,8 @@ impl<'a> Notes<'a> {
             text: out,
             // Whoever only had somebody else's draft here saved nothing. An edit that is no longer
             // one was saved by another call while this one waited.
-            good: good && (left.is_empty() || edits.iter().any(|e| e.why.is_some())),
+            good: good
+                && (mark.is_some() || left.is_empty() || edits.iter().any(|e| e.why.is_some())),
             lessons,
             saved,
         })
@@ -1772,7 +1823,12 @@ impl<'a> Notes<'a> {
             let names: BTreeSet<_> = names.split_terminator('\0').map(label).collect();
             let why = git.run(&["log", "-1", "--format=%s", commit])?;
             let names: Vec<_> = names.into_iter().collect();
-            let _ = writeln!(out, "  {}: {}", few(&names), crate::import::lines(&why));
+            let why = crate::import::lines(&why);
+            let _ = match names.is_empty() {
+                // It only took something out, and says so itself.
+                true => writeln!(out, "  {why}"),
+                false => writeln!(out, "  {}: {why}", few(&names)),
+            };
         }
         Ok(out)
     }
