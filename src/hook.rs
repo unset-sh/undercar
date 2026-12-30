@@ -1412,19 +1412,25 @@ fn asked(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<Ro
     }
     let mine = log.rows.iter().filter(|r| r.agent.is_empty());
     let seen: HashSet<&str> = mine.filter_map(Row::file).collect();
-    let mut free = String::new();
+    let mut free = (String::new(), Vec::new());
     // The agent can have gone over to another branch since the last time.
     if let Some((words, path)) = need::told(&files).filter(|(_, p)| !seen.contains(p.as_str())) {
         text += &words;
         rows.push(shown(log, TOOL, &path, "", ""));
     } else if first {
         text += &unrecorded(&files, log, &log.rows, false, &mut rows);
-        free = tasks::brief(&files).unwrap_or_default();
+        free = tasks::brief(&files);
     }
     let named = mentioned(prompt, cwd, &files, &log.here.root);
     // Whoever is given a task does not look for one.
     if !named.iter().any(|p| tasks::is_task(p)) {
-        text += &free;
+        text += &free.0;
+        rows.extend(free.1.into_iter().map(|target| Row {
+            tool: TOOL.into(),
+            target,
+            detail: tasks::TOLD.into(),
+            ..log.row(Event::Hint)
+        }));
     }
     let (notes, paths): (Vec<_>, Vec<_>) = named.iter().partition(|p| Code::of_file(p).is_some());
     let mut last = String::new();

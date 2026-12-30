@@ -2,6 +2,7 @@
 //! organization, a repository or a branch. A branch has at most one record: a task whose scope
 //! names it, for whoever goes on with the work.
 use crate::{
+    branch,
     codes::{Code, Config},
     guides::below_title,
     header::Header,
@@ -288,9 +289,12 @@ pub(crate) fn left(files: &Snapshot) -> Vec<String> {
     let Some(others) = Others::new(files.root()) else {
         return Vec::new();
     };
+    let config = files.config.as_ref();
+    let taken = config.map(|c| branch::taken(files.root(), c));
+    let taken = taken.unwrap_or_default();
     let found = found.filter_map(|(path, _, h)| {
         let scope = Scope::parse(h.scope.as_deref()?).ok()?;
-        let what = match others.state(scope.branch?)? {
+        let what = match others.state(scope.branch?, taken.get(&h.code).map(|t| t.0))? {
             // Whoever wrote it may not have pushed the branch yet.
             Left::Gone if young(&h) => return None,
             Left::Gone => "is not here",

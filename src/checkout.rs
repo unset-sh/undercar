@@ -1,7 +1,9 @@
 //! Commands that name, create and move notes in the current checkout.
-//! They edit files, say what they changed and never touch the Git index.
+//! They edit files, say what they changed and never touch the Git index. Only `start` also tells
+//! others, because two agents could take the same task otherwise.
 use crate::{
     Result,
+    branch::{self, Claim, Notes, Seen},
     codes::{self, Code, Config},
     git,
     header::{Header, declared},
@@ -9,14 +11,16 @@ use crate::{
     log,
     need::{self, Scope},
     others::{Left, Others},
-    report,
+    report, sync, tasks,
 };
 use pulldown_cmark::{Event, Parser, Tag};
 use std::{
+    cell::RefCell,
     collections::{BTreeMap, BTreeSet},
     fs,
     io::Write,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 pub struct Checkout {
@@ -588,72 +592,152 @@ impl Checkout {
         }
     }
 
-    /// Writes down that a task is worked on here. `by` is a person who said that it may start.
-    pub fn start(&self, code: &str, by: Option<&str>, take_over: bool) -> Result<String> {
+    /// The branches that have a task, as far as was known here before anything is fetched. A
+    /// person who said that a task was given up can only have meant one of them.
+    pub fn holders(&self, code: &str) -> Result<Vec<String>> {
+        if self.config.branch.is_some() {
+            let Some(code) = Code::parse(code) else {
+                return Ok(Vec::new());
+            };
+            return Notes::new(&self.root, &self.config)?.holders(&code);
+        }
+        let notes = self.notes().0.into_iter();
+        let notes = notes.filter(|n| n.header.code == code);
+        Ok(notes.filter_map(|n| n.header.scope).collect())
+    }
+
+    /// Writes down that a task is worked on here, and tells the others at once if the notes have a
+    /// branch of their own. `by` is a person who said that it may start. The task may be taken
+    /// from those in `given_up`.
+    pub fn start(
+        &self,
+        code: &str,
+        by: Option<&str>,
+        given_up: &[String],
+        limit: Duration,
+    ) -> Result<String> {
         let notes = self.notes().0;
         let note = one(&notes, code)?;
-        let h = &note.header;
-        if Code::parse(code).is_none_or(|c| c.kind != need::KIND) {
-            return Err(format!("{code} is no task").into());
-        }
-        if h.is_archived() {
-            return Err(
-                format!("{code} is put away. undercar restore {code} brings it back").into(),
-            );
-        }
+        let parsed = Code::parse(code).filter(|c| c.kind == need::KIND);
+        let parsed = parsed.ok_or_else(|| format!("{code} is no task"))?;
         if by == Some("agent") {
             return Err("only a person can say that a suggested task may start".into());
         }
-        if h.status == "proposed" && by.is_none() {
-            return Err(format!("{code} is only a suggestion so far. If a person said yes to it, add --by with their name, or owner").into());
-        }
         let scope = self.scope(code)?;
-        let old = h.scope.as_deref().filter(|s| *s != scope);
-        if let Some(old) = old
-            && !take_over
-        {
-            let branch = Scope::parse(old)?.branch.unwrap_or(old);
-            let others = Others::new(&self.root);
-            // One that is not here may be new and not pushed yet.
-            let free = others.as_ref().and_then(|o| o.state(branch));
-            let free = matches!(free, Some(Left::Merged));
-            if !free {
-                let last = others.and_then(|o| o.last(branch));
-                let last = last.map_or(
-                    "which nobody pushed so far or which is deleted".into(),
-                    |l| format!("last commit {l}"),
+        let from = RefCell::new(BTreeSet::new());
+        let check = |text: &str, shared: bool| -> Result<()> {
+            let (h, _) = Header::parse(text)?;
+            if h.is_archived() {
+                return Err(
+                    format!("{code} is put away. undercar restore {code} brings it back").into(),
                 );
-                return Err(format!("{code} is worked on at the branch {branch}, {last}. If that was given up, add --take-over").into());
             }
-        }
-        let mut text = self.read(&note.path).ok_or("cannot read the note")?;
-        text = set(&text, "scope", &serde_json::to_string(&scope)?);
+            if h.status == "proposed" && by.is_none() {
+                return Err(format!("{code} is only a suggestion so far. If a person said yes to it, add --by with their name, or owner").into());
+            }
+            let Some(old) = h.scope.as_deref().filter(|s| *s != scope && shared) else {
+                return Ok(());
+            };
+            let branch = Scope::parse(old)?.branch.unwrap_or(old);
+            if given_up.iter().any(|g| g == old) {
+                from.borrow_mut().insert(tasks::name(branch));
+                return Ok(());
+            }
+            let others = Others::new(&self.root);
+            let taken = branch::taken(&self.root, &self.config);
+            // One that is not here may be new and not pushed yet.
+            match tasks::branch_state(others.as_ref(), branch, taken.get(code)) {
+                (Some(Left::Merged), _) => Ok(()),
+                (_, state) => Err(format!("{code} is worked on at the branch {}, {state}. Nothing was changed. Take other work, or ask the person you work for whether that was given up. undercar task start --help says how to take it over then", tasks::name(branch)).into()),
+            }
+        };
+        let edit = |text: &str| self.claimed(text, &note.path, &scope, by);
+        let (seen, path) = match self.config.branch {
+            Some(_) => {
+                let claim = Claim {
+                    code: &parsed,
+                    id: note.header.id,
+                    check: &check,
+                    edit: &edit,
+                    why: &format!("Start {code}"),
+                };
+                let notes = Notes::new(&self.root, &self.config)?;
+                let (seen, path) = notes.claim(&claim, limit)?;
+                let seen = match seen {
+                    Seen::Everyone => ". Others can see it\n".into(),
+                    Seen::Clone => {
+                        ". Every folder of this repository on this machine can see it\n".into()
+                    }
+                    Seen::Here(why) => format!(
+                        "\nTaken on this machine only, and others can't see it yet: {why}\n"
+                    ),
+                };
+                (seen, format!("{}/{path}", self.config.notes))
+            }
+            None => {
+                let text = self.read(&note.path).ok_or("cannot read the note")?;
+                check(&text, true)?;
+                fs::write(self.root.join(&note.path), edit(&text)?)?;
+                let seen = ". Others see it once you commit and push that\n";
+                (seen.into(), note.path.clone())
+            }
+        };
+        let from: Vec<_> = from.take().into_iter().collect();
+        let from = match from.is_empty() {
+            true => String::new(),
+            false => format!(", taken from the branch {}", from.join(" and ")),
+        };
+        Ok(format!(
+            "{code} is worked on here now, in {path}{from}{seen}"
+        ))
+    }
+
+    /// The text of a task that the branch in `scope` has, and that a person agreed to.
+    fn claimed(&self, old: &str, path: &str, scope: &str, by: Option<&str>) -> Result<String> {
+        let (h, _) = Header::parse(old)?;
+        let mut all = h.by();
+        let mut text = match h.scope.as_deref() == Some(scope) {
+            true => old.to_owned(),
+            false => set(old, "scope", &serde_json::to_string(scope)?),
+        };
         if let Some(by) = by {
-            let mut all = h.by();
             if !all.contains(&by) {
                 all.push(by);
+                text = set(&text, "by", &serde_json::to_string(&all)?);
             }
-            text = set(&text, "by", &serde_json::to_string(&all)?);
-            text = set(&text, "status", "current");
+            if h.status != "current" {
+                text = set(&text, "status", "current");
+            }
         }
         let good = |(new, _): (Header, usize)| {
-            let mut all = h.by();
-            all.extend(by.filter(|b| !h.by().contains(b)));
             // Whatever way the header was written, nothing else may be lost.
-            new.scope.as_deref() == Some(&scope)
+            new.scope.as_deref() == Some(scope)
                 && new.by() == all
                 && (new.id, &new.code, &new.title) == (h.id, &h.code, &h.title)
                 && (&new.files, &new.based_on, &new.issue) == (&h.files, &h.based_on, &h.issue)
         };
         if !Header::parse(&text).is_ok_and(good) {
             return Err(format!(
-                "cannot edit the header of {}. Set scope: {scope:?} in it by hand, and status: current with the person under by if they said yes",
-                note.path
+                "cannot edit the header of {path}. Set scope: {scope:?} in it by hand, and status: current with the person under by if they said yes"
             )
             .into());
         }
-        fs::write(self.root.join(&note.path), text)?;
-        Ok(format!("{code} is worked on here now, in {}\n", note.path))
+        Ok(text)
+    }
+
+    /// Brings the newest notes before a command that depends on what others did. Returns what is
+    /// wrong, if something is.
+    pub fn refresh(&self, limit: Duration) -> Result<Option<String>> {
+        if self.config.branch.is_none() {
+            return Ok(None);
+        }
+        match sync::mode(&self.root, Some(&self.config), "notes") {
+            Ok(sync::Mode::Off) => return Ok(None),
+            Ok(_) => {}
+            Err(e) => return Ok(Some(format!("The notes were not fetched, because {e}\n"))),
+        }
+        let done = Notes::new(&self.root, &self.config)?.sync(limit)?;
+        Ok((!done.good).then_some(done.text))
     }
 
     /// Puts a task away as done at a commit, with what showed it.
