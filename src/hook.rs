@@ -1641,7 +1641,14 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
     rows.extend(known.map(|p| row(event, p)));
     rows.extend(fresh.iter().map(|p| row(Event::New, p)));
     let nothing = new.is_empty() && fresh.is_empty() && guided.is_empty();
-    if nothing && !first && !taken_over(log, agent) {
+    // Undercar can arrive after the task was given, as in a cloud session that builds it first. A
+    // helper's first tool doesn't count, because the agent that has the task has to hear of others.
+    let late = |rows: &[Row]| {
+        use Event::{Change, New, Open, Run, Start};
+        let acts = |r: &Row| matches!(r.event, Start | Run | Open | Change | New);
+        agent.is_empty() && !rows.iter().any(|r| r.agent.is_empty() && acts(r))
+    };
+    if nothing && !first && !late(&log.rows) && !taken_over(log, agent) {
         return Ok((None, rows));
     }
     let files = Snapshot::worktree_in(&log.here.root)?;
@@ -1672,6 +1679,19 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
         rows.push(row(Event::Shown, &path));
     } else if first {
         text += &unrecorded(&files, log, &now, false, &mut rows);
+    }
+    let has_task = need::told(&files).is_some();
+    if late(&now) && !has_task && files.config.as_ref().is_none_or(|c| c.task) {
+        let (words, told) = tasks::brief(&files);
+        text += &words;
+        // A tool that names no file of the repository leaves no line, and the text came again.
+        if late(&rows) {
+            rows.push(row(Event::Run, ""));
+        }
+        rows.extend(told.into_iter().map(|target| Row {
+            detail: tasks::TOLD.into(),
+            ..row(Event::Hint, &target)
+        }));
     }
     for path in &new {
         // After a shell command it is looked at again, because the command can build it.
