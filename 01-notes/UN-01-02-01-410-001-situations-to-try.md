@@ -24,6 +24,8 @@ Three reviews of changes to how notes are saved found 18 faults, and most came f
 - **Someone changes or corrects a text that another machine has just shared or taken out,** saved or not. The correction must win over the first text, also if it only deletes a line.
 - **The history of only one of the two branches was overwritten.** A command that needs the other one should go on.
 - **A machine that has an older copy** does the same step again later. It must see that it is done, and not bring the old text back.
+- **The process is killed while the server is slow.** Whatever was taken out of the folder for that moment has to be in Git under a name that somebody looks for. Better is not to touch the folder before the push is through.
+- **A commit in the notes folder that holds a rule,** made with Git alone and not sent yet. Each new way of sending has to take the rule out first, as `part_rules` does.
 - **A text that must be refused, with a line break in it.** In the JSON of a mark the break is written as `\n`, so a word after it begins with an `n` and a search for that word finds nothing. Check the words as they were typed too, and see that a refused mark leaves no file, because the next save would send it.
 
 **Seen with:** the reviews before [pull request 167](https://github.com/unset-sh/undercar/pull/167), [173](https://github.com/unset-sh/undercar/pull/173) and [189](https://github.com/unset-sh/undercar/pull/189), on 23 December 2026, and [277](https://github.com/unset-sh/undercar/pull/277) and [the one for waiting notes](https://github.com/unset-sh/undercar/pull/278) on 30 December. All these faults were repaired, most of them with a test in `tests/branch.rs` or `tests/feedback.rs`.
