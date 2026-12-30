@@ -238,7 +238,7 @@ fn rules(files: &Snapshot) -> BTreeMap<&str, (Header, &str)> {
 }
 
 /// The tests that name one of these codes.
-fn naming(files: &Snapshot, codes: &[&String]) -> Vec<Test> {
+pub(crate) fn naming(files: &Snapshot, codes: &[&String]) -> Vec<Test> {
     let names = |text: &str| codes.iter().any(|c| text.contains(c.as_str()));
     let sources = files
         .texts()

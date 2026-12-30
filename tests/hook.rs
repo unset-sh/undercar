@@ -2251,3 +2251,92 @@ fn a_lesson_is_asked_for_once_at_the_commit_after_a_review_led_to_repairs() {
     let text = commit(&repo);
     assert!(text.contains(ASK) && text.contains("410-004"), "{text}");
 }
+
+#[test]
+fn a_commit_brings_back_the_rules_and_situations_that_no_changed_test_covers() {
+    const RULE: &str = "WA-01-01-01-220-001";
+    const LIST: &str = "WA-01-01-01-410-002";
+    let settings = |more: &str| {
+        format!(
+            "name = \"org/water\"\nproduct = \"WA\"\n{more}\n[systems]\n01 = \"pumps\"\n\n[components]\n01-01-01 = {{ name = \"Pump\", holds = \"the pump\" }}\n"
+        )
+    };
+    let act = |repo: &Repo, agent: &str, tool: &str, input: Value| {
+        let call = json!({ "agent_id": agent, "tool_name": tool, "tool_input": input });
+        repo.hook("PreToolUse", call)
+    };
+    let edit = |repo: &Repo, file: &str| {
+        act(repo, "", "Edit", json!({ "file_path": file }));
+        let old = fs::read_to_string(repo.0.path().join(file)).unwrap_or_default();
+        repo.write(file, &(old + "// more\n"));
+    };
+    let commit = |repo: &Repo, agent: &str| {
+        let command = json!({ "command": "git add . && git commit -m x" });
+        act(repo, agent, "Bash", command)
+    };
+    let new = |more: &str| {
+        let repo = Repo::new();
+        repo.write(".undercar.toml", &settings(more));
+        repo.cite(2, "current", "410");
+        let list = "undercar/WA-01-01-01-410-002-slow.md";
+        let text = fs::read_to_string(repo.0.path().join(list)).unwrap();
+        repo.write(list, &(text + "\n- **Twice.**\n- **Dry.**\n- **Cold.**\n"));
+        // It tells what happened once, and has nothing to try.
+        repo.cite(3, "current", "410");
+        repo.write("tests/pump.rs", "#[test]\nfn runs() {}\n");
+        repo.commit("notes");
+        repo
+    };
+
+    let repo = new("");
+    assert!(!commit(&repo, "").contains(RULE), "nothing changed");
+    edit(&repo, "src/valve.rs");
+    assert!(!commit(&repo, "").contains(RULE), "no note is about it");
+    edit(&repo, "src/pump.rs");
+    let text = commit(&repo, "");
+    let rule = format!("- {RULE} Why does the pump start slowly? Five steps protect the seal.");
+    assert!(text.contains(&rule), "{text}");
+    assert!(text.contains(&format!("- {LIST} Why")), "{text}");
+    assert!(!text.contains("410-003"), "{text}");
+    assert!(!commit(&repo, "").contains(RULE), "once");
+    // A helper that commits has heard none of it.
+    let text = commit(&repo, "helper");
+    assert!(text.contains(RULE) && text.contains(LIST), "{text}");
+    // What is committed was looked at then.
+    repo.commit("pump");
+    assert!(!commit(&repo, "other").contains(RULE));
+
+    // A script changes files, and the commit is the first call that sees it.
+    let repo = new("");
+    act(&repo, "", "Read", json!({ "file_path": "src/pump.rs" }));
+    act(&repo, "", "Bash", json!({ "command": "./change.sh" }));
+    repo.write("src/pump.rs", "// other\nfn start() { run(5) }\n");
+    assert!(commit(&repo, "").contains(RULE));
+
+    // A changed test counts if it names the note, and any other does not.
+    for (test, silent) in [
+        ("#[test]\nfn dry() {}\n".to_owned(), false),
+        (format!("/// {RULE}\n#[test]\nfn dry() {{}}\n"), true),
+    ] {
+        let repo = new("");
+        edit(&repo, "src/pump.rs");
+        edit(&repo, "tests/pump.rs");
+        repo.write("tests/pump.rs", &test);
+        let text = commit(&repo, "");
+        assert_eq!(!text.contains(RULE), silent, "{text}");
+        assert!(text.contains(LIST), "{text}");
+    }
+    // A test in the changed code itself was not necessarily touched.
+    let repo = new("");
+    repo.write(
+        "src/pump.rs",
+        &format!("/// {RULE}\n#[test]\nfn dry() {{}}\n"),
+    );
+    repo.commit("test");
+    edit(&repo, "src/pump.rs");
+    assert!(commit(&repo, "").contains(RULE));
+
+    let repo = new("[hooks]\nfinish = false\n");
+    edit(&repo, "src/pump.rs");
+    assert!(!commit(&repo, "").contains(RULE), "switched off");
+}
