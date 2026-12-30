@@ -40,6 +40,8 @@ A reason belongs to a group of notes. If one decision changed five notes, one se
 - **What somebody edited before an agent's session began stays unsaved** unless the agent names it, because it can be a draft, and a saved note is public. Edits that a person makes later in the same folder are not recognised.
 - **A commit with Git or an editor in the notes folder counts too.** Its message is the reason, and the next `undercar sync`, `undercar save` or session shares it. Rules are taken out of such a commit and go to a pull request.
 
+**One command shares without a save:** [`undercar task start`](../04-interfaces/UN-04-01-01-010-009-open-tasks.md) sends at once who has a task, and nothing else.
+
 ## Without GitHub
 
 Everything works on one machine, with another server or with none.

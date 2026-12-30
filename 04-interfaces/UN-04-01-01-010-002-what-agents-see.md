@@ -19,7 +19,7 @@ What an earlier agent left unfinished, the rules and requirements that its task 
 
 | Moment | What the agent sees |
 | --- | --- |
-| A person gives the first task | Up to 2 open handoffs from the last 30 days, each with its first sentences, what `Did not work`, and how many commits the main branch got since in files that it names. Then a line that says how many rules and decisions about files there are, and that they appear by themselves. If the branch has no task, also how many [open tasks](UN-04-01-01-010-009-open-tasks.md) can start |
+| A person gives the first task | Up to 2 open handoffs from the last 30 days, each with its first sentences, what `Did not work`, and how many commits the main branch got since in files that it names. Then a line that says how many rules and decisions about files there are, and that they appear by themselves. If the branch has no task, also how many [open tasks](UN-04-01-01-010-009-open-tasks.md) can start, and up to 5 that other branches have |
 | A task names a file or a note | Up to 3 rules, decisions or tasks for each of up to 3 files, and up to 3 named notes. For each file also the lines about its runbook, findings and tests, as below. Last, what a named task (type 120) still has to meet, from its list under `**Done when:**`, and who has it or how to start it |
 | A person writes again and something changed | [What changed since](#what-changed-since-it-last-looked) among the files and notes that the agent saw |
 | The first task or tool on a branch, also after a change of branch | [The need behind the branch](#the-need-behind-a-branch), if somebody wrote it down |
