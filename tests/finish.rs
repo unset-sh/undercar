@@ -793,9 +793,16 @@ fn a_rewritten_test_names_the_note_that_it_checks() {
     silent("a new name");
     repo.write(TESTS, &GOOD.replace("#[test]", "#[test]\n#[ignore]"));
     silent("only switched off");
+    repo.write(
+        TESTS,
+        &format!("mod new {{\n#[test]\nfn other() {{}}\n}}\n{GOOD}"),
+    );
+    silent("another one with the same name");
     let named = [
         rewritten.replace("starts_slowly", "starts_calmly"),
         rewritten.replace("#[test]", "#[test]\n#[ignore]"),
+        GOOD.replace("#[test]", "#[test]\n#[ignore]")
+            .replace("    assert", "    let odd = 1;\n    assert"),
         String::new(),
     ];
     for text in named {

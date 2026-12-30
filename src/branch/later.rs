@@ -88,6 +88,10 @@ impl Later {
         Header::parse(&self.text).ok().map(|(h, _)| h.id)
     }
 
+    pub(crate) fn text(&self) -> &str {
+        &self.text
+    }
+
     pub fn code(&self) -> String {
         label(&self.note)
     }

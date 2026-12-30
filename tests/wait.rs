@@ -596,3 +596,37 @@ fn a_note_that_was_saved_with_its_rewritten_test_is_not_named() {
     );
     assert!(!named("HEAD~1"), "a rebase keeps when the work was written");
 }
+
+#[test]
+fn a_saved_header_or_file_name_hides_no_rewritten_test() {
+    let place = Place::new();
+    let test =
+        |name: &str, n: u8| format!("#[test]\nfn {name}() {{\n    assert_eq!(1, {n});\n}}\n");
+    let of = |name: &str| {
+        let guard = format!("checked_by: [\"tests/pump.rs#{name}\"]\nby:");
+        note(1, 1, "It pumps.").replace("by:", &guard)
+    };
+    place.write("b", "tests/pump.rs", &test("one", 1));
+    place.git("b", &["add", "tests"]);
+    place.code("b", "one");
+    place.write("b", OLD, &of("one"));
+    place.good("b", &["save", "Its test"]);
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    place.code("b", "two");
+
+    place.write("b", "tests/pump.rs", &test("two", 2));
+    let named = || {
+        let text = place.good("b", &["check", "--since", "HEAD"]);
+        text.contains("tests/pump.rs#one\n")
+    };
+    assert!(named());
+    place.write("b", OLD, &of("two"));
+    place.good("b", &["save", "--wait", "Its test"]);
+    assert!(named(), "the text that waits is the same");
+    place.good("b", &["save", "--drop", CODE]);
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    fs::remove_file(place.at("b").join(OLD)).unwrap();
+    place.write("b", &OLD.replace("pump.md", "pumping.md"), &of("two"));
+    place.good("b", &["save", "Its test"]);
+    assert!(named(), "the text that is shared is the same");
+}
