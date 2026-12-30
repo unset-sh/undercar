@@ -543,7 +543,7 @@ pub(crate) fn related<'a>(files: &Snapshot, index: &'a Index, path: &str) -> BTr
 }
 
 /// Whether the lines that a link cites are no longer there or have changed. A link to a whole file
-/// at a commit still shows what it means after the file is removed, so it cannot be outdated.
+/// at a commit still shows what it means after the file is removed, so it casts no doubt on a note.
 fn outdated(link: &Link) -> bool {
     let lines = link.pin.as_ref().is_some_and(|p| p.lines.is_some());
     lines && matches!(link.trust, Trust::Changed | Trust::Gone)
