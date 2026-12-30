@@ -1524,6 +1524,57 @@ fn a_test_in_the_copy_finds_no_way_back_to_the_checkout() {
 
 #[cfg(unix)]
 #[test]
+fn a_pytest_that_ignores_pythonpath_proves_a_test_too() {
+    use std::os::unix::fs::PermissionsExt;
+    if lacks("pytest") {
+        return;
+    }
+    let path = std::env::var("PATH").unwrap();
+    let real = std::env::split_paths(&path).map(|p| p.join("pytest"));
+    let real = fs::read_to_string(real.into_iter().find(|p| p.is_file()).unwrap()).unwrap();
+    let python = real.lines().find_map(|l| {
+        // A long path stands in the second line, behind `exec`.
+        let line = l.strip_prefix("#!").or(l.strip_prefix("'''exec' "))?;
+        let word = line.split_whitespace().next()?.trim_matches(['"', '\'']);
+        word.contains("python").then(|| word.to_owned())
+    });
+    let python = python.expect("pytest names its Python");
+    let repo = worked(
+        &[PYTEST, ("src/lib.py", "def f():\n    return 1\n")],
+        &[
+            ("src/lib.py", "def f():\n    return 2\n"),
+            (
+                "tests/test_lib.py",
+                "import lib\n\ndef test_fix():\n    assert lib.f() == 2\n",
+            ),
+        ],
+    );
+    let programs = tempfile::tempdir().unwrap();
+    let pytest = programs.path().join("pytest");
+    let all = fs::Permissions::from_mode(0o755);
+    // `-E` as pipx writes it.
+    for options in ["-E", "-sE", "-I"] {
+        let text = format!(
+            "#!{python} {options}\nimport sys\nfrom pytest import console_main\nsys.exit(console_main())\n"
+        );
+        fs::write(&pytest, text).unwrap();
+        fs::set_permissions(&pytest, all.clone()).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_undercar"))
+            .args(["check", "--summary"])
+            .current_dir(repo.0.path())
+            .env("UNDERCAR_HOME", repo.0.path().join(".git/home"))
+            .env("PATH", format!("{}:{path}", programs.path().display()))
+            .output()
+            .unwrap();
+        has(
+            &String::from_utf8(out.stdout).unwrap(),
+            &["**1 new or changed test failed on the old code and passed on the new:** `test_fix`"],
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
 fn a_link_that_leads_out_only_with_the_new_files_goes_too() {
     if lacks("pytest") {
         return;
