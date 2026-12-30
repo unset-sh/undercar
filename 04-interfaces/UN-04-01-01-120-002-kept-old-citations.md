@@ -1,0 +1,18 @@
+---
+id: 01a2c4b5-8205-70b4-85e9-2502b88e025b
+code: UN-04-01-01-120-002
+title: "Stop warning that a note cites a gone file when the citation is an old version kept on purpose"
+status: current
+by: ["agent","owner"]
+files: ["src/hook.rs"]
+---
+
+# Stop warning that a note cites a gone file when the citation is an old version kept on purpose
+
+Agents that open `src/hook.rs` or `src/main.rs` read ", cites a file that is gone" behind two decisions that hold. Both link to files as they were at an old commit, on purpose. `undercar check` names neither, so the two answers contradict each other, and an agent can take a valid decision for an old one.
+
+**Done when:**
+
+- [ ] The hook no longer says "cites a file that is gone" for a link to a file at a commit where it still is, as UN-04-01-01-520-001 and UN-04-01-01-520-002 have them.
+- [ ] It still says so for a file that is really missing.
+- [ ] A test fails without the change.

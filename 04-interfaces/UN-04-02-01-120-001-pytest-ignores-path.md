@@ -1,0 +1,18 @@
+---
+id: 01a2c4b5-847b-704d-bded-a45b3c899b35
+code: UN-04-02-01-120-001
+title: "Try new tests on the old code also with a pytest that ignores PYTHONPATH"
+status: current
+by: ["agent","owner"]
+files: ["src/proof.rs","src/named.rs"]
+---
+
+# Try new tests on the old code also with a pytest that ignores PYTHONPATH
+
+`undercar check --summary` runs new tests on the old code and names the code through `PYTHONPATH`. A `pytest` whose first line has `-E`, as pipx installs it, ignores that variable. The answer is then "could not be tried on the old code", although the same test is proved with another pytest.
+
+**Done when:**
+
+- [ ] check --summary proves a new test with a pytest whose first line has -E, as pipx installs it.
+- [ ] The build note no longer names it as a limit.
+- [ ] A test fails without the change.
