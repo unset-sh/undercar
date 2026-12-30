@@ -141,6 +141,53 @@ fn later(files: &Snapshot, root: &Path, report: &str) -> Option<String> {
         .cloned()
 }
 
+/// The file that may have been deleted after a report was written. Nothing says when a file went,
+/// only when its folder last gained or lost one. A file that was never in Git goes unseen.
+fn deleted(files: &Snapshot, base: &str, report: &str) -> Result<Option<String>> {
+    let root = files.root();
+    let Some(written) = modified(&root.join(report)) else {
+        return Ok(None);
+    };
+    let place = root.to_string_lossy();
+    let run = |args: &[&str]| git(&[&["-C", &place], args].concat());
+    // What was already gone from the commit that the report was made on, went before it.
+    let moves = run(&[
+        "log",
+        "-g",
+        "--no-show-signature",
+        "--date=unix",
+        "--format=%H %gd",
+        "HEAD",
+    ])
+    .unwrap_or_default();
+    let on = moves.lines().find_map(|line| {
+        let (commit, time) = line.split_once(" HEAD@{")?;
+        let time: u64 = time.strip_suffix('}')?.parse().ok()?;
+        (time < written).then_some(commit)
+    });
+    let on = on.unwrap_or(base);
+    let gone = ["--no-renames", "--diff-filter=D", "--name-only", "-z"];
+    let since = format!("{on}..HEAD");
+    let mut all = run(&[&["diff"], &gone[..], &[on, "--"]].concat())?;
+    all += &run(&[&["diff"], &gone[..], &["HEAD", "--"]].concat())?;
+    all += &run(&[
+        &["log", "-m", "--no-show-signature", "--format="],
+        &gone[..],
+        &[&since, "--"],
+    ]
+    .concat())?;
+    all += &run(&["ls-files", "--deleted", "-z"])?;
+    let later = |path: &&str| {
+        let path = root.join(path);
+        let mut folders = path.ancestors().skip(1);
+        // A folder that lost its last file is often gone as well.
+        fs::symlink_metadata(&path).is_err()
+            && folders.find_map(modified).is_some_and(|t| t > written)
+    };
+    let mut all = all.split('\0').filter(|p| !p.is_empty() && !explains(p));
+    Ok(all.find(later).map(str::to_owned))
+}
+
 /// Whether the folder is a checkout of its own. It then has to be the version before the change.
 fn checkout(folder: &Path, then: &Snapshot) -> Result<bool> {
     let place = folder.to_string_lossy();
@@ -285,6 +332,12 @@ pub(crate) fn reports(now: &Snapshot, then: &Snapshot, folder: &Path) -> Result<
         });
         if let Some(why) = stale {
             out.unsure.push(why);
+            continue;
+        }
+        if let Some(path) = deleted(now, &then.commit.to_string(), report)? {
+            out.unsure.push(format!(
+                "{report} from now may be older than the deletion of {path}. Run the tool again"
+            ));
             continue;
         }
         let paths = [Paths::of(then, &folder, report), Paths::new(now, report)];
