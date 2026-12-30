@@ -242,7 +242,7 @@ fn goes_on(line: &str) -> bool {
 }
 
 /// Gives a field of a header one line with this value, in place of all that it had.
-pub(crate) fn set(text: &str, name: &str, value: &str) -> String {
+fn set(text: &str, name: &str, value: &str) -> String {
     let end = match text.split_inclusive('\n').next() {
         Some(first) if first.ends_with("\r\n") => "\r\n",
         _ => "\n",
@@ -624,7 +624,7 @@ impl Checkout {
             return Err("only a person can say that a suggested task may start".into());
         }
         let scope = self.scope(code)?;
-        let from = RefCell::new(None);
+        let from = RefCell::new(BTreeSet::new());
         let check = |text: &str, shared: bool| -> Result<()> {
             let (h, _) = Header::parse(text)?;
             if h.is_archived() {
@@ -640,7 +640,7 @@ impl Checkout {
             };
             let branch = Scope::parse(old)?.branch.unwrap_or(old);
             if given_up.iter().any(|g| g == old) {
-                from.replace(Some(tasks::name(branch)));
+                from.borrow_mut().insert(tasks::name(branch));
                 return Ok(());
             }
             let others = Others::new(&self.root);
@@ -682,10 +682,13 @@ impl Checkout {
                 (seen.into(), note.path.clone())
             }
         };
-        let from = from.take().map(|b| format!(", taken from the branch {b}"));
+        let from: Vec<_> = from.take().into_iter().collect();
+        let from = match from.is_empty() {
+            true => String::new(),
+            false => format!(", taken from the branch {}", from.join(" and ")),
+        };
         Ok(format!(
-            "{code} is worked on here now, in {path}{}{seen}",
-            from.unwrap_or_default()
+            "{code} is worked on here now, in {path}{from}{seen}"
         ))
     }
 

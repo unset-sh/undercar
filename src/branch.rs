@@ -208,17 +208,6 @@ impl Git<'_> {
     }
 
     fn commit(&self, tree: &str, parents: &[&str], message: &str) -> Result<String> {
-        self.commit_at(tree, parents, message, None)
-    }
-
-    /// `when` is the time at which somebody wrote it, if that is not now.
-    fn commit_at(
-        &self,
-        tree: &str,
-        parents: &[&str],
-        message: &str,
-        when: Option<&str>,
-    ) -> Result<String> {
         let mut args = vec![
             "-c",
             "commit.gpgsign=false",
@@ -230,15 +219,7 @@ impl Git<'_> {
         for parent in parents {
             args.extend(["-p", parent]);
         }
-        let Some(when) = when else {
-            return Ok(self.run(&args)?);
-        };
-        let mut git = clean_git(self.folder);
-        let out = git.args(args).env("GIT_AUTHOR_DATE", when).output()?;
-        match out.status.success() {
-            true => Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned()),
-            false => Err(Failed(String::from_utf8_lossy(&out.stderr).into_owned()).into()),
-        }
+        Ok(self.run(&args)?)
     }
 }
 
@@ -721,8 +702,6 @@ impl<'a> Notes<'a> {
         };
         let lost = self.mount(&target, &mut out)?;
         self.restore(&lost, &mut out)?;
-        // The agent has to hear of it, so this does not count as a success.
-        let lost_task = self.give_way(&mut out)?;
         let left = limit.saturating_sub(begin.elapsed());
         let parted = self.part_rules(left.max(Duration::from_secs(1)), true, &mut out)?;
         good &= parted == Some(true);
@@ -792,7 +771,7 @@ impl<'a> Notes<'a> {
         }
         Ok(Report {
             text: out,
-            good: good && !lost_task,
+            good,
             lessons: Vec::new(),
             saved: Vec::new(),
         })
@@ -1351,7 +1330,6 @@ impl<'a> Notes<'a> {
         if git.id(FREE).is_none() {
             return Err("the notes branch is not here. Run undercar sync".into());
         }
-        self.give_way(&mut out)?;
         let parted = self.part_rules(limit, false, &mut out)?;
         let mut good = parted == Some(true);
         self.join_rules(&mut out)?;
@@ -2080,8 +2058,7 @@ impl<'a> Notes<'a> {
             let Ok(next) = git.run(&args) else { break };
             if of(&tip)? != next {
                 let why = git.run(&["log", "-1", "--format=%B", commit])?;
-                let when = git.run(&["log", "-1", "--format=%aI", commit])?;
-                tip = git.commit_at(&next, &[&tip], why.trim(), Some(&when))?;
+                tip = git.commit(&next, &[&tip], why.trim())?;
             }
         }
         match of(&tip)? == tree {

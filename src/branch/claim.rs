@@ -1,6 +1,5 @@
 //! Takes a task where everyone sees it at once, so that two agents never work on the same one.
 use super::*;
-use crate::{checkout::set, need::Scope, tasks::is_task};
 use uuid::Uuid;
 
 /// Who can see that a task was taken.
@@ -24,17 +23,12 @@ pub struct Claim<'a> {
     pub why: &'a str,
 }
 
-struct Task {
-    path: String,
-    text: String,
-    scope: Option<String>,
-}
-
 impl Notes<'_> {
     /// Shares a claim on a task, and nothing else of its note. Needs a `sync` just before. The
     /// server takes only one push that builds on the newest commit, so of two agents one is
     /// refused. Then this looks at who was first. The note here changes only if the task is free.
-    /// Returns its path in the folder.
+    /// Without the server nobody can tell whether it is, and then nothing changes either: a claim
+    /// that waited here would later meet the one of somebody else. Returns the path in the folder.
     pub fn claim(&self, claim: &Claim, limit: Duration) -> Result<(Seen, String)> {
         let _alone = self.alone(limit)?;
         let (git, code) = (self.git(), claim.code);
@@ -85,23 +79,19 @@ impl Notes<'_> {
             }
             if !self.send {
                 let why = KEPT.split_once("because ").map_or(KEPT, |(_, why)| why);
-                return self.claim_here(path, &here, claim, why.into());
+                self.write(&path, here.as_bytes())?;
+                return Ok((Seen::Here(why.into()), path));
             }
             let failed = trouble_file(self.root).is_some_and(|f| f.exists());
             if shared && failed {
-                let why = later("the notes could not be fetched", code);
-                return self.claim_here(path, &here, claim, why);
+                return Err(unknown("the notes could not be fetched"));
             }
             let blob = self.store(new.as_bytes())?;
             let tree = git.build(Some(&target), |git| git.put(&at, &blob))?;
-            let commit = match git.commit(&tree, &[&target], claim.why) {
-                Ok(commit) => commit,
-                // Git may not know who makes the commit. The person's work can begin all the same.
-                Err(e) => {
-                    self.write(&path, here.as_bytes())?;
-                    return Ok((Seen::Here(uncommitted(&*e, code)), path));
-                }
-            };
+            let commit = git.commit(&tree, &[&target], claim.why);
+            let commit = commit.map_err(|e| {
+                format!("the task was not taken, and nothing was changed. Git cannot commit: {e}")
+            })?;
             if shared {
                 let to = format!("{commit}:refs/heads/{}/notes", self.prefix);
                 if let Err(e) = git.bytes(&["push", "--quiet", "origin", &to], Some(limit)) {
@@ -109,7 +99,7 @@ impl Notes<'_> {
                         continue;
                     }
                     let why = format!("the server refused it or did not answer: {}", e.reason());
-                    return self.claim_here(path, &here, claim, later(&why, code));
+                    return Err(unknown(&why));
                 }
             }
             if git.run(&["update-ref", FREE, &commit, &target]).is_err() {
@@ -187,108 +177,10 @@ impl Notes<'_> {
             .filter_map(|t| Header::parse(&t).ok()?.0.scope)
             .collect())
     }
-
-    /// Takes a task on this machine. As a commit of its own, the next sync shares it.
-    fn claim_here(
-        &self,
-        path: String,
-        text: &str,
-        claim: &Claim,
-        mut reason: String,
-    ) -> Result<(Seen, String)> {
-        let clean = !self.changed()?.contains_key(&path);
-        self.write(&path, text.as_bytes())?;
-        // Other edits of the note are not for sharing yet, and `save` takes all of them together.
-        if clean {
-            let paths = std::slice::from_ref(&path);
-            match self.record(claim.why, paths, &BTreeMap::new()) {
-                Ok(()) => self.hold()?,
-                Err(e) => reason = uncommitted(&*e, claim.code),
-            }
-        }
-        Ok((Seen::Here(reason), path))
-    }
-
-    /// The tasks of a commit, by what stays the same if one gets another name.
-    fn tasks(&self, commit: &str) -> Result<BTreeMap<Uuid, Task>> {
-        let all = self.git().tree(commit)?.into_iter();
-        let all = all.filter(|(p, _)| is_task(p)).filter_map(|(path, blob)| {
-            let text = String::from_utf8(self.blob(&blob)?).ok()?;
-            let (h, _) = Header::parse(&text).ok()?;
-            let scope = h.scope;
-            Some((h.id, Task { path, text, scope }))
-        });
-        Ok(all.collect())
-    }
-
-    /// Gives up a task that was taken here while the server did not answer, if someone else shared
-    /// a claim on it first. Otherwise nobody would hear of it, and the two claims would be a
-    /// conflict in the note. Returns whether there was one.
-    pub(super) fn give_way(&self, out: &mut String) -> Result<bool> {
-        let git = self.git();
-        let (Some(head), Some(target)) = (git.id("HEAD"), git.id(FREE)) else {
-            return Ok(false);
-        };
-        if git.has(&head, &target) {
-            return Ok(false);
-        }
-        let base = git.run(&["merge-base", &head, &target])?;
-        let (before, theirs) = (self.tasks(&base)?, self.tasks(&target)?);
-        let mut lost = Vec::new();
-        for (id, task) in self.tasks(&head)? {
-            let before = before.get(&id).and_then(|t| t.scope.as_ref());
-            let now = theirs.get(&id).and_then(|t| t.scope.clone());
-            let Some((mine, now)) = task.scope.clone().zip(now) else {
-                continue;
-            };
-            if mine != now && Some(&mine) != before && Some(&now) != before {
-                lost.push((task, mine, now));
-            }
-        }
-        if lost.is_empty() {
-            return Ok(false);
-        }
-        let mut words = Vec::new();
-        let mut blobs = Vec::new();
-        for (task, _, now) in &lost {
-            let text = set(&task.text, "scope", &serde_json::to_string(now)?);
-            blobs.push((&task.path, self.store(text.as_bytes())?));
-            words.push(label(&task.path));
-        }
-        let tree = git.build(Some(&head), |git| {
-            blobs.iter().try_for_each(|(path, id)| git.put(path, id))
-        })?;
-        let why = format!("Leave {} to who was first", words.join(", "));
-        let commit = git.commit(&tree, &[&head], &why)?;
-        for (task, mine, now) in &lost {
-            // An edit of the note that nobody saved stays.
-            if let Some(text) = self.read(&task.path)
-                && Header::parse(&text).is_ok_and(|(h, _)| h.scope.as_ref() == Some(mine))
-            {
-                let text = set(&text, "scope", &serde_json::to_string(now)?);
-                self.write(&task.path, text.as_bytes())?;
-            }
-            let branch = Scope::parse(now).ok().and_then(|s| s.branch);
-            let _ = writeln!(
-                out,
-                "{} was taken here while the server did not answer, and the branch {} shared its claim first. So that branch has the task now. Before you go on with it, tell the person you work for",
-                label(&task.path),
-                crate::tasks::name(branch.unwrap_or(now))
-            );
-        }
-        git.run(&["reset", "--quiet", &commit])?;
-        Ok(true)
-    }
 }
 
-fn later(why: &str, code: &Code) -> String {
-    format!(
-        "{why}. The next undercar sync or session shares it, or undercar save {code} if the note has other edits"
-    )
-}
-
-fn uncommitted(e: &dyn std::error::Error, code: &Code) -> String {
-    format!("Git could not commit it: {e}. Once that is repaired, undercar save {code} shares it")
+fn unknown(why: &str) -> Box<dyn std::error::Error> {
+    format!("the task was not taken, because {why}. So someone else can have it, and nothing was changed. Run this again once the server answers. If you begin before that, tell the person you work for").into()
 }
 
 /// When each task was given to the branch that has it, in seconds and in words, by code. As far as

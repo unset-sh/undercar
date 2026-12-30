@@ -97,7 +97,7 @@ undercar task done UN-00-00-00-120-004     # puts it away if all under "Done whe
 - **A task that an agent thought of is a suggestion.** It can start once a person agrees: `undercar task start CODE --by Kim`. One made with `--by` and a person's name can start at once.
 - **A task has no copy of an issue.** `--issue LINK` leads there, and what people say about it stays there. Undercar doesn't ask GitHub whether the issue is closed.
 
-- **Others see at once that you started it,** if the notes have a branch of their own. `start` fetches them and shares only that one line, so other edits of the note stay yours. If two agents start the same task together, the Git server takes one, and the other hears who has it. Without the server, `start` says that others can't see it yet, and the next `undercar sync` or session shares it. If the notes have no branch of their own, others see it after your next push, and until then two agents can start the same one.
+- **Others see at once that you started it,** if the notes have a branch of their own. `start` fetches them and shares only that one line, so other edits of the note stay yours. If two agents start the same task together, the Git server takes one, and the other hears who has it. If the server doesn't answer, `start` changes nothing and says so, because nobody can tell whether the task is free. If the notes have no branch of their own, others see it after your next push, and until then two agents can start the same one.
 
 An agent whose branch has no task hears once per session how many can start, and up to five that others work on. Work that nobody wrote down as a task stays invisible, and so does a new task until `undercar save`.
 

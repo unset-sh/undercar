@@ -273,17 +273,33 @@ fn only_the_claim_is_shared_and_edits_stay_as_they_are() {
 }
 
 #[test]
-fn without_the_server_the_claim_waits_for_the_next_sync() {
+fn without_the_server_nobody_gets_a_task() {
     let place = Place::new();
-    place.git("a", &["config", "remote.origin.url", "../gone.git"]);
+    let draft = place.read("b", TASK) + "\nMine.\n";
+    place.write("b", TASK, &draft);
+    place.git("b", &["config", "remote.origin.url", "../gone.git"]);
+    let (good, text) = place.start("b");
+    assert!(!good && text.contains("was not taken"), "{text}");
+    assert_eq!(place.read("b", TASK), draft);
+    // What the server refuses is not taken either.
+    place.write("hub.git", "hooks/update", "#!/bin/sh\nexit 1\n");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let hook = place.at("hub.git/hooks/update");
+        fs::set_permissions(hook, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let old = place.read("a", TASK);
     let (good, text) = place.start("a");
-    assert!(good && text.contains("this machine only"), "{text}");
-    assert!(!place.shared().contains("org/app@"));
-    place.git("a", &["config", "remote.origin.url", &place.hub()]);
-    place.good("a", &["sync"]);
-    assert!(place.shared().contains("org/app@a"));
-    assert!(!place.start("b").0);
+    assert!(!good && text.contains("was not taken"), "{text}");
+    assert_eq!(place.read("a", TASK), old);
+    fs::remove_file(place.at("hub.git/hooks/update")).unwrap();
+    assert!(place.start("a").0);
+    place.git("b", &["config", "remote.origin.url", &place.hub()]);
+    assert!(place.start("b").1.contains("at the branch a, "));
+
     // A machine that keeps its notes to itself still sees who has it.
+    place.write("b", TASK, &place.shared());
     place.git("b", &["config", "undercar.sync.notes", "fetch"]);
     assert!(place.start("b").1.contains("at the branch a, "));
     let before = place.shared();
@@ -448,46 +464,6 @@ fn a_task_that_gets_another_name_while_it_starts_stays_one() {
 }
 
 #[test]
-fn of_two_claims_without_the_server_the_later_one_gives_way() {
-    let place = Place::new();
-    for name in ["a", "b"] {
-        place.git(name, &["config", "remote.origin.url", "../gone.git"]);
-        assert!(place.start(name).0);
-    }
-    for name in ["a", "b"] {
-        place.git(name, &["config", "remote.origin.url", &place.hub()]);
-    }
-    place.good("a", &["sync"]);
-    let text = place.first("b", "Go on");
-    assert!(
-        text.contains("the branch a shared its claim first"),
-        "{text}"
-    );
-    assert!(!text.contains("The need behind this branch"), "{text}");
-    let list = place.good("b", &["task"]);
-    assert!(list.contains("On the branch a"), "{list}");
-    assert!(!place.read("b", TASK).contains("<<<<"));
-    assert_eq!(place.edits("b"), "");
-    place.good("b", &["sync"]);
-    assert!(place.shared().contains("org/app@a"));
-
-    // The same if the first thing that reaches the server again is a save.
-    place.clone("c");
-    place.git("c", &["config", "remote.origin.url", "../gone.git"]);
-    place.good("c", &["task", "start", CODE, "--take-over"]);
-    place.good("b", &["task", "start", CODE, "--take-over"]);
-    place.git("c", &["config", "remote.origin.url", &place.hub()]);
-    let other = "notes/00-common/XX-00-00-00-120-002-oil.md";
-    place.write("c", other, &task(2, "Oil it"));
-    let text = place.good("c", &["save", "Oil"]);
-    assert!(
-        text.contains("the branch b shared its claim first"),
-        "{text}"
-    );
-    assert!(place.shared().contains("org/app@b"));
-}
-
-#[test]
 fn of_agents_that_take_over_together_exactly_one_gets_it() {
     let place = Place::new();
     place.clone("c");
@@ -585,23 +561,20 @@ fn a_task_that_was_put_away_here_does_not_start() {
 }
 
 #[test]
-fn a_task_starts_also_where_git_knows_no_name() {
-    for send in ["both", "fetch"] {
-        let place = Place::new();
-        place.git("a", &["config", "user.useConfigOnly", "true"]);
-        place.git("a", &["config", "undercar.sync.notes", send]);
-        let mut run = place.undercar("a", &["task", "start", CODE]);
-        for who in ["AUTHOR", "COMMITTER"] {
-            run.env_remove(format!("GIT_{who}_NAME"));
-            run.env_remove(format!("GIT_{who}_EMAIL"));
-        }
-        run.env("GIT_CONFIG_GLOBAL", "/dev/null");
-        run.env("GIT_CONFIG_NOSYSTEM", "1");
-        let (good, text) = said(run.output().unwrap());
-        assert!(good && text.contains("Git could not commit it"), "{text}");
-        assert!(place.read("a", TASK).contains("org/app@a"));
-        assert!(!place.shared().contains("scope"));
+fn where_git_knows_no_name_the_task_stays_free() {
+    let place = Place::new();
+    place.git("a", &["config", "user.useConfigOnly", "true"]);
+    let old = place.read("a", TASK);
+    let mut run = place.undercar("a", &["task", "start", CODE]);
+    for who in ["AUTHOR", "COMMITTER"] {
+        run.env_remove(format!("GIT_{who}_NAME"));
+        run.env_remove(format!("GIT_{who}_EMAIL"));
     }
+    run.env("GIT_CONFIG_GLOBAL", "/dev/null");
+    run.env("GIT_CONFIG_NOSYSTEM", "1");
+    let (good, text) = said(run.output().unwrap());
+    assert!(!good && text.contains("Git cannot commit"), "{text}");
+    assert_eq!(place.read("a", TASK), old);
 }
 
 #[test]
