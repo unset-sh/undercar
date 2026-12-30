@@ -368,7 +368,7 @@ pub fn withdraw(
     })?;
     if done.good && notes.send {
         out += "Whoever gets the newest notes no longer sees it. Its text stays in their history\n";
-        out += &news(&done.text);
+        out += news(&done.text);
     } else {
         out += &format!("Others may still see it:\n{}", done.text);
     }
