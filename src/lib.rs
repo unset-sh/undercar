@@ -1,3 +1,6 @@
+#[macro_use]
+pub mod say;
+
 pub mod branch;
 mod built;
 pub mod checkout;

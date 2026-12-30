@@ -398,14 +398,17 @@ fn a_tick_does_not_stand_in_for_a_test_that_gave_no_answer() {
     let (code, path) = repo.task("Stop the pump", &["--by", "owner", "--done-when", test]);
     let good = repo.read(&path).replace("[ ]", "[x]");
     let done = ["task", "done", &code];
-    for wrong in [
-        "Test: `it_stops` in `src/lib.rs`",
-        "the test `it_stops` in `src/lib.rs` passes",
-    ] {
-        repo.write(&path, &good.replace(test, wrong));
-        let text = repo.bad(&done);
-        assert!(text.contains("not understood"), "{text}");
-    }
+    // In a sentence, the test runs as well.
+    let sentence = "The pump stops: test `it_stops` in `src/lib.rs`, which is new.";
+    repo.write(&path, &good.replace(test, sentence));
+    let text = repo.bad(&done);
+    assert!(text.contains("it fails: still running"), "{text}");
+    repo.write(
+        &path,
+        &good.replace(test, "tests `it_stops` and `b` in `src/lib.rs`"),
+    );
+    let text = repo.bad(&done);
+    assert!(text.contains("not understood"), "{text}");
     repo.write(&path, &good);
     let toml = repo.read("Cargo.toml");
     repo.write(
@@ -426,6 +429,36 @@ fn a_tick_does_not_stand_in_for_a_test_that_gave_no_answer() {
     );
     let text = repo.bad(&["task", "done", &code, "--proof", "It looks good"]);
     assert!(text.contains(test), "{text}");
+}
+
+#[test]
+fn words_stand_for_lines_that_nothing_can_tell_and_not_for_a_test() {
+    let repo = Repo::new();
+    let test = "The pump stops: test `it_stops` in `src/lib.rs`";
+    let more = [
+        "--by",
+        "owner",
+        "--done-when",
+        "It is quiet",
+        "--done-when",
+        test,
+    ];
+    let (code, path) = repo.task("Stop the pump", &more);
+    let done = ["task", "done", &code, "--proof", "Heard nothing"];
+    // What the sentence says about the test takes a tick.
+    let text = repo.bad(&done);
+    assert!(
+        text.contains(&format!("- {test} (once it is so")) && !text.contains("quiet"),
+        "{text}"
+    );
+    let ticked = repo.read(&path).replace("[ ] The", "[x] The");
+    repo.write(&path, &ticked);
+    let text = repo.bad(&done);
+    assert!(text.contains("it fails: still running"), "{text}");
+    repo.write("src/lib.rs", &LIB.replace("false", "true"));
+    let text = repo.good(&done);
+    let want = "1 line checked by Undercar, 1 line only on this word. Heard nothing\n- on your word: It is quiet\n";
+    assert!(text.contains(want), "{text}");
 }
 
 #[test]

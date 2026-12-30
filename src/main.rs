@@ -7,10 +7,10 @@ use std::{
 use undercar::{
     Result, branch,
     checkout::{Checkout, New},
-    codes, collect, computer, connect, environment, find,
+    codes, collect, computer, connect, environment, eprint, eprintln, find,
     finish::Verdict,
     graph, guides, hook, hooks, import, install, interview, log, marks, new_repository, page,
-    report, review, setup, skills,
+    print, println, report, review, setup, skills,
     snapshot::{self, Snapshot},
     sync, tasks, tools, usage, work,
 };
@@ -233,6 +233,7 @@ fn offer(yes: bool) -> Result<()> {
 fn checkout_command() -> Command {
     Command::new("undercar")
         .about("Notes about a repository, and what they have to do with its code")
+        .version(env!("CARGO_PKG_VERSION"))
         .subcommand_required(true)
         .arg_required_else_help(true)
         .subcommand(
@@ -269,7 +270,7 @@ fn checkout_command() -> Command {
                     Command::new("done")
                         .about("Put a task away as done, if all under \"Done when\" holds. Runs the tests that it names")
                         .arg(arg!(<CODE> "The task's code"))
-                        .arg(arg!(--proof <WORDS> "What shows it, for a task without such a list")),
+                        .arg(arg!(--proof <WORDS> "What shows it, for a task without such a list and for lines that are not ticked off")),
                 ),
         )
         .subcommand(

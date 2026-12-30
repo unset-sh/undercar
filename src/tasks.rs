@@ -460,6 +460,10 @@ pub fn done(
         }
     }
     let mut why = why.join(", ");
+    if !proof.told.is_empty() {
+        why += if why.is_empty() { "" } else { ", " };
+        why += &format!("{} only on this word", count(proof.told.len(), "line"));
+    }
     if let Some(words) = words {
         why += if why.is_empty() { "" } else { ". " };
         why += words;
@@ -474,5 +478,9 @@ pub fn done(
     }
     let out = checkout.done(code, &commit, &why)?;
     let after = waiting(files, code).unwrap_or_default();
-    Ok((format!("{out}Done at {commit}: {why}\n{after}"), true))
+    let mut told = String::new();
+    for line in &proof.told {
+        let _ = writeln!(told, "- on your word: {line}");
+    }
+    Ok((format!("{out}Done at {commit}: {why}\n{told}{after}"), true))
 }
