@@ -14,6 +14,6 @@ scope: "unset-sh/undercar@claude/project-thread-k0d5h9"
 
 **Done when:**
 
-- [ ] check --summary proves a new test with a pytest whose first line has -E, as pipx installs it.
-- [ ] The build note no longer names it as a limit.
-- [ ] A test fails without the change.
+- [ ] check --summary proves a new test with a pytest whose first line has -E, as pipx installs it: test `a_pytest_that_ignores_pythonpath_proves_a_test_too` in `tests/finish.rs`.
+- [x] The build note no longer names it as a limit.
+- [x] A test fails without the change. Undercar tried it on the old code.

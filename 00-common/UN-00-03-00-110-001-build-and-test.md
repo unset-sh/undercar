@@ -25,7 +25,7 @@ cargo test --locked --lib           # tests inside src/
 
 - Rust, in the version that `rust-toolchain.toml` names. `rustup` installs it.
 - Git. In a partial clone it has to be 2.45 or newer, because an older one cannot be told to leave missing objects alone. Version 2.43 passes all Rust tests in a full clone.
-- pytest and Node, for the tests that try Undercar on other languages. Without them these tests are left out here, and fail in CI. A pytest that `pipx` installed ignores `PYTHONPATH`, so some of them fail with it.
+- pytest and Node, for the tests that try Undercar on other languages. Without them these tests are left out here, and fail in CI.
 - The full history. In a shallow clone, tests that read old commits fail, and `undercar new` could reuse the number of a deleted note.
 
 ## Procedure
