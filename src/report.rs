@@ -13,7 +13,7 @@ use crate::{
         parse_lines,
     },
     marks::Standing,
-    near, need, plan, related, reports, rules, size, skills,
+    near, need, passages, plan, related, reports, rules, size, skills,
     snapshot::Snapshot,
     symbols::symbols,
 };
@@ -39,7 +39,7 @@ pub(crate) fn place(path: &str, lines: Option<Lines>) -> String {
     }
 }
 
-fn overlap(a: Lines, b: Lines) -> bool {
+pub(crate) fn overlap(a: Lines, b: Lines) -> bool {
     a.0 <= b.1 && b.0 <= a.1
 }
 
@@ -262,7 +262,14 @@ pub(crate) fn function(path: &str, text: &str, name: &str) -> Result<(Lines, Str
     }
 }
 
+/// The file, lines, function, note or section of a note that a text names.
 pub(crate) fn address(files: &Snapshot, index: &Index, raw: &str) -> Result<Address> {
+    if let Some((note, section)) = raw.split_once('#')
+        && Code::parse(note).is_some()
+    {
+        let path = address(files, index, note)?.path;
+        return address(files, index, &format!("{path}#{section}"));
+    }
     let whole = |path: &str| Address {
         path: path.to_owned(),
         lines: None,
@@ -291,7 +298,10 @@ pub(crate) fn address(files: &Snapshot, index: &Index, raw: &str) -> Result<Addr
     if let Some((path, name)) = raw.rsplit_once('#')
         && let Some(text) = files.text(path)
     {
-        let (lines, name) = function(path, text, name)?;
+        let (lines, name) = match path.ends_with(".md") {
+            true => passages::section(path, text, name)?,
+            false => function(path, text, name)?,
+        };
         return Ok(Address {
             path: path.to_owned(),
             lines: Some(lines),
@@ -319,7 +329,9 @@ pub(crate) fn address(files: &Snapshot, index: &Index, raw: &str) -> Result<Addr
         .filter(|p| p.rsplit('/').next() == Some(name));
     let near: Vec<_> = near.take(5).map(String::as_str).collect();
     let hint = match near.is_empty() {
-        true => "Use a path, PATH:START-END, PATH#function or a note's code".to_owned(),
+        true => {
+            "Use a path, PATH:START-END, PATH#function, a note's code or CODE#heading".to_owned()
+        }
         false => format!("Did you mean {}?", near.join(", ")),
     };
     Err(format!("no file {path:?} in {}. {hint}", files.state()).into())
@@ -713,6 +725,9 @@ pub fn problems(files: &Snapshot, index: &Index) -> Vec<String> {
     out
 }
 
+/// Long notes that a check names. The rest is counted.
+const NAMED: usize = 3;
+
 /// What does not stop a merge, but should be looked at.
 fn hints(files: &Snapshot) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
@@ -741,6 +756,37 @@ fn hints(files: &Snapshot) -> BTreeSet<String> {
         }
     }
     out
+}
+
+/// One line about the saved notes that are long, because each would otherwise come with every check.
+fn long(files: &Snapshot) -> Option<String> {
+    let all = files
+        .texts()
+        .filter(|(p, text)| p.ends_with(".md") && declared(text) && of_other_code(files, p));
+    let mut all: Vec<_> = all
+        .filter_map(|(_, text)| {
+            let (h, _) = Header::parse(text).ok()?;
+            Some((fields::long(&h, text)?, h.code))
+        })
+        .collect();
+    all.sort_by(|a, b| b.cmp(a));
+    let named: Vec<_> = all
+        .iter()
+        .take(NAMED)
+        .map(|(n, c)| format!("{c} ({n})"))
+        .collect();
+    let more = match all.len().saturating_sub(NAMED) {
+        0 => String::new(),
+        more => format!(" and {more} more"),
+    };
+    (!all.is_empty()).then(|| {
+        format!(
+            "\nLONG. {} over {} words: {}{more}. One that answers more than one question is easier to use as several notes\n",
+            count(all.len(), "saved note"),
+            fields::LONG,
+            named.join(", ")
+        )
+    })
 }
 
 #[derive(PartialEq)]
@@ -847,6 +893,9 @@ fn compared(files: &Snapshot, since: Option<&Snapshot>, before: Option<&Path>) -
         for hint in new {
             let _ = writeln!(text, "  {hint}");
         }
+    }
+    if since.is_none() {
+        text += &long(files).unwrap_or_default();
     }
     text += &plan::check(files, began);
     let mut added = false;

@@ -10,6 +10,7 @@ pub mod collect;
 mod compare;
 pub mod computer;
 pub mod connect;
+mod edited;
 pub mod environment;
 pub mod fields;
 pub mod find;

@@ -722,9 +722,12 @@ fn a_note_about_unmerged_code_does_not_stop_others() {
         "Run cargo.",
         "Run cargo. See [the valve](../../src/valve.rs).",
     );
+    let long = format!("Run cargo. {}", "More. ".repeat(600));
+    place.swap("a", FREE, "Run cargo.", &long);
     place.good("a", &["save", "Describe the valve"]);
     place.good("b", &["sync"]);
     let text = place.good("b", &["check"]);
+    assert!(text.contains("LONG. 1 saved note over 600 words"), "{text}");
     assert!(
         text.contains("NOT IN THIS CODE") && text.contains("src/valve.rs"),
         "{text}"

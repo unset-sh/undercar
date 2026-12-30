@@ -1,3 +1,4 @@
+use crate::{Result, links::Lines};
 use pulldown_cmark::{Event, Options, Parser, Tag};
 
 // A search result shows a few lines of a passage, so this only groups what is ranked together.
@@ -92,6 +93,41 @@ pub fn split(path: &str, source: &str) -> Vec<Passage> {
         fresh = false;
     }
     out
+}
+
+/// The words of a heading, so that `Its closest tests` and `#its-closest-tests` are the same.
+fn words(heading: &str) -> String {
+    let parts = heading.split(|c: char| !c.is_alphanumeric());
+    let parts: Vec<_> = parts.filter(|p| !p.is_empty()).collect();
+    parts.join("-").to_lowercase()
+}
+
+/// The lines of one section of a Markdown text, with the sections below it, and its heading.
+pub(crate) fn section(path: &str, text: &str, name: &str) -> Result<(Lines, String)> {
+    let options = Options::ENABLE_TABLES | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS;
+    let mut all = Vec::new();
+    for (event, span) in Parser::new_ext(text, options).into_offset_iter() {
+        if let Event::Start(Tag::Heading { level, .. }) = event {
+            let line = text[..span.start].matches('\n').count() + 1;
+            let heading = text[span].lines().next().unwrap_or_default();
+            let heading = heading.trim().trim_matches('#').trim().to_owned();
+            all.push((level, line, heading));
+        }
+    }
+    let mut found = all.iter().enumerate();
+    let found = found.find(|(_, (.., heading))| words(heading) == words(name));
+    let Some((at, (level, first, heading))) = found else {
+        // The first one is the title.
+        let list: Vec<_> = all.iter().skip(1).map(|(.., h)| h.as_str()).collect();
+        let list = match list.is_empty() {
+            true => "It has no sections".to_owned(),
+            false => format!("It has: {}", list.join("; ")),
+        };
+        return Err(format!("{path} has no section {name:?}. {list}").into());
+    };
+    let next = all[at + 1..].iter().find(|(l, ..)| l <= level);
+    let last = next.map_or(text.lines().count(), |(_, line, _)| line - 1);
+    Ok(((*first, last), heading.clone()))
 }
 
 #[cfg(test)]

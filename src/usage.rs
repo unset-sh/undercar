@@ -614,6 +614,7 @@ fn line(row: &Row) -> String {
             ("is told", format!("who works on {}", row.target))
         }
         Event::Hint => ("is shown", format!("tests of {}", row.target)),
+        Event::Function => ("changes", format!("{} in {}", row.detail, row.target)),
         Event::Call => (
             "asks",
             format!("undercar {} {} {}", row.tool, row.target, row.result),

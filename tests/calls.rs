@@ -150,6 +150,25 @@ fn read_returns_the_exact_lines_and_says_what_is_missing() {
     let out = repo.good(&["read", "src/pump.rs"]);
     assert!(out.contains("\n    1| omitted: none\n"), "{out}");
     assert!(repo.good(&["read", "src/pump.rs@HEAD"]).contains(code));
+    // One section of a note, by its words or as in a link.
+    let long = "---\nid: 019b4794-4c05-7000-8000-000000000099\ncode: XX-01-01-01-010-009\ntitle: How?\nby: agent\nstatus: current\n---\n\n# How?\n\nWater.\n\n## Its `closest` tests\n\nOne.\n\n### More\n\nTwo.\n\n```\n## Not a heading\n```\n\n## Other\n\nThree.\n";
+    repo.write("notes/01-parts/XX-01-01-01-010-009-x.md", long);
+    for name in ["Its closest tests", "its-closest-tests"] {
+        let out = repo.good(&["read", &format!("XX-01-01-01-010-009#{name}")]);
+        assert!(
+            out.contains("One.") && out.contains("Two.") && out.contains("Not a heading"),
+            "{out}"
+        );
+        assert!(!out.contains("Water.") && !out.contains("Three."), "{out}");
+    }
+    let out = repo.good(&["read", "notes/01-parts/XX-01-01-01-010-009-x.md#other"]);
+    assert!(out.contains("Three."), "{out}");
+    let out = repo.run(&["read", "XX-01-01-01-010-009#gone"]);
+    let out = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.contains("It has: Its `closest` tests; More; Other"),
+        "{out}"
+    );
     assert!(
         repo.good(&["read", NOTE])
             .contains("its citations: 1 changed")

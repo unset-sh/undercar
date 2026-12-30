@@ -57,7 +57,7 @@ It also runs new and changed tests on the code before your change, in a temporar
 
 They need no setup or path list, and they include uncommitted files. [The design](https://github.com/unset-sh/undercar/blob/undercar/notes/04-interfaces/UN-04-01-01-010-001-how-agents-ask.md) explains what an answer promises.
 
-An agent rarely has to call anything. A hook that `undercar init` adds shows unfinished work and the rules for a task when an agent starts, and the rules, decisions and planned work about a file when it first opens that file. It also says when another branch changed the same file. [This note](https://github.com/unset-sh/undercar/blob/undercar/notes/04-interfaces/UN-04-01-01-010-002-what-agents-see.md) says when it stays silent.
+An agent rarely has to call anything. A hook that `undercar init` adds shows unfinished work and the rules for a task when an agent starts, and the rules, decisions and planned work about a file when it first opens that file. A note that names a function, as in `files: [src/pump.rs#drain]`, comes when the agent is about to change that function. The hook also says when another branch changed the same file. [This note](https://github.com/unset-sh/undercar/blob/undercar/notes/04-interfaces/UN-04-01-01-010-002-what-agents-see.md) says when it stays silent.
 
 ### Compare a plan with the code
 
@@ -394,6 +394,7 @@ undercar branch                          # moves the folder to undercar/notes an
 undercar save "Why the note changed"     # shares notes, and puts a changed rule on a branch for a person's yes
 undercar save --wait "Why"               # keeps a new text safe, and shows it to others once the code of this branch is merged
 undercar approve                         # shows changed rules and asks you, where there is no GitHub pull request
+undercar read 'CODE#Heading'             # one section of a note
 undercar read CODE --history             # every version of a note, with its reason
 ```
 

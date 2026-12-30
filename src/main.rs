@@ -319,7 +319,7 @@ fn checkout_command() -> Command {
         .subcommand(
             Command::new("links")
                 .about("Show what cites a file, lines, function or note, what it cites, and when it changed")
-                .arg(arg!([TARGET] "PATH, PATH:START-END, PATH#function or a note's code"))
+                .arg(arg!([TARGET] "PATH, PATH:START-END, PATH#function, a note's code or CODE#heading"))
                 .arg(arg!(--to <TARGET> "Show how it reaches this place instead").id("to"))
                 .arg(arg!(--dot "Print a graph in DOT, with calls. Without a target, of the whole repository"))
                 .arg(arg!(--depth <N> "Steps from the target in the graph").default_value("1").value_parser(clap::value_parser!(usize)))
@@ -375,7 +375,7 @@ fn checkout_command() -> Command {
         .subcommand(
             Command::new("read")
                 .about("Print a note, file, function or lines, and whether its citations hold")
-                .arg(arg!(<TARGET> "PATH, PATH:START-END, PATH#function, a note's code, or one of them with @COMMIT"))
+                .arg(arg!(<TARGET> "PATH, PATH:START-END, PATH#function, a note's code, CODE#heading, or one of them with @COMMIT"))
                 .arg(arg!(--history "List the earlier versions of a note instead, with the reason of each change")),
         )
         .subcommand(

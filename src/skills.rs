@@ -479,7 +479,9 @@ fn context(files: &Snapshot, words: &[&str], named: Vec<String>) -> String {
                 let mut told = BTreeSet::new();
                 for path in every.iter().take(RULED) {
                     let seen = |note: &str| told.contains(note);
-                    if let Some((text, new)) = hook::about(files, &index, path, seen) {
+                    if let Some((text, new)) =
+                        hook::about(files, &index, path, &BTreeSet::new(), seen)
+                    {
                         out += &text;
                         told.extend(new.into_iter().map(|(note, _)| note));
                     }
@@ -521,7 +523,10 @@ fn context(files: &Snapshot, words: &[&str], named: Vec<String>) -> String {
 fn of_file(files: &Snapshot, index: &Index, word: &str, path: &str) -> String {
     let all = |_: &str| false;
     match word {
-        "findings" => hook::finding(files, index, path, all).map(|(text, _)| text),
+        "findings" => {
+            let found = hook::finding(files, index, path, all).map(|(text, _)| text);
+            Some(found.unwrap_or_default() + &hook::situations(files, index, path))
+        }
         "changes" => {
             let found = history::about(files, path, None).ok();
             let found = found.filter(|(lines, _)| lines.len() > 1);

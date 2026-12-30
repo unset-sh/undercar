@@ -35,6 +35,7 @@ pub const TYPES: &[Type] = types! {
     "230" "standard" "How people and agents must do something in this repository.",
     "330" "research" "What was found out by reading, measuring or watching, and what follows from it.",
     "410" "finding" "A known problem, an attempt that was dropped, or what a tool reports and whether it is real.",
+    "430" "situations" "What to try before a change of these files is done, because it broke earlier ones.",
     "520" "decision" "A choice that was made and carried out, with its reason.",
     "530" "guidance" "What a person corrected, and in which situation it applies. It never binds anyone.",
     "540" "question" "What only a person can decide and nobody has decided yet, and what waits for it.",
