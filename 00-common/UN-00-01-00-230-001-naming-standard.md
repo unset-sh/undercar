@@ -14,7 +14,7 @@ based_on: [UN-00-00-00-010-001]
 
 # How are notes and code named?
 
-Version 3. Every note has two names. The `id` is a UUIDv7 that never changes. The `code` is readable, and everything else uses it: links, file names, searches and conversation.
+Version 4. Every note has two names. The `id` is a UUIDv7 that never changes. The `code` is readable, and everything else uses it: links, file names, searches and conversation.
 
 ## The code
 
@@ -39,6 +39,15 @@ After the code, a file name has up to four words that say what the note is about
 - The header has what the next section asks for, and no other field.
 - Every code, file and relative link that a note names leads to something that exists.
 
+## One question for each note
+
+- **A note answers one question,** with today's answer and the reason. If it answers a second one, that gets a note of its own. `undercar check` names notes over 600 words, and stops nothing, because a few long ones answer one question.
+- **How something works is a concept (010), why it is so is a decision (520).** An agent sees only the title of a concept, so a choice that someone could undo without knowing belongs in a decision.
+- **A problem of today is a finding (410), what to try before a change is done is a list of situations (430).** The finding goes away with its repair, and the list stays and grows.
+- **A large subject keeps a short overview** that names its parts.
+
+[UN-00-01-00-520-002](UN-00-01-00-520-002-one-question-per-note.md) and [UN-00-01-00-520-001](UN-00-01-00-520-001-situations-have-own-type.md) give the reasons.
+
 ## The header
 
 `undercar new` fills in the template of the type, and the templates in [`undercar/templates/`](../templates) say what each field asks for.
@@ -49,7 +58,7 @@ After the code, a file name has up to four words that say what the note is about
 | `title` | One question or claim, and the same words as the heading | all |
 | `status` | `current` if it holds. `proposed` for a design or task without a yes yet, and in a few older decisions. `undercar archive` and `undercar task done` write `archived` | all |
 | `by` | Who wrote it, or who decided. A person's name, `agent`, or both | all |
-| `files` | Where the note applies: paths, folders, patterns such as `src/*.rs`, or `PATH#function`. The hook shows a rule, decision or open question there, or if a person names it, and a task also with its branch | 030, 220, 230, 410, 520, 530 |
+| `files` | Where the note applies: paths, folders, patterns such as `src/*.rs`, or `PATH#function`. A note about one function names it, and then comes when that function changes. The hook shows a rule, decision or open question there, or if a person names it, and a task also with its branch | 030, 220, 230, 410, 430, 520, 530 |
 | `scope` | `OWNER/NAME@BRANCH`: the branch that a task is worked on, written by `undercar task start` or `undercar new COMPONENT task TITLE --branch` | only in 120, and never needed |
 | `checked_by` | The tests that fail when someone breaks it, as `PATH` or `PATH#test` | |
 | `based_on` | Earlier notes that it rests on, and for a task also each task or question that has to end first. Only the later note names the earlier one | |
