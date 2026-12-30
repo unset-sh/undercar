@@ -72,6 +72,8 @@ pub enum Event {
     Asked,
     /// The agent was asked for a second look at its repairs. `result` is how many lines changed.
     Unreviewed,
+    /// The agent was reminded of the rule or finding `target` when it committed.
+    Reminded,
     /// The agent was asked to write down the need behind the branch `target`.
     Unrecorded,
     /// The agent heard that a command ran no test. `detail` stands for the command.

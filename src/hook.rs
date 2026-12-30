@@ -18,7 +18,7 @@ use crate::{
     named::Said,
     need,
     others::{self, Others},
-    plan, procedures, ran, related,
+    plan, procedures, ran, related, remind,
     report::{LEAD, Role, after_label, count, labelled, lead, rejected, role, short},
     secrets,
     share::{EVERY, start},
@@ -833,7 +833,7 @@ pub(crate) fn finding(
 
 /// Whether a finding is about an attempt that did not work out. The label alone says nothing,
 /// because the template has it too.
-fn was_dropped(note: &str) -> bool {
+pub(crate) fn was_dropped(note: &str) -> bool {
     let (text, reasons) = after_label(note, "Dropped because").unwrap_or_default();
     !text.is_empty() || !reasons.is_empty()
 }
@@ -923,6 +923,16 @@ pub(crate) fn practice(
             let _ = writeln!(doubts, "  {doubt}");
         }
         told.push(((*note).to_owned(), old));
+    }
+    // Whoever goes on with this branch would otherwise write the same note again.
+    for later in files.later.iter().filter(|l| l.own && l.is_new()) {
+        if !seen(&later.place) && later.is_about(path) {
+            parts.push(format!(
+                "New and waiting for the code of this branch: {}",
+                later.place
+            ));
+            told.push((later.place.clone(), false));
+        }
     }
     (!parts.is_empty()).then(|| (format!("For {path}. {}\n{doubts}", parts.join(". ")), told))
 }
@@ -2094,6 +2104,34 @@ fn second_look(input: &Value, log: &Log, new: &[Row]) -> Result<Option<(String, 
     )))
 }
 
+/// Reminds an agent that commits of the rules and lists of situations about what it changed. Also a
+/// helper, because it hears nothing of what the agent that sent it was told.
+fn remind(input: &Value, log: &Log, new: &[Row]) -> Result<Option<(String, Vec<Row>)>> {
+    let command = input["tool_input"]["command"].as_str().unwrap_or_default();
+    let root = &log.here.root;
+    if !guides::runs(command, "git commit") || !settings(root).is_some_and(|c| c.finish) {
+        return Ok(None);
+    }
+    let agent = input["agent_id"].as_str().unwrap_or_default();
+    // What a script changed is found out only with the next call, which can be this one.
+    let rows: Vec<_> = log.rows.iter().chain(new).collect();
+    let told = log.rows.iter().filter(|r| r.agent == agent);
+    let told = move |note: &str| {
+        let same = |r: &Row| r.event == Event::Reminded && r.target == note;
+        told.clone().any(same)
+    };
+    let files = Snapshot::worktree_in(root)?;
+    let Some((text, notes)) = remind::before_commit(&files, &rows, told) else {
+        return Ok(None);
+    };
+    let row = |note: String| Row {
+        agent: agent.into(),
+        target: note,
+        ..log.row(Event::Reminded)
+    };
+    Ok(Some((text, notes.into_iter().map(row).collect())))
+}
+
 /// Asks once in a session to save what broke the change, when the agent commits a file that changed
 /// again after a helper had looked at it. At the start of a task it is forgotten by then, and at
 /// the end it would take the place of the agent's report.
@@ -2459,9 +2497,15 @@ pub fn answer(raw: &str, fallback: Option<&Path>) -> Result<Option<String>> {
                 None
             });
             let (look, second) = second.unzip();
+            let again = remind(&input, &log, &rows).unwrap_or_else(|e| {
+                let _ = log.failed("reminder", &e.to_string(), began);
+                None
+            });
+            let (again, told) = again.unzip();
             rows.extend(row);
             rows.extend(second);
-            Ok((join(join(text, more), look), rows))
+            rows.extend(told.unwrap_or_default());
+            Ok((join(join(join(text, more), look), again), rows))
         }),
     };
     let (text, mut rows) = match done {

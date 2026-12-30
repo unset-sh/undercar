@@ -118,6 +118,8 @@ pub fn words(text: &str) -> String {
 pub struct Standing<'a> {
     /// The newest doubt that nobody answered since.
     pub doubt: Option<&'a Mark>,
+    /// The file with its text for the code of this branch.
+    pub later: Option<&'a str>,
     /// The day on which someone last compared it with the code.
     pub checked: Option<&'a str>,
     /// How many agents had no use for it at each file.
@@ -132,6 +134,9 @@ impl<'a> Standing<'a> {
             checked: day,
             ..Self::default()
         };
+        let later = files.later.iter();
+        let mut later = later.filter(|l| l.own && l.about() == Some(header.id));
+        out.later = later.next().map(|l| l.place.as_str());
         let id = header.id.to_string();
         let mut mine = files.marks.iter().filter(|m| m.about == id).peekable();
         if mine.peek().is_none() {
@@ -167,6 +172,16 @@ impl<'a> Standing<'a> {
 
     /// The line that an agent sees below the note.
     pub fn warning(&self, code: &str) -> Option<String> {
+        let later = self.later.map(|place| {
+            format!(
+                "Its text for the code of this branch waits in {place}. Read and change that one."
+            )
+        });
+        let all: Vec<_> = later.into_iter().chain(self.doubted(code)).collect();
+        (!all.is_empty()).then(|| all.join(" "))
+    }
+
+    fn doubted(&self, code: &str) -> Option<String> {
         let mark = self.doubt?;
         let why = short(&mark.why.replace(char::is_control, " "), LEAD);
         Some(format!(

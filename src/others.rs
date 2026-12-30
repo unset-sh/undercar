@@ -21,6 +21,8 @@ use std::{
 const COPIES: &str = "refs/undercar/heads/";
 /// Where a clone puts them, until the first copies are here.
 const CLONED: &str = "refs/remotes/origin/";
+/// The main branch, when `undercar sync` looked whether it has the code that a note waits for.
+pub(crate) const NEWEST: &str = "refs/undercar/main";
 /// Older work is more likely forgotten than going on.
 const SINCE: &str = "--since=2.days";
 /// A branch without a commit for this long may be paused or dropped. While it rests, it is named
@@ -495,6 +497,19 @@ impl Others {
 
     pub fn main_reference(&self) -> String {
         self.reference(&self.main)
+    }
+
+    /// The name of the main branch on the server.
+    pub(crate) fn main(&self) -> &str {
+        &self.main
+    }
+
+    /// Whether any copy of the main branch has a commit. Only the hook renews the first one, only
+    /// a person or client the second, and `undercar sync` the third.
+    pub(crate) fn landed(&self, commit: &str) -> bool {
+        let cloned = format!("{CLONED}{}", self.main);
+        let all = [&*self.main_reference(), &cloned, NEWEST];
+        all.iter().any(|of| self.within(commit, of))
     }
 
     pub fn own_branch(&self) -> String {

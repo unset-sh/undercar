@@ -412,7 +412,7 @@ impl Checkout {
             kind,
             number: 0,
         };
-        let used = paths.iter().filter_map(|p| Code::of_file(p));
+        let used = paths.iter().filter_map(|p| branch::code_of(p));
         let was = self.notes().0.into_iter().flat_map(|n| n.header.was);
         let used = used.chain(was.filter_map(|c| Code::parse(&c)));
         let highest = used
