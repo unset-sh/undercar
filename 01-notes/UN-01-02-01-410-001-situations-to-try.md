@@ -15,7 +15,7 @@ Three reviews of changes to how notes are saved found 18 faults, and most came f
 - **Someone else saved first,** the same note or another one. Their text must arrive, and the agent must hear of it.
 - **An edit that nobody chose to save** lies beside yours. It must stay unsaved, also after others' changes are joined into it.
 - **Someone saves between your fetch and your push.** Put a `git` of your own first in `PATH` that runs their save just before the first push, as `meanwhile` in `tests/claim.rs` does. A text that was read before the loop then overwrites theirs, also after they gave the file another name.
-- **Two agents without the network change the same line,** and both sync later. The second must hear who was first.
+- **Two agents without the network change the same line,** and both sync later. Try it with a draft, a renamed note and a task that the other one finished. Changing nothing until the server answers was simpler than joining both.
 - **No network,** then a number that someone else took in the meantime.
 - **A header that can't be read,** also because of conflict markers in it. The note must keep its number.
 - **A rule on the branch for free notes,** or a free note that became a rule. The approved text must stay visible, and no version may vanish.
