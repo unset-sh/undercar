@@ -308,6 +308,31 @@ fn words(command: &str) -> Option<(&str, Vec<&str>)> {
     (!command.contains(shell)).then(|| (folder, command.split_whitespace().collect()))
 }
 
+/// Python and its options from the first line of a program, without those that make it ignore
+/// `PYTHONPATH`. `None` if there are none of these, or if the line is not that simple.
+#[cfg(unix)]
+fn deaf(program: &[u8]) -> Option<Vec<String>> {
+    let line = program.strip_prefix(b"#!")?.split(|b| *b == b'\n').next()?;
+    let (python, options) = std::str::from_utf8(line)
+        .ok()?
+        .trim()
+        .split_once([' ', '\t'])?;
+    let name = Path::new(python).file_name()?.to_str()?;
+    let options = options.trim().strip_prefix('-')?;
+    // The others take a value, or are none.
+    let simple = options.chars().all(|c| "bBdEiIOPqRsSuv".contains(c));
+    if !name.starts_with("python") || !simple || !options.contains(['E', 'I']) {
+        return None;
+    }
+    // `-I` also leaves out the packages of the person, as `-s` does.
+    let rest = options.replace('E', "").replace('I', "s");
+    let mut start = vec![python.to_owned()];
+    if !rest.is_empty() {
+        start.push(format!("-{rest}"));
+    }
+    Some(start)
+}
+
 /// This repository's commands: those that a person chose, then those that its files suggest.
 fn commands(files: &Snapshot) -> Vec<String> {
     let own = files.config.as_ref().and_then(|c| c.tools.get("checks"));
@@ -613,6 +638,14 @@ impl Run<'_> {
             argv.push(format!("--junitxml={report}"));
             argv.extend(["-k".into(), names.join(" or ")]);
             argv.extend(paths);
+            // Not a program that only starts pytest, such as Poetry. The copy could hide what it
+            // needs itself.
+            #[cfg(unix)]
+            if argv[0] == "pytest"
+                && let Some(start) = self.listening(&here, "pytest")
+            {
+                argv.splice(..1, start);
+            }
             argv
         })?;
         let stem = |test: &Test| {
@@ -649,6 +682,24 @@ impl Run<'_> {
             }
         }
         Ok(all)
+    }
+
+    /// How to start a Python program in a copy if its first line keeps it from reading
+    /// `PYTHONPATH`, as pipx writes it. Only that variable leads to the code of the copy. `None`
+    /// if the program can start as usual.
+    #[cfg(unix)]
+    fn listening(&self, place: &Path, program: &str) -> Option<Vec<String>> {
+        use std::os::unix::fs::PermissionsExt;
+        self.away.group.as_ref()?;
+        let (_, path) = self.away.env.iter().find(|(name, _)| name == "PATH")?;
+        let mut all = std::env::split_paths(path).map(|p| place.join(p).join(program));
+        let found = all.find(|p| {
+            p.metadata()
+                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        })?;
+        let mut start = deaf(&fs::read(&found).ok()?)?;
+        start.push(found.to_str()?.into());
+        Some(start)
     }
 
     /// The files of these tests as seen from a folder.
@@ -985,6 +1036,30 @@ mod unit {
             skips("a.rs", "it.skip(1)") + skips("a.js", "items.skip(1)"),
             0
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_a_plain_first_line_of_python_is_changed() {
+        let to = |line: &str| deaf(format!("{line}\nimport sys\n").as_bytes()).map(|w| w.join(" "));
+        for (line, start) in [
+            ("#!/v/bin/python -E", "/v/bin/python"),
+            ("#!/v/bin/python3.13 -sE\r", "/v/bin/python3.13 -s"),
+            ("#! /v/bin/python -I", "/v/bin/python -s"),
+        ] {
+            assert_eq!(to(line).as_deref(), Some(start));
+        }
+        for line in [
+            "#!/v/bin/python",
+            "#!/v/bin/python -s",
+            "#!/v/bin/python -EXdev",
+            "#!/v/bin/python -E -s",
+            "#!/usr/bin/env -S python -E",
+            "#!/bin/sh -E",
+            "import sys",
+        ] {
+            assert_eq!(to(line), None, "{line}");
+        }
     }
 
     #[cfg(unix)]
