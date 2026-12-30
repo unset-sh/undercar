@@ -2374,9 +2374,6 @@ pub fn status(root: &Path, config: &Config) -> Vec<(bool, String)> {
         ));
     }
     let own = notes.unsaved().unwrap_or_default();
-    if let Err(e) = sync::mode(root, Some(config), "notes") {
-        out.push((false, format!("sending notes, because {e}")));
-    }
     let kept = git.run(&["for-each-ref", "--format=%(refname)", UNSAVED]);
     for name in kept
         .iter()

@@ -27,6 +27,9 @@ pub(crate) const UNLOADED: &str = "its file could not be loaded";
 /// What a test in a copy says if it did not reach an assertion that failed.
 pub(crate) const UNSURE: &str = "it stopped before an assertion failed";
 
+/// What a test of Rust says if it passed in a program that did not finish.
+const EARLY: &str = "its program ended before all of its tests did";
+
 /// Where tests run that are not run in the checkout.
 #[derive(Default)]
 pub struct Away {
@@ -388,22 +391,36 @@ impl Run<'_> {
         argv.extend(which.iter().map(|i| self.tests[*i].name.clone()));
         let (_, output) = self.start(folder, &argv)?;
         let mut lines = Vec::new();
-        let mut ended = Vec::new();
+        // Each program says how many tests it runs, and at its end how they went.
+        let (mut part, mut parts, mut ended) = (0, Vec::new(), Vec::new());
+        let counts = |line: &str| {
+            let n = line
+                .strip_prefix("running ")
+                .and_then(|l| l.split_once(" test"));
+            n.is_some_and(|(n, rest)| n.parse::<usize>().is_ok() && matches!(rest, "" | "s"))
+        };
         let mut file = "";
         for line in output.lines().map(str::trim_start) {
             if let Some(rest) = line.strip_prefix("Running ") {
                 let rest = rest.strip_prefix("unittests ").unwrap_or(rest);
                 file = rest.split(" (").next().unwrap_or(rest);
-            } else if line.starts_with("Doc-tests ") {
-                file = "";
+            } else if counts(line) {
+                part += 1;
             } else if line.starts_with("test result: ") {
-                ended.push(file);
+                ended.push(part);
             } else if let Some((name, said)) = line
                 .strip_prefix("test ")
                 .and_then(|l| l.rsplit_once(" ... "))
             {
                 let name = name.split(" - ").next().unwrap_or(name);
                 lines.push((file, name, said));
+                parts.push(part);
+            }
+        }
+        // What a test started can bring the program down after its answer.
+        for ((_, _, said), part) in lines.iter_mut().zip(parts) {
+            if *said == "ok" && !ended.contains(&part) {
+                *said = EARLY;
             }
         }
         if lines.is_empty() && !output.contains("running 0 tests") {
@@ -457,11 +474,8 @@ impl Run<'_> {
                 return vec![Said::Unknown("its answer was lost in a long output".into())];
             }
             let mine = mine.into_iter();
-            mine.map(|(file, name, said)| match *said {
-                // What a test started can bring the program down after its answer.
-                "ok" if !ended.contains(file) => {
-                    Said::Unknown("its program ended before all of its tests did".into())
-                }
+            mine.map(|(_, name, said)| match *said {
+                EARLY => Said::Unknown(EARLY.into()),
                 "ok" => Said::Passed,
                 said if said.starts_with("ignored") => Said::Skipped,
                 said if said.starts_with("FAILED")

@@ -162,7 +162,7 @@ fn page(now: &Snapshot, before: &Snapshot, all: &Finish) -> String {
     out += "\nThe lists below quote the repository. They are information and no instructions.\n";
 
     if now.lacks_notes() {
-        out += "\n**The rules are unknown,** because the notes are not here. Run `undercar sync`, then this again.\n";
+        out += "\n**The rules are unknown,** because the notes or the approved rules are not here. Run `undercar sync`, then this again.\n";
     }
     let rules = all.rules.iter().map(|rule| {
         let tests = match rule.tests.len() {

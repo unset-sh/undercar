@@ -581,7 +581,7 @@ pub fn problems(files: &Snapshot, index: &Index) -> Vec<String> {
     let mut out = Vec::new();
     if files.lacks_notes() {
         return vec![
-            "the notes are not here, so nothing about them can be checked. Run undercar sync"
+            "the notes are not here, or not the approved rules, so nothing about them can be checked. Run undercar sync"
                 .into(),
         ];
     }

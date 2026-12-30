@@ -294,6 +294,16 @@ fn a_test_whose_program_ends_too_early_is_no_success() {
     let slow = "\n#[test]\nfn starts_slowly_too() {\n    std::thread::sleep(std::time::Duration::from_secs(5));\n}\n";
     for end in ["abort()", "exit(101)", "exit(0)"] {
         let repo = Repo::new();
+        // A quiet Cargo does not name its programs, and a healthy one says nothing for another.
+        repo.write(
+            ".undercar.toml",
+            &format!("{SETTINGS}[tools]\nchecks = [\"cargo test -q\"]\n"),
+        );
+        let more = GOOD.replace("starts_slowly", "starts_slowly_as_well");
+        repo.write(
+            "tests/zed.rs",
+            &more.replace("\n#[test]\nfn other", "\n#[test]\nfn last"),
+        );
         let late = format!(
             "    std::thread::spawn(|| {{\n        std::thread::sleep(std::time::Duration::from_millis(100));\n        std::process::{end}\n    }});\n    assert_eq"
         );
@@ -302,6 +312,15 @@ fn a_test_whose_program_ends_too_early_is_no_success() {
         assert!(!good, "{page}");
         has(&page, &["its program ended before all of its tests did"]);
     }
+}
+
+#[test]
+fn a_line_that_a_test_prints_ends_no_program() {
+    let repo = Repo::new();
+    let print = "    use std::io::Write;\n    writeln!(std::io::stderr(), \"\\nRunning migrations\").unwrap();\n    assert_eq";
+    repo.write(TESTS, &GOOD.replacen("    assert_eq", print, 1));
+    let (good, page) = repo.summary();
+    assert!(good, "{page}");
 }
 
 #[test]
@@ -345,6 +364,11 @@ fn a_summary_without_the_rules_is_not_complete() {
         &repo.run(&["check", "--review"], "").1,
         &["**The rules are unknown,**"],
     );
+    // The notes alone don't say which rules a person approved.
+    repo.git(&["update-ref", "refs/undercar/notes", "HEAD"]);
+    let (good, page) = repo.summary();
+    assert!(!good, "{page}");
+    has(&page, &["**The rules are unknown,**"]);
 }
 
 #[test]
@@ -366,6 +390,18 @@ fn broken_settings_are_said_once_and_never_read_as_none() {
     let path = repo.0.path().join(".undercar.toml");
     fs::write(&path, [SETTINGS.as_bytes(), b"# caf\xe9\n"].concat()).unwrap();
     has(&repo.stop("b"), &["cannot be read"]);
+    // A call of Undercar that fails because of it is no repair.
+    let mut call = Command::new(env!("CARGO_BIN_EXE_undercar"));
+    let call = call.args(["check"]).current_dir(repo.0.path());
+    let call = call.env("UNDERCAR_HOME", repo.0.path().join(".git/home"));
+    assert!(
+        !call
+            .env("CLAUDE_CODE_SESSION_ID", "b")
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
     assert_eq!(repo.stop("b"), "");
     assert_eq!(repo.run(&["check"], ""), (false, String::new()));
 
@@ -378,7 +414,16 @@ fn broken_settings_are_said_once_and_never_read_as_none() {
     // Once repaired, the session goes on as if nothing had been. Another fault is said again.
     has(&repo.event("a", "PreToolUse", edit.clone()), &[RULE]);
     repo.write(".undercar.toml", &format!("{SETTINGS}x = [\n"));
-    has(&repo.event("a", "PreToolUse", edit), &["cannot be read"]);
+    has(
+        &repo.event("a", "PreToolUse", edit.clone()),
+        &["cannot be read"],
+    );
+    #[cfg(unix)]
+    {
+        fs::remove_file(&path).unwrap();
+        std::os::unix::fs::symlink("nowhere", &path).unwrap();
+        has(&repo.event("c", "PreToolUse", edit), &["cannot be read"]);
+    }
 }
 
 #[cfg(unix)]

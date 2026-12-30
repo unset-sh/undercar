@@ -2251,8 +2251,10 @@ const SETTINGS: &str = "settings";
 
 /// Why the settings cannot be read, if there are any.
 fn readable(root: &Path) -> std::result::Result<(), String> {
-    match fs::read_to_string(root.join(".undercar.toml")) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+    let path = root.join(".undercar.toml");
+    match fs::read_to_string(&path) {
+        // A link that leads nowhere is not found either.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && !path.is_symlink() => Ok(()),
         Err(e) => Err(e.to_string()),
         Ok(raw) => Config::parse(&raw).map(drop).map_err(|e| e.to_string()),
     }
@@ -2373,10 +2375,12 @@ pub fn answer(raw: &str, fallback: Option<&Path>) -> Result<Option<String>> {
     let log = Log::open(id, here)?;
     if let Err(why) = readable(&log.here.root) {
         let agent = input["agent_id"].as_str().unwrap_or_default();
-        // While they are broken the hook writes nothing else, so another line means a repair.
+        // While they are broken the hook writes nothing else, so another line of it means a repair.
+        // Calls of Undercar come from the agent.
+        let own = |r: &Row| r.event != Event::Call && r.event != Event::Failed;
         let mut mine = log.rows.iter().filter(|r| r.agent == agent);
-        let last = mine.rfind(|r| r.event != Event::Call);
-        let same = |r: &Row| r.event == Event::Failed && r.tool == SETTINGS && r.detail == why;
+        let last = mine.rfind(|r| own(r) || r.tool == SETTINGS);
+        let same = |r: &Row| r.event == Event::Failed && r.detail == why;
         // Only the person would see an error, and the agent would go on without any rule.
         if event == "PostToolUse" || event != "SessionStart" && last.is_some_and(same) {
             return Ok(None);

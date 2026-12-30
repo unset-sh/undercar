@@ -270,7 +270,7 @@ fn write(
         ));
     }
     if page.now.lacks_notes() {
-        doubts.push("**The rules are unknown,** because the notes are not here. Run `undercar sync`, then this again.".into());
+        doubts.push("**The rules are unknown,** because the notes or the approved rules are not here. Run `undercar sync`, then this again.".into());
     }
     if !without.is_empty() {
         doubts.push(format!(

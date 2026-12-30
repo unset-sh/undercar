@@ -433,9 +433,11 @@ impl Snapshot {
         Ok(out)
     }
 
-    /// Whether the notes have branches of their own that are not here, so nobody knows the rules.
+    /// Whether the notes have branches of their own and one of the two is not here, so nobody knows the rules.
     pub fn lacks_notes(&self) -> bool {
-        self.notes.as_ref().is_some_and(|n| n.free.is_none())
+        self.notes
+            .as_ref()
+            .is_some_and(|n| n.free.is_none() || n.rules.is_none())
     }
 
     pub fn root(&self) -> &Path {
