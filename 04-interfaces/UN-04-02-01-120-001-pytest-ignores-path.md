@@ -5,6 +5,7 @@ title: "Try new tests on the old code also with a pytest that ignores PYTHONPATH
 status: current
 by: ["agent","owner"]
 files: ["src/proof.rs","src/named.rs"]
+scope: "unset-sh/undercar@claude/project-thread-k0d5h9"
 ---
 
 # Try new tests on the old code also with a pytest that ignores PYTHONPATH
