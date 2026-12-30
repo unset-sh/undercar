@@ -402,6 +402,17 @@ fn an_agent_that_got_undercar_after_its_task_hears_it_with_its_first_tool() {
     let prompt = json!({ "hook_event_name": "UserPromptSubmit", "prompt": "Stop the noise" });
     assert!(place.hook("b", "early", prompt).contains("planned task"));
     assert!(!place.hook("b", "early", tool()).contains("planned task"));
+    // A helper that comes first does not use it up.
+    let mut helper = tool();
+    helper["agent_id"] = "helper".into();
+    assert!(!place.hook("b", "both", helper).contains("planned task"));
+    assert!(place.hook("b", "both", tool()).contains("planned task"));
+    assert!(!place.hook("b", "both", tool()).contains("planned task"));
+    let settings = place.read("b", ".undercar.toml");
+    let off = format!("{settings}\n[hooks]\ntask = false\n");
+    place.write("b", ".undercar.toml", &off);
+    assert!(!place.hook("b", "off", tool()).contains("planned task"));
+    place.write("b", ".undercar.toml", &settings);
     place.good("b", &["task", "start", "XX-00-00-00-120-002"]);
     assert!(!place.hook("b", "own", tool()).contains("Others work"));
 }
