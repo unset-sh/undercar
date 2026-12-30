@@ -295,8 +295,10 @@ pub(crate) fn address(files: &Snapshot, index: &Index, raw: &str) -> Result<Addr
     if files.files.contains_key(raw) {
         return Ok(whole(raw));
     }
-    if let Some((path, name)) = raw.rsplit_once('#')
-        && let Some(text) = files.text(path)
+    // A heading can contain the sign too, as in `C# code`.
+    let mut parts = raw.match_indices('#').map(|(at, _)| raw.split_at(at));
+    if let Some((path, text, name)) =
+        parts.find_map(|(path, name)| Some((path, files.text(path)?, &name[1..])))
     {
         let (lines, name) = match path.ends_with(".md") {
             true => passages::section(path, text, name)?,

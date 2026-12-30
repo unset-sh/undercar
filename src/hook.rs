@@ -7,19 +7,21 @@ use crate::{
     branch::Notes,
     built, client,
     codes::{self, Code, Config},
-    computer, edited, environment, finish,
+    computer,
+    edited::{self, Change},
+    environment, finish,
     guides::{self, Guide},
     header::Header,
     history::{self, Revert},
     interview::{self, is_question},
-    links::{Index, Lines, Link, Origin, Pin, Source, Trust},
+    links::{Index, Link, Origin, Pin, Source, Trust},
     log::{Event, Log, Row},
     marks::{self, Standing},
     named::Said,
     need,
     others::{self, Others},
     plan, procedures, ran, related, remind,
-    report::{LEAD, Role, after_label, count, labelled, lead, overlap, rejected, role, short},
+    report::{LEAD, Role, after_label, count, labelled, lead, rejected, role, short},
     secrets,
     share::{EVERY, start},
     since, skills,
@@ -776,23 +778,40 @@ pub(crate) fn is_finding(files: &Snapshot, path: &str) -> bool {
 
 /// The type that lists what to try before a change is done.
 pub(crate) const SITUATIONS: &str = "430";
+const SITUATIONS_LINE: &str = "Situations to try";
 
 pub(crate) fn is_situations(files: &Snapshot, path: &str) -> bool {
     Code::of_file(path).is_some_and(|c| c.kind == SITUATIONS) && role(files, path) == Role::Note
 }
 
-/// The titles of all lists of situations to try for a file.
+/// The title of a note with how sure it is and how to open it, and the doubt of another agent.
+fn titled(files: &Snapshot, index: &Index, note: &str, text: &str, h: &Header) -> (String, String) {
+    let known = Standing::of(files, text, h);
+    let status = match h.status.as_str() {
+        "current" => "",
+        status => &format!("{status}, "),
+    };
+    let line = format!(
+        "{} [{status}{}{}] undercar read {}",
+        h.title,
+        standing(files, index, note, h, &known),
+        citations(files, index, note),
+        h.code
+    );
+    let doubt = known.warning(&h.code);
+    (line, doubt.map_or(String::new(), |d| format!("  {d}\n")))
+}
+
+/// All lists of situations to try for a file, with their titles.
 pub(crate) fn situations(files: &Snapshot, index: &Index, path: &str) -> String {
     let from: BTreeSet<_> = index.about(path).map(|l| l.from.as_str()).collect();
     let all = from.into_iter().filter(|p| is_situations(files, p));
-    let all = all.filter_map(|p| Some(Header::parse(files.text(p)?).ok()?.0));
-    let line = |h: Header| {
-        format!(
-            "Situations to try for {path}: {} undercar read {}\n",
-            h.title, h.code
-        )
-    };
-    all.map(line).collect()
+    let all = all.filter_map(|p| {
+        let text = files.text(p)?;
+        let (line, doubt) = titled(files, index, p, text, &Header::parse(text).ok()?.0);
+        Some(format!("Situations to try for {path}: {line}\n{doubt}"))
+    });
+    all.collect()
 }
 
 /// Whether an agent was already shown a note of one of these types because of a file.
@@ -830,7 +849,8 @@ pub(crate) fn finding(
         (1, _) => "",
         (_, 0) if all.iter().all(|(other, _)| other.id <= h.id) => ", the newest",
         (_, 0) => ", the newest that was of use here",
-        _ => ", the newest that you have not seen",
+        // Whoever changes a function hears only of those about it, and there can be newer ones.
+        _ => ", one that you have not seen",
     };
     let rest = match all.len() {
         1 => String::new(),
@@ -932,30 +952,24 @@ pub(crate) fn practice(
     let all = [
         ("Runbook", runbooks),
         ("Tried before and dropped", dropped),
-        ("Situations to try", situations),
+        (SITUATIONS_LINE, situations),
         ("Explained in", explained),
     ];
     for (what, notes) in all {
         let Some((note, text, h)) = notes.first() else {
             continue;
         };
-        let known = Standing::of(files, text, h);
-        let old = stale(index, note);
-        let status = match h.status.as_str() {
-            "current" => "",
-            status => &format!("{status}, "),
+        let (line, doubt) = titled(files, index, note, text, h);
+        // Each of them can hold what breaks this change.
+        let more = match notes.len() - 1 {
+            more if more > 0 && what == SITUATIONS_LINE => {
+                format!(" ({more} more: undercar links {path})")
+            }
+            _ => String::new(),
         };
-        let words = citations(files, index, note);
-        parts.push(format!(
-            "{what}: {} [{status}{}{words}] undercar read {}",
-            h.title,
-            standing(files, index, note, h, &known),
-            h.code
-        ));
-        if let Some(doubt) = known.warning(&h.code) {
-            let _ = writeln!(doubts, "  {doubt}");
-        }
-        told.push(((*note).to_owned(), old));
+        parts.push(format!("{what}: {line}{more}"));
+        doubts += &doubt;
+        told.push(((*note).to_owned(), stale(index, note)));
     }
     // Whoever goes on with this branch would otherwise write the same note again.
     for later in files.later.iter().filter(|l| l.own && l.is_new()) {
@@ -1632,16 +1646,23 @@ fn again(log: &Log) -> Result<(Option<String>, Vec<Row>)> {
     Ok(((!text.is_empty()).then_some(text), rows))
 }
 
-/// Whether a note can name a function of this file. To read all links takes ten times as long, and
-/// that would slow down each change.
+/// Whether the header of a note names a function of this file. To read all links takes ten times as
+/// long, and that would slow down each change.
 fn by_function(root: &Path, path: &str) -> bool {
     fn holds(folder: &Path, name: &str) -> bool {
         let all = fs::read_dir(folder).into_iter().flatten().flatten();
-        all.map(|e| e.path()).any(|p| match p.is_dir() {
+        let mut all = all.filter_map(|e| Some((e.file_type().ok()?, e.path())));
+        // A link could lead back to a folder above.
+        all.any(|(kind, p)| match kind.is_dir() {
             true => holds(&p, name),
             false => {
-                p.extension().is_some_and(|e| e == "md")
-                    && fs::read_to_string(p).is_ok_and(|t| t.contains(name))
+                kind.is_file()
+                    && p.extension().is_some_and(|e| e == "md")
+                    && fs::read_to_string(p).is_ok_and(|t| {
+                        let t = t.replace("\r\n", "\n");
+                        t.split_once("\n---\n")
+                            .is_some_and(|(h, _)| h.contains(name))
+                    })
             }
         })
     }
@@ -1649,24 +1670,28 @@ fn by_function(root: &Path, path: &str) -> bool {
     settings(root).is_none_or(|c| holds(&root.join(c.notes), &name))
 }
 
-/// The functions of a file that this call is about to change.
-fn touched(input: &Value, path: &str, cwd: &Path, log: &Log) -> Vec<(String, Lines)> {
+/// The functions of a file that this call is about to change, and where.
+fn touched(
+    input: &Value,
+    path: &str,
+    cwd: &Path,
+    log: &Log,
+) -> (BTreeSet<String>, BTreeSet<Change>) {
     let input = &input["tool_input"];
     let Ok(text) = fs::read_to_string(log.here.root.join(path)) else {
-        return Vec::new();
+        return Default::default();
     };
     let at = input["command"].as_str().map(|c| walk(c, cwd).1);
     let at = at.as_deref().unwrap_or(cwd);
     let is_file = |word: &str| inside(word, at, &log.here.root).as_deref() == Some(path);
-    edited::names(path, &text, input, is_file)
+    edited::functions(path, &text, input, is_file)
 }
 
-/// The notes that name one of these functions.
-fn near(index: &Index, path: &str, functions: &[(String, Lines)]) -> BTreeSet<String> {
+/// The notes that name a function which one of these changes is in.
+fn near(index: &Index, path: &str, changes: &BTreeSet<Change>) -> BTreeSet<String> {
     let hit = |l: &&Link| {
-        let mut all = functions.iter();
-        l.lines
-            .is_some_and(|have| all.any(|(_, want)| overlap(have, *want)))
+        let mut all = changes.iter();
+        l.lines.is_some_and(|have| all.any(|c| c.within(have)))
     };
     let found = index.about(path).filter(hit);
     found.map(|l| l.from.clone()).collect()
@@ -1727,17 +1752,17 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
     let known = paths.iter().filter(counts).filter(judged);
     rows.extend(known.map(|p| row(event, p)));
     rows.extend(fresh.iter().map(|p| row(Event::New, p)));
+    // The agent has seen the notes about a function once it changed it.
+    let knows = |rows: &[Row], path: &str, name: &str| {
+        let mut mine = rows.iter().filter(|r| r.agent == agent);
+        mine.any(|r| said_before(r, Event::Function, path, name))
+    };
     let mut functions = BTreeMap::new();
     let edited = paths.iter().filter(counts).filter(|_| changes(tool));
     for path in edited.filter(|p| by_function(&log.here.root, p)) {
-        let mut found = touched(input, path, cwd, log);
-        // The agent has seen the notes about a function once it changed it.
-        found.retain(|(name, _)| {
-            let mut mine = log.rows.iter().filter(|r| r.agent == agent);
-            !mine.any(|r| said_before(r, Event::Function, path, name))
-        });
-        if !found.is_empty() {
-            functions.insert(path, found);
+        let (names, places) = touched(input, path, cwd, log);
+        if names.iter().any(|n| !knows(&log.rows, path, n)) {
+            functions.insert(path, (names, places));
         }
     }
     let nothing = new.is_empty() && fresh.is_empty() && guided.is_empty() && functions.is_empty();
@@ -1768,6 +1793,10 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
         .into_iter()
         .filter(|p| !seen.contains(p.as_str()))
         .collect();
+    functions.retain(|path, (names, _)| {
+        names.retain(|n| !knows(&now, path, n));
+        !names.is_empty()
+    });
     let mut text = String::new();
     if first && let Some((words, told)) = handoffs(&files, &index) {
         text += &words;
@@ -1813,8 +1842,8 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
             let mut own = rows.iter().filter(own);
             seen.contains(note) || own.any(|r| r.file() == Some(note))
         };
-        let functions = functions.get(*path).map_or(&[][..], |f| &f[..]);
-        let near = near(&index, path, functions);
+        let changing = functions.get(*path);
+        let near = changing.map_or_else(BTreeSet::new, |(_, places)| near(&index, path, places));
         let both = of_file(&files, &index, path, &near, mine.iter().copied(), known);
         for (words, told) in both {
             text += &words;
@@ -1843,8 +1872,8 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
         }
     }
     // A file that was seen before brings only what is about the function.
-    for (path, functions) in functions.iter().filter(|(p, _)| !new.contains(p)) {
-        let near = near(&index, path, functions);
+    for (path, (names, places)) in functions.iter().filter(|(p, _)| !new.contains(p)) {
+        let near = near(&index, path, places);
         let own = |r: &&Row| r.agent == agent;
         let known = |note: &str| {
             let mut own = rows.iter().filter(own);
@@ -1852,8 +1881,7 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
         };
         let found = of_file(&files, &index, path, &near, std::iter::empty(), known);
         if !found.is_empty() {
-            let names: BTreeSet<_> = functions.iter().map(|(name, _)| name.as_str()).collect();
-            let names: Vec<_> = names.into_iter().collect();
+            let names: Vec<_> = names.iter().map(String::as_str).collect();
             let _ = writeln!(text, "You are about to change {}.", names.join(", "));
         }
         for (words, told) in found {
@@ -1865,8 +1893,8 @@ fn before(input: &Value, cwd: &Path, log: &Log) -> Result<(Option<String>, Vec<R
             }));
         }
     }
-    for (path, functions) in &functions {
-        rows.extend(functions.iter().map(|(name, _)| Row {
+    for (path, (names, _)) in &functions {
+        rows.extend(names.iter().map(|name| Row {
             detail: name.clone(),
             ..row(Event::Function, path)
         }));

@@ -98,6 +98,12 @@ fn read_old(files: &Snapshot, path: &str, commit: &str) -> Result<String> {
 pub fn read(files: &Snapshot, raw: &str) -> Result<String> {
     // `path@commit` reads an old version. A path can contain an @ itself.
     let old = raw.rsplit_once('@').filter(|_| files.text(raw).is_none());
+    // So can a heading.
+    let heading = || {
+        let (there, rest) = resolve(files, raw).ok()?;
+        report::address(there, &Index::build(there), rest).ok()
+    };
+    let old = old.filter(|_| !raw.contains('#') || heading().is_none());
     if let Some((path, commit)) = old {
         if path.contains("//") {
             return Err("old versions can only be read in this repository".into());

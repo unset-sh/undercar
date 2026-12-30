@@ -114,9 +114,19 @@ pub(crate) fn section(path: &str, text: &str, name: &str) -> Result<(Lines, Stri
             all.push((level, line, heading));
         }
     }
-    let mut found = all.iter().enumerate();
-    let found = found.find(|(_, (.., heading))| words(heading) == words(name));
-    let Some((at, (level, first, heading))) = found else {
+    let found = all.iter().enumerate();
+    let found = found.filter(|(_, (.., heading))| words(heading) == words(name));
+    let found: Vec<_> = found.collect();
+    if found.len() > 1 {
+        let list = found.iter().map(|(_, (_, line, _))| line.to_string());
+        let list: Vec<_> = list.collect();
+        return Err(format!(
+            "{path} has the section {name:?} more than once, on the lines {}",
+            list.join(", ")
+        )
+        .into());
+    }
+    let Some(&(at, (level, first, heading))) = found.first() else {
         // The first one is the title.
         let list: Vec<_> = all.iter().skip(1).map(|(.., h)| h.as_str()).collect();
         let list = match list.is_empty() {

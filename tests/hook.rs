@@ -356,7 +356,7 @@ fn a_finding_is_named_in_one_line() {
     repo.hook("PreToolUse", newest);
     let text = repo.hook("PreToolUse", sub("d"));
     assert!(
-        text.contains("2 findings about src/pump.rs, the newest that you have not seen: ")
+        text.contains("2 findings about src/pump.rs, one that you have not seen: ")
             && text.contains("410-003"),
         "{text}"
     );
@@ -2403,4 +2403,49 @@ fn an_edit_brings_the_notes_about_its_function() {
         json!({ "agent_id": "c", "tool_name": "apply_patch", "tool_input": { "command": patch } });
     let text = repo.hook("PreToolUse", call);
     assert!(text.contains("520-004"), "{text}");
+    // Of calls at the same time, one shows them.
+    open("d");
+    let all: Vec<String> = std::thread::scope(|scope| {
+        let calls: Vec<_> = (0..4)
+            .map(|_| scope.spawn(|| edit("d", "run(0)", "run(2)")))
+            .collect();
+        calls.into_iter().map(|c| c.join().unwrap()).collect()
+    });
+    let told = all.iter().filter(|t| t.contains("about to change")).count();
+    assert_eq!(told, 1, "{all:?}");
+    // The rest of the lists is counted, and a skill says who doubts one.
+    note(8, "430", "Did you stop it dry?", "src/pump.rs#stop");
+    let text = open("e");
+    assert!(
+        text.contains("430-006 (1 more: undercar links src/pump.rs)")
+            || text.contains("430-008 (1 more: undercar links src/pump.rs)"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_type_and_its_function_are_told_apart() {
+    let repo = Repo::new();
+    fs::remove_file(repo.0.path().join("undercar/WA-01-01-01-220-001-slow.md")).unwrap();
+    repo.write("a.py", "class A:\n    x = 1\n    def go(self):\n        a()\n\nclass B:\n    def go(self):\n        b()\n");
+    for (n, name) in [(2, "A"), (3, "B")] {
+        repo.cite(n, "current", "520");
+        let path = format!("undercar/WA-01-01-01-520-00{n}-slow.md");
+        let text = fs::read_to_string(repo.0.path().join(&path)).unwrap();
+        repo.write(
+            &path,
+            &text.replace("[src/pump.rs]", &format!("[\"a.py#{name}\"]")),
+        );
+    }
+    let edit = |agent: &str, old: &str| {
+        let input = json!({ "file_path": "a.py", "old_string": old, "new_string": "new()" });
+        let call = json!({ "agent_id": agent, "tool_name": "Edit", "tool_input": input });
+        repo.hook("PreToolUse", call)
+    };
+    let text = edit("a", "a()");
+    let (own, other) = (text.find("520-002").unwrap(), text.find("520-003").unwrap());
+    assert!(own < other, "{text}");
+    let text = edit("b", "b()");
+    let (own, other) = (text.find("520-003").unwrap(), text.find("520-002").unwrap());
+    assert!(own < other, "{text}");
 }
