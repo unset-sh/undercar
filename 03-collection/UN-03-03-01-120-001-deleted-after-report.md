@@ -5,6 +5,7 @@ title: "Notice a file that was deleted after a report was written"
 status: current
 by: ["agent","owner"]
 files: ["src/compare.rs","src/reports.rs"]
+scope: "unset-sh/undercar@claude/project-thread-alvn0n"
 ---
 
 # Notice a file that was deleted after a report was written
