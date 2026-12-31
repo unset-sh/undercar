@@ -492,7 +492,6 @@ fn a_skill_comes_with_what_is_true_now_and_a_repository_adds_to_it() {
     ] {
         assert!(text.contains(part), "{part}: {text}");
     }
-    // One that asks for nothing gets nothing.
     // A general skill of which only the header is changed is one from here too.
     let few = |text: &str| {
         let line = text
@@ -519,6 +518,7 @@ fn a_skill_comes_with_what_is_true_now_and_a_repository_adds_to_it() {
     let every = repo.good(&["skill", "--all"]);
     let lines = |text: &str| text.lines().filter(|l| l.starts_with("- ")).count();
     assert_eq!(lines(&every), lines(&all) + few(&all), "{every}");
+    // One that asks for nothing gets nothing.
     let text = repo.good(&["skill", "try-pump", "src/pump.rs"]);
     assert!(
         text.contains("Turn it on.") && !text.contains("right now"),

@@ -19,16 +19,16 @@ standard library or platform; an installed dependency; as little new code as wor
 data loss, security, accessibility.
 
 **Add one test** for new logic that can go wrong and for each bug you fix. See it fail without
-your change, and say so. A trivial change needs none.
+your change, and say so. Trivial changes need none.
 
-**Keep all output of a long test run:** `COMMAND > FILE 2>&1; tail FILE`. Run it again only if it
-broke off or something it uses changed.
+**Keep all output of a long test run:** `COMMAND > FILE 2>&1; echo "exit $?"; tail FILE`. Run it
+again only if it broke off or something it uses changed.
 
 **At the end,** go through your list. Say what you left out, didn't check or only assumed.
 
 ## While you work
 
-- **Try what you assume** about a library or other code, or read its source.
+- **Try what you assume** about other code, or read its source.
 - **Find out why it works** before you call it done.
 - **Keep each fact in one place,** unless the copies change for different reasons.
 - **Pass errors on,** unless the failure is expected, such as a missing optional file.
