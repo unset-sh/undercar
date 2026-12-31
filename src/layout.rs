@@ -152,7 +152,7 @@ fn singles(raw: &str) -> (Vec<(String, String)>, String) {
         && !above.lines().any(section)
     {
         let gap = if text.starts_with('\n') { "\n" } else { "" };
-        let _ = write!(last, "{gap}{above}\n");
+        let _ = writeln!(last, "{gap}{above}");
         text.drain(..stays);
     }
     (all, text + &lines.collect::<String>())
