@@ -126,6 +126,23 @@ undercar computer --wait; COMMAND     # begins once there is room, or after 10 m
 
 Those that wait begin one after the other as room appears. If the computer stays busy, they go on after 10 minutes anyway. There is room when less than 75% of the processor and 95% of the memory is in use. Load and processor are always those of the whole computer, so neither notices a container that only reached its own limit. The hook stays silent on Windows, which has no such load.
 
+### Your own files
+
+What you write for yourself is in one folder on your computer. It holds in all your projects, and Undercar never shares it. Every file is optional:
+
+```text
+~/.config/undercar/
+  work.yaml            how agents may work for you      undercar work --new
+  environment.yaml     your machines and services       undercar environment --new
+  github.yaml          how a new repository should be   undercar github --new
+  guides/NAME.md       your lines for a kind of task    undercar guide
+  skills/NAME/         your ways of working             undercar skill
+```
+
+The first three files were in `~/.local/share/undercar` before. Undercar moves each one the next time it needs it, and never replaces a file. It reads one where it is if it is a link, if the new folder can't be written or is on another disk, or if that folder is in a Git repository. If there are two different ones, it asks you to join them.
+
+If `XDG_CONFIG_HOME` is set, the folder is there instead, and the three files are also found in `~/.config/undercar`. Undercar moves none by itself then, because a program that starts without that variable would not find it. If you set `UNDERCAR_HOME`, the three files stay in that folder. What Undercar writes for itself, such as logs, stays in `~/.local/share/undercar`, and nothing there is for you to edit.
+
 ### Your machines and services
 
 No repository says where your homelab is, how to get into the cloud account or what runs in which virtual machine. Write it down once, and agents in all your projects on this computer can ask:
@@ -138,7 +155,7 @@ undercar environment media-vm         # how to reach one, what runs in it, when 
 
 [The template](src/templates/environment.txt) explains each field, for you or for an agent that fills it in with you. When a message of yours names a place on the list, the hook tells the agent once that the list knows it, and nothing more.
 
-The list is `environment.yaml` in Undercar's folder on your computer, `~/.local/share/undercar` unless you moved it. It is not part of any repository, and nothing about it goes into the log. It says where a key is kept and must never hold one. If a value looks like a password in one of the common forms, Undercar leaves it out of its answer and says so. It can't know every form. `undercar save` and `undercar mark` refuse a text that holds an address from the list: every IP address of a private network, and any IP address or host name with a dot under `address`, or IP address under `reach`. They don't notice an address that only lies in a listed range. Undercar can't check what goes into code, commits or pull requests by other ways. It never connects to a machine. An agent in the cloud can't see the list.
+The list is `~/.config/undercar/environment.yaml`, beside [your other files](#your-own-files). It is not part of any repository, and nothing about it goes into the log. It says where a key is kept and must never hold one. If a value looks like a password in one of the common forms, Undercar leaves it out of its answer and says so. It can't know every form. `undercar save` and `undercar mark` refuse a text that holds an address from the list: every IP address of a private network, and any IP address or host name with a dot under `address`, or IP address under `reach`. They don't notice an address that only lies in a listed range. Undercar can't check what goes into code, commits or pull requests by other ways. It never connects to a machine. An agent in the cloud can't see the list.
 
 ### Secrets that agents can use
 
@@ -162,7 +179,7 @@ undercar github acme/shop --kind live # the same for one kind, if yours differ, 
 
 [The template](src/templates/github.txt) explains each part. The settings and rules have GitHub's own names, so a rule exported from a repository you like fits in. The agent shows you what it will do, runs the commands with `gh` after your yes, and reads every setting back, because GitHub accepts some without applying them. Visibility is only used to create a repository, and Undercar leaves it out of the settings, so that the commands can't publish one that exists already.
 
-The file is `github.yaml`, in the same folder as the list of machines. An agent in the cloud doesn't have it, so give it a copy.
+The file is `~/.config/undercar/github.yaml`. An agent in the cloud doesn't have it, so give it a copy.
 
 For projects that you use already, let an agent read how they are set up now, and tell it what you want to keep:
 
@@ -181,7 +198,7 @@ undercar work --new                   # makes the file from a template with inst
 undercar work                         # what holds in this project
 ```
 
-[The template](src/templates/work.txt) explains each field. The file is `work.yaml`, beside the list of machines, and nothing about it goes into the log. In a repository that uses Undercar, the hook shows each part at its moment: what an agent may do alone once in each project, and again after you changed the file or the client shortened its history, what finished means at the first commit, push or pull request, and what to do on a busy computer together with the warning about it. The numbers for helpers and heavy runs come at the first task and with that warning. A helper hears only the limits, and nothing if all it does is read files. If a line can't be read or the text gets too long, what you allow is left out first, and the agent is told.
+[The template](src/templates/work.txt) explains each field. The file is `~/.config/undercar/work.yaml`, and nothing about it goes into the log. In a repository that uses Undercar, the hook shows each part at its moment: what an agent may do alone once in each project, and again after you changed the file or the client shortened its history, what finished means at the first commit, push or pull request, and what to do on a busy computer together with the warning about it. The numbers for helpers and heavy runs come at the first task and with that warning. A helper hears only the limits, and nothing if all it does is read files. If a line can't be read or the text gets too long, what you allow is left out first, and the agent is told.
 
 Your projects already hold rules? `undercar skill collect-preferences` tells an agent how to turn them into a draft of this file. `undercar collect ~/code/shop` does the reading: for each folder it lists lines from `AGENTS.md`, `CLAUDE.md`, guides for contributors, permission settings and hooks, each with file and line. It reads only files that Git tracks, cuts commands before their options because a password can follow, changes nothing and names what it left out. English words choose the lines, so the agent has to sort them, and it shows you contradictions and permissions instead of deciding on them.
 

@@ -487,10 +487,14 @@ fn print(wishes: &Wishes, to: &str, path: &str) -> Result<String> {
 /// Writes the template to fill in. An existing file stays as it is.
 pub fn new() -> Result<String> {
     let path = personal::make(FILE, TEMPLATE)?;
-    Ok(format!(
+    let mut out = format!(
         "{}\nIts first lines say how to fill it in. An agent can do that with you. See what comes of it: undercar github\n",
         path.display()
-    ))
+    );
+    if let Some(fault) = personal::in_git(&path) {
+        writeln!(out, "Careful: {fault}")?;
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

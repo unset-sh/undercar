@@ -407,10 +407,14 @@ const LIMITS: &str = "What the person says in this conversation goes before it. 
 /// Writes the template to fill in. An existing file stays as it is.
 pub fn new() -> Result<String> {
     let path = personal::make(FILE, TEMPLATE)?;
-    Ok(format!(
+    let mut out = format!(
         "{}\nOnly you can read it. Its first lines say what goes in. An agent can fill it in with you.\n",
         path.display()
-    ))
+    );
+    if let Some(fault) = personal::in_git(&path) {
+        writeln!(out, "Careful: {fault}")?;
+    }
+    Ok(out)
 }
 
 /// When an agent hears what it may do alone.
@@ -443,16 +447,14 @@ const KIND: &str = "work-";
 
 /// `None` without a file.
 fn said<'a>(who: (&'a str, &'a str), folder: &'a Path, what: &'static str) -> Option<Said<'a>> {
-    let changed = fs::metadata(personal::path(FILE).ok()?).ok()?;
+    let changed = match personal::path(FILE) {
+        Ok(path) => fs::metadata(path).ok()?.modified().ok()?,
+        // `begin` says what is wrong with it.
+        Err(_) => SystemTime::UNIX_EPOCH,
+    };
     // Only the history of the agent that the person talks to is known to be shorter.
     let shortened = who.1.is_empty().then(|| happened(KIND, who.0, false));
-    Some((
-        who,
-        checkout(folder),
-        what,
-        changed.modified().ok()?,
-        shortened.flatten(),
-    ))
+    Some((who, checkout(folder), what, changed, shortened.flatten()))
 }
 
 /// What an agent hears once in each project: what it may do alone, and the numbers, because it
@@ -484,7 +486,7 @@ pub(crate) fn begin(who: (&str, &str), folder: &Path, moment: Moment) -> Option<
         }
         // Its limits still hold, and nobody else would say that they are missing.
         Err(e) => format!(
-            "The person wrote down how agents may work, but Undercar {e}. Tell them, and ask before anything that can't be undone.\n"
+            "The person may have written down how agents should work, but Undercar {e}. Tell them, and ask before anything that can't be undone.\n"
         ),
     };
     let noted = untold(KIND, mark, AGAIN).is_some();

@@ -88,3 +88,73 @@ fn a_line_that_is_lost_is_said_and_a_password_is_not() {
         );
     }
 }
+
+#[test]
+fn a_file_among_the_old_data_moves_beside_the_guides_and_stays_in_use() {
+    let home = tempfile::tempdir().unwrap();
+    let old = home.path().join(".local/share/undercar/work.yaml");
+    let new = home.path().join(".config/undercar/work.yaml");
+    fs::create_dir_all(old.parent().unwrap()).unwrap();
+    fs::write(&old, "ask: Before a merge\n").unwrap();
+    let look = |args: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_undercar"));
+        let command = command.arg("work").args(args).current_dir(home.path());
+        let command = command.env("HOME", home.path()).env_remove("UNDERCAR_HOME");
+        let command = command
+            .env_remove("XDG_DATA_HOME")
+            .env_remove("XDG_CONFIG_HOME");
+        let out = command.output().unwrap();
+        let text = [out.stdout, out.stderr].concat();
+        (out.status.success(), String::from_utf8(text).unwrap())
+    };
+    // Also when the first command would make a new one.
+    let (good, text) = look(&["--new"]);
+    assert!(!good && text.contains("already there"), "{text}");
+    for _ in 0..2 {
+        let (good, text) = look(&[]);
+        assert!(good && text.contains("Ask first: Before a merge"), "{text}");
+        assert!(text.contains(new.to_str().unwrap()), "{text}");
+        assert!(new.exists() && !old.exists());
+    }
+}
+
+#[test]
+fn an_agent_hears_that_two_files_differ() {
+    let home = tempfile::tempdir().unwrap();
+    let at = |place: &str, text: &str| {
+        let file = home.path().join(place).join("undercar/work.yaml");
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    };
+    at(".local/share", "never: [Zebra]\n");
+    at(".config", "never: [Yak]\n");
+    let folder = home.path().join("project");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(
+        folder.join(".undercar.toml"),
+        "name = \"acme/shop\"\nproduct = \"AS\"\nnotes = \"notes\"\n",
+    )
+    .unwrap();
+    let who = ["-c", "user.name=a", "-c", "user.email=a@b.c"];
+    for args in [&["init", "-q"][..], &["add", "."], &["commit", "-qm", "x"]] {
+        let mut git = Command::new("git");
+        let done = git.args(who).args(args).current_dir(&folder).status();
+        assert!(done.unwrap().success());
+    }
+    let input = home.path().join("input.json");
+    let event = serde_json::json!({
+        "hook_event_name": "UserPromptSubmit", "session_id": "s", "cwd": folder, "prompt": "Go",
+    });
+    fs::write(&input, event.to_string()).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_undercar"));
+    let command = command.arg("hook").current_dir(&folder);
+    let command = command.env("HOME", home.path()).env_remove("UNDERCAR_HOME");
+    let command = command
+        .env_remove("XDG_DATA_HOME")
+        .env_remove("XDG_CONFIG_HOME")
+        .stdin(fs::File::open(&input).unwrap());
+    let out = command.output().unwrap();
+    let text = String::from_utf8([out.stdout, out.stderr].concat()).unwrap();
+    assert!(text.contains("cannot tell which file counts"), "{text}");
+    assert!(!text.contains("Zebra") && !text.contains("Yak"), "{text}");
+}
