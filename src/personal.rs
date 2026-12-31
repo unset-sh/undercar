@@ -17,33 +17,61 @@ pub(crate) fn path(file: &str) -> Result<PathBuf> {
         return Ok(old);
     }
     let new = own_folder(file).ok_or("cannot find a home folder. Set UNDERCAR_HOME")?;
-    settle(old, new)
+    let usual = std::env::home_dir().map(|h| h.join(".config/undercar").join(file));
+    settle(&new, usual.as_deref().unwrap_or(&new), &old)
 }
 
 /// Until the end of 2026 the files were among Undercar's own data. One that is still there moves
-/// to the new place, or is read where it is if it can't.
-fn settle(old: PathBuf, new: PathBuf) -> Result<PathBuf> {
-    let there = |path: &Path| fs::symlink_metadata(path).is_ok();
-    if there(&old) && !there(&new) && move_file(&old, &new).is_err() && !there(&new) {
-        return Ok(old);
+/// to the new place, or is read where it is if it can't. Only the usual new place gets it: a
+/// program that starts without `XDG_CONFIG_HOME` would not find it anywhere else.
+fn settle(new: &Path, usual: &Path, old: &Path) -> Result<PathBuf> {
+    // In the order in which a file moves, so that one on its way is never missed.
+    let there = || {
+        let mut all = Vec::new();
+        for path in [old, usual, new] {
+            // Only what is known to be missing is missing. A limit or an address could be in it.
+            match fs::symlink_metadata(path) {
+                Ok(_) => all.push(path),
+                Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {}
+                Err(e) => return Err(format!("cannot read {}: {e}", path.display())),
+            }
+        }
+        Ok(all)
+    };
+    let mut all = there()?;
+    if all == [old] && new == usual && move_file(old, new).is_ok() {
+        return Ok(new.into());
     }
-    // Another process can have moved it in the meantime. Then the old one is gone.
-    if there(&old) && there(&new) {
-        let same = match (fs::read(&old), fs::read(&new)) {
-            (Ok(one), Ok(other)) => one == other,
+    // Another process can have moved it in the meantime.
+    all = there()?;
+    let Some(first) = all.pop() else {
+        return Ok(new.into());
+    };
+    for other in all {
+        let same = match (fs::read(other), fs::read(first)) {
+            (Ok(one), Ok(two)) => one == two,
             (Err(e), _) => e.kind() == ErrorKind::NotFound,
             _ => false,
         };
         if !same {
             return Err(format!(
-                "there are two different files, {} and {}. Only the second place is used now. Put what counts into the second, then remove the first",
-                old.display(),
-                new.display()
+                "cannot tell which file counts, because {} and {} differ. Put what counts into the second, then remove the first",
+                other.display(),
+                first.display()
             )
             .into());
         }
     }
-    Ok(new)
+    Ok(first.into())
+}
+
+/// What to say about a file that could be committed by mistake.
+pub(crate) fn in_git(path: &Path) -> Option<String> {
+    let root = snapshot::root(path.parent()?).ok()?;
+    Some(format!(
+        "it is inside the Git repository {}. Make sure that it is never committed",
+        root.display()
+    ))
 }
 
 fn move_file(old: &Path, new: &Path) -> Result<()> {
@@ -54,7 +82,7 @@ fn move_file(old: &Path, new: &Path) -> Result<()> {
     let folder = new.parent().ok_or("expected a folder")?;
     fs::create_dir_all(folder)?;
     // Some people share their settings through Git, and this file is private.
-    if snapshot::root(folder).is_ok() {
+    if in_git(new).is_some() {
         return Err("the new place is in a Git repository".into());
     }
     // Unlike a rename, this never replaces a file, and it keeps the permissions.
@@ -115,7 +143,7 @@ mod tests {
     #[test]
     fn an_old_file_moves_once_and_nothing_is_replaced() {
         let (_home, old, new) = places();
-        assert_eq!(settle(old.clone(), new.clone()).unwrap(), new);
+        assert_eq!(settle(&new, &new, &old).unwrap(), new);
         assert!(!new.exists());
         fs::write(&old, "mine").unwrap();
         #[cfg(unix)]
@@ -123,7 +151,7 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&old, fs::Permissions::from_mode(0o600)).unwrap();
         }
-        assert_eq!(settle(old.clone(), new.clone()).unwrap(), new);
+        assert_eq!(settle(&new, &new, &old).unwrap(), new);
         assert_eq!(fs::read_to_string(&new).unwrap(), "mine");
         assert!(!old.exists());
         #[cfg(unix)]
@@ -134,10 +162,10 @@ mod tests {
         }
         // An editor that still had the old file open wrote it again.
         fs::write(&old, "mine").unwrap();
-        assert_eq!(settle(old.clone(), new.clone()).unwrap(), new);
+        assert_eq!(settle(&new, &new, &old).unwrap(), new);
         fs::write(&old, "other").unwrap();
-        let why = settle(old.clone(), new.clone()).unwrap_err().to_string();
-        assert!(why.contains("two different files") && !why.contains("mine"));
+        let why = settle(&new, &new, &old).unwrap_err().to_string();
+        assert!(why.contains("differ") && !why.contains("mine"));
         assert_eq!(fs::read_to_string(&old).unwrap(), "other");
         assert_eq!(fs::read_to_string(&new).unwrap(), "mine");
     }
@@ -148,19 +176,44 @@ mod tests {
         fs::write(&old, "mine").unwrap();
         // The new folder can't be made.
         fs::write(home.path().join("config"), "").unwrap();
-        assert_eq!(settle(old.clone(), new.clone()).unwrap(), old);
+        assert_eq!(settle(&new, &new, &old).unwrap(), old);
         fs::remove_file(home.path().join("config")).unwrap();
         // Settings that are shared through Git.
         gix::init(home.path().join("config")).unwrap();
-        assert_eq!(settle(old.clone(), new.clone()).unwrap(), old);
+        assert_eq!(settle(&new, &new, &old).unwrap(), old);
         assert!(old.exists() && !new.exists());
         #[cfg(unix)]
         {
             let (home, old, new) = places();
             fs::write(home.path().join("data/real"), "mine").unwrap();
             std::os::unix::fs::symlink("real", &old).unwrap();
-            assert_eq!(settle(old.clone(), new).unwrap(), old);
+            assert_eq!(settle(&new, &new, &old).unwrap(), old);
             assert_eq!(fs::read_to_string(&old).unwrap(), "mine");
         }
+    }
+
+    #[test]
+    fn a_folder_that_only_one_program_uses_gets_no_file_and_hides_none() {
+        let (home, old, usual) = places();
+        let new = home.path().join("special/undercar/work.yaml");
+        fs::write(&old, "mine").unwrap();
+        assert_eq!(settle(&new, &usual, &old).unwrap(), old);
+        assert_eq!(settle(&usual, &usual, &old).unwrap(), usual);
+        assert_eq!(settle(&new, &usual, &old).unwrap(), usual);
+        fs::create_dir_all(new.parent().unwrap()).unwrap();
+        fs::write(&new, "special").unwrap();
+        assert!(settle(&new, &usual, &old).is_err());
+        assert_eq!(fs::read_to_string(&usual).unwrap(), "mine");
+    }
+
+    #[test]
+    fn a_place_that_cannot_be_checked_is_not_taken_for_empty() {
+        let (home, old, new) = places();
+        // Too long a name can't be looked up, also not by root, who may read every folder.
+        let bad = home.path().join("n".repeat(300));
+        assert!(settle(&new, &new, &bad).is_err());
+        fs::write(&old, "mine").unwrap();
+        assert!(settle(&bad, &bad, &old).is_err());
+        assert!(old.exists());
     }
 }

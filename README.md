@@ -139,7 +139,9 @@ What you write for yourself is in one folder on your computer. It holds in all y
   skills/NAME/         your ways of working             undercar skill
 ```
 
-If `XDG_CONFIG_HOME` is set, the folder is there. The first three files were in `~/.local/share/undercar` before. Undercar moves each one the next time it needs it, and never replaces a file. It reads one where it is if it is a link, if the new folder can't be written or if that folder is in a Git repository. If there are two different ones, it asks you to join them. If you set `UNDERCAR_HOME`, the three files stay in that folder. What Undercar writes for itself, such as logs, stays in `~/.local/share/undercar`, and nothing there is for you to edit.
+The first three files were in `~/.local/share/undercar` before. Undercar moves each one the next time it needs it, and never replaces a file. It reads one where it is if it is a link, if the new folder can't be written or is on another disk, or if that folder is in a Git repository. If there are two different ones, it asks you to join them.
+
+If `XDG_CONFIG_HOME` is set, the folder is there instead, and the three files are also found in `~/.config/undercar`. Undercar moves none by itself then, because a program that starts without that variable would not find it. If you set `UNDERCAR_HOME`, the three files stay in that folder. What Undercar writes for itself, such as logs, stays in `~/.local/share/undercar`, and nothing there is for you to edit.
 
 ### Your machines and services
 

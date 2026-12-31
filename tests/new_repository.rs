@@ -49,7 +49,8 @@ fn a_new_file_is_a_template_and_is_never_replaced() {
     assert!(init.unwrap().success());
     let (good, text) = run(home.path(), &[]);
     assert!(good && text.contains("undercar github --new"), "{text}");
-    assert!(run(home.path(), &["--new"]).0);
+    let (good, text) = run(home.path(), &["--new"]);
+    assert!(good && text.contains("never committed"), "{text}");
     assert!(run(home.path(), &["acme/shop"]).0);
     let file = home.path().join("github.yaml");
     fs::write(&file, WISHES).unwrap();

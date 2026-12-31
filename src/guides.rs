@@ -333,7 +333,8 @@ pub(crate) fn runs(command: &str, want: &str) -> bool {
 /// Where a person keeps lines of their own, for every repository on this machine.
 pub(crate) fn own_folder(what: &str) -> Option<PathBuf> {
     let set = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty());
-    let config = set.map(PathBuf::from);
+    // Its specification says to ignore a relative one. It would mean another folder everywhere.
+    let config = set.map(PathBuf::from).filter(|p| p.is_absolute());
     let config = config.or_else(|| Some(std::env::home_dir()?.join(".config")))?;
     Some(config.join("undercar").join(what))
 }

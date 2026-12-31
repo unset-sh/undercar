@@ -1,7 +1,7 @@
 //! The machines and services of a person that agents may need, in one private file on the
 //! computer. No repository can say these things, and none may ever hold them. So nothing here goes
 //! into the log, and `leaks` keeps the addresses out of notes that are shared.
-use crate::{Result, branch, computer, interview::today, personal, snapshot};
+use crate::{Result, branch, computer, interview::today, personal};
 use jiff::civil::Date;
 use regex::Regex;
 use serde_json::{Map, Value};
@@ -318,13 +318,7 @@ fn exposed() -> Result<Vec<String>> {
             all.push("other users of this computer can read it. chmod 600 changes that".into());
         }
     }
-    let folder = path.parent().ok_or("expected a folder")?;
-    if let Ok(root) = snapshot::root(folder) {
-        all.push(format!(
-            "it is inside the Git repository {}. Make sure that it is never committed",
-            root.display()
-        ));
-    }
+    all.extend(personal::in_git(&path));
     Ok(all)
 }
 
