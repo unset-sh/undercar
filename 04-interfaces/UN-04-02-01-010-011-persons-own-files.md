@@ -1,9 +1,3 @@
-Waits for: claude/project-thread-xwdr5n
-Code: e2130340a81ef080c954b036db933ccf0f0cf6e9
-Note: 04-interfaces/UN-04-02-01-010-011-persons-own-files.md
-Base: new
-Since: 2026-12-31T18:55:34.573131867Z
-
 ---
 id: 01a2cd60-5022-7366-8d27-b94369ccacdf
 code: UN-04-02-01-010-011
