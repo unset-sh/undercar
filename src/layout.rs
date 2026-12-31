@@ -6,26 +6,33 @@ use std::fmt::Write as _;
 
 const HEAD: &str =
     "# Undercar's settings for this repository. They hold for everyone who works in it.\n";
-/// These two lines show that a file has this order.
+/// A line that begins like one of these shows that a file has this order. The rest of the line can
+/// get other words later.
+const MARKS: [&str; 2] = ["# ===== WHAT YOU CAN CHOOSE", "# ===== NAMES"];
 const CHOICES: &str = "# ===== WHAT YOU CAN CHOOSE. A line with # in front only shows an example or the usual value =====\n";
 const NAMES: &str = "# ===== NAMES. Run `undercar codes --write` after a change. Notes use them, so they rarely change =====\n";
 const BRANCH: &str = "# Notes are in the same branch as the code. `undercar branch` gives them branches of their own.\n";
 /// Choices without a section. TOML wants them before the first one.
-const SINGLE: [(&str, &str); 3] = [
+const SINGLE: [(&str, &str, &str); 4] = [
+    (
+        "branch",
+        "# Notes live on branches of their own. `undercar sync` fetches them.\n",
+        BRANCH,
+    ),
     (
         "approve",
-        "# Types of notes that change only with a person's yes. Only used if notes have their own branches.\n\
-         # approve = [\"040\", \"210\", \"220\", \"230\", \"510\", \"520\"]\n",
+        "# Types of notes that change only with a person's yes. Only used if notes have their own branches.\n",
+        "# approve = [\"040\", \"210\", \"220\", \"230\", \"510\", \"520\"]\n",
     ),
     (
         "related",
-        "# Other repositories that are worth connecting. It only suggests them.\n\
-         # related = [\"owner/repository\"]\n",
+        "# Other repositories that are worth connecting. It only suggests them.\n",
+        "# related = [\"owner/repository\"]\n",
     ),
     (
         "reports",
-        "# Reports of tests and other tools that lie elsewhere than usual.\n\
-         # reports = [\"build/coverage.lcov\"]\n",
+        "# Reports of tests and other tools that lie elsewhere than usual.\n",
+        "# reports = [\"build/coverage.lcov\"]\n",
     ),
 ];
 /// Each section with choices: its name, what it is for, and what stands there without it.
@@ -94,66 +101,134 @@ fn section_name(header: &str) -> &str {
     inner[..end].trim().trim_matches(['"', '\''])
 }
 
-/// The file in this order, with everything that it said. `None` if it has the order already, or
-/// if it can't be sorted without a change in meaning.
-pub fn arrange(raw: &str) -> Option<String> {
-    if raw.contains(CHOICES) && raw.contains(NAMES) {
-        return None;
+fn is_comment(line: &str) -> bool {
+    line.trim_start().starts_with('#')
+}
+
+fn is_arranged(raw: &str) -> bool {
+    raw.lines().any(|l| MARKS.iter().any(|m| l.starts_with(m)))
+}
+
+/// Works on lines that end in `\n`, and gives back the line ends that the file had.
+fn in_lf<T>(raw: &str, edit: impl FnOnce(&str) -> T, back: impl FnOnce(T, bool) -> T) -> T {
+    let windows = raw.contains("\r\n");
+    back(edit(&raw.replace("\r\n", "\n")), windows)
+}
+
+fn ends(text: String, windows: bool) -> String {
+    match windows {
+        true => text.replace('\n', "\r\n"),
+        false => text,
     }
+}
+
+/// The settings above the first section, each with its name and the comments before it, and what
+/// follows them.
+fn singles(raw: &str) -> (Vec<(String, String)>, String) {
+    let mut all = Vec::new();
+    let mut text = String::new();
+    let mut lines = raw.split_inclusive('\n').peekable();
+    while let Some(line) = lines.next_if(|l| !is_header(l) || text.lines().any(is_value)) {
+        text += line;
+        // A list over several lines can be read only once it is whole.
+        if is_value(line)
+            && let Ok(one) = text.parse::<toml_edit::DocumentMut>()
+            && let Some((name, _)) = one.iter().next()
+        {
+            all.push((name.to_owned(), text.trim().to_owned() + "\n"));
+            text.clear();
+        }
+    }
+    (all, text + &lines.collect::<String>())
+}
+
+/// The sections, each with the comments that belong to it, and what follows the last one. A
+/// comment belongs to what comes right after it, or else to what stands right before it.
+fn sections(raw: &str) -> (Vec<(&str, String)>, String) {
     let lines: Vec<_> = raw.lines().collect();
-    // A comment belongs to what follows it, so each part ends with its last value.
-    let mut parts: Vec<(&str, String)> = Vec::new();
-    let mut name = "";
-    let mut start = 0;
+    let mut parts = Vec::new();
+    let (mut name, mut start) = ("", 0);
     for (at, line) in lines.iter().enumerate() {
-        let next = lines[at + 1..].iter().find(|l| is_value(l));
         if is_header(line) {
             name = section_name(line);
         }
+        let next = lines[at + 1..].iter().find(|l| is_value(l));
         if is_value(line) && next.is_none_or(|l| is_header(l)) {
-            parts.push((name, lines[start..=at].join("\n").trim().to_owned() + "\n"));
-            start = at + 1;
+            let below = lines[at + 1..].iter().take_while(|l| is_comment(l)).count();
+            let end = match lines.get(at + 1 + below) {
+                Some(line) if is_header(line) => at + 1,
+                _ => at + 1 + below,
+            };
+            parts.push((name, lines[start..end].join("\n").trim().to_owned() + "\n"));
+            start = end;
         }
     }
-    let rest = lines[start..].join("\n").trim().to_owned();
-    let single = parts.iter().filter(|p| p.0.is_empty());
-    let single: String = single.map(|p| p.1.replace(OLD_HEAD, "")).collect();
-    let values = hooks::parse(".toml", raw).ok()?;
+    (parts, lines[start..].join("\n").trim().to_owned())
+}
 
-    let mut out = format!("{HEAD}\n{}\n\n{CHOICES}\n", single.trim());
-    if values.get("branch").is_none() {
-        let _ = writeln!(out, "{BRANCH}");
+/// The file in this order, with everything that it said. `None` if it has the order already, or
+/// if it can't be sorted without a change in meaning.
+pub fn arrange(raw: &str) -> Option<String> {
+    in_lf(raw, sorted, |new, windows| Some(ends(new?, windows)))
+}
+
+fn sorted(raw: &str) -> Option<String> {
+    if is_arranged(raw) {
+        return None;
     }
-    for (key, hint) in SINGLE {
-        if values.get(key).is_none() {
-            let _ = writeln!(out, "{hint}");
+    let values = hooks::parse(".toml", raw).ok()?;
+    // Undercar's own examples would otherwise go with whatever section follows them.
+    let text = raw.replacen(OLD_HEAD, "", 1).replacen(SYSTEMS, "", 1);
+    let (single, below) = singles(&text);
+    let (parts, rest) = sections(&below);
+    let choice =
+        |name: &str| SINGLE.iter().any(|s| s.0 == name) || SECTIONS.iter().any(|s| s.0 == name);
+    // Whoever wrote a comment of their own keeps it alone.
+    let explained = |about: &str, text: &str| match is_comment(text) {
+        true => text.to_owned(),
+        false => format!("{about}{text}"),
+    };
+
+    let mut out = format!("{HEAD}\n");
+    for (_, text) in single.iter().filter(|s| !choice(&s.0)) {
+        out += text;
+    }
+    let _ = writeln!(out, "\n{CHOICES}");
+    for (name, about, hint) in SINGLE {
+        let own = single.iter().find(|s| s.0 == name);
+        let text = match own {
+            Some((_, text)) => explained(about, text),
+            None if name == "branch" => hint.to_owned(),
+            None => format!("{about}{hint}"),
+        };
+        let _ = writeln!(out, "{text}");
+    }
+    // A section can also be written as `hooks.task = false`, which has to stand before the others.
+    for (name, about, _) in SECTIONS {
+        let mut own = single.iter().filter(|s| s.0 == name).map(|s| &s.1);
+        if let Some(first) = own.next() {
+            let more: String = own.map(String::as_str).collect();
+            let _ = writeln!(out, "{}{more}", explained(about, first));
         }
     }
     for (name, about, lines) in SECTIONS {
-        let mut own = parts.iter().filter(|p| p.0 == name).peekable();
-        if own.peek().is_none() {
+        let mut own = parts.iter().filter(|p| p.0 == name).map(|p| &p.1);
+        if let Some(first) = own.next() {
+            let _ = writeln!(out, "{}", explained(about, first));
+            own.for_each(|text| out = format!("{out}{text}\n"));
+        } else if values.get(name).is_none() {
             let _ = writeln!(out, "{about}{}", example(name, lines));
-        }
-        for (at, (_, text)) in own.enumerate() {
-            // Whoever wrote a comment of their own keeps it alone.
-            let about = if at == 0 && is_header(text) {
-                about
-            } else {
-                ""
-            };
-            let _ = writeln!(out, "{about}{text}");
         }
     }
     out += NAMES;
-    let known = |name: &str| name.is_empty() || SECTIONS.iter().any(|s| s.0 == name);
-    for (_, text) in parts.iter().filter(|p| !known(p.0)) {
+    for (_, text) in parts.iter().filter(|p| !choice(p.0)) {
         let _ = write!(out, "\n{text}");
+    }
+    if raw.contains(SYSTEMS) {
+        let _ = write!(out, "\n{SYSTEMS}");
     }
     if !rest.is_empty() {
         let _ = write!(out, "\n{rest}\n");
-    }
-    if raw.contains("\r\n") {
-        out = out.replace('\n', "\r\n");
     }
     // A text over several lines can look like a section. Then it stays as it was.
     (hooks::parse(".toml", &out).ok()? == values).then_some(out)
@@ -161,9 +236,13 @@ pub fn arrange(raw: &str) -> Option<String> {
 
 /// Replaces the values of one section, or takes it out if there are none.
 pub fn section(raw: &str, name: &str, body: &str) -> String {
+    in_lf(raw, |raw| replaced(raw, name, body), ends)
+}
+
+fn replaced(raw: &str, name: &str, body: &str) -> String {
     let about = SECTIONS.iter().find(|s| s.0 == name);
     let (about, lines) = about.map_or(("", ""), |s| (s.1, s.2));
-    let arranged = raw.contains(CHOICES) && raw.contains(NAMES);
+    let arranged = is_arranged(raw);
     let hint = format!("{about}{}", example(name, lines));
     let new = match (body.is_empty(), arranged) {
         (false, _) => format!("{about}[{name}]\n{body}"),
@@ -174,10 +253,8 @@ pub fn section(raw: &str, name: &str, body: &str) -> String {
         return raw.replacen(&hint, &new, 1);
     }
     let all: Vec<_> = raw.lines().collect();
-    if let Some(at) = all
-        .iter()
-        .position(|l| is_header(l) && l.trim() == format!("[{name}]"))
-    {
+    let here = |l: &&str| is_header(l) && section_name(l) == name;
+    if let Some(at) = all.iter().position(here) {
         let mut end = at + 1;
         for (n, line) in all.iter().enumerate().skip(at + 1) {
             if is_header(line) {
@@ -190,14 +267,50 @@ pub fn section(raw: &str, name: &str, body: &str) -> String {
         let own = at > 0 && all[at - 1] == about.trim_end();
         let before = all[..at - usize::from(own)].join("\n");
         let after = all[end..].join("\n");
-        let parts = [before.trim_end(), new.trim_end(), after.trim_matches('\n')];
-        let parts: Vec<_> = parts.into_iter().filter(|p| !p.is_empty()).collect();
-        return parts.join("\n\n") + "\n";
+        // A comment of a person right above it stays there, in place of the usual one.
+        let theirs = !own && !body.is_empty() && at > 0 && is_comment(all[at - 1]);
+        let (gap, new) = match theirs {
+            true => ("\n", new.strip_prefix(about).unwrap_or(&new)),
+            false => ("\n\n", new.as_str()),
+        };
+        let mut out = before.trim_end().to_owned();
+        for (gap, part) in [(gap, new.trim_end()), ("\n\n", after.trim_matches('\n'))] {
+            if !part.is_empty() {
+                let gap = if out.is_empty() { "" } else { gap };
+                let _ = write!(out, "{gap}{part}");
+            }
+        }
+        return out + "\n";
     }
-    match raw.split_once(NAMES) {
-        _ if body.is_empty() => raw.to_owned(),
-        Some((before, after)) if arranged => format!("{before}{new}\n{NAMES}{after}"),
-        _ => format!("{}\n\n{new}", raw.trim_end()),
+    // Written as `hooks.task = false`. TOML would refuse a second place for the same section.
+    let (single, below) = singles(raw);
+    if single.iter().any(|s| s.0 == name) {
+        let mut rest = String::new();
+        let (mut blank, mut comments) = ("", String::new());
+        for (key, text) in &single {
+            match key == name {
+                true => comments.extend(text.split_inclusive('\n').filter(|l| is_comment(l))),
+                false => {
+                    let _ = write!(rest, "{blank}{text}");
+                    blank = if is_comment(text) { "\n" } else { "" };
+                }
+            }
+        }
+        let comments = comments.replace(about, "");
+        let below = below.trim_start_matches('\n');
+        return replaced(&format!("{rest}\n{comments}{below}"), name, body);
+    }
+    if body.is_empty() {
+        return raw.to_owned();
+    }
+    let names = all.iter().position(|l| l.starts_with(MARKS[1]));
+    match names {
+        Some(at) => format!(
+            "{}\n\n{new}\n{}\n",
+            all[..at].join("\n").trim_end(),
+            all[at..].join("\n")
+        ),
+        None => format!("{}\n\n{new}", raw.trim_end()),
     }
 }
 
@@ -206,10 +319,11 @@ pub fn own_branches(raw: &str, prefix: &str) -> String {
     let new = format!(
         "# Notes live on the branches {prefix}/notes and {prefix}/rules. undercar sync fetches them.\nbranch = {prefix:?}\n"
     );
-    match raw.contains(BRANCH) {
+    let put = |raw: &str| match raw.contains(BRANCH) {
         true => raw.replacen(BRANCH, &new, 1),
-        false => new + raw,
-    }
+        false => format!("{new}{raw}"),
+    };
+    in_lf(raw, put, ends)
 }
 
 #[cfg(test)]
@@ -245,6 +359,53 @@ mod tests {
             let values = |raw: &str| hooks::parse(".toml", raw).unwrap();
             assert_eq!(values(&odd), values(&new));
         }
+    }
+
+    #[test]
+    fn a_file_is_sorted_once_whatever_it_looks_like() {
+        let old = format!(
+            "{OLD_HEAD}name = \"o/a\"\nproduct = \"XX\"\nrelated = [\n  \"x/y\",\n]\nlog.share = \"origin\"\n\n\
+             {SYSTEMS}\n[hooks]\ntask = false\n# finish = false\n\n[tags]\na = \"b\"\n# c = \"d\"\n\n[sync]\nlogs = \"off\"\n"
+        );
+        let new = arrange(&old).unwrap();
+        let names = new.find(NAMES).unwrap();
+        for text in [
+            "suggests them.\nrelated = [\n  \"x/y\",\n]\n",
+            "each computer.\nlog.share",
+            "[hooks]\ntask = false\n# finish = false\n",
+        ] {
+            assert!(new.find(text).expect(text) < names, "{new}");
+        }
+        assert!(
+            new.find(SYSTEMS) > Some(names) && !new.contains("# [log]"),
+            "{new}"
+        );
+        assert!(new.contains("[tags]\na = \"b\"\n# c = \"d\"\n"), "{new}");
+        // With the line ends of Windows it is the same.
+        let windows = |text: &str| text.replace('\n', "\r\n");
+        assert_eq!(arrange(&windows(&old)).unwrap(), windows(&new));
+        assert_eq!(arrange(&windows(&new)), None);
+        for name in ["tools", "log"] {
+            let body = if name == "log" {
+                "share = \"origin\"\n"
+            } else {
+                "checks = [\"a\"]\n"
+            };
+            let changed = section(&new, name, body);
+            assert!(Config::parse(&changed).is_ok(), "{changed}");
+            assert_eq!(section(&windows(&new), name, body), windows(&changed));
+            assert!(changed.find(&format!("[{name}]\n")) < changed.find(NAMES));
+        }
+        // One of the two lines is enough to know it.
+        assert_eq!(arrange(&new.replace(NAMES, "")), None);
+        assert_eq!(arrange(&new.replace(CHOICES, "")), None);
+        // However its header is written.
+        let odd = "name = \"o/a\"\nproduct = \"XX\"\n\n# Quiet.\n[ hooks ] # here\ntask = false\n";
+        let text = section(odd, "hooks", "finish = false\n");
+        assert!(
+            text.ends_with("\n\n# Quiet.\n[hooks]\nfinish = false\n"),
+            "{text}"
+        );
     }
 
     #[test]

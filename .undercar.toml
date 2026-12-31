@@ -1,13 +1,14 @@
 # Undercar's settings for this repository. They hold for everyone who works in it.
 
-# Notes live on the branches undercar/notes and undercar/rules. undercar sync fetches them.
-branch = "undercar"
 # System 00 is common to every repository and built into the program.
 name = "unset-sh/undercar"
 product = "UN"
 notes = "undercar"
 
 # ===== WHAT YOU CAN CHOOSE. A line with # in front only shows an example or the usual value =====
+
+# Notes live on the branches undercar/notes and undercar/rules. undercar sync fetches them.
+branch = "undercar"
 
 # Types of notes that change only with a person's yes. Only used if notes have their own branches.
 # approve = ["040", "210", "220", "230", "510", "520"]
