@@ -486,7 +486,7 @@ pub(crate) fn begin(who: (&str, &str), folder: &Path, moment: Moment) -> Option<
         }
         // Its limits still hold, and nobody else would say that they are missing.
         Err(e) => format!(
-            "The person wrote down how agents may work, but Undercar {e}. Tell them, and ask before anything that can't be undone.\n"
+            "The person may have written down how agents should work, but Undercar {e}. Tell them, and ask before anything that can't be undone.\n"
         ),
     };
     let noted = untold(KIND, mark, AGAIN).is_some();

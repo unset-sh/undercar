@@ -92,9 +92,15 @@ fn move_file(old: &Path, new: &Path) -> Result<()> {
 
 /// `None` if there is no such file.
 pub(crate) fn read<T>(file: &str, parse: impl Fn(&str) -> Result<T>) -> Result<Option<T>> {
-    let path = path(file)?;
-    let wrong = |why: String| format!("cannot read {}: {why}", path.display());
-    match fs::read_to_string(&path) {
+    let mut place = path(file)?;
+    let mut raw = fs::read_to_string(&place);
+    // It can have moved since then, and only once.
+    if raw.as_ref().is_err_and(|e| e.kind() == ErrorKind::NotFound) {
+        place = path(file)?;
+        raw = fs::read_to_string(&place);
+    }
+    let wrong = |why: String| format!("cannot read {}: {why}", place.display());
+    match raw {
         Ok(raw) => Ok(Some(parse(&raw).map_err(|e| wrong(e.to_string()))?)),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
         Err(e) => Err(wrong(e.to_string()).into()),
