@@ -26,6 +26,7 @@ pub mod import;
 mod imports;
 pub mod install;
 pub mod interview;
+mod layout;
 pub mod links;
 pub mod log;
 pub mod marks;

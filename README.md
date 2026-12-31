@@ -30,6 +30,8 @@ undercar import hooks REPOSITORY   # hooks of another repository, each with your
 undercar remove                    # shows what takes it out again, and asks. The notes stay
 ```
 
+The settings of a repository are in `.undercar.toml`. What you can choose comes first, each with a line on what it does, and what is off or usual stands there as an example. The names of topics follow. `undercar upgrade` puts older files in this order, once you agree, and changes no value.
+
 After the first setup, `undercar init` offers one exploration. `undercar skill explore-repository` tells an agent how: it installs what the project needs, runs the tests on a copy of the unchanged code, notes which fail and why, and asks you at most three questions. You see every text before it is saved.
 
 Whoever starts an agent in a repository with Undercar, but has not installed it, gets one message with the command above. `git config undercar.notice false` turns it off, and with `--global` for every repository. `undercar status` lists what is missing or broken, with the fix.

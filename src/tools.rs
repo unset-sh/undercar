@@ -2,6 +2,7 @@
 //! about each. It runs none of them, and `undercar install tools` gets some of their programs.
 use crate::{
     codes::Config,
+    layout,
     links::Source,
     snapshot::Snapshot,
     written::{self, Kind, Written},
@@ -723,33 +724,7 @@ fn is_program(path: &Path) -> bool {
 pub fn write(raw: &str, tools: &BTreeMap<String, Vec<String>>) -> String {
     // Valid JSON strings are valid TOML strings.
     let line = |(name, entries)| format!("{name} = {}\n", serde_json::json!(entries));
-    section(
-        raw,
-        "# What agents are told about existing tools. Change it, then run `undercar upgrade`.\n[tools]\n",
-        &tools.iter().map(line).collect::<String>(),
-    )
-}
-
-/// Replaces one section of `.undercar.toml`, or takes it out if the body is empty. The head is
-/// a line of comment and the name.
-pub fn section(raw: &str, head: &str, body: &str) -> String {
-    let mut lines = head.lines();
-    let (about, name) = (lines.next(), lines.next().unwrap_or_default());
-    let mut kept = Vec::new();
-    let mut inside = false;
-    for line in raw.lines() {
-        if line.trim_start().starts_with('[') {
-            inside = line.trim() == name;
-        }
-        if !inside && Some(line) != about {
-            kept.push(line);
-        }
-    }
-    let mut text = kept.join("\n").trim_end().to_owned() + "\n";
-    if !body.is_empty() {
-        let _ = write!(text, "\n{head}{body}");
-    }
-    text
+    layout::section(raw, "tools", &tools.iter().map(line).collect::<String>())
 }
 
 /// Lists what fits, what is set up, and what is missing on this machine.

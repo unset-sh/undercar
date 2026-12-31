@@ -1,10 +1,47 @@
+# Undercar's settings for this repository. They hold for everyone who works in it.
+
 # Notes live on the branches undercar/notes and undercar/rules. undercar sync fetches them.
 branch = "undercar"
-# Undercar's names. Run `undercar codes --write` after a change here.
 # System 00 is common to every repository and built into the program.
 name = "unset-sh/undercar"
 product = "UN"
 notes = "undercar"
+
+# ===== WHAT YOU CAN CHOOSE. A line with # in front only shows an example or the usual value =====
+
+# Types of notes that change only with a person's yes. Only used if notes have their own branches.
+# approve = ["040", "210", "220", "230", "510", "520"]
+
+# Other repositories that are worth connecting. It only suggests them.
+# related = ["owner/repository"]
+
+# Reports of tests and other tools that lie elsewhere than usual.
+# reports = ["build/coverage.lcov"]
+
+# What runs by itself. `undercar hooks` lists all of it.
+# [hooks]
+# task = true         # rules and unfinished work, when an agent gets a task
+# file_open = true    # the notes about a file, when an agent opens it
+# finish = true       # the tests of rules that were touched, when an agent finishes
+
+# Logs of agents' sessions stay on their machine. Earlier ones are on the public branch
+# undercar/logs, and undercar log still counts them.
+[log]
+share = "origin"
+
+# What is sent and fetched: "both", "fetch" or "off". repos and github can only be fetched.
+[sync]
+logs = "fetch"
+
+# What agents are told about existing tools. Change it, then run `undercar upgrade`.
+# [tools]
+# checks = ["make test"]    # `undercar tools` lists what fits here and adds it
+
+# Which skills are listed for a kind of task, best first. `undercar skill` lists both.
+# [skills]
+# bug = ["diagnose-bug"]
+
+# ===== NAMES. Run `undercar codes --write` after a change. Notes use them, so they rarely change =====
 
 # The folder of each system, so 02 is undercar/02-retrieval. System 00 is 00-common.
 [systems]
@@ -37,11 +74,3 @@ notes = "undercar"
 [tags]
 network = "what uses the network, and when"
 security = "what Undercar and agents may read, run or send out"
-
-# Logs of agents' sessions stay on their machine. Earlier ones are on the public branch
-# undercar/logs, and undercar log still counts them.
-[log]
-share = "origin"
-
-[sync]
-logs = "fetch"
