@@ -1,0 +1,34 @@
+Waits for: claude/project-thread-xwdr5n
+Code: e2130340a81ef080c954b036db933ccf0f0cf6e9
+Note: 04-interfaces/UN-04-01-01-010-021-persons-way.md
+Base: bf7544093bc371d8735fbfabd392fddd3425cdaa
+Since: 2026-12-31T18:55:34.573022234Z
+
+---
+id: 01a2c89e-4d68-71b8-8429-dec3b184f663
+code: UN-04-01-01-010-021
+title: "How does an agent learn how the person wants it to work?"
+status: current
+by: agent
+files: ["src/work.rs"]
+based_on: [UN-04-01-01-010-002]
+---
+
+# How does an agent learn how the person wants it to work?
+
+A person can write down in one private file, `~/.config/undercar/work.yaml`, for all their projects, what agents may do alone, when work is finished and what the computer can take. [work.rs](../../src/work.rs) shows each part only at its moment:
+
+| Moment | Part |
+| --- | --- |
+| Once in each project, and again after a shortened history | `never`, `ask`, `may`, and the numbers for helpers and heavy runs |
+| The first `git commit`, `git push` or `gh pr create` | `finished` |
+| With the line about an overloaded computer | `busy` and the numbers |
+
+- **It gives no permission,** and says so each time. It never changes the settings of a client.
+- **What allows goes first when something is wrong.** If a line can't be read, `may` is left out. If the text is too long, the last lists are cut, over all projects together.
+- **A helper gets no `may`,** because the person talks to another agent. One that only uses `Read` gets nothing.
+- **A project is known by its `origin` address,** never by a file in it, or a stranger's repository could claim what the person allows elsewhere.
+- **None of it goes into the log,** not even the length of the text.
+- **A cloud container has no such file,** because it stays on the person's computer.
+
+`task = false` and `file_open = false` under `[hooks]` turn these off with the other lines of those moments.
