@@ -5,7 +5,7 @@ was: [UN-04-02-01-040-001]
 title: "How is Undercar set up in a repository, and taken out?"
 status: current
 by: agent
-files: [src/setup.rs, plugin/hooks/hook.sh, scripts/cloud-start.sh]
+files: [src/setup.rs, src/layout.rs, plugin/hooks/hook.sh, scripts/cloud-start.sh]
 based_on: [UN-04-01-01-010-001, UN-00-04-00-220-001]
 ---
 
@@ -19,7 +19,7 @@ based_on: [UN-04-01-01-010-001, UN-00-04-00-220-001]
 
 | File | Change |
 | --- | --- |
-| `.undercar.toml` | created, with the repository's name and two letters taken from it |
+| `.undercar.toml` | created, with the repository's name and two letters taken from it. Below them stands every choice with a line on what it does, and the names of topics come last |
 | `undercar/CODES.md` | created, the list of topics |
 | `undercar/templates/` | created, one file for each type of note, to change as you like. `upgrade` adds what is missing and leaves the others alone |
 | `AGENTS.md` | a short section: run `undercar guide start` if its text did not appear, and what to do if the notes folder is missing |
@@ -35,7 +35,7 @@ based_on: [UN-04-01-01-010-001, UN-00-04-00-220-001]
 
 `undercar status` says for each part whether it is in place, and what to do if not. It also lists the connected repositories with their age. It answers in a broken setup too, so it is the first thing to run when something fails.
 
-`undercar upgrade` brings a setup up to the installed version. It replaces the marked section of `AGENTS.md` and `CLAUDE.md`, the list of topics and nothing else. It also replaces edits inside that section, so put your own rules outside it. A section that was taken out stays out. It does not add a hook to a client without one, but brings an existing one up to date.
+`undercar upgrade` brings a setup up to the installed version. It replaces the marked section of `AGENTS.md` and `CLAUDE.md`, the list of topics and nothing else. The one exception is the order of `.undercar.toml`: an older file is sorted once, so that the choices come before the names. Values and comments of a person stay, and it is left alone if sorting would change a value ([layout.rs](../../src/layout.rs)). The owner chose this over two files on 31 December 2026, because no repository has to be converted for it. It also replaces edits inside that section, so put your own rules outside it. A section that was taken out stays out. It does not add a hook to a client without one, but brings an existing one up to date.
 
 `undercar tools` lists checks and code search that fit the repository. With names, it shows what tells agents about them, and `--remove` takes them out. [This note](../00-common/UN-00-06-00-520-001-existing-tools.md) says why they work as they do.
 
