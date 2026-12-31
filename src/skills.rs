@@ -99,6 +99,8 @@ struct Skill {
     description: String,
     fields: BTreeMap<String, String>,
     parts: Vec<(From, String)>,
+    /// Whether the repository or person changed it, even if only its header.
+    changed: bool,
 }
 
 impl Skill {
@@ -119,7 +121,7 @@ impl Skill {
     }
 
     fn general(&self) -> bool {
-        self.parts.iter().all(|(from, _)| *from == From::Program)
+        !self.changed
     }
 
     fn add(&mut self, from: From, text: &str) -> Result<()> {
@@ -156,6 +158,7 @@ impl Skill {
         if !body.is_empty() {
             self.parts.push((from, body.to_owned()));
         }
+        self.changed |= from != From::Program;
         Ok(())
     }
 }
@@ -205,6 +208,7 @@ fn load(files: &Snapshot, config: &Config) -> All {
                 description: String::new(),
                 fields: BTreeMap::new(),
                 parts: Vec::new(),
+                changed: false,
             });
             let added = match kind(&name) {
                 true => Err("a kind of task has this name, so the skill needs another".into()),
@@ -625,6 +629,7 @@ pub fn problems(files: &Snapshot) -> Vec<String> {
             description: "-".into(),
             fields: BTreeMap::new(),
             parts: Vec::new(),
+            changed: false,
         };
         let replaces = head.metadata.contains_key("replaces");
         if replaces && !SKILLS.iter().any(|(general, _)| *general == name) {
