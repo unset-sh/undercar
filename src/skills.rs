@@ -99,6 +99,8 @@ struct Skill {
     description: String,
     fields: BTreeMap<String, String>,
     parts: Vec<(From, String)>,
+    /// Whether the repository or person changed it, even if only its header.
+    changed: bool,
 }
 
 impl Skill {
@@ -119,7 +121,7 @@ impl Skill {
     }
 
     fn general(&self) -> bool {
-        self.parts.iter().all(|(from, _)| *from == From::Program)
+        !self.changed
     }
 
     fn add(&mut self, from: From, text: &str) -> Result<()> {
@@ -156,6 +158,7 @@ impl Skill {
         if !body.is_empty() {
             self.parts.push((from, body.to_owned()));
         }
+        self.changed |= from != From::Program;
         Ok(())
     }
 }
@@ -205,6 +208,7 @@ fn load(files: &Snapshot, config: &Config) -> All {
                 description: String::new(),
                 fields: BTreeMap::new(),
                 parts: Vec::new(),
+                changed: false,
             });
             let added = match kind(&name) {
                 true => Err("a kind of task has this name, so the skill needs another".into()),
@@ -288,7 +292,7 @@ pub fn read(files: &Snapshot, wanted: Option<&str>, paths: &[&str], whole: bool)
     let config = config.ok_or("Undercar is not set up here. Run undercar init")?;
     let all = load(files, config);
     let Some(wanted) = wanted else {
-        return Ok(overview(files, config, &all));
+        return Ok(overview(files, config, &all, whole));
     };
     if let Some(skill) = all.skills.iter().find(|s| s.name == wanted) {
         return one(files, &all, skill, paths);
@@ -297,7 +301,7 @@ pub fn read(files: &Snapshot, wanted: Option<&str>, paths: &[&str], whole: bool)
     let kind = kind.ok_or_else(|| {
         let kinds: Vec<_> = all.kinds.iter().map(|k| k.name.as_str()).collect();
         format!(
-            "no skill or kind of task {wanted:?}. The kinds are {}. undercar skill lists the skills",
+            "no skill or kind of task {wanted:?}. The kinds are {}. undercar skill --all lists the skills",
             kinds.join(", ")
         )
     })?;
@@ -307,7 +311,9 @@ pub fn read(files: &Snapshot, wanted: Option<&str>, paths: &[&str], whole: bool)
     Ok(of_kind(files, config, &all, kind, whole))
 }
 
-fn overview(files: &Snapshot, config: &Config, all: &All) -> String {
+/// The skills that come with the program are only counted, because an agent that sees all of them
+/// reads about fifty lines to use none.
+fn overview(files: &Snapshot, config: &Config, all: &All, whole: bool) -> String {
     let mut out = "Kinds of task. undercar skill KIND says what a good result is and lists the skills for it:\n".to_owned();
     for kind in all.kinds.iter().filter(|k| k.on) {
         let found = all.of(files, config, &kind.name).0.len();
@@ -317,9 +323,15 @@ fn overview(files: &Snapshot, config: &Config, all: &All) -> String {
         };
         let _ = writeln!(out, "- {}: {}{found}", kind.name, kind.when);
     }
-    out +=
-        "\nSkills. undercar skill NAME PATH... prints one, with what is known about these files:\n";
-    for skill in &all.skills {
+    let (shown, counted): (Vec<_>, Vec<_>) = all.skills.iter().partition(|s| whole || !s.general());
+    if !shown.is_empty() {
+        let which = if whole { "Skills" } else { "Skills from here" };
+        let _ = writeln!(
+            out,
+            "\n{which}. undercar skill NAME PATH... prints one, with what is known about these files:"
+        );
+    }
+    for skill in shown {
         let state = match (skill.on(), skill.fits(files)) {
             (false, _) => " (switched off)",
             (_, false) => " (not for the files here)",
@@ -330,6 +342,13 @@ fn overview(files: &Snapshot, config: &Config, all: &All) -> String {
             "- {}{state}: {}",
             skill.name,
             short(&skill.description, 240)
+        );
+    }
+    if !counted.is_empty() {
+        let _ = writeln!(
+            out,
+            "\n{} not named here: undercar skill --all",
+            count(counted.len(), "general skill")
         );
     }
     for why in &all.bad {
@@ -610,6 +629,7 @@ pub fn problems(files: &Snapshot) -> Vec<String> {
             description: "-".into(),
             fields: BTreeMap::new(),
             parts: Vec::new(),
+            changed: false,
         };
         let replaces = head.metadata.contains_key("replaces");
         if replaces && !SKILLS.iter().any(|(general, _)| *general == name) {
