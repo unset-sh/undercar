@@ -11,7 +11,7 @@ tags: [security, network]
 
 # How does Undercar know how a person wants their repositories on GitHub?
 
-From one private YAML file in Undercar's folder on that computer, next to [the list of machines](UN-04-01-01-010-007-persons-machines.md). `undercar github` turns it into commands for a new repository, and `undercar collect` reads how existing ones are set up, in the same form. The owner asked for both on 24 December 2026. An agent chose the rest.
+From one private YAML file, `~/.config/undercar/github.yaml`, next to [the list of machines](UN-04-01-01-010-007-persons-machines.md). `undercar github` turns it into commands for a new repository, and `undercar collect` reads how existing ones are set up, in the same form. The owner asked for both on 24 December 2026. An agent chose the rest.
 
 **Example:** `undercar github acme/shop --kind live` prints what to ask first, `gh` commands for the settings and rules, and how to read each one back. The agent shows them, and runs them after a yes.
 
