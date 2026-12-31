@@ -1,9 +1,3 @@
-Waits for: claude/project-thread-xwdr5n
-Code: e2130340a81ef080c954b036db933ccf0f0cf6e9
-Note: 04-interfaces/UN-04-02-01-430-004-private-file-moves.md
-Base: new
-Since: 2026-12-31T18:55:34.573156946Z
-
 ---
 id: 01a2cd6d-a178-735d-8b10-bf0015fe46fd
 code: UN-04-02-01-430-004
