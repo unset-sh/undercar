@@ -11,7 +11,7 @@ tags: [security]
 
 # How do agents learn where a person's machines are?
 
-From one private YAML file in Undercar's folder on that computer, which `undercar environment` reads. No repository can say where a homelab is or what runs in which virtual machine, and none may hold it. The owner asked for the list and for a template with instructions on 24 December 2026. An agent chose the rest.
+From one private YAML file, `~/.config/undercar/environment.yaml`, which `undercar environment` reads. No repository can say where a homelab is or what runs in which virtual machine, and none may hold it. The owner asked for the list and for a template with instructions on 24 December 2026. An agent chose the rest.
 
 **Example:** a person writes "deploy it to the homelab". The hook says only that the list knows `homelab`, because otherwise the agent would have to guess that. The agent runs `undercar environment homelab` and sees how to get in, what to be careful with, and when someone last checked that.
 
