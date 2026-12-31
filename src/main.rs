@@ -397,7 +397,7 @@ fn checkout_command() -> Command {
                 .about("List the kinds of task, the skills for one of them, or print one skill with what is true right now")
                 .arg(arg!([TARGET] "A kind of task, such as bug, or the name of a skill"))
                 .arg(arg!([PATH] ... "The files that the work is about. Otherwise those that you changed"))
-                .arg(arg!(--all "Every skill for a kind, not only the first ones")),
+                .arg(arg!(--all "Every skill, also the general ones, or every skill for a kind")),
         )
         .subcommand(
             Command::new("hook")

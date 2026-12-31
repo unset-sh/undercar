@@ -412,6 +412,19 @@ fn a_kind_of_task_lists_its_skills_best_first() {
         text.contains("a test fails without the fix") && text.contains("- diagnose-bug: "),
         "{text}"
     );
+    // Without a kind, the general skills are only counted.
+    let text = repo.good(&["skill"]);
+    assert!(
+        text.contains("- bug: ")
+            && !text.contains("diagnose-bug")
+            && !text.contains("Skills from here"),
+        "{text}"
+    );
+    assert!(
+        text.contains("general skills not named here: undercar skill --all"),
+        "{text}"
+    );
+    assert!(repo.good(&["skill", "--all"]).contains("- diagnose-bug: "));
     here(
         "ask-support",
         &skill("Ask support.", "  tasks: docs, bug\n", "Call them."),
@@ -480,6 +493,11 @@ fn a_skill_comes_with_what_is_true_now_and_a_repository_adds_to_it() {
         assert!(text.contains(part), "{part}: {text}");
     }
     // One that asks for nothing gets nothing.
+    let all = repo.good(&["skill"]);
+    assert!(
+        all.contains("- try-pump: ") && all.contains("- diagnose-bug: "),
+        "{all}"
+    );
     let text = repo.good(&["skill", "try-pump", "src/pump.rs"]);
     assert!(
         text.contains("Turn it on.") && !text.contains("right now"),

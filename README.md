@@ -265,7 +265,7 @@ Whoever goes on with the work of a branch should know why it exists. `undercar n
 A skill is a longer instruction for one way of working, such as finding the cause of a bug. An agent names the kind of its task and gets a short list, so it reads only what it needs.
 
 ```sh
-undercar skill                              # the kinds of tasks, and every skill
+undercar skill                              # the kinds of tasks, and the skills of this repository
 undercar skill bug                          # what a good result is, and the few skills that help
 undercar skill diagnose-bug src/pump.rs     # one skill, with the rules, changes and failures of this file
 ```

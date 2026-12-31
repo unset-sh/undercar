@@ -19,7 +19,9 @@ standard library or platform; an installed dependency; as little new code as wor
 data loss, security, accessibility.
 
 **Add one test** for new logic that can go wrong and for each bug you fix. See it fail without
-your change. A trivial change needs none.
+your change, and say so in the pull request. A trivial change needs none.
+
+**Send a long test run into a file** and read its result there. Repeat it only if code changed.
 
 **At the end,** go through your list. Say what you left out, didn't check or only assumed.
 
@@ -31,7 +33,6 @@ your change. A trivial change needs none.
 - **Pass errors on,** unless the failure is expected, such as a missing optional file.
 - **After you fix a bug, search once for the same mistake** with one `ast-grep` pattern. Read up
   to 5 matches, and drop a pattern that finds more. A match is a bug only if an example fails.
-- **Say in the pull request** that the test of a bug failed without the fix.
 - **Delete what your change makes useless.** Repair small damage where you work, and only name
   the rest.
 - **Comment only a reason that the code can't show.** A longer one belongs in a note.
