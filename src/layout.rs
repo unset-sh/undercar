@@ -139,6 +139,22 @@ fn singles(raw: &str) -> (Vec<(String, String)>, String) {
             text.clear();
         }
     }
+    // An example of a setting works only above the first section, so it stays there. What stands
+    // right before the section belongs to it, and an example of a section to the names.
+    let section = |l: &str| l.trim_start_matches(['#', ' ', '\t']).starts_with('[');
+    let stays = match lines.peek() {
+        Some(_) => text.rfind("\n\n").map_or(0, |at| at + 2),
+        None => text.len(),
+    };
+    let above = text[..stays].trim();
+    if let Some((_, last)) = all.last_mut()
+        && !above.is_empty()
+        && !above.lines().any(section)
+    {
+        let gap = if text.starts_with('\n') { "\n" } else { "" };
+        let _ = write!(last, "{gap}{above}\n");
+        text.drain(..stays);
+    }
     (all, text + &lines.collect::<String>())
 }
 
@@ -283,22 +299,26 @@ fn replaced(raw: &str, name: &str, body: &str) -> String {
         return out + "\n";
     }
     // Written as `hooks.task = false`. TOML would refuse a second place for the same section.
-    let (single, below) = singles(raw);
+    let (single, _) = singles(raw);
     if single.iter().any(|s| s.0 == name) {
-        let mut rest = String::new();
-        let (mut blank, mut comments) = ("", String::new());
-        for (key, text) in &single {
-            match key == name {
-                true => comments.extend(text.split_inclusive('\n').filter(|l| is_comment(l))),
-                false => {
-                    let _ = write!(rest, "{blank}{text}");
-                    blank = if is_comment(text) { "\n" } else { "" };
-                }
-            }
+        let mut rest = raw.to_owned();
+        for (_, text) in single.iter().filter(|s| s.0 == name) {
+            let from = text.lines().take_while(|l| !is_value(l));
+            let from: usize = from.map(|l| l.len() + 1).sum();
+            let (comments, values) = text.split_at(from);
+            // Comments below the value stay, as those above it do.
+            let below = values.lines().rev().take_while(|l| !is_value(l));
+            let below: usize = below.map(|l| l.len() + 1).sum();
+            let values = &values[..values.len() - below];
+            let own = comments.ends_with(about) && !about.is_empty();
+            let all = if own {
+                format!("{about}{values}")
+            } else {
+                values.to_owned()
+            };
+            rest = rest.replacen(&all, "", 1);
         }
-        let comments = comments.replace(about, "");
-        let below = below.trim_start_matches('\n');
-        return replaced(&format!("{rest}\n{comments}{below}"), name, body);
+        return replaced(&rest, name, body);
     }
     if body.is_empty() {
         return raw.to_owned();
@@ -381,6 +401,27 @@ mod tests {
             "{new}"
         );
         assert!(new.contains("[tags]\na = \"b\"\n# c = \"d\"\n"), "{new}");
+        // An example of a setting has to stay above the sections.
+        let early = "name = \"o/a\"\nproduct = \"XX\"\n# related = [\"a/b\"]\n\n# reports = [\"c\"]\n\n# Mine.\n[tags]\na = \"b\"\n\n[hooks]\ntask = false\n";
+        let early = arrange(early).unwrap();
+        let on = early.replace("# related = [\"a/b\"]", "related = [\"a/b\"]");
+        let on = on.replace("# reports = [\"c\"]", "reports = [\"c\"]");
+        let on = Config::parse(&on).unwrap();
+        assert_eq!((on.related.len(), on.reports.len()), (1, 1));
+        assert!(early.contains("\n\n# Mine.\n[tags]\n"), "{early}");
+        // A setting with a dot goes, and what stands around it stays in order.
+        let dotted = "name = \"o/a\"\nproduct = \"XX\"\nhooks.task = false\n# Ann.\nlog.share = \"origin\"\n";
+        let dotted = arrange(dotted).unwrap();
+        let text = section(&dotted, "hooks", "finish = false\n");
+        let places = [
+            CHOICES,
+            "# Ann.\nlog.share",
+            "[hooks]\nfinish = false\n",
+            NAMES,
+        ];
+        let at: Vec<_> = places.iter().map(|p| text.find(p).expect(p)).collect();
+        assert!(at.is_sorted() && !text.contains("hooks.task"), "{text}");
+        assert!(text.contains("\n\n# Other repositories"), "{text}");
         // With the line ends of Windows it is the same.
         let windows = |text: &str| text.replace('\n', "\r\n");
         assert_eq!(arrange(&windows(&old)).unwrap(), windows(&new));

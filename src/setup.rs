@@ -176,7 +176,7 @@ impl Plan {
                 c.after.as_deref().unwrap_or_default(),
             );
             // Of a new file, the start says what it is.
-            let most = if c.before.is_none() { 15 } else { 30 };
+            let most = if c.before.is_none() { 12 } else { 30 };
             for line in all.iter().take(most) {
                 // The line of a hook can be longer than a screen.
                 let short: String = line.trim_end().chars().take(200).collect();
