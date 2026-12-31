@@ -9,6 +9,7 @@ use crate::{
     environment,
     header::Header,
     hook::comes_with_files,
+    layout,
     links::{Source, encode},
     related::runs_tests,
     report,
@@ -2613,9 +2614,7 @@ pub fn start(files: &Snapshot, prefix: &str) -> Result<String> {
         }
     }
     let raw = fs::read_to_string(root.join(".undercar.toml"))?;
-    let raw = format!(
-        "# Notes live on the branches {prefix}/notes and {prefix}/rules. undercar sync fetches them.\nbranch = {prefix:?}\n{raw}"
-    );
+    let raw = layout::own_branches(&raw, prefix);
     let after = Config::parse(&raw)?;
     let inside = format!("{}/", config.notes);
     let log = git.run(&[

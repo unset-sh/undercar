@@ -491,6 +491,23 @@ fn upgrade_and_remove_know_the_start_hook_of_earlier_versions() {
 }
 
 #[test]
+fn an_upgrade_puts_the_choices_of_older_settings_first() {
+    let repo = Repo::new(&[]);
+    repo.good(&["init", "--yes"]);
+    assert!(repo.good(&["upgrade"]).contains("already up to date"));
+    let old = "name = \"org/water-works\"\nproduct = \"WW\"\nnotes = \"undercar\"\n\n[tags]\nsafety = \"what can hurt someone\"\n\n# Too loud.\n[hooks]\ntask = false\n";
+    repo.write(".undercar.toml", old);
+    repo.good(&["codes", "--write"]);
+    let preview = repo.good(&["upgrade"]);
+    assert!(preview.contains("only the order"), "{preview}");
+    assert_eq!(repo.read(".undercar.toml"), old);
+    repo.good(&["upgrade", "--yes"]);
+    let new = repo.read(".undercar.toml");
+    assert!(new.find("# Too loud.\n[hooks]\ntask = false\n") < new.find("[tags]\nsafety"));
+    assert!(repo.good(&["upgrade"]).contains("already up to date"));
+}
+
+#[test]
 fn an_upgrade_can_renew_one_hook_and_take_out_another() {
     let repo = Repo::new(&[]);
     repo.good(&["init", "--yes"]);

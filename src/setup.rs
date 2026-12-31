@@ -3,7 +3,7 @@
 use crate::{
     Result,
     codes::{Code, Config, TYPES},
-    hooks,
+    hooks, layout,
     links::{Index, Source},
     report::count,
     snapshot::Snapshot,
@@ -176,7 +176,7 @@ impl Plan {
                 c.after.as_deref().unwrap_or_default(),
             );
             // Of a new file, the start says what it is.
-            let most = if c.before.is_none() { 15 } else { 30 };
+            let most = if c.before.is_none() { 12 } else { 30 };
             for line in all.iter().take(most) {
                 // The line of a hook can be longer than a screen.
                 let short: String = line.trim_end().chars().take(200).collect();
@@ -520,14 +520,7 @@ pub fn init(
         let product = product.map(str::to_owned).or_else(|| letters(name));
         let product = product.ok_or("give the two letters of this repository with --product")?;
         let quoted = serde_json::to_string(name)?;
-        format!(
-            "# Undercar's names. Run `undercar codes --write` after a change here.\n\
-             # The two letters start every code, and cannot change once there are notes.\n\
-             name = {quoted}\nproduct = \"{product}\"\nnotes = \"{folder}\"\n\n\
-             # Topics of this repository. System 00 is built in and enough to begin with.\n\
-             # [systems]\n# 01 = \"short-name\"\n\n\
-             # [components]\n# 01-01-01 = {{ name = \"Topic\", holds = \"what belongs here, in one sentence\", status = \"proposed\" }}\n"
-        )
+        layout::new(&quoted, &product, folder)
     };
     let config = Config::parse(&raw)?;
     plan.set(CONFIG, None, Some(raw));
@@ -699,8 +692,7 @@ pub(crate) fn client_hooks(plan: &mut Plan, names: &[&str], on: bool) -> Result<
             let _ = writeln!(body, "{name} = false");
         }
     }
-    let head = "# What runs by itself. `undercar hooks` lists all of it.\n[hooks]\n";
-    let new = tools::section(&raw, head, &body);
+    let new = layout::section(&raw, "hooks", &body);
     plan.set(CONFIG, Some(raw), Some(new));
     if on {
         let clients = clients(plan)?;
@@ -834,6 +826,14 @@ pub fn upgrade(files: &Snapshot) -> Result<Plan> {
     let config = files.config.as_ref();
     let config = config.ok_or("Undercar is not set up here. Run undercar init")?;
     let mut plan = Plan::new(files.root());
+    if let Some(old) = plan.read(CONFIG)?
+        && let Some(new) = layout::arrange(&old)
+    {
+        plan.set(CONFIG, Some(old), Some(new));
+        plan.says.push(
+            "In .undercar.toml, only the order and the comments change. What you can choose comes first.".into(),
+        );
+    }
     let parts = [
         ("AGENTS.md", agents_part(config)),
         ("CLAUDE.md", marked(CLAUDE)),

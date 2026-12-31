@@ -177,7 +177,7 @@ fn what_the_clients_run_can_be_turned_off() {
         repo.good(&["hooks", name, "--remove", "--yes"]);
         let off = repo.read(".undercar.toml").unwrap();
         assert!(
-            off.ends_with(&format!("[hooks]\n{name} = false\n")),
+            off.contains(&format!("\n[hooks]\n{name} = false\n")),
             "{off}"
         );
         let text = repo.read(".claude/settings.json").unwrap();
@@ -195,7 +195,7 @@ fn what_the_clients_run_can_be_turned_off() {
     repo.good(&["hooks", "task", "file_open", "finish", "--remove", "--yes"]);
     let off = repo.read(".undercar.toml").unwrap();
     assert!(
-        off.ends_with("task = false\nfile_open = false\nfinish = false\n"),
+        off.contains("task = false\nfile_open = false\nfinish = false\n"),
         "{off}"
     );
     assert_eq!(repo.read(".claude/settings.json"), None);
