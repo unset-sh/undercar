@@ -18,6 +18,6 @@ tags: [] # a subject that the title, the type and the files do not show
 
 **Copy:** <!-- a good example in the code, if there is one -->
 
-1. <!-- one action or check, what you must see, and what to do if you do not -->
+1. <!-- one action or check, what you must see, and what to do if you do not. If a run takes minutes, write a command that keeps its output in a file and shows the result -->
 
 **If it fails:** <!-- `the exact error`: what to do -->
